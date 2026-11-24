@@ -1,10 +1,18 @@
 """One request end to end: parse, validate, pool, score, solve, explain, rigor, store. A plain state machine.
 
-`run_request` never raises. Every outcome is a stored run with a status:
-- ok: solved (optimal or infeasible; the Solution says which);
+`run_request` never raises an `Exception`, and no run is left "running". Every outcome is a stored run:
+- ok: solved (optimal or infeasible; the Solution says which). The solution is stored as soon as the
+  solver returns. Later steps (player histories, backtest lookup, rigor, explanation) degrade on
+  failure: the part is left out, the reason goes into `RunResult.issues` and the stored payload, and
+  the status stays ok so the solver table is still shown.
 - needs_clarification / unsupported: the Spec says what is missing or out of scope;
-- error: the parse call failed (missing key, API error, refusal, invalid output) or a tool failed.
-  The message is plain and written for the user. There is no retry with another model.
+- error: the parse call failed (missing key, API error, refusal, invalid output) or a step up to
+  and including the solver failed. The message is plain and written for the user. There is no
+  retry with another model.
+An interrupt (KeyboardInterrupt, SystemExit, asyncio cancellation) is recorded as an error and then
+re-raised, so Ctrl-C and task cancellation keep working. If the final status write fails it is retried
+once, then logged to stderr; the result is still returned. `repo.sweep_running` clears runs left
+"running" by a killed process and should be called at startup.
 
 Cost: tokens of every billed call, including calls that failed after billing (`LLMError.usage`), are
 summed into the run row with an estimated USD cost from the price table in `backend/config.py`.
@@ -21,7 +29,9 @@ from __future__ import annotations
 
 import logging
 import math
+import sys
 import time
+from datetime import timedelta
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Callable, Literal
@@ -43,7 +53,7 @@ log = logging.getLogger(__name__)
 
 ParseFn = Callable[[str, date, list[str]], tuple[Spec, Usage]]
 ExplainFn = Callable[[Spec, dict], tuple[str, Usage]]
-ExplanationCheck = Literal["passed", "failed", "unavailable", "skipped"]
+ExplanationCheck = Literal["pending", "passed", "failed", "unavailable", "skipped"]
 
 FIT_THRESHOLD_MINUTES = 900
 KEY_HELP = (
@@ -54,7 +64,7 @@ KEY_HELP = (
 
 @dataclass
 class RunResult:
-    run_id: int
+    run_id: int | None  # None only when the run row itself could not be written
     spec: Spec | None
     solution: Solution | None
     explanation: str | None
@@ -67,6 +77,7 @@ class RunResult:
     backtest: dict | None = None
     cost_usd: float = 0.0
     data_version: str | None = None
+    issues: list[str] = field(default_factory=list)  # degraded steps after the solver
 
 
 @dataclass
@@ -128,6 +139,18 @@ def _llm_message(exc: llm.LLMError) -> str:
     return str(exc)
 
 
+def _explain_message(exc: llm.LLMError) -> str:
+    if isinstance(exc, llm.MissingAPIKey):
+        return f"No explanation: {exc} {KEY_HELP}"
+    if isinstance(exc, llm.ParseRefused):
+        return f"The model declined to write the explanation ({exc}). The solver table below is the answer."
+    if isinstance(exc, llm.ParseTruncated):
+        return f"The explanation was cut off ({exc}) and was dropped. The solver table below is the answer."
+    if isinstance(exc, llm.ExplanationAPIError):
+        return f"The explanation call failed on its retry ({exc}). The solver table below is the answer."
+    return f"The explanation is unavailable ({exc}). The solver table below is the answer."
+
+
 # ---------------------------------------------------------------- explain payload
 
 
@@ -173,6 +196,33 @@ def _season(y: int) -> str:
     return f"{y}/{str(y + 1)[-2:]}"
 
 
+def _season_start(d: date) -> int:
+    """Start year of the season containing d; seasons run from 1 July."""
+    return d.year if d.month >= 7 else d.year - 1
+
+
+def _add_years(d: date, years: int) -> date:
+    try:
+        return d.replace(year=d.year + years)
+    except ValueError:  # 29 February
+        return d.replace(year=d.year + years, day=28)
+
+
+def season_labels(as_of: date) -> dict:
+    """Seasons the explainer may name, from the dates that define them (season starts 1 July).
+
+    evidence: the season(s) covered by the 365-day window before as_of; fit: the season the minutes
+    probability refers to (the one under way from July to December, the coming one from January to
+    June); outcome: the season in which the 24-month outcome date falls (its last day before the date).
+    """
+    a, b = _season_start(as_of - timedelta(days=365)), _season_start(as_of - timedelta(days=1))
+    return {
+        "evidence": _season(a) if a == b else f"{_season(a)} and {_season(b)}",
+        "fit": _season(as_of.year),
+        "outcome": _season(_season_start(_add_years(as_of, 2) - timedelta(days=1))),
+    }
+
+
 def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: dict | None, sources: list) -> dict:
     """The JSON the explainer sees and the only source of numbers it may quote. No ids, no LP text."""
     c = spec.constraints
@@ -182,13 +232,7 @@ def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: 
         row = by_id.loc[p.player_id] if by_id is not None and p.player_id in by_id.index else None
         return _pick_json(p, row)
 
-    # Seasons by the year of as_of: a summer or spring decision looks at the season that ends before it
-    # (evidence), the one that starts next (fit), and the one that ends at the outcome date.
-    y = spec.as_of.year
-    try:
-        outcome = spec.as_of.replace(year=spec.as_of.year + 2)
-    except ValueError:
-        outcome = spec.as_of.replace(year=spec.as_of.year + 2, day=28)
+    outcome = _add_years(spec.as_of, 2)
     changed = [s for s in sol.sensitivity if s.get("changed")]
     out: dict[str, Any] = {
         "decision_date": spec.as_of.isoformat(),
@@ -196,7 +240,7 @@ def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: 
         "horizon_months": rigor.GROWTH_HORIZON_MONTHS,
         "interval_level_pct": int(100 * rigor.INTERVAL_LEVEL),
         "quantiles_pct": [10, 50, 90],
-        "seasons": {"evidence": _season(y - 1), "next": _season(y), "outcome": _season(y + 1)},
+        "seasons": season_labels(spec.as_of),
         "problem_type": spec.problem_type,
         "budget_eur": c.budget_eur,
         "positions": [{"position": s.position, "count": s.count} for s in c.slots],
@@ -225,7 +269,7 @@ def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: 
         "sources": [{"label": f"S{i + 1}", "table": s.table, "as_of": s.as_of.isoformat()} for i, s in enumerate(sources)],
     }
     if backtest and backtest.get("available"):
-        out["backtest"] = {k: backtest.get(k) for k in ("problem_type", "positions", "headline")}
+        out["backtest"] = {k: backtest.get(k) for k in ("windows", "positions", "outcomes_through")}
     return out
 
 
@@ -241,17 +285,36 @@ def _explain(explain: ExplainFn, spec: Spec, payload: dict, meter: _Meter) -> tu
         text, usage = explain(spec, payload)
     except llm.ExplanationNotGrounded as exc:
         meter.add(exc.usage)
-        return None, "failed", str(exc)
+        return None, "failed", f"The explanation kept quoting numbers the solver did not produce and was dropped ({exc})."
     except llm.LLMError as exc:
         meter.add(exc.usage)
-        return None, "unavailable", _llm_message(exc)
+        return None, "unavailable", _explain_message(exc)
     except anthropic.APIError as exc:
-        return None, "unavailable", _api_message(exc)
+        return None, "unavailable", f"No explanation: {_api_message(exc)} The solver table below is the answer."
+    except Exception as exc:
+        log.exception("explain failed")
+        return None, "unavailable", f"The explanation step failed ({type(exc).__name__}). The solver table below is the answer."
     meter.add(usage)
     bad = llm.ungrounded_numbers(text, payload)
     if bad:
-        return None, "failed", f"explanation quotes numbers not in the solution: {', '.join(bad)}"
+        return None, "failed", f"The explanation quoted numbers not in the solution ({', '.join(bad)}) and was dropped."
     return text, "passed", None
+
+
+def _finalise(db, run_id: int, fields: dict) -> str | None:
+    """Write the run's final row; retry once, then log to stderr. Returns the failure, if any."""
+    for attempt in (1, 2):
+        try:
+            repo.update_run(db, run_id, **fields)
+            return None
+        except Exception as exc:
+            if attempt == 2:
+                msg = f"run {run_id}: final status write failed twice ({type(exc).__name__}: {exc}); row may still read 'running'"
+                log.error(msg)
+                print(f"tda: {msg}", file=sys.stderr)
+                return msg
+            time.sleep(0.2)
+    return None
 
 
 def run_request(
@@ -271,68 +334,29 @@ def run_request(
     """
     parse = parse or llm.parse_request
     explain = explain or llm.explain
-    own_db = db is None
-    db = db if db is not None else connect()
     t0 = time.perf_counter()
-    meter = _Meter()
+    own_db = db is None
     dv = None
     try:
         dv = registry.data_version()
     except Exception:  # the snapshot is missing: the run still records the error below
         pass
-    run_id = repo.insert_run(db, trigger, dv)
-    res = RunResult(run_id=run_id, spec=None, solution=None, explanation=None, rigor=None, error=None,
-                    status="running", data_version=dv)  # fmt: skip
-    spec_id = None
     try:
-        vocab = vocab or load_vocab()
-        as_of = as_of or _default_as_of(vocab)
-        memory = [line] if (line := repo.club_profile_line(db)) else []
+        db = db if db is not None else connect()
+        run_id = repo.insert_run(db, trigger, dv)
+    except Exception as exc:
+        log.exception("could not open a run")
+        if own_db and db is not None:
+            db.close()
+        return RunResult(run_id=None, spec=None, solution=None, explanation=None, rigor=None, status="error",
+                         error=f"The app could not record this run ({type(exc).__name__}: {exc}). Ask again.",
+                         data_version=dv)  # fmt: skip
 
-        spec, usage = parse(text, as_of, memory)
-        meter.add(usage)
-        spec = validate(spec, vocab)  # idempotent; guards an injected parser
-        res.spec = spec
-        spec_id = repo.insert_spec(db, spec)
-        repo.update_run(db, run_id, spec_id=spec_id)
-        if spec.status != "ok":
-            res.status = spec.status
-            res.rigor = rigor.build(spec, None, None)
-            return res
-
-        tools = ToolLog(db, run_id)
-        cur = registry.duck()
-        try:
-            pool = tools.call("query_players", registry.query_players, spec, con=cur)
-            scored = tools.call(
-                "estimate_value", registry.estimate_value, pool.data["player_id"].tolist(), spec.as_of,
-                target_league=spec.constraints.target_league, pool=pool.data, con=cur,
-            )  # fmt: skip
-            scored.data.attrs["data_version"] = dv or scored.data.attrs.get("data_version")
-            solved = tools.call("solve_spec", registry.solve_spec, spec, scored=scored.data, con=cur)
-            sol: Solution = solved.data
-            histories = {}
-            for p in [*sol.picks, *([sol.runner_up] if sol.runner_up else [])]:
-                histories[p.player_id] = tools.call("player_history", registry.player_history, p.player_id, spec.as_of, con=cur).data
-            bt = tools.call("backtest_spec", registry.backtest_spec, spec)
-        finally:
-            cur.close()
-
-        res.solution, res.backtest = sol, bt.data
-        extra = [*pool.citations, *scored.citations, *bt.citations]
-        res.rigor = rigor.build(spec, sol, scored.data, histories=histories, extra_sources=extra)
-        payload = solution_payload(spec, sol, scored.data, bt.data, res.rigor["sources"])
-        res.solution_json = payload
-        res.explanation, res.explanation_check, res.explanation_issue = _explain(explain, spec, payload, meter)
-        repo.insert_solution(db, spec_id, sol, {
-            "explanation": res.explanation,
-            "explanation_check": res.explanation_check,
-            "explanation_issue": res.explanation_issue,
-            "solution_json": payload,
-            "backtest": rigor.to_json(bt.data),
-            "rigor": rigor.to_json(res.rigor),
-        })  # fmt: skip
-        res.status = "ok"
+    meter = _Meter()
+    res = RunResult(run_id=run_id, spec=None, solution=None, explanation=None, rigor=None, error=None,
+                    status="error", data_version=dv)  # fmt: skip
+    try:
+        _pipeline(res, text, as_of, parse, explain, db, vocab, meter)
     except llm.LLMError as exc:
         meter.add(exc.usage)
         res.status, res.error = "error", _llm_message(exc)
@@ -343,13 +367,116 @@ def run_request(
     except Exception as exc:  # a bug or missing data must not take the panel down; the run keeps the message
         log.exception("run %s failed", run_id)
         res.status, res.error = "error", f"Internal error while solving ({type(exc).__name__}: {exc})."
+    except BaseException as exc:  # interrupt or cancellation: record it, then let it propagate
+        res.status, res.error = "error", f"Interrupted ({type(exc).__name__}) before the run finished. Ask again."
+        raise
     finally:
         row = meter.row()
         res.cost_usd = row["cost_usd"]
-        try:
-            repo.update_run(db, run_id, status=res.status, error=res.error,
-                            latency_ms=round((time.perf_counter() - t0) * 1000), **row)  # fmt: skip
-        finally:
-            if own_db:
+        failure = _finalise(db, run_id, {"status": res.status, "error": res.error,
+                                         "latency_ms": round((time.perf_counter() - t0) * 1000), **row})  # fmt: skip
+        if failure:
+            res.issues.append(failure)
+        if own_db:
+            try:
                 db.close()
+            except Exception:
+                pass
     return res
+
+
+def _degrade(res: RunResult, step: str, exc: Exception) -> None:
+    log.exception("run %s: %s failed after the solver", res.run_id, step)
+    res.issues.append(f"{step} failed ({type(exc).__name__}: {exc}); left out of this answer.")
+
+
+def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, explain: ExplainFn, db,
+              vocab: Vocab | None, meter: _Meter) -> None:  # fmt: skip
+    """Fills `res`; raises on failures up to and including the solver, degrades after it."""
+    run_id = res.run_id
+    vocab = vocab or load_vocab()
+    as_of = as_of or _default_as_of(vocab)
+    memory = [line] if (line := repo.club_profile_line(db)) else []
+
+    spec, usage = parse(text, as_of, memory)
+    meter.add(usage)
+    spec = validate(spec, vocab)  # idempotent; guards an injected parser
+    res.spec = spec
+    spec_id = repo.insert_spec(db, spec)
+    repo.update_run(db, run_id, spec_id=spec_id)
+    if spec.status != "ok":
+        res.status = spec.status
+        res.rigor = rigor.build(spec, None, None)
+        return
+
+    tools = ToolLog(db, run_id)
+    cur = registry.duck()
+    try:
+        pool = tools.call("query_players", registry.query_players, spec, con=cur)
+        scored = tools.call(
+            "estimate_value", registry.estimate_value, pool.data["player_id"].tolist(), spec.as_of,
+            target_league=spec.constraints.target_league, pool=pool.data, con=cur,
+        )  # fmt: skip
+        scored.data.attrs["data_version"] = res.data_version or scored.data.attrs.get("data_version")
+        sol: Solution = tools.call("solve_spec", registry.solve_spec, spec, scored=scored.data, con=cur).data
+
+        # The answer exists from here on: store it, then add what the later steps can.
+        res.solution = sol
+        res.explanation_check = "pending"
+        solution_id = repo.insert_solution(db, spec_id, sol, {"explanation": None, "explanation_check": "pending"})
+        res.status = "ok"
+
+        histories = {}
+        for p in [*sol.picks, *([sol.runner_up] if sol.runner_up else [])]:
+            try:
+                histories[p.player_id] = tools.call(
+                    "player_history", registry.player_history, p.player_id, spec.as_of, con=cur
+                ).data
+            except Exception as exc:
+                _degrade(res, f"player_history for {p.name}", exc)
+    finally:
+        cur.close()
+
+    bt = None
+    try:
+        bt = tools.call("backtest_spec", registry.backtest_spec, spec)
+        res.backtest = bt.data
+    except Exception as exc:
+        _degrade(res, "backtest lookup", exc)
+        res.backtest = {"available": False, "reason": f"backtest lookup failed ({type(exc).__name__})"}
+
+    extra = [*pool.citations, *scored.citations, *(bt.citations if bt else [])]
+    try:
+        res.rigor = rigor.build(spec, sol, scored.data, histories=histories, extra_sources=extra)
+    except Exception as exc:
+        _degrade(res, "rigor block", exc)
+        try:
+            res.rigor = rigor.build(spec, sol, None, extra_sources=extra)
+        except Exception as exc2:
+            _degrade(res, "fallback rigor block", exc2)
+
+    payload = None
+    try:
+        sources = res.rigor["sources"] if res.rigor else extra
+        payload = solution_payload(spec, sol, scored.data, res.backtest, sources)
+        res.solution_json = payload
+    except Exception as exc:
+        _degrade(res, "explanation payload", exc)
+
+    if payload is not None:
+        res.explanation, res.explanation_check, res.explanation_issue = _explain(explain, spec, payload, meter)
+    else:
+        res.explanation_check, res.explanation_issue = "unavailable", "No explanation: the solution could not be summarised."
+
+    try:
+        repo.update_solution(db, solution_id, sol, {
+            "explanation": res.explanation,
+            "explanation_check": res.explanation_check,
+            "explanation_issue": res.explanation_issue,
+            "solution_json": payload,
+            "backtest": rigor.to_json(res.backtest),
+            "rigor": rigor.to_json(res.rigor),
+            "issues": list(res.issues),
+        })  # fmt: skip
+    except Exception as exc:
+        _degrade(res, "storing the explanation and rigor block", exc)

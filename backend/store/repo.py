@@ -5,9 +5,12 @@ at a temporary file. Rows come back as frozen dataclasses with JSON columns alre
 
 Shapes stored in JSON columns:
 - `specs.json`: `Spec.model_dump(mode="json")`.
-- `solutions.json`: `Solution.model_dump(mode="json")` plus three run-level keys written by the
-  orchestrator: `explanation` (str or null), `explanation_check` ("passed", "failed", "unavailable",
-  "skipped") and `rigor` (the rigor block, JSON-safe). `Solution.model_validate` ignores the extra keys.
+- `solutions.json`: `Solution.model_dump(mode="json")` plus run-level keys written by the orchestrator:
+  `explanation` (str or null), `explanation_check` ("pending", "passed", "failed", "unavailable",
+  "skipped"), `explanation_issue`, `solution_json` (what the explainer saw), `backtest`, `rigor` (the
+  rigor block, JSON-safe) and `issues` (steps after the solver that degraded, as plain sentences).
+  The solution is stored as soon as the solver returns and updated once the later steps finish.
+  `Solution.model_validate` ignores the extra keys; hash the Solution fields, not the whole payload.
 - `preferences.value_json` for kind `club_profile`: {"league_id": "ES1", "league_name": "LaLiga"}.
 """
 
@@ -84,14 +87,33 @@ def update_run(con: sqlite3.Connection, run_id: int, **fields: Any) -> None:
     con.commit()
 
 
+_RUN_FIELDS = tuple(RunRow.__dataclass_fields__)
+
+
+def _run(r: sqlite3.Row) -> RunRow:
+    d = dict(r)
+    return RunRow(**{k: d.get(k) for k in _RUN_FIELDS})  # tolerant of columns added later
+
+
 def get_run(con: sqlite3.Connection, run_id: int) -> RunRow | None:
     r = con.execute("select * from runs where id = ?", (run_id,)).fetchone()
-    return RunRow(**dict(r)) if r else None
+    return _run(r) if r else None
 
 
 def list_runs(con: sqlite3.Connection, limit: int = 50) -> list[RunRow]:
     rows = con.execute("select * from runs order by id desc limit ?", (limit,)).fetchall()
-    return [RunRow(**dict(r)) for r in rows]
+    return [_run(r) for r in rows]
+
+
+INTERRUPTED = "Interrupted: the app stopped before this run finished. Ask again."
+
+
+def sweep_running(con: sqlite3.Connection) -> int:
+    """Mark runs left "running" by a stopped process as errors. Call once at app or scheduler startup,
+    before any request runs. Returns the number of rows changed."""
+    cur = con.execute("update runs set status = 'error', error = ? where status = 'running'", (INTERRUPTED,))
+    con.commit()
+    return cur.rowcount
 
 
 # ---------------------------------------------------------------- tool calls
@@ -173,6 +195,12 @@ def insert_solution(con: sqlite3.Connection, spec_id: int, solution: Solution, e
     cur = con.execute("insert into solutions(spec_id, json) values (?, ?)", (spec_id, _dumps(payload)))
     con.commit()
     return int(cur.lastrowid)
+
+
+def update_solution(con: sqlite3.Connection, solution_id: int, solution: Solution, extra: dict | None = None) -> None:
+    payload = solution.model_dump(mode="json") | (extra or {})
+    con.execute("update solutions set json = ? where id = ?", (_dumps(payload), solution_id))
+    con.commit()
 
 
 def _solution_row(r: sqlite3.Row) -> SolutionRow:
@@ -314,7 +342,10 @@ def club_profile_line(con: sqlite3.Connection) -> str | None:
     if not prefs:
         return None
     v = prefs[-1].value
-    return f"Our club plays in {v.get('league_name') or v['league_id']} ({v['league_id']})"
+    league_id = v.get("league_id") if isinstance(v, dict) else None
+    if not league_id:  # malformed preference: no memory line rather than a failed run
+        return None
+    return f"Our club plays in {v.get('league_name') or league_id} ({league_id})"
 
 
 # ---------------------------------------------------------------- watches

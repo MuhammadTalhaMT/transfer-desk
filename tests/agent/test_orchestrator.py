@@ -53,9 +53,17 @@ def grounded_explain(spec, payload):
         f"{p['name']} is the pick at a proxied price of EUR {p['price_eur']:,} against a budget of "
         f"EUR {payload['budget_eur']:,}, decided as of {payload['decision_date']}. The 80% range for his value "
         f"on {payload['outcome_date']} is EUR {lo:,} to EUR {hi:,}. P(beat pool) is {p['p_beat_pool']} and "
-        f"P({payload['fit_threshold_minutes']}+ league minutes in {payload['seasons']['next']}) is {p['p_fit']}."
+        f"P({payload['fit_threshold_minutes']}+ league minutes in {payload['seasons']['fit']}) is {p['p_fit']}."
     )
     return text, EXPLAIN_USAGE
+
+
+@pytest.fixture(scope="module", autouse=True)
+def no_real_backtest_report(tmp_path_factory):
+    """Keep tests independent of whatever reports/backtest.json holds today."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(registry, "BACKTEST_JSON", tmp_path_factory.mktemp("reports") / "backtest.json")
+        yield
 
 
 @pytest.fixture
@@ -291,3 +299,206 @@ def grounded_explain_any(spec, payload):
     """Explains an infeasible answer using only payload figures."""
     return (f"No left back fits a budget of EUR {payload['budget_eur']:,} as of {payload['decision_date']}. "
             f"{payload['deciding_constraint']}"), EXPLAIN_USAGE
+
+
+# ---- fix round 1: no run left running, degraded steps after the solver, backtest as-of, seasons, bundles
+
+import json
+import threading
+
+from backend.agent import orchestrator
+
+
+def clarify(text, as_of, memory):
+    spec = pdf_spec(as_of).model_copy(update={"status": "needs_clarification", "clarification_question": "?"})
+    return spec, PARSE_USAGE
+
+
+def test_interrupt_is_recorded_then_reraised(db):
+    def interrupted(text, as_of, memory):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_request(PDF_QUERY, AS_OF, parse=interrupted, db=db)
+    (run,) = repo.list_runs(db)
+    assert run.status == "error" and "Interrupted" in run.error and run.latency_ms is not None
+
+
+def _failing_final_write(monkeypatch, failures: int):
+    real, seen = repo.update_run, {"n": 0}
+
+    def flaky(con, run_id, **fields):
+        if "status" in fields and seen["n"] < failures:
+            seen["n"] += 1
+            raise __import__("sqlite3").OperationalError("database is locked")
+        return real(con, run_id, **fields)
+
+    monkeypatch.setattr(repo, "update_run", flaky)
+    monkeypatch.setattr(orchestrator.time, "sleep", lambda s: None)
+    return seen
+
+
+def test_final_write_is_retried_once(db, monkeypatch):
+    seen = _failing_final_write(monkeypatch, failures=1)
+    res = run_request(PDF_QUERY, AS_OF, parse=clarify, db=db)
+    assert seen["n"] == 1 and res.issues == []
+    assert repo.get_run(db, res.run_id).status == "needs_clarification"
+
+
+def test_final_write_failing_twice_logs_and_returns(db, monkeypatch, capsys):
+    _failing_final_write(monkeypatch, failures=2)
+    res = run_request(PDF_QUERY, AS_OF, parse=clarify, db=db)  # no exception
+    assert res.status == "needs_clarification" and "failed twice" in res.issues[0]
+    assert "final status write failed" in capsys.readouterr().err
+    assert repo.get_run(db, res.run_id).status == "running"
+    assert repo.sweep_running(db) == 1  # what app startup runs
+    run = repo.get_run(db, res.run_id)
+    assert run.status == "error" and run.error == repo.INTERRUPTED
+
+
+def test_unopenable_state_db_returns_error(monkeypatch):
+    def broken(*a, **k):
+        raise __import__("sqlite3").OperationalError("unable to open database file")
+
+    monkeypatch.setattr(orchestrator, "connect", broken)
+    res = run_request(PDF_QUERY, AS_OF, parse=clarify)
+    assert res.run_id is None and res.status == "error" and "could not record" in res.error
+
+
+def test_malformed_backtest_report_keeps_the_answer(db, tmp_path, monkeypatch):
+    bad = tmp_path / "backtest.json"
+    bad.write_text('{"data_version": "x", "report": {"windows": [')  # half-written
+    monkeypatch.setattr(registry, "BACKTEST_JSON", bad)
+    res = run_request(PDF_QUERY, AS_OF, parse=fake_parse, explain=grounded_explain, db=db)
+    assert res.status == "ok" and res.error is None and res.solution.status == "optimal"
+    assert res.backtest["available"] is False and "unreadable" in res.backtest["reason"]
+    assert res.explanation_check == "passed"
+    stored = repo.latest_solution_for_spec(db, repo.get_run(db, res.run_id).spec_id)
+    assert stored.solution.picks[0].player_id == res.solution.picks[0].player_id
+    assert stored.payload["backtest"]["available"] is False
+
+
+def test_failures_after_the_solver_degrade_not_fail(db, monkeypatch):
+    def crash(spec, **kw):
+        raise RuntimeError("backtest exploded")
+
+    def broken_explain(spec, payload):
+        raise ValueError("explainer bug")
+
+    monkeypatch.setattr(registry, "backtest_spec", crash)
+    res = run_request(PDF_QUERY, AS_OF, parse=fake_parse, explain=broken_explain, db=db)
+    assert res.status == "ok" and res.error is None and res.solution.picks
+    assert any("backtest lookup failed" in i for i in res.issues)
+    assert res.explanation is None and res.explanation_check == "unavailable"
+    assert "solver table" in res.explanation_issue and "parse" not in res.explanation_issue
+    assert set(res.rigor) == set(rigor.KEYS)
+    run = repo.get_run(db, res.run_id)
+    stored = repo.latest_solution_for_spec(db, run.spec_id)
+    assert run.status == "ok" and stored.payload["issues"] == res.issues
+    assert [c.tool for c in repo.list_tool_calls(db, res.run_id)][-1] == "backtest_spec"  # failure logged
+
+
+def test_explain_retry_api_error_usage_is_costed(db):
+    first_attempt = Usage(MODEL, input_tokens=3000, output_tokens=600)
+
+    def retry_failed(spec, payload):
+        raise llm.ExplanationAPIError("the explain retry failed (RateLimitError)", usage=first_attempt)
+
+    res = run_request(PDF_QUERY, AS_OF, parse=fake_parse, explain=retry_failed, db=db)
+    assert res.status == "ok" and res.explanation_check == "unavailable" and "retry" in res.explanation_issue
+    assert repo.get_run(db, res.run_id).cost_usd == pytest.approx(cost_usd(PARSE_USAGE) + cost_usd(first_attempt))
+
+
+def _report(dv: str) -> dict:
+    """A backtest.json in Task 8's layout (report.windows[].as_of, metrics, cases); figures are test values."""
+    windows = []
+    for y in range(2018, 2024):
+        windows.append({
+            "as_of": f"{y}-07-01",
+            "metrics": {"agent": {"n": 10, "growth": 0.1, "beat_rate": 0.6, "hit_rate": 0.55},
+                        "actual_signing": {"n": 10, "growth": 0.0, "beat_rate": 0.5}},
+            "squad_metrics": {},
+            "cases": [{"sub_position": "Left-Back", "agent_beat": True, "actual_signing_beat": y % 2 == 0},
+                      {"sub_position": "Centre-Back", "agent_beat": False, "actual_signing_beat": True}],
+        })  # fmt: skip
+    return {"data_version": dv, "headline": {"sign_one": {"beat_rate": 0.99}}, "report": {"windows": windows}}
+
+
+def test_backtest_uses_only_windows_resolved_before_as_of(tmp_path):
+    dv = registry.data_version()
+    path = tmp_path / "backtest.json"
+    path.write_text(json.dumps(_report(dv)))
+    res = registry.backtest_spec(pdf_spec(AS_OF), path=path)
+    out = res.data
+    assert out["available"] is True
+    assert [w["as_of"] for w in out["windows"]] == ["2018-07-01", "2019-07-01", "2020-07-01"]
+    assert all(w["outcome_date"] <= AS_OF.isoformat() for w in out["windows"])
+    assert out["outcomes_through"] == "2022-07-01" and "headline" not in out
+    assert out["positions"]["Left-Back"] == {"questions": 3, "agent_beat_rate": 1.0, "actual_beat_rate": pytest.approx(2 / 3)}
+    assert res.citations[0].data_version == dv and "2022-07-01" in res.citations[0].key
+
+    early = registry.backtest_spec(pdf_spec(date(2019, 7, 1)), path=path).data
+    assert early["available"] is False and "2020-07-01" in early["reason"]
+
+    stale = tmp_path / "stale.json"
+    stale.write_text(json.dumps(_report("1999-01-01-deadbeef")))
+    assert registry.backtest_spec(pdf_spec(AS_OF), path=stale).data["available"] is False
+
+    odd = tmp_path / "odd.json"
+    odd.write_text(json.dumps({"data_version": dv, "report": {"windows": [{"as_of": "not a date"}]}}))
+    assert "unexpected shape" in registry.backtest_spec(pdf_spec(AS_OF), path=odd).data["reason"]
+
+
+@pytest.mark.parametrize(
+    "as_of, expected",
+    [
+        (date(2022, 7, 1), {"evidence": "2021/22", "fit": "2022/23", "outcome": "2023/24"}),
+        (date(2022, 10, 15), {"evidence": "2021/22 and 2022/23", "fit": "2022/23", "outcome": "2024/25"}),
+        (date(2023, 1, 20), {"evidence": "2021/22 and 2022/23", "fit": "2023/24", "outcome": "2024/25"}),
+        (date(2026, 6, 12), {"evidence": "2024/25 and 2025/26", "fit": "2026/27", "outcome": "2027/28"}),
+    ],
+)
+def test_season_labels(as_of, expected):
+    assert orchestrator.season_labels(as_of) == expected
+
+
+def test_other_training_errors_are_internal_not_too_early(db, tmp_path, monkeypatch):
+    def boom(con, test_as_of, **kw):
+        raise ValueError("boom: bad training rows")
+
+    monkeypatch.setattr(registry, "train_models", boom)
+    monkeypatch.setattr(registry, "BUNDLE_DIR", tmp_path)  # no cached bundle, so training is attempted
+    res = run_request(PDF_QUERY, date(2021, 3, 15), parse=lambda t, a, m: (pdf_spec(a), PARSE_USAGE), db=db)
+    assert res.status == "error" and "Internal error" in res.error and "2017-07-01" not in res.error
+
+
+def test_first_train_is_locked_per_key(tmp_path, monkeypatch):
+    calls = []
+
+    class Dummy:
+        def save(self, path):
+            path.write_bytes(b"x")
+
+    def slow_train(con, test_as_of, **kw):
+        calls.append(test_as_of)
+        threading.Event().wait(0.3)
+        return Dummy()
+
+    monkeypatch.setattr(registry, "train_models", slow_train)
+    monkeypatch.setattr(registry, "BUNDLE_DIR", tmp_path)
+    got = []
+
+    def worker():
+        cur = registry.duck()
+        try:
+            got.append(registry.bundle_for(cur, date(2020, 2, 10)))
+        finally:
+            cur.close()
+
+    threads = [threading.Thread(target=worker) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(calls) == 1 and len(got) == 3 and all(g is got[0] for g in got)
+    registry._bundles.clear()  # drop the dummy so later tests load real bundles

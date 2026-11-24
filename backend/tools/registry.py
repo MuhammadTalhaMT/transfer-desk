@@ -13,7 +13,8 @@ standalone caller (the MCP server) inserts a run first with `repo.insert_run` an
 Model bundles: `bundle_for(con, as_of)` trains on the first of as_of's month (the test date), so
 every training and calibration outcome predates as_of, and caches the bundle in memory and on disk
 under `state/models/agent-bundle-<data_version>-<code hash>-<test date>.joblib`; the code hash covers
-backend/data, backend/models and config.py, and an unreadable cache file counts as a miss. A test date before 2017-07-01
+backend/data, backend/models and config.py, and an unreadable cache file counts as a miss. A lock per
+key makes concurrent first requests wait for one training instead of each training. A test date before 2017-07-01
 leaves fewer than two training cohorts and raises `ToolError` with a plain message.
 """
 
@@ -39,7 +40,7 @@ from backend.config import settings
 from backend.data import asof
 from backend.data.citation import Citation
 from backend.data.duck import data_version_of, open_duck
-from backend.models.score import ModelBundle, train_models
+from backend.models.score import ModelBundle, cohort_dates, train_models
 from backend.solver.milp import solve
 from backend.solver.solution import Solution
 from backend.store import repo
@@ -64,6 +65,7 @@ class ToolResult:
 _lock = threading.Lock()
 _duck: duckdb.DuckDBPyConnection | None = None
 _bundles: dict[tuple[str, str, date], ModelBundle] = {}
+_bundle_locks: dict[tuple[str, str, date], threading.Lock] = {}
 
 
 def duck() -> duckdb.DuckDBPyConnection:
@@ -103,29 +105,33 @@ def bundle_for(con: duckdb.DuckDBPyConnection, as_of: date) -> ModelBundle:
     test = bundle_test_date(as_of)
     code = model_code_hash()
     key = (dv, code, test)
-    if key in _bundles:
-        return _bundles[key]
-    path = BUNDLE_DIR / f"agent-bundle-{dv}-{code}-{test.isoformat()}.joblib"
-    bundle = None
-    if path.exists():
-        try:
-            bundle = ModelBundle.load(path)
-        except Exception:  # unreadable or from an incompatible library version: retrain
-            bundle = None
-    if bundle is None:
-        try:
+    try:
+        cohort_dates(test)
+    except ValueError as exc:  # fewer than two training cohorts before this date
+        raise ToolError(
+            f"The value model cannot be trained for a decision dated {as_of.isoformat()}: it needs two "
+            "seasons of outcomes before the date, so the earliest supported decision date is 2017-07-01."
+        ) from exc
+    with _lock:
+        key_lock = _bundle_locks.setdefault(key, threading.Lock())
+    with key_lock:  # one training per key; concurrent first requests wait for it
+        if key in _bundles:
+            return _bundles[key]
+        path = BUNDLE_DIR / f"agent-bundle-{dv}-{code}-{test.isoformat()}.joblib"
+        bundle = None
+        if path.exists():
+            try:
+                bundle = ModelBundle.load(path)
+            except Exception:  # unreadable or from an incompatible library version: retrain
+                bundle = None
+        if bundle is None:
             bundle = train_models(con, test)
-        except ValueError as exc:
-            raise ToolError(
-                f"The value model cannot be trained for a decision dated {as_of.isoformat()}: it needs two "
-                "seasons of outcomes before the date, so the earliest supported decision date is 2017-07-01. "
-                f"({exc})"
-            ) from exc
-        tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{threading.get_ident()}")
-        bundle.save(tmp)
-        os.replace(tmp, path)
-    _bundles[key] = bundle
-    return bundle
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{threading.get_ident()}")
+            bundle.save(tmp)
+            os.replace(tmp, path)
+        _bundles[key] = bundle
+        return bundle
 
 
 # ---------------------------------------------------------------- citations
@@ -222,57 +228,107 @@ def solve_spec(spec: Spec, *, scored: pd.DataFrame | None = None, con: duckdb.Du
     return ToolResult(sol, cites, len(sol.picks))
 
 
-def _norm(s: Any) -> str:
-    return str(s).strip().lower().replace("-", "_").replace(" ", "_")
+def _add_years(d: date, years: int) -> date:
+    try:
+        return d.replace(year=d.year + years)
+    except ValueError:  # 29 February
+        return d.replace(year=d.year + years, day=28)
 
 
-def _find(obj: Any, key_pred: Callable[[str], bool]) -> Any:
-    """First value under a key matching `key_pred`, searched breadth first through dicts."""
-    queue = [obj]
-    while queue:
-        cur = queue.pop(0)
-        if isinstance(cur, dict):
-            for k, v in cur.items():
-                if key_pred(_norm(k)):
-                    return v
-            queue.extend(v for v in cur.values() if isinstance(v, (dict, list)))
-        elif isinstance(cur, list):
-            queue.extend(v for v in cur if isinstance(v, (dict, list)))
+def _rate(rows: list[dict], col: str) -> float | None:
+    vals = [r[col] for r in rows if r.get(col) is not None]
+    return float(sum(bool(v) for v in vals) / len(vals)) if vals else None
+
+
+def _unavailable(reason: str) -> ToolResult:
+    return ToolResult({"available": False, "reason": reason}, [], 0)
+
+
+def _strategy(metrics: dict, *names: str) -> dict | None:
+    for n in names:
+        m = metrics.get(n)
+        if isinstance(m, dict):
+            return {k: m.get(k) for k in ("n", "growth", "beat_rate", "hit_rate", "left_share") if k in m}
     return None
 
 
-def backtest_spec(spec: Spec, *, path: Path | None = None) -> ToolResult:
-    """Backtest evidence for the Spec's problem type and positions from `reports/backtest.json`.
+def backtest_spec(spec: Spec, *, path: Path | None = None, current_data_version: str | None = None) -> ToolResult:
+    """Backtest evidence from `reports/backtest.json`, limited to what was knowable at `spec.as_of`.
 
-    Returns {"available": False, "reason": ...} when the report has not been generated. The report's
-    shape is owned by the backtest task, so the lookup is by key name: the section named after the
-    problem type, inside it the entries named after each requested position, and the headline block.
+    Only windows whose 24-month outcome date is on or before spec.as_of count (window as_of + 24 months
+    <= spec.as_of), so a replayed decision never cites outcomes from its own future. The report's pooled
+    headline is not used for that reason: it mixes windows. For each qualifying window the agent's and the
+    actual signings' metrics for the problem type are returned; for sign_one, the per-position beat rates
+    over the qualifying windows' questions at the requested positions.
+
+    Unavailable (with a reason) when the file is missing, unreadable or of an unexpected shape, when it
+    was built on another data snapshot, or when no window qualifies.
     """
     p = path or BACKTEST_JSON
-    positions = sorted({s.position for s in spec.constraints.slots})
     if not p.exists():
-        out = {"available": False, "reason": f"{p.name} not found; run `uv run tda backtest` to generate it"}
-        return ToolResult(out, [], 0)
-    report = json.loads(p.read_text())
-    section = _find(report, lambda k: k == spec.problem_type) or {}
+        return _unavailable(f"{p.name} not found; run `uv run tda backtest` to generate it")
+    try:
+        report = json.loads(p.read_text())
+    except (OSError, ValueError) as exc:
+        return _unavailable(f"{p.name} is unreadable ({type(exc).__name__}); it may be mid-write, ask again shortly")
+    try:
+        return _backtest_evidence(spec, report, current_data_version or data_version())
+    except Exception as exc:  # the report's shape is owned by the backtest; never fail a run over it
+        return _unavailable(f"{p.name} has an unexpected shape ({type(exc).__name__}: {exc})")
+
+
+def _backtest_evidence(spec: Spec, report: dict, current_dv: str) -> ToolResult:
+    body = report.get("report") or {}
+    dv = report.get("data_version") or body.get("data_version")  # top level in the current layout, nested before
+    if dv != current_dv:
+        return _unavailable(f"backtest.json was built on snapshot {dv}, the app runs {current_dv}; re-run `uv run tda backtest`")
+    windows = body.get("windows") or []
+    known = []
+    for w in windows:
+        w_as_of = date.fromisoformat(str(w["as_of"])[:10])
+        outcome = _add_years(w_as_of, 2)
+        if outcome <= spec.as_of:
+            known.append((w_as_of, outcome, w))
+    if not known:
+        first = min((date.fromisoformat(str(w["as_of"])[:10]) for w in windows), default=None)
+        when = f" The earliest window, {first.isoformat()}, resolves on {_add_years(first, 2).isoformat()}." if first else ""
+        return _unavailable(f"No backtest window has its 24-month outcome on or before {spec.as_of.isoformat()}.{when}")
+
+    sign_one = spec.problem_type == "sign_one"
+    out_windows = []
+    for w_as_of, outcome, w in known:
+        metrics = (w.get("metrics") if sign_one else w.get("squad_metrics")) or {}
+        out_windows.append({
+            "as_of": w_as_of.isoformat(),
+            "outcome_date": outcome.isoformat(),
+            "agent": _strategy(metrics, "agent"),
+            "actual": _strategy(metrics, "actual_signing", "actual"),
+        })  # fmt: skip
+    positions = sorted({s.position for s in spec.constraints.slots})
     by_pos = {}
-    for pos in positions:
-        hit = _find(section, lambda k, pos=pos: k == _norm(pos))
-        if hit is not None:
-            by_pos[pos] = hit
+    if sign_one:
+        for pos in positions:
+            rows = [r for _, _, w in known for r in (w.get("cases") or []) if r.get("sub_position") == pos]
+            if rows:
+                by_pos[pos] = {
+                    "questions": len(rows),
+                    "agent_beat_rate": _rate(rows, "agent_beat"),
+                    "actual_beat_rate": _rate(rows, "actual_signing_beat"),
+                }
+    evaluated_through = max(o for _, o, _ in known)
     out = {
         "available": True,
         "problem_type": spec.problem_type,
+        "windows": out_windows,
         "positions": by_pos,
-        "problem_type_summary": {k: v for k, v in section.items() if not isinstance(v, (dict, list))}
-        if isinstance(section, dict) else None,
-        "headline": _find(report, lambda k: k.startswith("headline")),
-        "data_version": report.get("data_version") if isinstance(report, dict) else None,
+        "outcomes_through": evaluated_through.isoformat(),
+        "generated": body.get("generated"),
+        "data_version": dv,
     }
-    dv = out["data_version"] or "unknown"
-    cites = [Citation(table="reports/backtest.json", key=f"{spec.problem_type};{','.join(positions)}",
-                      as_of=spec.as_of, data_version=dv)]  # fmt: skip
-    return ToolResult(out, cites, len(by_pos))
+    key = (f"{spec.problem_type}; windows {known[0][0].isoformat()} to {known[-1][0].isoformat()} "
+           f"with outcomes through {evaluated_through.isoformat()}")  # fmt: skip
+    cites = [Citation(table="reports/backtest.json", key=key, as_of=spec.as_of, data_version=dv)]
+    return ToolResult(out, cites, len(known))
 
 
 def propose_action(run_id: int | None, kind: str, payload: dict, *, db: sqlite3.Connection) -> ToolResult:

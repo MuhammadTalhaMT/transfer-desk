@@ -20,7 +20,7 @@ import re
 from datetime import date
 from typing import Any, Literal
 
-from anthropic import Anthropic, transform_schema
+from anthropic import Anthropic, APIError, transform_schema
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from backend.agent.cost import Usage
@@ -73,6 +73,14 @@ class ParseInvalid(LLMError):
 
 class ExplanationNotGrounded(LLMError):
     pass
+
+
+class ExplanationAPIError(LLMError):
+    """The explain retry hit an API error after a billed first attempt; `usage` carries that attempt's tokens.
+
+    The original `anthropic.APIError` is the `__cause__`. A failure on the first attempt raises the raw
+    APIError instead, because nothing was billed before it.
+    """
 
 
 class ParsedRequest(BaseModel):
@@ -275,7 +283,7 @@ Rules:
 
 _NUM = re.compile(
     r"(?<![\w.])([-\u2212])?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?"
-    r"(?:\s*(%|million|thousand|billion|mn|bn|[mk])(?![a-z]))?",
+    r"(?:\s*(%|percent|per\s+cent|pct|million|thousand|billion|mn|bn|[mk])(?![a-z]))?",
     re.IGNORECASE,
 )
 _SCALES = {
@@ -295,11 +303,57 @@ _SENTENCE_END = re.compile(r"[.;!?](?=\s|$)")  # a decimal point is not a senten
 _CURRENCY_BEFORE = re.compile(r"(\u20ac|\u00a3|\$|\beur\b|\beuros?\b|\busd\b|\bgbp\b)\s*$", re.IGNORECASE)
 
 
+def _unit(u: str | None) -> str | None:
+    if u is None:
+        return None
+    u = u.lower()
+    return "%" if u in ("percent", "pct") or u.startswith("per") else u
+
+
 def _token(m: re.Match) -> tuple[float, int, str | None, bool]:
     """(value, decimals shown, normalised unit, explicitly signed) for a regex match."""
     sign, whole, frac, unit = m.group(1), m.group(2), m.group(3), m.group(4)
     x = float(whole.replace(",", "") + (f".{frac}" if frac else ""))
-    return (-x if sign else x), (len(frac) if frac else 0), (unit.lower() if unit else None), bool(sign)
+    return (-x if sign else x), (len(frac) if frac else 0), _unit(unit), bool(sign)
+
+
+# Spelled-out numbers: one to ninety-nine, optionally hyphenated, combined with hundred, thousand, million
+# and billion ("forty-one million", "two hundred and fifty thousand"), optionally followed by a percent word.
+_ONES = {w: i for i, w in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+    "seventeen eighteen nineteen".split())}
+_TENS = {w: 10 * (i + 2) for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split())}
+_BIG = {"thousand": (1e3, "k"), "million": (1e6, "m"), "billion": (1e9, "bn")}
+_BASE = "|".join(sorted([*_ONES, *_TENS], key=len, reverse=True))
+_WORD_NUM = re.compile(
+    rf"\b(?:{_BASE})(?:(?:[\s-]+(?:and[\s-]+)?)(?:{_BASE}|hundred|thousand|million|billion)\b)*"
+    r"(?:\s*(%|percent|per\s+cent))?(?![\w-])",
+    re.IGNORECASE,
+)
+
+
+def _word_token(m: re.Match) -> tuple[float, int, str | None]:
+    """(value in the unit of the last scale word, 0 decimals, unit) for a spelled-out number."""
+    words = re.findall(r"[a-z]+", m.group(0).lower())
+    pct = m.group(1) is not None
+    total, current, last_big = 0.0, 0.0, None
+    for w in words:
+        if w in _ONES:
+            current += _ONES[w]
+        elif w in _TENS:
+            current += _TENS[w]
+        elif w == "hundred":
+            current = (current or 1) * 100
+        elif w in _BIG:
+            total += (current or 1) * _BIG[w][0]
+            current, last_big = 0.0, w
+    value = total + current
+    if pct:
+        return value, 0, "%"
+    if last_big is not None:
+        scale, unit = _BIG[last_big]
+        return value / scale, 0, unit
+    return value, 0, None
 
 
 def _numbers_in(obj: Any) -> list[float]:
@@ -330,15 +384,19 @@ def _matches(x: float, decimals: int, scales: tuple[float, ...], v: float) -> bo
 def ungrounded_numbers(text: str, solution_json: dict) -> list[str]:
     """Numeric tokens in `text` that no value in `solution_json` supports, allowing unit scaling and rounding.
 
-    Units: %, k, thousand, m, mn, million, bn, billion (any case). Signs are compared: "-1.2M" needs a negative
+    Units: %, percent, per cent, pct, k, thousand, m, mn, million, bn, billion (any case). Spelled-out numbers
+    ("forty-one million", "eighty percent") are checked the same way as digits. Signs are compared: "-1.2M" needs a negative
     value. An unsigned figure may match a negative value only when a direction word ("loss", "negative",
     "below", ...) sits in the same sentence. Bare unsigned integers 0 to 10 with no unit and no currency marker
     in front are allowed as counts and ordinals; a scaled or currency figure is always checked.
     """
     allowed = _numbers_in(solution_json)
+    tokens = [(m, *_token(m)) for m in _NUM.finditer(text)]
+    tokens += [(m, *_word_token(m), False) for m in _WORD_NUM.finditer(text)]
+    tokens.sort(key=lambda t: t[0].start())
+    ends = [b.end() for b in _SENTENCE_END.finditer(text)]
     bad: list[str] = []
-    for m in _NUM.finditer(text):
-        x, decimals, unit, signed = _token(m)
+    for m, x, decimals, unit, signed in tokens:
         before = text[max(0, m.start() - 12):m.start()]
         if unit is None and decimals == 0 and not signed and 0 <= x <= 10 and not _CURRENCY_BEFORE.search(before):
             continue
@@ -346,7 +404,6 @@ def ungrounded_numbers(text: str, solution_json: dict) -> list[str]:
         if any(_matches(x, decimals, scales, v) for v in allowed):
             continue
         if not signed:
-            ends = [b.end() for b in _SENTENCE_END.finditer(text)]
             s_start = max((e for e in ends if e <= m.start()), default=0)
             s_end = min((e for e in ends if e >= m.end()), default=len(text))
             if _NEGATIVE_WORDS.search(text[s_start:s_end]) and any(_matches(-x, decimals, scales, v) for v in allowed):
@@ -366,14 +423,21 @@ def explain(spec: Spec, solution_json: dict) -> tuple[str, Usage]:
     messages: list[dict] = [{"role": "user", "content": content}]
     total = Usage(model)
     for attempt in range(2):
-        resp = client.messages.create(
-            model=model,
-            max_tokens=MAX_TOKENS,
-            system=[{"type": "text", "text": EXPLAIN_SYSTEM, "cache_control": {"type": "ephemeral"}}],
-            messages=messages,
-            thinking={"type": "adaptive"},
-            output_config={"effort": EXPLAIN_EFFORT},
-        )
+        try:
+            resp = client.messages.create(
+                model=model,
+                max_tokens=MAX_TOKENS,
+                system=[{"type": "text", "text": EXPLAIN_SYSTEM, "cache_control": {"type": "ephemeral"}}],
+                messages=messages,
+                thinking={"type": "adaptive"},
+                output_config={"effort": EXPLAIN_EFFORT},
+            )
+        except APIError as exc:
+            if attempt == 0:
+                raise  # nothing billed yet
+            raise ExplanationAPIError(
+                f"the explain retry failed ({type(exc).__name__}) after a billed first attempt", usage=total
+            ) from exc
         total = total + Usage.from_response(model, resp.usage)
         _check_stop(resp, total)
         text = re.sub(r"\s*\u2014\s*", ", ", "".join(b.text for b in resp.content if b.type == "text").strip())

@@ -259,3 +259,62 @@ def test_club_profile_memory_goes_in_user_turn_not_system(monkeypatch):
     assert kw["system"][0]["text"] == build_system_prompt(llm.load_vocab())  # unchanged by memory
     assert spec.status == "ok" and spec.constraints.target_league == "ES1"
     assert spec.applied_from_memory == ["Our club plays in LaLiga (ES1)"]
+
+
+# ---- grounding: spelled-out numbers and percent words; explain retry usage (Task 9 fix round 1)
+
+def test_spelled_out_numbers_are_checked():
+    sol = {"price_eur": 3_000_000, "p_fit": 0.678, "interval_level_pct": 80}
+    assert ungrounded_numbers("He will be worth forty-one million euros.", sol) == ["forty-one million"]
+    assert ungrounded_numbers("He will be worth forty-one million euros.", {"ev_eur": 41_000_000}) == []
+    assert ungrounded_numbers("A fee of three million.", sol) == []
+    assert ungrounded_numbers("Two hundred and fifty thousand in fees.", sol) == ["Two hundred and fifty thousand"]
+    assert ungrounded_numbers("Two options and seven players.", sol) == []  # small counts stay allowed
+
+
+def test_percent_words_are_percentages():
+    sol = {"p_fit": 0.678, "interval_level_pct": 80}
+    assert ungrounded_numbers("An eighty percent interval, 68 per cent fit.", sol) == []
+    assert ungrounded_numbers("A seventy percent chance.", sol) == ["seventy percent"]
+    assert ungrounded_numbers("Only 8 percent.", sol) == ["8 percent"]
+    assert ungrounded_numbers("Only eight per cent.", sol) == ["eight per cent"]
+
+
+class RaisingMessages(FakeMessages):
+    def parse(self, **kw):
+        self.calls.append(kw)
+        r = self.responses.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    create = parse
+
+
+def _rate_limited():
+    import anthropic
+    import httpx
+
+    resp = httpx.Response(429, request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+    return anthropic.RateLimitError("rate limited", response=resp, body=None)
+
+
+def test_explain_retry_api_error_keeps_first_attempt_usage(monkeypatch):
+    spec = to_spec(ParsedRequest(problem_type="sign_one", slots=[{"position": "Left-Back"}], budget_eur=1,
+                                 status="ok"), "x", date(2022, 7, 1))
+    fake = RaisingMessages([_text_resp("Value 9.9M."), _rate_limited()])
+    monkeypatch.setattr(llm, "_client", lambda: NS(messages=fake))
+    with pytest.raises(llm.ExplanationAPIError) as ei:
+        llm.explain(spec, {"fee_eur": 2_750_000})
+    assert ei.value.usage == Usage(settings.explain_model, 100, 50, 900, 0)
+    assert type(ei.value.__cause__).__name__ == "RateLimitError"
+
+
+def test_explain_first_attempt_api_error_is_raw(monkeypatch):
+    import anthropic
+
+    spec = to_spec(ParsedRequest(problem_type="sign_one", slots=[{"position": "Left-Back"}], budget_eur=1,
+                                 status="ok"), "x", date(2022, 7, 1))
+    monkeypatch.setattr(llm, "_client", lambda: NS(messages=RaisingMessages([_rate_limited()])))
+    with pytest.raises(anthropic.RateLimitError):
+        llm.explain(spec, {"fee_eur": 2_750_000})
