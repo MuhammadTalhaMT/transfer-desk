@@ -107,7 +107,7 @@ def ask_page(request: Request, run_id: int | None = None, con=Depends(get_db)):
 
 @router.post("/ask", response_class=HTMLResponse)
 def ask(request: Request, query: str = Form(""), clarification: str = Form(""), con=Depends(get_db)):
-    from backend.agent.orchestrator import run_request
+    from backend.agent.orchestrator import defer_explain, run_request
 
     cfg = request.app.state.cfg
     text = query.strip()
@@ -125,7 +125,9 @@ def ask(request: Request, query: str = Form(""), clarification: str = Form(""), 
             f"(started {secs} s ago; a new month takes 40 to 100 s). Nothing was run. Ask again in a minute.",
             headers={"Retry-After": "30"},
         )
-    res = run_request(text, as_of, "user", parse=cfg.parse, explain=cfg.explain, db=con)
+    # The decision renders as soon as the solve finishes; "Why this pick" asks POST /explain/{run_id}.
+    res = run_request(text, as_of, "user", parse=cfg.parse, explain=cfg.explain, db=con,
+                      explain_when=defer_explain)  # fmt: skip
     if res.run_id is None:
         return _ask_page(request, con, dict(EMPTY_ASK) | {"error": res.error})
     if res.status == "ok" and res.spec is not None and res.solution is not None:
@@ -140,6 +142,22 @@ def ask(request: Request, query: str = Form(""), clarification: str = Form(""), 
     if res.error:
         ctx["error"] = res.error
     return _ask_page(request, con, ctx)
+
+
+@router.post("/explain/{run_id}", response_class=HTMLResponse)
+def explain(request: Request, run_id: int, con=Depends(get_db)):
+    """Fill "Why this pick" for a run whose explanation is pending (partials/explain.html, swapped in place).
+
+    Every outcome, a timeout included, is a 200 fragment: HTMX does not swap 4xx and 5xx responses.
+    """
+    from backend.agent.orchestrator import explain_run
+
+    try:
+        explain_run(run_id, explain=request.app.state.cfg.explain, db=con)
+        ctx = cx.explain_context(con, run_id)
+    except KeyError:
+        raise HTTPException(404, f"There is no run R-{run_id:04d} with a stored solution.") from None
+    return _render(request, "partials/explain.html", ctx)
 
 
 @router.post("/reveal/{run_id}", response_class=HTMLResponse)

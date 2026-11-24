@@ -55,7 +55,16 @@ log = logging.getLogger(__name__)
 
 ParseFn = Callable[[str, date, list[str]], tuple[Spec, Usage]]
 ExplainFn = Callable[[Spec, dict], tuple[str, Usage]]
-ExplanationCheck = Literal["pending", "passed", "failed", "unavailable", "skipped"]
+ExplanationCheck = Literal["pending", "running", "passed", "failed", "unavailable", "skipped"]
+DEFER: Literal["defer"] = "defer"
+ExplainWhen = Callable[[Solution], "bool | Literal['defer']"]
+# A claimed explanation older than this is taken over (two full explain deadlines).
+CLAIM_STALE_S = int(2 * llm.EXPLAIN_TIMEOUT_S)
+
+
+def defer_explain(sol: Solution) -> Literal["defer"]:
+    """`explain_when` hook for the Ask page: store the answer now, explain later with `explain_run`."""
+    return DEFER
 
 FIT_THRESHOLD_MINUTES = 900
 KEY_HELP = (
@@ -342,25 +351,69 @@ def _default_as_of(vocab: Vocab) -> date:
     return min(date.today(), vocab.data_end)
 
 
-def _explain(explain: ExplainFn, spec: Spec, payload: dict, meter: _Meter) -> tuple[str | None, ExplanationCheck, str | None]:
+def _log_llm(db, run_id: int | None, tool: str, usage: Usage | None, ms: int, extra: dict, result: Any) -> None:
+    """One `tool_calls` row for a billed LLM call (parse or explain): its own duration, tokens and cost.
+
+    LLM calls are not registry tools and carry no Citation; the row exists so the run trace and the
+    latency split (parse, tools, explain) are on record. A failed write is logged, never raised."""
+    if db is None or run_id is None:
+        return
+    try:
+        cost = None
+        if usage is not None:
+            try:
+                cost = round(cost_usd(usage), 6)
+            except KeyError:
+                cost = None
+        args = {
+            "model": usage.model if usage else None,
+            "input_tokens": usage.input_tokens if usage else 0,
+            "output_tokens": usage.output_tokens if usage else 0,
+            "cache_read_tokens": usage.cache_read_tokens if usage else 0,
+            "cache_write_tokens": usage.cache_write_tokens if usage else 0,
+            "cost_usd": cost,
+            **extra,
+        }
+        repo.insert_tool_call(db, run_id, tool, args, registry.result_hash(result), None, [], ms)
+    except Exception:
+        log.exception("run %s: logging the %s call failed", run_id, tool)
+
+
+def _explain(explain: ExplainFn, spec: Spec, payload: dict, meter: _Meter, db=None,
+             run_id: int | None = None) -> tuple[str | None, ExplanationCheck, str | None]:  # fmt: skip
+    """Call the explainer, check its numbers against the payload (raw and as shown), log the call."""
+    t0 = time.perf_counter()
+    usage: Usage | None = None
+    error: str | None = None
     try:
         text, usage = explain(spec, payload)
     except llm.ExplanationNotGrounded as exc:
-        meter.add(exc.usage)
-        return None, "failed", f"The explanation kept quoting numbers the solver did not produce and was dropped ({exc})."
+        usage, error = exc.usage, f"{type(exc).__name__}: {exc}"
+        out = (None, "failed", f"The explanation kept quoting numbers the solver did not produce and was dropped ({exc}).")
     except llm.LLMError as exc:
-        meter.add(exc.usage)
-        return None, "unavailable", _explain_message(exc)
+        usage, error = exc.usage, f"{type(exc).__name__}: {exc}"
+        out = (None, "unavailable", _explain_message(exc))
     except anthropic.APIError as exc:
-        return None, "unavailable", f"No explanation: {_api_message(exc)} The solver table below is the answer."
+        error = f"{type(exc).__name__}: {exc}"
+        out = (None, "unavailable", f"No explanation: {_api_message(exc)} The solver table below is the answer.")
     except Exception as exc:
         log.exception("explain failed")
-        return None, "unavailable", f"The explanation step failed ({type(exc).__name__}). The solver table below is the answer."
+        error = f"{type(exc).__name__}: {exc}"
+        out = (None, "unavailable", f"The explanation step failed ({type(exc).__name__}). The solver table below is the answer.")
+    else:
+        bad = llm.ungrounded_in_shown(text, payload)
+        if bad:
+            out = (None, "failed", f"The explanation quoted numbers not in the solution ({', '.join(bad)}) and was dropped.")
+        else:
+            out = (text, "passed", None)
     meter.add(usage)
-    bad = llm.ungrounded_numbers(text, payload)
-    if bad:
-        return None, "failed", f"The explanation quoted numbers not in the solution ({', '.join(bad)}) and was dropped."
-    return text, "passed", None
+    ms = round((time.perf_counter() - t0) * 1000)
+    extra = {"explanation_check": out[1], **({"error": error} if error else {})}
+    _log_llm(db, run_id, "explain", usage, ms, extra, {"check": out[1], "text": out[0], "issue": out[2]})
+    return out
+
+
+NO_PAYLOAD = "No explanation: the solution could not be summarised."
 
 
 def _finalise(db, run_id: int, fields: dict) -> str | None:
@@ -388,7 +441,7 @@ def run_request(
     explain: ExplainFn | None = None,
     db=None,
     vocab: Vocab | None = None,
-    explain_when: Callable[[Solution], bool] | None = None,
+    explain_when: ExplainWhen | None = None,
 ) -> RunResult:
     """Run one request and store it. `parse`/`explain` default to the live LLM calls; tests inject fakes.
 
@@ -397,7 +450,14 @@ def run_request(
     caps, the club league) is applied to the parsed Spec before validation; the Spec as parsed is kept
     in the stored solution as `parsed_spec`. `explain_when(solution)` returning False skips the explain
     call (`explanation_check = "skipped"`, nothing billed); a watch re-solve uses it to explain only
-    when the pick set changed.
+    when the pick set changed. Returning `DEFER` (the `defer_explain` hook, used by the Ask page) stores
+    the answer with `explanation_check = "pending"` and returns without the explain call; `explain_run`
+    makes that call later for the stored run and adds its tokens, cost and latency to the run row.
+
+    `latency_ms` on the run is the time spent working on it: this call's span, plus the deferred
+    explain's own span when `explain_run` finishes (not the wall-clock gap between the two requests).
+    Each billed LLM call is also a `tool_calls` row (`parse_request`, `explain`) with its own
+    `duration_ms`, which records parse and explain latency separately without a schema change.
     """
     parse = parse or llm.parse_request
     explain = explain or llm.explain
@@ -459,15 +519,25 @@ def _degrade(res: RunResult, step: str, exc: Exception) -> None:
 
 def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, explain: ExplainFn, db,
               vocab: Vocab | None, meter: _Meter,
-              explain_when: Callable[[Solution], bool] | None = None) -> None:  # fmt: skip
+              explain_when: ExplainWhen | None = None) -> None:  # fmt: skip
     """Fills `res`; raises on failures up to and including the solver, degrades after it."""
     run_id = res.run_id
     vocab = vocab or registry.vocab()
     as_of = as_of or _default_as_of(vocab)
     memory = [line] if (line := repo.club_profile_line(db)) else []
 
-    spec, usage = parse(text, as_of, memory)
+    t_parse = time.perf_counter()
+    try:
+        spec, usage = parse(text, as_of, memory)
+    except llm.LLMError as exc:  # billed before failing: keep the call on the trace
+        if exc.usage is not None:
+            _log_llm(db, run_id, "parse_request", exc.usage, round((time.perf_counter() - t_parse) * 1000),
+                     {"error": f"{type(exc).__name__}: {exc}"}, {"error": str(exc)})  # fmt: skip
+        raise
     meter.add(usage)
+    if usage is not None:  # a watch re-solve reuses its stored Spec: no model call, no row
+        _log_llm(db, run_id, "parse_request", usage, round((time.perf_counter() - t_parse) * 1000),
+                 {"status": spec.status}, spec.model_dump(mode="json"))  # fmt: skip
     res.parsed_spec = spec
     spec = agent_memory.apply(spec, db=db)  # before validate: a club-profile league fills target_league
     spec = validate(spec, vocab)  # idempotent; guards an injected parser
@@ -540,18 +610,20 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
     except Exception as exc:
         _degrade(res, "explanation payload", exc)
 
-    wanted = True
+    wanted: Any = True
     if explain_when is not None:
         try:
-            wanted = bool(explain_when(sol))
+            wanted = explain_when(sol)
         except Exception as exc:
             _degrade(res, "explain_when", exc)
-    if not wanted:
+    if payload is None and wanted:
+        res.explanation_check, res.explanation_issue = "unavailable", NO_PAYLOAD
+    elif wanted == DEFER:
+        res.explanation_check, res.explanation_issue = "pending", None
+    elif not wanted:
         res.explanation_check, res.explanation_issue = "skipped", None
-    elif payload is not None:
-        res.explanation, res.explanation_check, res.explanation_issue = _explain(explain, spec, payload, meter)
     else:
-        res.explanation_check, res.explanation_issue = "unavailable", "No explanation: the solution could not be summarised."
+        res.explanation, res.explanation_check, res.explanation_issue = _explain(explain, spec, payload, meter, db, run_id)
 
     try:
         repo.update_solution(db, solution_id, sol, {
@@ -567,3 +639,79 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         })  # fmt: skip
     except Exception as exc:
         _degrade(res, "storing the explanation and rigor block", exc)
+
+
+# ---------------------------------------------------------------- the deferred explanation
+
+
+@dataclass
+class ExplainOutcome:
+    run_id: int
+    explanation: str | None
+    explanation_check: str
+    explanation_issue: str | None
+    called: bool = False  # True when this call made (and billed) the explain request
+    cost_usd: float = 0.0
+
+
+def _outcome(run_id: int, payload: dict, called: bool = False, cost: float = 0.0) -> ExplainOutcome:
+    return ExplainOutcome(run_id, payload.get("explanation"), payload.get("explanation_check") or "skipped",
+                          payload.get("explanation_issue"), called, cost)  # fmt: skip
+
+
+def explain_run(run_id: int, *, explain: ExplainFn | None = None, db=None) -> ExplainOutcome:
+    """Explain a stored run whose explanation is pending (a run made with `explain_when=defer_explain`).
+
+    Runs at most once per run: the stored solution is claimed atomically (`repo.claim_explanation`), so
+    a second request, tab or re-render gets the stored state back without calling the model. A claim
+    older than `CLAIM_STALE_S` is taken over. Only "pending" (or a stale "running") is explained;
+    "passed", "failed", "unavailable" and "skipped" are returned as stored.
+
+    The call goes through `_explain`, so its numbers are checked against the stored `solution_json`
+    (raw and as shown), it is logged as an `explain` tool call, and its tokens, cost and duration are
+    added to the run row (`repo.add_run_usage`). Failures, including a timeout, become
+    `explanation_check` "failed" or "unavailable" with the user-facing `explanation_issue`; nothing
+    raises except KeyError for an unknown run or a run without a stored solution.
+    """
+    explain = explain or llm.explain
+    own_db = db is None
+    db = db if db is not None else connect()
+    try:
+        run = repo.get_run(db, run_id)
+        srow = repo.latest_solution_for_spec(db, run.spec_id) if run is not None and run.spec_id else None
+        if srow is None:
+            raise KeyError(run_id)
+        if srow.payload.get("explanation_check") not in ("pending", "running") or not repo.claim_explanation(
+            db, srow.id, CLAIM_STALE_S
+        ):
+            fresh = repo.get_solution(db, srow.id)
+            return _outcome(run_id, fresh.payload if fresh else srow.payload)
+
+        meter = _Meter()
+        t0 = time.perf_counter()
+        spec = repo.get_spec(db, run.spec_id)
+        payload = srow.payload.get("solution_json")
+        if spec is None or payload is None:
+            text, check, issue = None, "unavailable", NO_PAYLOAD
+        else:
+            text, check, issue = _explain(explain, spec, payload, meter, db, run_id)
+        ms = round((time.perf_counter() - t0) * 1000)
+        fields = {"explanation": text, "explanation_check": check, "explanation_issue": issue}
+        try:
+            repo.update_solution_payload(db, srow.id, fields)
+        except Exception:
+            log.exception("run %s: storing the explanation failed", run_id)
+        row = meter.row()
+        try:
+            repo.add_run_usage(db, run_id, models=(row["model"] or "").split(","), input_tokens=row["input_tokens"],
+                               output_tokens=row["output_tokens"], cache_read_tokens=row["cache_read_tokens"],
+                               cache_write_tokens=row["cache_write_tokens"], cost_usd=row["cost_usd"], latency_ms=ms)  # fmt: skip
+        except Exception:
+            log.exception("run %s: adding the explanation's cost to the run failed", run_id)
+        return ExplainOutcome(run_id, text, check, issue, called=True, cost_usd=row["cost_usd"])
+    finally:
+        if own_db:
+            try:
+                db.close()
+            except Exception:
+                pass

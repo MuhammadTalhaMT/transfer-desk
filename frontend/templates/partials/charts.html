@@ -84,10 +84,17 @@ Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, 
     {%- endfor %}
     {#- Labels: each goes on the side away from the other labelled dots (so a pick's label never runs
         across the runner-up's dot), flipped near the plot edges; labels on one side are then spread to
-        at least 17px apart vertically, so close dots never print over each other. -#}
+        at least 17px apart vertically, so close dots never print over each other.
+        Width check (review I2, "Runner-up <name>" ran off the card at 390 px): text is about 7.6 px a
+        character (13 px bold Archivo) plus the 12 px offset. At 520 px and below the first name is
+        hidden (.pt-label-first), and the label must fit a 290 px plot (a 390 px phone); at wider sizes
+        the full label should fit a 413 px plot (the narrowest desktop column). A label that fits
+        neither way on its preferred side flips; one whose surname alone fits only also hides its
+        "Pick"/"Runner-up" word on phones (the dot colour, the legend and the hover title still say it). -#}
     {%- set lab = namespace(items=[]) -%}
     {%- if ns.ru %}{% set lab.items = [{"p": ns.ru, "cls": "ru", "label": "Runner-up"}] %}{% endif -%}
     {%- for p in ns.picks %}{% set lab.items = lab.items + [{"p": p, "cls": "pick", "label": "Pick"}] %}{% endfor -%}
+    {%- macro fits(xp, right, chars, W) %}{{ ((xp / 100 * W + 12 + 7.6 * chars <= W) if right else (xp / 100 * W - 12 - 7.6 * chars >= 0)) }}{% endmacro -%}
     {%- set side = namespace(rows=[]) -%}
     {%- for it in lab.items -%}
       {%- set xp = fx(it.p.price_eur)|float -%}
@@ -95,7 +102,23 @@ Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, 
       {%- for jt in lab.items if jt is not sameas it -%}{%- set o.sum = o.sum + fx(jt.p.price_eur)|float -%}{%- set o.n = o.n + 1 -%}{%- endfor -%}
       {%- set right = (xp >= o.sum / o.n) if o.n else (it.cls == "ru") -%}
       {%- if xp > 70 %}{% set right = false %}{% elif xp < 30 %}{% set right = true %}{% endif -%}
-      {%- set side.rows = side.rows + [{"p": it.p, "cls": it.cls, "label": it.label, "xp": xp, "yp": Y(it.p.ev_eur)|float, "right": right}] -%}
+      {%- set parts = (it.p.name|string).strip().rsplit(" ", 1) -%}
+      {%- set first = (parts[0] ~ " ") if parts|length == 2 else "" -%}
+      {%- set last = parts[-1] -%}
+      {%- set n_full = (it.label ~ " " ~ first ~ last)|length -%}
+      {%- set n_narrow = (it.label ~ " " ~ last)|length -%}
+      {%- set pick = namespace(right=none, bare=false) -%}
+      {#- Preferred side first, then the other: both widths, then the phone width alone, then the surname alone. -#}
+      {%- for test in ["both", "narrow", "bare"] if pick.right is none -%}
+        {%- for r in [right, not right] if pick.right is none -%}
+          {%- if test == "both" and fits(xp, r, n_narrow, 290) == "True" and fits(xp, r, n_full, 413) == "True" -%}{%- set pick.right = r -%}
+          {%- elif test == "narrow" and fits(xp, r, n_narrow, 290) == "True" -%}{%- set pick.right = r -%}
+          {%- elif test == "bare" and fits(xp, r, last|length, 290) == "True" -%}{%- set pick.right = r -%}{%- set pick.bare = true -%}
+          {%- endif -%}
+        {%- endfor -%}
+      {%- endfor -%}
+      {%- if pick.right is none %}{% set pick.right = right %}{% set pick.bare = true %}{% endif -%}
+      {%- set side.rows = side.rows + [{"p": it.p, "cls": it.cls, "label": it.label, "xp": xp, "yp": Y(it.p.ev_eur)|float, "right": pick.right, "first": first, "last": last, "bare": pick.bare}] -%}
     {%- endfor -%}
     {%- set placed = namespace(rows=[]) -%}
     {%- for r_side in [true, false] -%}
@@ -103,7 +126,7 @@ Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, 
       {%- for r in side.rows|sort(attribute="yp") if r.right == r_side -%}
         {%- set ly = [r.yp + 4, prev.y + 17]|max -%}
         {%- set prev.y = ly -%}
-        {%- set placed.rows = placed.rows + [{"p": r.p, "cls": r.cls, "label": r.label, "xp": r.xp, "yp": r.yp, "right": r.right, "ly": ly}] -%}
+        {%- set placed.rows = placed.rows + [{"p": r.p, "cls": r.cls, "label": r.label, "xp": r.xp, "yp": r.yp, "right": r.right, "ly": ly, "first": r.first, "last": r.last, "bare": r.bare}] -%}
       {%- endfor -%}
     {%- endfor -%}
     {#- Draw the runner-up first so the picks sit on top. -#}
@@ -112,7 +135,7 @@ Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, 
     <g class="pt pt-{{ r.cls }}" tabindex="0"><title>{{ r.label }}: {{ p.name }}, price {{ m.eur(p.price_eur) }}, EV {{ m.eur(p.ev_eur) }}, beats pool {{ m.pct(p.p_beat_pool) }}. {{ src_title("player_valuations + value model", "player_id=" ~ p.player_id, as_of, data_version) }}</title>
       <circle class="hit" cx="{{ r.xp|round(3) }}%" cy="{{ r.yp }}" r="14"/>
       <circle class="dot dot-{{ r.cls }}" cx="{{ r.xp|round(3) }}%" cy="{{ r.yp }}" r="{{ 7 if r.cls == 'pick' else 6 }}"/>
-      <text class="pt-label" x="{{ r.xp|round(3) }}%" y="{{ r.ly|round(2) }}" dx="{{ 12 if r.right else -12 }}" text-anchor="{{ 'start' if r.right else 'end' }}"><tspan class="pt-label-k">{{ r.label }}</tspan> {{ p.name }}</text>
+      <text class="pt-label" x="{{ r.xp|round(3) }}%" y="{{ r.ly|round(2) }}" dx="{{ 12 if r.right else -12 }}" text-anchor="{{ 'start' if r.right else 'end' }}"><tspan class="pt-label-k{{ ' pt-label-first' if r.bare else '' }}">{{ r.label }} </tspan>{% if r.first %}<tspan class="pt-label-first">{{ r.first }}</tspan>{% endif %}{{ r.last }}</text>
     </g>
     {%- endfor %}
   </svg>

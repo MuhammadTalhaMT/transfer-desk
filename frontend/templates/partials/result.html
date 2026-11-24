@@ -1,6 +1,7 @@
 {#- Result area. Returned on its own by POST /ask and POST /reveal/{run_id} (HTMX swaps #result).
     Context: see frontend/CONTEXT.md (spec, solution, explanation, rigor, reveal, error, run_id,
-    pool_points, sim_clock, today, data_version, model_bundle). -#}
+    pool_points, sim_clock, today, data_version, model_bundle; explanation_blocks, explanation_check and
+    explanation_issue for partials/explain.html). -#}
 {%- import "partials/macros.html" as m -%}
 {%- import "partials/slot.html" as slots -%}
 {%- import "partials/charts.html" as ch -%}
@@ -140,13 +141,7 @@
     </section>
     {%- endif %}
 
-    {%- if explanation %}
-    <section class="explain" aria-labelledby="exp-h">
-      <h2 id="exp-h" class="sec-h">Why this pick</h2>
-      <div class="prose">{% for para in (explanation|string).split("\n") if para.strip() %}<p>{{ para }}</p>{% endfor %}</div>
-      <p class="fine">Written by the model from solver output. Every figure in it comes from a tool call listed in Runs.</p>
-    </section>
-    {%- endif %}
+    {% include "partials/explain.html" %}
 
     {%- if picks or alts %}
     {% include "partials/shortlist.html" %}

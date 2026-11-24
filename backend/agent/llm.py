@@ -17,12 +17,14 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from datetime import date
 from typing import Any, Literal
 
 from anthropic import Anthropic, APIError, transform_schema
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
+from backend.agent import prose
 from backend.agent.cost import Usage
 from backend.agent.spec import Constraints, PositionSlot, ProblemType, Spec, SpecStatus
 from backend.agent.validator import Vocab, load_vocab, validate
@@ -31,6 +33,10 @@ from backend.config import settings
 PARSE_EFFORT = "medium"
 EXPLAIN_EFFORT = "medium"
 MAX_TOKENS = 16000
+# One deadline over both explain attempts. The one live run measured so far (2026-11-24, the left-back
+# question at 2022-07-01) spent about 108 s in explain, so 90 s would have failed it; 120 s still bounds it.
+EXPLAIN_TIMEOUT_S = 120.0
+EXPLAIN_MIN_RETRY_S = 15.0  # below this, a grounding rewrite is not attempted
 
 SUB_POSITIONS = [
     "Goalkeeper", "Centre-Back", "Left-Back", "Right-Back", "Defensive Midfield", "Central Midfield",
@@ -412,9 +418,29 @@ def ungrounded_numbers(text: str, solution_json: dict) -> list[str]:
     return bad
 
 
+def ungrounded_in_shown(text: str, solution_json: dict) -> list[str]:
+    """`ungrounded_numbers` over the raw text and over the text the page shows (`prose.shown_text`), deduplicated.
+
+    The page strips markdown markers, which can join digits ("1**2**" shows as "12"); checking both strings
+    means every number a reader sees was checked."""
+    out: list[str] = []
+    for tok in ungrounded_numbers(text, solution_json) + ungrounded_numbers(prose.shown_text(text), solution_json):
+        if tok not in out:
+            out.append(tok)
+    return out
+
+
 def explain(spec: Spec, solution_json: dict) -> tuple[str, Usage]:
-    """Explain a solved decision. Retries once with feedback if the text quotes an ungrounded number."""
-    client = _client()
+    """Explain a solved decision. Retries once with feedback if the text quotes an ungrounded number.
+
+    Bounded: both attempts share one deadline of `EXPLAIN_TIMEOUT_S`; each request gets the time left as
+    its timeout, and the SDK's own retries are off (it would retry a timeout, multiplying the wait). A
+    timeout raises `anthropic.APITimeoutError` on the first attempt and `ExplanationAPIError` (with the first
+    attempt's usage) on the retry. When too little time is left for the retry, the ungrounded first text
+    raises `ExplanationNotGrounded`. Non-streaming is kept: MAX_TOKENS 16000 is the SDK's non-streaming
+    default range, and the caller only needs the final text.
+    """
+    client = _client().with_options(max_retries=0)
     model = settings.explain_model
     content = (
         "Request (for context only):\n" + spec.model_dump_json(include={"problem_type", "source_text", "assumptions"})
@@ -422,7 +448,14 @@ def explain(spec: Spec, solution_json: dict) -> tuple[str, Usage]:
     )
     messages: list[dict] = [{"role": "user", "content": content}]
     total = Usage(model)
+    deadline = time.monotonic() + EXPLAIN_TIMEOUT_S
+    bad: list[str] = []
     for attempt in range(2):
+        left = deadline - time.monotonic()
+        if attempt and left < EXPLAIN_MIN_RETRY_S:
+            raise ExplanationNotGrounded(
+                f"explanation quotes ungrounded numbers {bad} and no time is left for a rewrite", usage=total
+            )
         try:
             resp = client.messages.create(
                 model=model,
@@ -431,6 +464,7 @@ def explain(spec: Spec, solution_json: dict) -> tuple[str, Usage]:
                 messages=messages,
                 thinking={"type": "adaptive"},
                 output_config={"effort": EXPLAIN_EFFORT},
+                timeout=left,
             )
         except APIError as exc:
             if attempt == 0:
@@ -441,7 +475,7 @@ def explain(spec: Spec, solution_json: dict) -> tuple[str, Usage]:
         total = total + Usage.from_response(model, resp.usage)
         _check_stop(resp, total)
         text = re.sub(r"\s*\u2014\s*", ", ", "".join(b.text for b in resp.content if b.type == "text").strip())
-        bad = ungrounded_numbers(text, solution_json)
+        bad = ungrounded_in_shown(text, solution_json)
         if not bad:
             return text, total
         messages += [

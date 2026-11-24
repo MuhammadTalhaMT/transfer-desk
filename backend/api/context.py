@@ -7,6 +7,7 @@ Writes go through the registry (`propose_action`), never straight to the store.
   all render through it. The pool scatter, the model bundle line and the pick details (club, age, foot)
   come from the `view` the orchestrator stored with the solution, so a re-render never rescores the
   pool with another bundle or snapshot.
+- `explain_context(con, run_id)`: the "Why this pick" keys alone, for POST /explain/{run_id}.
 - `reveal_for(...)`: maps the `realised_outcome` tool (backend/tools/reveal.py) to the reveal contract.
 - `queue_shortlist(...)`: the ask's draft, built from the stored solution row and queued through
   `registry.propose_action`.
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 
+from backend.agent import prose
 from backend.agent.spec import Spec
 from backend.approvals.payload import eur, shortlist_payload, stored_answer
 from backend.approvals.payload import positions as _positions
@@ -91,6 +93,33 @@ def _stored(con, run_id: int) -> tuple[repo.RunRow, Spec | None, repo.SolutionRo
     return run, spec, sol
 
 
+def explanation_view(payload: dict) -> dict:
+    """The "Why this pick" keys (frontend/CONTEXT.md, Ask) from a stored solution payload.
+
+    `explanation_blocks` is the explanation parsed into a safe markdown subset (backend/agent/prose.py),
+    printed by partials/explain.html through autoescaping. Runs stored before the check existed have no
+    `explanation_check`; they read as "passed" when they hold text and "skipped" otherwise.
+    """
+    text = payload.get("explanation")
+    check = payload.get("explanation_check") or ("passed" if text else "skipped")
+    return {
+        "explanation": text,
+        "explanation_blocks": prose.blocks(text) if text else None,
+        "explanation_check": check,
+        "explanation_issue": payload.get("explanation_issue"),
+    }
+
+
+def explain_context(con, run_id: int) -> dict:
+    """Context for partials/explain.html on its own (POST /explain/{run_id}). KeyError for an unknown run."""
+    run, _spec, srow = _stored(con, run_id)
+    ctx: dict[str, Any] = {"run_id": run.id}
+    if srow is None:
+        return ctx | {"explanation": None, "explanation_blocks": None, "explanation_check": "skipped",
+                      "explanation_issue": None}  # fmt: skip
+    return ctx | explanation_view(srow.payload)
+
+
 def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None) -> dict:
     """Ask keys for a stored run (frontend/CONTEXT.md, Ask)."""
     run, spec, srow = _stored(con, run_id)
@@ -103,7 +132,7 @@ def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None
             ctx["error"] = f"Run R-{run.id:04d} stored no problem ({run.status})."
         return ctx
     if srow is not None:
-        ctx["explanation"] = srow.payload.get("explanation")
+        ctx |= explanation_view(srow.payload)
         ctx["rigor"] = rigor_view(srow.payload.get("rigor"))
     elif spec.status != "ok":
         ctx["rigor"] = None

@@ -44,7 +44,10 @@ Base keys, plus:
 |---|---|---|---|
 | `spec` | Spec or None | yes | `None` shows the empty state. |
 | `solution` | Solution or None | yes | |
-| `explanation` | str or None | yes | Paragraphs split on `\n`. |
+| `explanation` | str or None | yes | The model's text as stored. Printed from `explanation_blocks` when present, else split on `\n`. |
+| `explanation_blocks` | list[dict] or None | no | `explanation` parsed into a safe markdown subset by `backend/agent/prose.py`: `{kind: "p", runs}` or `{kind: "ul" or "ol", items: [runs, ...]}`, each run `{text, style: None, "b" or "code"}`. Every run prints through autoescaping. |
+| `explanation_check` | str | no | `pending`, `running`, `passed`, `failed`, `unavailable` or `skipped`. `pending` and `running` render the waiting state of "Why this pick", which asks `POST /explain/{run_id}` on load. |
+| `explanation_issue` | str or None | no | Why there is no explanation (`failed` or `unavailable`), written for the user. Renders the warn card in place of "Why this pick". |
 | `rigor` | dict or None | yes | Values are str, list, mapping or Citation. |
 | `reveal` | dict or None | yes | See Reveal below. |
 | `error` | str or None | yes | Renders the error card. |
@@ -61,6 +64,12 @@ Base keys, plus:
 ```
 
 Use one item per eligible pool player at the Spec's positions and age range. Each item uses the same price and EV columns the solver used.
+
+### Why this pick: `partials/explain.html`
+
+`POST /ask` renders the decision as soon as the solve and the deterministic steps finish; the run is stored with `explanation_check: "pending"`. `result.html` includes `partials/explain.html`, which in that state shows a status line and posts `/explain/{run_id}` on load (`hx-swap="outerHTML"` on `#explain`). The route runs the explanation once per run (`orchestrator.explain_run`), stores it with its check, adds its tokens, cost and duration to the run, and returns the same partial with the keys `run_id`, `explanation`, `explanation_blocks`, `explanation_check`, `explanation_issue` (from `context.explain_context`). A re-render of a run (`GET /?run_id=`) shows whatever is stored.
+
+States: text present prints the explanation; `pending` or `running` prints the waiting line (`running` retries after 3 s, while another request holds the call); `failed` or `unavailable` with an issue prints the warn card; anything else prints nothing.
 
 ### Reveal
 
@@ -168,6 +177,8 @@ Each tool call:
  row_count, result_hash, duration_ms, result_summary (optional)}
 ```
 
+Model calls are tool calls too: `parse_request` and `explain` rows carry `args` `{model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd}` (plus `explanation_check` and `error` on `explain`), no citation, and their own `duration_ms`, so parse and explain latency read separately. A deferred `explain` row is logged when `POST /explain/{run_id}` runs, after the data tools.
+
 ## Backtest: `backtest.html` (`GET /backtest`)
 
 Base keys, plus:
@@ -233,6 +244,7 @@ Calibration bin:
 |---|---|---|---|
 | GET | `/` | none | `ask.html` |
 | POST | `/ask` | `query`, `clarification` (optional) | `partials/result.html`: Ask keys minus the page chrome, plus `sim_clock`, `today`, `data_version` |
+| POST | `/explain/{run_id}` | none | `partials/explain.html` (see Why this pick). Always 200 for a stored run, a timeout included; 404 for an unknown run. |
 | POST | `/reveal/{run_id}` | none | `partials/result.html` with `reveal` filled. 400 when the clock is today (see Errors). |
 | GET | `/queue` | none | `queue.html` |
 | POST | `/proposals/{id}/approve` | none | `partials/proposal_row.html` with `p` and `data_version` |

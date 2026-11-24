@@ -463,7 +463,7 @@ svg.chart { display: block; overflow: visible; font-family: var(--font); }
 .chart .ref-par { stroke: var(--ink-3); stroke-width: 1; }
 .chart .ref-budget { stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .chart .ref-label { fill: var(--ink-2); font-size: 12px; font-weight: 600; }
-@media (max-width: 520px) { .chart .tick-minor { display: none; } }
+@media (max-width: 520px) { .chart .tick-minor, .chart .pt-label-first { display: none; } }
 .chart-row { display: flex; align-items: stretch; }
 .chart-row > .chart:last-child { flex: 1 1 auto; min-width: 0; }
 .chart-yaxis { flex: none; }
@@ -519,7 +519,14 @@ svg.chart { display: block; overflow: visible; font-family: var(--font); }
 
 /* Explanation */
 .explain .prose { max-width: 72ch; font-size: 15.5px; line-height: 1.55; }
-.explain .prose p + p { margin-top: 0.7em; }
+.explain .prose p + p, .explain .prose * + ul, .explain .prose * + ol, .explain .prose ul + p, .explain .prose ol + p { margin-top: 0.7em; }
+.explain .prose ul, .explain .prose ol { padding-left: 1.3em; }
+.explain .prose li + li { margin-top: 0.3em; }
+.explain .prose strong { font-weight: 680; }
+.explain .prose code { font-family: var(--mono); font-size: 0.86em; background: var(--sheet-2); padding: 1px 4px; border-radius: 4px; }
+.explain-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 15px; color: var(--ink-2); }
+.explain-pending .chip-glyph { animation: explain-turn 1.8s linear infinite; }
+@keyframes explain-turn { to { rotate: 360deg; } }
 
 /* Tables */
 .table-wrap { overflow-x: auto; }

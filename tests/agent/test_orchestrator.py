@@ -28,6 +28,7 @@ MODEL = "claude-opus-5-5"
 PARSE_USAGE = Usage(MODEL, input_tokens=1200, output_tokens=300, cache_read_tokens=4000, cache_write_tokens=0)
 EXPLAIN_USAGE = Usage(MODEL, input_tokens=2500, output_tokens=450)
 DATA_TOOLS = {"query_players", "estimate_value", "solve_spec", "backtest_spec"}
+LLM_TOOLS = {"parse_request", "explain"}  # billed model calls, logged with their own duration and tokens
 
 
 def pdf_spec(as_of: date, **constraints) -> Spec:
@@ -260,6 +261,7 @@ def test_model_date_too_early_is_plain_error(db):
     res = run_request(PDF_QUERY, date(2015, 7, 1), parse=early, db=db)
     assert res.status == "error" and "2017-07-01" in res.error
     calls = repo.list_tool_calls(db, res.run_id)
+    calls = [c for c in calls if c.tool not in LLM_TOOLS]  # the parse call is on the trace too
     assert [c.tool for c in calls] == ["query_players", "estimate_value"] and "error" in calls[-1].args
 
 
@@ -395,7 +397,10 @@ def test_failures_after_the_solver_degrade_not_fail(db, monkeypatch):
     run = repo.get_run(db, res.run_id)
     stored = repo.latest_solution_for_spec(db, run.spec_id)
     assert run.status == "ok" and stored.payload["issues"] == res.issues
-    assert [c.tool for c in repo.list_tool_calls(db, res.run_id)][-1] == "backtest_spec"  # failure logged
+    calls = repo.list_tool_calls(db, res.run_id)
+    data = [c for c in calls if c.tool not in LLM_TOOLS]
+    assert data[-1].tool == "backtest_spec" and "error" in data[-1].args  # failure logged
+    assert calls[-1].tool == "explain" and "ValueError" in calls[-1].args["error"]  # so is the explain failure
 
 
 def test_explain_retry_api_error_usage_is_costed(db):
@@ -577,3 +582,217 @@ def test_first_train_is_locked_per_key(tmp_path, monkeypatch):
         t.join()
     assert len(calls) == 1 and len(got) == 3 and all(g is got[0] for g in got)
     registry._bundles.clear()  # drop the dummy so later tests load real bundles
+
+
+# ---- async explain: the answer is stored first, the explanation is a separate, billed follow-up call
+
+from backend.agent.orchestrator import defer_explain, explain_run
+
+
+def _never_called(spec, payload):
+    raise AssertionError("explain must not run inside run_request when it is deferred")
+
+
+def _counting(fn):
+    calls = {"n": 0}
+
+    def wrapped(spec, payload):
+        calls["n"] += 1
+        return fn(spec, payload)
+
+    wrapped.calls = calls
+    return wrapped
+
+
+def _deferred(db):
+    res = run_request(PDF_QUERY, AS_OF, parse=fake_parse, explain=_never_called, db=db, explain_when=defer_explain)
+    assert res.status == "ok" and res.solution.status == "optimal", res.error
+    return res
+
+
+def _stored_payload(db, run_id):
+    return repo.latest_solution_for_spec(db, repo.get_run(db, run_id).spec_id).payload
+
+
+def test_deferred_run_stores_the_answer_with_a_pending_explanation(db):
+    res = _deferred(db)
+    assert res.explanation is None and res.explanation_check == "pending" and res.explanation_issue is None
+    stored = _stored_payload(db, res.run_id)
+    assert stored["explanation_check"] == "pending" and stored["solution_json"]["picks"]
+    assert stored["rigor"] and stored["view"]["pool_points"]
+    run = repo.get_run(db, res.run_id)
+    assert run.status == "ok" and run.cost_usd == pytest.approx(cost_usd(PARSE_USAGE))
+    assert (run.input_tokens, run.output_tokens) == (1200, 300)
+    tools = [c.tool for c in repo.list_tool_calls(db, res.run_id)]
+    assert tools[0] == "parse_request" and "explain" not in tools
+
+
+def test_explain_run_fills_the_explanation_and_adds_its_cost(db):
+    res = _deferred(db)
+    before = repo.get_run(db, res.run_id)
+    explain = _counting(grounded_explain)
+    out = explain_run(res.run_id, explain=explain, db=db)
+    assert explain.calls["n"] == 1
+    assert out.explanation_check == "passed" and out.explanation and out.called
+    stored = _stored_payload(db, res.run_id)
+    assert stored["explanation_check"] == "passed" and stored["explanation"] == out.explanation
+    run = repo.get_run(db, res.run_id)
+    assert run.cost_usd == pytest.approx(cost_usd(PARSE_USAGE) + cost_usd(EXPLAIN_USAGE))
+    assert (run.input_tokens, run.output_tokens, run.cache_read_tokens) == (3700, 750, 4000)
+    assert run.model == MODEL and run.status == "ok"
+    (call,) = [c for c in repo.list_tool_calls(db, res.run_id) if c.tool == "explain"]
+    assert call.duration_ms is not None and call.result_hash
+    assert call.args["input_tokens"] == 2500 and call.args["explanation_check"] == "passed"
+    assert run.latency_ms >= before.latency_ms + call.duration_ms
+    # parse latency is recorded on its own row as well
+    (parse,) = [c for c in repo.list_tool_calls(db, res.run_id) if c.tool == "parse_request"]
+    assert parse.duration_ms is not None and parse.args["output_tokens"] == 300
+
+
+def test_explain_run_is_once_only(db):
+    res = _deferred(db)
+    explain = _counting(grounded_explain)
+    explain_run(res.run_id, explain=explain, db=db)
+    again = explain_run(res.run_id, explain=explain, db=db)
+    assert explain.calls["n"] == 1 and not again.called and again.explanation_check == "passed"
+    assert repo.get_run(db, res.run_id).input_tokens == 3700
+    assert [c.tool for c in repo.list_tool_calls(db, res.run_id)].count("explain") == 1
+
+
+def test_explain_run_respects_a_claim_held_by_another_request(db):
+    res = _deferred(db)
+    sid = repo.latest_solution_for_spec(db, repo.get_run(db, res.run_id).spec_id).id
+    assert repo.claim_explanation(db, sid, stale_after_s=600)
+    assert not repo.claim_explanation(db, sid, stale_after_s=600)  # atomic: a second claim fails
+    explain = _counting(grounded_explain)
+    out = explain_run(res.run_id, explain=explain, db=db)
+    assert explain.calls["n"] == 0 and not out.called and out.explanation_check == "running"
+
+
+def test_a_stale_claim_is_taken_over(db):
+    res = _deferred(db)
+    sid = repo.latest_solution_for_spec(db, repo.get_run(db, res.run_id).spec_id).id
+    assert repo.claim_explanation(db, sid, stale_after_s=600)
+    db.execute("update solutions set json = json_set(json, '$.explanation_claimed_at', '2000-01-01 00:00:00') "
+               "where id = ?", (sid,))
+    db.commit()
+    out = explain_run(res.run_id, explain=grounded_explain, db=db)
+    assert out.called and out.explanation_check == "passed"
+
+
+def test_explain_run_never_explains_a_skipped_watch_run(db):
+    res = run_request(PDF_QUERY, AS_OF, parse=fake_parse, explain=_never_called, db=db, explain_when=lambda s: False)
+    assert res.explanation_check == "skipped"
+    out = explain_run(res.run_id, explain=_never_called, db=db)
+    assert not out.called and out.explanation_check == "skipped"
+    assert _stored_payload(db, res.run_id)["explanation_check"] == "skipped"
+
+
+def test_explain_run_unknown_run_raises_keyerror(db):
+    with pytest.raises(KeyError):
+        explain_run(9999, explain=grounded_explain, db=db)
+
+
+def test_deferred_explain_drops_invented_numbers_and_bills_them(db):
+    res = _deferred(db)
+
+    def inventive(spec, payload):
+        return f"Sign {payload['picks'][0]['name']}: worth EUR 41,250,000 by 2024.", EXPLAIN_USAGE
+
+    out = explain_run(res.run_id, explain=inventive, db=db)
+    assert out.explanation is None and out.explanation_check == "failed" and "41,250,000" in out.explanation_issue
+    stored = _stored_payload(db, res.run_id)
+    assert stored["explanation"] is None and stored["explanation_issue"] == out.explanation_issue
+    assert repo.get_run(db, res.run_id).cost_usd == pytest.approx(cost_usd(PARSE_USAGE) + cost_usd(EXPLAIN_USAGE))
+
+
+def test_deferred_explain_checks_the_shown_text(db):
+    res = _deferred(db)
+    out = explain_run(res.run_id, explain=lambda s, p: ("Risk 9**9**9 remains.", EXPLAIN_USAGE), db=db)
+    assert out.explanation_check == "failed" and "999" in out.explanation_issue
+
+
+def test_deferred_explain_not_grounded_keeps_usage(db):
+    res = _deferred(db)
+    spent = Usage(MODEL, input_tokens=5000, output_tokens=900)
+
+    def stubborn(spec, payload):
+        raise llm.ExplanationNotGrounded("explanation still quotes ungrounded numbers: ['7']", usage=spent)
+
+    out = explain_run(res.run_id, explain=stubborn, db=db)
+    assert out.explanation_check == "failed"
+    assert repo.get_run(db, res.run_id).cost_usd == pytest.approx(cost_usd(PARSE_USAGE) + cost_usd(spent))
+
+
+def test_deferred_explain_timeout_becomes_the_failure_message(db):
+    res = _deferred(db)
+
+    def slow(spec, payload):
+        raise anthropic.APITimeoutError(request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+
+    out = explain_run(res.run_id, explain=slow, db=db)
+    assert out.explanation is None and out.explanation_check == "unavailable"
+    assert "did not answer in time" in out.explanation_issue
+    assert _stored_payload(db, res.run_id)["explanation_check"] == "unavailable"
+    (call,) = [c for c in repo.list_tool_calls(db, res.run_id) if c.tool == "explain"]
+    assert "APITimeoutError" in call.args["error"]
+
+
+def test_deferred_explain_retry_api_error_usage_is_costed(db):
+    res = _deferred(db)
+    first = Usage(MODEL, input_tokens=3000, output_tokens=600)
+
+    def retry_failed(spec, payload):
+        raise llm.ExplanationAPIError("the explain retry failed (APITimeoutError)", usage=first)
+
+    out = explain_run(res.run_id, explain=retry_failed, db=db)
+    assert out.explanation_check == "unavailable" and "retry" in out.explanation_issue
+    assert repo.get_run(db, res.run_id).cost_usd == pytest.approx(cost_usd(PARSE_USAGE) + cost_usd(first))
+
+
+def test_deferred_explain_broken_explainer_is_unavailable(db):
+    res = _deferred(db)
+
+    def broken(spec, payload):
+        raise ValueError("explainer bug")
+
+    out = explain_run(res.run_id, explain=broken, db=db)
+    assert out.explanation_check == "unavailable" and "solver table" in out.explanation_issue
+    assert repo.get_run(db, res.run_id).status == "ok"
+
+
+def test_inline_explain_is_logged_as_a_tool_call(pdf_run):
+    con, res = pdf_run
+    tools = [c.tool for c in repo.list_tool_calls(con, res.run_id)]
+    assert tools[0] == "parse_request" and tools[-1] == "explain"
+
+
+def test_the_claim_is_committed_before_the_model_call(db):
+    """A second request must see "running" (not wait on a write lock) while the model call is in flight."""
+    import sqlite3
+
+    res = _deferred(db)
+    path = db.execute("pragma database_list").fetchone()["file"]
+    sid = repo.latest_solution_for_spec(db, repo.get_run(db, res.run_id).spec_id).id
+    seen = {}
+
+    def explain_while_watching(spec, payload):
+        seen["in_tx"] = db.in_transaction
+        other = sqlite3.connect(path, timeout=0.2)
+        other.row_factory = sqlite3.Row
+        try:
+            row = other.execute("select json_extract(json, '$.explanation_check') c from solutions where id = ?",
+                                (sid,)).fetchone()  # fmt: skip
+            seen["check"] = row["c"]
+            seen["second_claim"] = repo.claim_explanation(other, sid, stale_after_s=600)
+            other.execute("begin immediate")  # raises "database is locked" if the first request holds the lock
+            other.rollback()
+            seen["write_free"] = True
+        finally:
+            other.close()
+        return grounded_explain(spec, payload)
+
+    out = explain_run(res.run_id, explain=explain_while_watching, db=db)
+    assert seen == {"in_tx": False, "check": "running", "second_claim": False, "write_free": True}
+    assert out.called and out.explanation_check == "passed"
+    assert not db.in_transaction

@@ -630,3 +630,142 @@ def test_reveal_tool_outside_the_cohort_uses_the_cohort_median():
             assert r["beat_pool"] is None
         else:
             assert r["beat_pool"] == (r["realised_growth"] > r["pool_median_growth"])
+
+
+# ---------------------------------------------------------------- async explain (decision first, explanation after)
+
+
+class SwitchableExplain:
+    """The injected explainer for one app: counts calls; `mode` picks a markdown answer or a timeout."""
+
+    def __init__(self):
+        self.calls, self.mode = 0, "markdown"
+
+    def __call__(self, spec, payload):
+        self.calls += 1
+        if self.mode == "timeout":
+            import anthropic
+            import httpx2
+
+            raise anthropic.APITimeoutError(request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+        p = payload["picks"][0]
+        text = (
+            f"**{p['name']}** is the pick at a proxied price of EUR {p['price_eur']:,}.\n\n"
+            f"- Budget EUR {payload['budget_eur']:,}\n"
+            f"- Decided as of {payload['decision_date']}\n\n"
+            "Untrusted text stays text: <script>alert(1)</script> **<b>x</b>**"
+        )
+        return text, Usage(MODEL, input_tokens=2500, output_tokens=450)
+
+
+@pytest.fixture(scope="module")
+def deferred(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("api-deferred")
+    explain = SwitchableExplain()
+    app = create_app(tmp / "app.db", parse=fake_parse, explain=explain, outbox_dir=tmp / "outbox",
+                     backtest_path=REPORT, warm=False, scheduler=False)  # fmt: skip
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv("ANTHROPIC_API_KEY", raising=False)
+        with client_for(app) as client:
+            client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
+            ask = client.post("/ask", data={"query": PDF_QUERY}, headers=HX)
+            con = connect(tmp / "app.db")
+            yield {"client": client, "con": con, "ask": ask, "run": repo.list_runs(con)[0], "explain": explain}
+            con.close()
+
+
+def test_ask_shows_the_decision_before_the_explanation(deferred):
+    r, run, con = deferred["ask"], deferred["run"], deferred["con"]
+    assert r.status_code == 200, r.text[:500]
+    assert deferred["explain"].calls == 0  # the answer came back without the explain call
+    assert pick_name(con, run) in r.text and "Shortlist" in r.text and "Formal problem" in r.text
+    assert f'hx-post="/explain/{run.id}"' in r.text and 'hx-trigger="load' in r.text
+    assert "Writing the explanation" in r.text
+    assert repo.latest_solution_for_spec(con, run.spec_id).payload["explanation_check"] == "pending"
+    assert repo.get_run(con, run.id).input_tokens == 1200  # parse only, so far
+
+
+def test_explain_route_fills_the_section_once_and_bills_the_run(deferred):
+    client, run, con, explain = deferred["client"], deferred["run"], deferred["con"], deferred["explain"]
+    r = client.post(f"/explain/{run.id}", headers=HX)
+    assert r.status_code == 200 and explain.calls == 1
+    html = r.text
+    assert 'id="explain"' in html and "<html" not in html and "Why this pick" in html
+    name = pick_name(con, run)
+    assert f"<strong>{escape(name)}</strong>" in html  # markdown bold rendered, not printed
+    assert "**" not in html and "<ul" in html and "<li>Budget EUR 3,000,000</li>" in html
+    assert "<script>" not in html and "&lt;script&gt;" in html and "&lt;b&gt;x&lt;/b&gt;" in html
+    assert "hx-trigger" not in html  # filled: no further request
+    run_row = repo.get_run(con, run.id)
+    assert (run_row.input_tokens, run_row.output_tokens) == (3700, 750)
+    assert "explain" in client.get(f"/runs/{run.id}").text
+    again = client.post(f"/explain/{run.id}", headers=HX)
+    assert again.status_code == 200 and explain.calls == 1 and f"<strong>{escape(name)}</strong>" in again.text
+    page = client.get(f"/?run_id={run.id}")
+    assert f"<strong>{escape(name)}</strong>" in page.text and f'hx-post="/explain/{run.id}"' not in page.text
+
+
+def test_explain_timeout_shows_the_failure_card(deferred):
+    client, con, explain = deferred["client"], deferred["con"], deferred["explain"]
+    explain.mode = "timeout"
+    try:
+        assert client.post("/ask", data={"query": PDF_QUERY}, headers=HX).status_code == 200
+        run = repo.list_runs(con)[0]
+        page = client.get(f"/?run_id={run.id}")
+        assert f'hx-post="/explain/{run.id}"' in page.text  # a stored pending run asks again on view
+        before = explain.calls
+        r = client.post(f"/explain/{run.id}", headers=HX)
+        assert r.status_code == 200 and explain.calls == before + 1  # a 200 fragment, so HTMX swaps it in
+        assert "did not answer in time" in r.text and "card-warn" in r.text and "hx-trigger" not in r.text
+        assert pick_name(con, run) not in r.text or "Why this pick" in r.text
+        assert repo.latest_solution_for_spec(con, run.spec_id).payload["explanation_check"] == "unavailable"
+    finally:
+        explain.mode = "markdown"
+
+
+def test_explain_unknown_run_is_404(deferred):
+    assert deferred["client"].post("/explain/99999", headers=HX).status_code == 404
+
+
+def test_explain_is_a_guarded_write(deferred):
+    bare = TestClient(deferred["client"].app, base_url=ORIGIN)  # no Origin header
+    assert bare.post(f"/explain/{deferred['run'].id}", headers=HX).status_code == 403
+
+
+# ---------------------------------------------------------------- pool scatter labels at 390 px
+
+
+def _label_layout(html: str):
+    """(x percent, anchor, narrow text) for every pick and runner-up label in a rendered scatter."""
+    out = []
+    for m in re.finditer(r'<text class="pt-label" x="([\d.]+)%"[^>]*text-anchor="(start|end)">(.*?)</text>', html):
+        inner = re.sub(r'<tspan class="[^"]*\bpt-label-first\b[^"]*">.*?</tspan>', "", m.group(3))
+        out.append((float(m.group(1)), m.group(2), re.sub(r"<[^>]+>", "", inner)))
+    return out
+
+
+def test_scatter_labels_fit_a_phone_width_plot(env):
+    """Review I2: "Runner-up Eduardo Quaresma" ran off the card at 390 px (plot about 290 px wide)."""
+    tpl = env["client"].app.state.templates.from_string(
+        '{% import "partials/charts.html" as ch %}{{ ch.pool_scatter(points, 8000000, as_of, "dv") }}'
+    )
+
+    def pt(pid, name, price, ev, pick=False, ru=False):
+        return {"player_id": pid, "name": name, "sub_position": "Centre-Back", "price_eur": price, "ev_eur": ev,
+                "p_beat_pool": 0.6, "is_pick": pick, "is_runner_up": ru}  # fmt: skip
+
+    pool = [pt(i, f"P{i}", 2e5 * 1.6**i, 2.2e5 * 1.6**i) for i in range(12)]
+    cases = [
+        [pt(90, "Eduardo Quaresma", 2.4e6, 3.1e6, ru=True), pt(91, "Radu Dragusin", 1.2e6, 1.9e6, pick=True),
+         pt(92, "Goncalo Inacio", 4.0e6, 5.0e6, pick=True)],
+        [pt(90, "Alexander Djiku-Wellington", 3.0e6, 3.3e6, ru=True), pt(91, "Ai Bo", 2.8e6, 2.9e6, pick=True)],
+    ]  # fmt: skip
+    for labelled in cases:
+        html = tpl.render(points=pool + labelled, as_of="2022-07-01")
+        layout = _label_layout(html)
+        assert len(layout) == len(labelled)
+        assert 'class="pt-label-first"' in html  # first names drop on phones
+        for x, anchor, text in layout:
+            w = 12 + 7.6 * len(text)  # 13 px bold Archivo, about 7.6 px a character
+            left = x / 100 * 290
+            assert (left + w <= 290) if anchor == "start" else (left - w >= 0), (x, anchor, text)

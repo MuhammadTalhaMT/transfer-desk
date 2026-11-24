@@ -6,8 +6,8 @@ at a temporary file. Rows come back as frozen dataclasses with JSON columns alre
 Shapes stored in JSON columns:
 - `specs.json`: `Spec.model_dump(mode="json")`.
 - `solutions.json`: `Solution.model_dump(mode="json")` plus run-level keys written by the orchestrator:
-  `explanation` (str or null), `explanation_check` ("pending", "passed", "failed", "unavailable",
-  "skipped"), `explanation_issue`, `solution_json` (what the explainer saw), `backtest`, `rigor` (the
+  `explanation` (str or null), `explanation_check` ("pending", "running", "passed", "failed",
+  "unavailable", "skipped"), `explanation_issue`, `explanation_claimed_at` (set by `claim_explanation`), `solution_json` (what the explainer saw), `backtest`, `rigor` (the
   rigor block, JSON-safe) and `issues` (steps after the solver that degraded, as plain sentences).
   The solution is stored as soon as the solver returns and updated once the later steps finish.
   `Solution.model_validate` ignores the extra keys; hash the Solution fields, not the whole payload.
@@ -88,6 +88,36 @@ def update_run(con: sqlite3.Connection, run_id: int, **fields: Any) -> None:
     cols = ", ".join(f"{k} = ?" for k in fields)
     con.execute(f"update runs set {cols} where id = ?", (*fields.values(), run_id))
     con.commit()
+
+
+def add_run_usage(
+    con: sqlite3.Connection,
+    run_id: int,
+    *,
+    models: list[str],
+    input_tokens: int = 0,
+    output_tokens: int = 0,
+    cache_read_tokens: int = 0,
+    cache_write_tokens: int = 0,
+    cost_usd: float = 0.0,
+    latency_ms: int = 0,
+) -> None:
+    """Add a later billed call (the deferred explanation) to a finished run: tokens, cost and latency are
+    incremented in one statement, and its model joins the run's comma-separated model list."""
+    with con:
+        r = con.execute("select model from runs where id = ?", (run_id,)).fetchone()
+        if r is None:
+            raise KeyError(run_id)
+        have = [m for m in (r["model"] or "").split(",") if m]
+        merged = sorted(set(have) | {m for m in models if m})
+        con.execute(
+            "update runs set model = ?, input_tokens = coalesce(input_tokens, 0) + ?, "
+            "output_tokens = coalesce(output_tokens, 0) + ?, cache_read_tokens = coalesce(cache_read_tokens, 0) + ?, "
+            "cache_write_tokens = coalesce(cache_write_tokens, 0) + ?, cost_usd = coalesce(cost_usd, 0) + ?, "
+            "latency_ms = coalesce(latency_ms, 0) + ? where id = ?",
+            (",".join(merged) or None, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+             cost_usd, int(latency_ms), run_id),
+        )  # fmt: skip
 
 
 _RUN_FIELDS = tuple(RunRow.__dataclass_fields__)
@@ -204,6 +234,35 @@ def update_solution(con: sqlite3.Connection, solution_id: int, solution: Solutio
     payload = solution.model_dump(mode="json") | (extra or {})
     con.execute("update solutions set json = ? where id = ?", (_dumps(payload), solution_id))
     con.commit()
+
+
+def update_solution_payload(con: sqlite3.Connection, solution_id: int, fields: dict) -> None:
+    """Set top-level keys of a stored solution's JSON in one statement, leaving every other key as stored."""
+    if not fields:
+        return
+    expr, params = "json", []
+    for k, v in fields.items():
+        expr = f"json_set({expr}, ?, json(?))"
+        params += [f"$.{k}", _dumps(v)]
+    con.execute(f"update solutions set json = {expr} where id = ?", (*params, solution_id))
+    con.commit()
+
+
+def claim_explanation(con: sqlite3.Connection, solution_id: int, stale_after_s: int) -> bool:
+    """Atomically move a solution's explanation from "pending" to "running"; True when this caller holds it.
+
+    A "running" claim older than `stale_after_s` seconds (its process died, or the call outlived every
+    bound) can be taken over, so an explanation never stays pending for good."""
+    cur = con.execute(
+        "update solutions set json = json_set(json, '$.explanation_check', 'running', "
+        "'$.explanation_claimed_at', datetime('now')) "
+        "where id = ? and (json_extract(json, '$.explanation_check') = 'pending' "
+        "or (json_extract(json, '$.explanation_check') = 'running' "
+        "and coalesce(json_extract(json, '$.explanation_claimed_at'), '') < datetime('now', ?)))",
+        (solution_id, f"-{int(stale_after_s)} seconds"),
+    )
+    con.commit()
+    return cur.rowcount == 1
 
 
 def _solution_row(r: sqlite3.Row) -> SolutionRow:

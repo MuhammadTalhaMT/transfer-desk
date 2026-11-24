@@ -336,6 +336,20 @@ if solve is not None:
             pages["ask-reveal-hit.html"] = ("ask.html", ask_ctx(spec_dict(sp), d, None, rigor_for(sp, d, ids), rv, run_id=44, pool_points=pool_points(sp, d)))
             break
 
+# "Why this pick" states: waiting on POST /explain/{run_id}, the model's markdown printed safely, and the
+# failure card (a timeout). The static preview has no server, so the pending page's request goes nowhere.
+from backend.agent import prose  # noqa: E402
+
+pages["ask-explain-pending.html"] = ("ask.html", ask_ctx(spec_dict(SPEC_LB), sol_lb, None, rigor_lb, None, run_id=42, pool_points=pts_lb,
+                                                         explanation_check="pending", explanation_issue=None, explanation_blocks=None))
+_EXPLANATION_MD = "**Why this pick.** " + EXPLANATION_LB.replace("\n\n", "\n\n- ", 1) + "\n\nAlso, `p_beat_pool` stays a model figure."
+pages["ask-explain-markdown.html"] = ("ask.html", ask_ctx(spec_dict(SPEC_LB), sol_lb, _EXPLANATION_MD, rigor_lb, None, run_id=42, pool_points=pts_lb,
+                                                          explanation_check="passed", explanation_issue=None,
+                                                          explanation_blocks=prose.blocks(_EXPLANATION_MD)))
+pages["ask-explain-failed.html"] = ("ask.html", ask_ctx(spec_dict(SPEC_LB), sol_lb, None, rigor_lb, None, run_id=42, pool_points=pts_lb,
+                                                        explanation_check="unavailable", explanation_blocks=None,
+                                                        explanation_issue="No explanation: The Anthropic API did not answer in time. Ask again in a moment. The solver table below is the answer."))
+
 # Objects path: the same main page from Pydantic Spec and Solution objects.
 pages["ask-objects.html"] = ("ask.html", ask_ctx(SPEC_LB, solution_obj, EXPLANATION_LB, rigor_lb, None, run_id=42, pool_points=pts_lb))
 
