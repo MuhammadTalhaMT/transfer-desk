@@ -1,6 +1,7 @@
 {#- One proposal. Returned on its own by POST /proposals/{id}/{action} (HTMX swaps this article).
     p: {id, run_id, kind, payload (parsed payload_json), data_version, status, created_at, decided_at,
-        reason (optional, last decision's reason)}. Context: data_version (current). -#}
+        reason (optional, last decision's reason), excluded (rejected only: [{name, active}], the
+        exclusions the rejection put in memory)}. Context: data_version (current). -#}
 {%- import "partials/macros.html" as m -%}
 {%- set pl = p.payload if (p.payload is defined and p.payload) else {} -%}
 {%- set st = p.status -%}
@@ -74,7 +75,7 @@
       <details class="inline-form">
         <summary class="btn btn-quiet">Reject</summary>
         <form hx-post="/proposals/{{ p.id }}/reject" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML" action="/proposals/{{ p.id }}/reject" method="post">
-          <label class="field-label" for="rej-{{ p.id }}">Reason (remembered for later problems)</label>
+          <label class="field-label" for="rej-{{ p.id }}">Reason (kept with the decision)</label>
           <input id="rej-{{ p.id }}" name="reason" type="text" required placeholder="Too old for our model">
           <button type="submit" class="btn btn-danger">Reject</button>
         </form>
@@ -91,7 +92,13 @@
     <p class="prop-state-note">Written to the outbox {{ m.date(p.decided_at) }}.</p>
     {%- else %}
     {{ m.status_chip(st) }}
-    <p class="prop-state-note">{% if p.reason is defined and p.reason %}“{{ p.reason }}”. {% endif %}Rejected {{ m.date(p.decided_at) }}. The reason becomes a default constraint in later problems.</p>
+    {%- set ex = p.excluded if p.excluded is defined and p.excluded else [] %}
+    {%- set ex_on = ex | selectattr("active") | map(attribute="name") | list %}
+    {%- set ex_off = ex | rejectattr("active") | map(attribute="name") | list %}
+    <p class="prop-state-note">{% if p.reason is defined and p.reason %}“{{ p.reason }}”. {% endif %}Rejected {{ m.date(p.decided_at) }}.
+      {%- if ex_on %} {{ ex_on | join(", ") }} {{ "is" if ex_on|length == 1 else "are" }} excluded from later problems; remove {{ "it" if ex_on|length == 1 else "them" }} under Remembered.{% endif %}
+      {%- if ex_off %} {{ ex_off | join(", ") }} {{ "was" if ex_off|length == 1 else "were" }} excluded from later problems, then removed from memory.{% endif %}
+      {%- if not ex %} Nothing was added to memory.{% endif %}</p>
     {%- endif %}
   </div>
 </article>

@@ -330,6 +330,11 @@ def proposal_view(con, p: repo.ProposalRow) -> dict:
     }  # fmt: skip
     if reason:
         d["reason"] = reason
+    if p.status == "rejected":  # what the rejection put in memory, so the row never promises more
+        made = [r for r in repo.list_preferences(con, "exclude_player", active_only=False)
+                if isinstance(r.value, dict) and r.value.get("proposal_id") == p.id]  # fmt: skip
+        d["excluded"] = [{"name": r.value.get("name") or f"Player {r.value.get('player_id')}", "active": r.active}
+                         for r in made]  # fmt: skip
     return d
 
 

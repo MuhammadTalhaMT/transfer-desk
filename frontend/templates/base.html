@@ -29,12 +29,15 @@
     </nav>
     {#- The clock control renders on every page; sim_clock is a base key (frontend/CONTEXT.md). -#}
     {%- set _sim = sim_clock if sim_clock is defined else none %}
-    <form class="clock" hx-post="/clock" hx-target="body" hx-swap="outerHTML" action="/clock" method="post">
+    {#- One clock change at a time: the buttons and input are disabled while a request runs (the server also
+        answers 409 to a second one), and the busy note says why the page is waiting. -#}
+    <form class="clock" hx-post="/clock" hx-target="body" hx-swap="outerHTML" hx-disabled-elt=".clock button, .clock input" action="/clock" method="post">
       <label class="clock-field"><span class="clock-label">Clock</span>
         <input type="date" name="date" value="{{ m.date(_sim) if _sim is not none else '' }}" aria-label="Set the decision clock">
       </label>
       <button type="submit" class="btn-band" name="action" value="set">Set</button>
       <button type="submit" class="btn-band" name="advance_days" value="30" title="Advance the clock 30 days and replay dated rows">+30 d</button>
+      <span class="clock-busy" role="status">Working. A replay into a new month trains its models first and can take minutes.</span>
     </form>
     {%- if data_version is defined and data_version %}
     <span class="dv" title="Dataset snapshot every number on this page was read from">data {{ data_version }}</span>
@@ -89,15 +92,36 @@
     f.querySelector(".flash-msg").textContent = text;
     f.hidden = false;
   }
+  /* A failed POST /explain/{id} swaps nothing, which would leave "Writing the explanation" up for good:
+     swap in the failed card the server rendered into the pending section, with its Retry button. */
+  function explainFailed(elt, text) {
+    var sec = elt && elt.closest && elt.closest("#explain.explain-pending");
+    var tpl = sec && sec.querySelector("template.explain-fallback");
+    if (!tpl) return false;
+    var card = tpl.content.firstElementChild.cloneNode(true);
+    card.querySelector(".explain-issue").textContent = text;
+    sec.replaceWith(card);
+    if (window.htmx) htmx.process(card);
+    return true;
+  }
   document.addEventListener("htmx:responseError", function (e) {
     var x = e.detail.xhr, why = "";
     try { why = JSON.parse(x.responseText).detail || ""; } catch (_) {
       why = new DOMParser().parseFromString(x.responseText || "", "text/html").body.textContent || "";
     }
     why = String(why).replace(/\s+/g, " ").trim().slice(0, 300);
-    flash("The server refused this (" + x.status + ")" + (why ? ": " + why : ".") + " Nothing changed.");
+    if (why && !/[.!?]$/.test(why)) why += ".";
+    if (explainFailed(e.detail.elt, "The explanation request failed (" + x.status + ")" + (why ? ": " + why : ".") + " You can retry it.")) return;
+    /* A 4xx or a 503 (models still training) is a refusal; another 5xx may have done part of the work,
+       so it never claims that nothing changed. */
+    var refused = x.status < 500 || x.status === 503;
+    var tail = (refused && !/Nothing (changed|was run)/.test(why)) ? " Nothing changed." : "";
+    flash((refused ? "The server refused this (" : "The server failed (") + x.status + ")" + (why ? ": " + why : ".") + tail);
   });
-  document.addEventListener("htmx:sendError", function () { flash("The panel server did not answer. Check that uv run tda serve is running."); });
+  document.addEventListener("htmx:sendError", function (e) {
+    if (explainFailed(e.detail.elt, "The panel server did not answer, so the explanation was not written. Check that uv run tda serve is running, then retry.")) return;
+    flash("The panel server did not answer. Check that uv run tda serve is running.");
+  });
   document.addEventListener("htmx:beforeRequest", function () { document.getElementById("flash").hidden = true; });
 })();
 </script>

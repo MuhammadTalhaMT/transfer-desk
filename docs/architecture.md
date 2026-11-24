@@ -17,7 +17,7 @@ flowchart TB
         orch["Orchestrator, plain state machine<br/>backend/agent/orchestrator.py<br/>parse, validate, pool, score, solve, explain, rigor, store"]
         llm["LLM parse and explain (Claude)<br/>backend/agent/llm.py<br/>numbers in explanations must exist in the solver JSON"]
         val["Spec and deterministic validator<br/>backend/agent/spec.py, validator.py"]
-        mem["Memory<br/>backend/agent/memory.py<br/>rejections, caps, club league"]
+        mem["Memory<br/>backend/agent/memory.py<br/>rejected single picks, club league"]
         rig["Rigor block, no LLM<br/>backend/agent/rigor.py"]
     end
 
@@ -83,21 +83,21 @@ flowchart TB
     reg -->|"propose_action: pending only"| queue
     panel -->|"approve, edit, reject"| queue
     queue --> outbox
-    queue -->|"rejected players become exclusions"| mem
+    queue -->|"a rejected single-player draft excludes that player"| mem
     queue --> sqlite
 ```
 
 ## Components
 
-**Control panel.** `backend/api/app.py` builds the FastAPI app that `uv run tda serve` runs, and `backend/api/routes.py` holds the routes: Ask (`/`, `/ask`, `/reveal/{run_id}`), Queue (`/queue`, `/proposals/{id}/{action}`), Runs (`/runs`, `/runs/{id}`), Backtest (`/backtest`) and the clock (`/clock`). Templates are Jinja with HTMX partials in `frontend/templates/`. Routes hold no business logic. The app serves only localhost hosts and refuses cross-site writes, because it can approve proposals and spend the API key.
+**Control panel.** `backend/api/app.py` builds the FastAPI app that `uv run tda serve` runs, and `backend/api/routes.py` holds the routes: Ask (`/`, `/ask`, `/reveal/{run_id}`), Queue (`/queue`, `/proposals/{id}/{action}`), Runs (`/runs`, `/runs/{id}`), Backtest (`/backtest`), the clock (`/clock`, one change at a time; a second gets 409), the deferred explanation (`/explain/{run_id}`, `/explain/{run_id}/retry`), watches (`/watches`) and memory (`/preferences`). Templates are Jinja with HTMX partials in `frontend/templates/`. Routes hold no business logic. The app serves only localhost hosts, refuses cross-site writes and refuses to be framed by another page, because it can approve proposals and spend the API key.
 
 **Orchestrator.** `backend/agent/orchestrator.py`, `run_request`, is a plain Python state machine: parse, apply memory, validate, `query_players`, `estimate_value`, `solve_spec`, `player_history` for the pick and runner-up, `backtest_spec`, explain, rigor, store. Every outcome is a stored run with status `ok`, `needs_clarification`, `unsupported` or `error`; no run is left `running`. Steps after the solver degrade on failure instead of failing the run.
 
-**LLM parse and explain.** `backend/agent/llm.py` makes two kinds of call: parse the request into a typed `Spec` (structured output), and write the explanation from the solver JSON. The model (`parse_model` and `explain_model` in `backend/config.py`) never ranks players or produces numbers: every number in an explanation must already be in the JSON it was given (`llm.ungrounded_numbers`), or the explanation is dropped and the solver table is shown alone. The key comes from the `ANTHROPIC_API_KEY` environment variable only; no `.env` file is read.
+**LLM parse and explain.** `backend/agent/llm.py` makes two kinds of call: parse the request into a typed `Spec` (structured output), and write the explanation from the solver JSON. The model (`parse_model` and `explain_model` in `backend/config.py`) never ranks players or produces numbers: every number in an explanation must already be in the JSON it was given, in the same unit (`llm.ungrounded_numbers`; membership, not attribution), or the explanation is dropped and the solver table is shown alone. The key comes from the `ANTHROPIC_API_KEY` environment variable only; no `.env` file is read.
 
 **Spec and validator.** `backend/agent/spec.py` is the contract every tool consumes: problem type, slots, budget, age, foot, target and source leagues, minutes floor, `as_of`, assumptions, status. `backend/agent/validator.py` checks each field against the snapshot's real ids and ranges and only ever moves status toward caution (for example, an `ok` Spec must name the buying club's league).
 
-**Memory.** `backend/agent/memory.py` turns rejected players, stated caps ("no one over 28") and the club's league into default constraints on later Specs, shown as "applied from memory" and removable. It is stored in the `preferences` table.
+**Memory.** `backend/agent/memory.py` turns the player of a rejected single-player draft and the club's league into default constraints on later Specs (rejecting a squad or a stale draft adds nothing; the reason text is kept with the decision, not parsed into a constraint), shown as "applied from memory" and removable. It is stored in the `preferences` table.
 
 **Rigor block.** `backend/agent/rigor.py` builds, from run state only, the formulation as solved (objective, constraints, LP text), sources, disagreements (fee paid against market value), assumptions with what breaks them, open questions, and the runner-up with the deciding constraint.
 
@@ -115,6 +115,6 @@ flowchart TB
 
 **Scheduler and replay clock.** `backend/scheduler/__init__.py` runs one APScheduler job every 6 hours (first run one interval after startup): `upstream.py` compares the upstream files' ETag and Last-Modified with the active snapshot and, on a real content change, pins a new `data_version`, marks pending proposals on the old version stale and re-solves the watches. `clock.py` stores the simulated clock; `replay.py` advances it through real dated rows (valuations, transfers) when the user presses +30 d, re-solves each watch and queues a proposal only when the pick set changes. The panel shows a "SIMULATED CLOCK" banner whenever the clock is set.
 
-**Approval queue and outbox.** `backend/approvals/approvals.py` is the only place a proposal is approved, edited, rejected or sent; `payload.py` builds every shortlist payload from the stored solution, so the panel, the MCP server and the replay cannot disagree on a price. Approving writes `outbox/<id>.md`; nothing is sent anywhere. A rejection can exclude the named players through memory.
+**Approval queue and outbox.** `backend/approvals/approvals.py` is the only place a proposal is approved, edited, rejected or sent; `payload.py` builds every shortlist payload from the stored solution, so the panel, the MCP server and the replay cannot disagree on a price. Approving writes `outbox/<id>.md`; nothing is sent anywhere. Rejecting a draft that names one player excludes that player through memory; the Queue row says what was added.
 
 **MCP server.** `backend/mcp_server/server.py` (`uv run tda mcp`, stdio) exposes `query_players`, `player_history`, `estimate_value`, `solve_spec`, `backtest_spec`, `propose_action` and `list_watches`. It has no approve, reject or send tool: `propose_action` can only queue a pending draft built from an existing run, which a human decides in the panel. Each MCP session is one run, and its calls land in `tool_calls` like the orchestrator's.

@@ -168,6 +168,9 @@ ul, ol { padding: 0; list-style: none; }
 }
 .btn-band:hover { background: rgb(255 255 255 / 0.12); }
 .btn-band:focus-visible, .clock input:focus-visible { outline-color: var(--sim); }
+.btn-band:disabled, .clock input:disabled { opacity: 0.5; cursor: progress; }
+.clock-busy { display: none; font-size: 12.5px; color: var(--on-claret-2); max-width: 28ch; line-height: 1.25; }
+.clock.htmx-request .clock-busy { display: inline; }
 .dv { font-size: 12.5px; color: var(--on-claret-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .clock + .dv { margin-left: 0; }
 .band-inner > .dv:only-of-type { margin-left: auto; }
@@ -699,6 +702,8 @@ table.runs-table tr.has-error { background: var(--err-soft); }
   .clock { order: 2; margin-left: 0; }
   .clock .clock-label { display: none; }
   .clock input { width: 128px; }
+  .clock { flex-wrap: wrap; }
+  .clock-busy { flex-basis: 100%; max-width: none; padding-bottom: 4px; }
   .dv { display: none; }
 }
 @media (max-width: 1000px) {

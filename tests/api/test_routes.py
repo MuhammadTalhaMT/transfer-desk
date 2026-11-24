@@ -124,7 +124,10 @@ def test_reveal_blocked_live(env):
         assert r.status_code == 400
         assert "clock in the past" in r.json()["detail"]
         page = client.get("/runs")
-        assert "SIMULATED CLOCK" not in page.text
+        # live mode: the snapshot ends before today, so the banner names the data end, not a set clock
+        # (review C-I2; before that fix this page showed no banner at all)
+        assert "The clock is not set" in page.text
+        assert "Outcomes after it stay hidden until you reveal them" not in page.text
     finally:
         client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
 
@@ -826,3 +829,172 @@ def test_ordered_list_renders_with_its_start_number(env):
     html = tpl.render(explanation=text, explanation_blocks=prose.blocks(text), explanation_check="passed",
                       explanation_issue=None, run_id=1)  # fmt: skip
     assert '<ol start="3">' in html
+
+
+# ---------------------------------------------------------------- final-review fix wave (F3)
+
+
+def _fresh(tmp_path, **kw):
+    """An app on an empty store: no watches, no runs, so an advance re-solves nothing and trains nothing."""
+    return create_app(tmp_path / "app.db", parse=fake_parse, explain=grounded_explain, outbox_dir=tmp_path / "outbox",
+                      backtest_path=REPORT, warm=False, scheduler=False, **kw)  # fmt: skip
+
+
+def test_every_response_refuses_framing(env):
+    """Review C-I5: no other site may frame the panel and steer a click onto Approve, Ask or +30 d."""
+    client, run = env["client"], env["run"]
+    responses = [
+        client.get("/queue"),
+        client.get("/static/app.css"),
+        client.post(f"/explain/{run.id}", headers=HX),
+        client.post("/clock", data={"date": "2016-07-01"}, headers={"Origin": "https://evil.example"}),
+    ]
+    assert responses[-1].status_code == 403
+    for r in responses:
+        assert r.headers.get("x-frame-options") == "DENY", r.url
+        assert r.headers.get("content-security-policy") == "frame-ancestors 'none'", r.url
+
+
+def test_wildcard_allowed_host_is_dropped(monkeypatch, tmp_path):
+    """Review C-Minor 1: TDA_ALLOWED_HOSTS=* would turn the Host check (the DNS rebinding guard) off."""
+    from backend.api.app import allowed_hosts
+
+    monkeypatch.setenv("TDA_ALLOWED_HOSTS", "*, *.example.test ,panel.example.test")
+    hosts = allowed_hosts()
+    assert not [h for h in hosts if "*" in h]
+    assert "panel.example.test" in hosts and "localhost" in hosts
+    evil = TestClient(_fresh(tmp_path), base_url="http://evil.example:8000", headers={"Origin": "http://evil.example:8000"})
+    assert evil.post("/clock", data={"date": "2016-07-01"}).status_code == 400
+
+
+def test_unset_clock_shows_the_decision_date_banner(tmp_path):
+    """Review C-I2: with no clock set an ask is decided as of the data end, and the page must say so."""
+    from backend.api import routes
+
+    app = _fresh(tmp_path)
+    with client_for(app) as client:
+        con = connect(tmp_path / "app.db")
+        try:
+            eff = routes.decision_date(con)
+        finally:
+            con.close()
+        assert eff < date.today()  # the pinned snapshot ends before today
+        for path in ("/", "/queue", "/runs", "/backtest"):
+            html = client.get(path).text
+            assert f"SIMULATED CLOCK: {eff.isoformat()}" in html, path
+            assert "The clock is not set" in html, path
+            assert f'value="{date.today().isoformat()}"' in html, path  # the input still posts today
+
+
+def test_advance_moves_a_set_clock(tmp_path):
+    """Review C-I3: the +30 d button, end to end, on a store with no watches."""
+    with client_for(_fresh(tmp_path)) as client:
+        assert client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX).status_code == 200
+        r = client.post("/clock", data={"advance_days": "30"}, headers=HX)
+        assert r.status_code == 200 and r.headers.get("HX-Refresh") == "true"
+        assert client.get("/status").json()["sim_clock"] == "2022-07-31"
+
+
+def test_advance_with_no_clock_set_says_so(tmp_path):
+    with client_for(_fresh(tmp_path)) as client:
+        r = client.post("/clock", data={"advance_days": "30"}, headers=HX)
+        assert r.status_code == 400 and "Set the clock to a past date first" in r.json()["detail"]
+        assert client.get("/status").json()["simulated"] is False
+
+
+def test_advance_refuses_bad_day_counts(tmp_path):
+    with client_for(_fresh(tmp_path)) as client:
+        client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
+        for days in ("99999999999", "400", "-3", "x"):
+            r = client.post("/clock", data={"advance_days": days}, headers=HX)
+            assert r.status_code == 400, days
+        assert client.get("/status").json()["sim_clock"] == AS_OF.isoformat()
+
+
+def test_second_advance_while_one_runs_is_409(tmp_path):
+    from backend.api import routes
+
+    with client_for(_fresh(tmp_path)) as client:
+        client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
+        assert routes.ADVANCE_LOCK.acquire(blocking=False)
+        try:
+            r = client.post("/clock", data={"advance_days": "30"}, headers=HX)
+            assert r.status_code == 409 and "already running" in r.json()["detail"]
+            r = client.post("/clock", data={"date": "2021-07-01", "action": "set"}, headers=HX)
+            assert r.status_code == 409  # a plain Set waits for the replay too
+        finally:
+            routes.ADVANCE_LOCK.release()
+        assert client.get("/status").json()["sim_clock"] == AS_OF.isoformat()
+
+
+def test_advance_failure_is_a_sentence_naming_the_clock(tmp_path, monkeypatch):
+    from backend.scheduler import clock, replay
+
+    def half_done(days, *, db=None, explain=None):
+        clock.set(date(2022, 7, 31), db=db)
+        raise RuntimeError("watch W-0001 could not be solved")
+
+    with client_for(_fresh(tmp_path)) as client:
+        client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
+        monkeypatch.setattr(replay, "advance", half_done)
+        r = client.post("/clock", data={"advance_days": "30"}, headers=HX)
+        assert r.status_code == 500
+        detail = r.json()["detail"]
+        assert "2022-07-31" in detail and "RuntimeError" in detail and "Nothing changed" not in detail
+
+
+def test_clock_form_disables_itself_while_a_request_runs(env):
+    html = env["client"].get("/queue").text
+    form = re.search(r'<form class="clock"[^>]*>', html).group(0)
+    assert 'hx-disabled-elt=".clock button, .clock input"' in form
+    assert 'class="clock-busy"' in html
+
+
+def _reject_row(client, con, payload, dv=None):
+    run = repo.list_runs(con)[0]
+    pid = repo.insert_proposal(con, run.id, "shortlist_to_club", payload, dv or approvals.current_data_version(db=con))
+    if dv is None:  # the open reject form on a pending draft
+        form = client.get("/queue").text.split(f'id="prop-{pid}"', 1)[1].split("</article>", 1)[0]
+        assert "Reason (kept with the decision)" in form and "remembered for later problems" not in form
+    r = client.post(f"/proposals/{pid}/reject", data={"reason": "Too old for our model"}, headers=HX)
+    assert r.status_code == 200, r.text[:300]
+    return pid, r.text
+
+
+def test_reject_copy_says_what_memory_did(env):
+    """Review C-I4: the closed row states the exclusion only when one was made."""
+    client, con = env["client"], env["con"]
+    # one named player: excluded
+    one = {"title": "One", "player_id": 900001, "player_name": "Single Pick", "picks": [{"player_id": 900001, "name": "Single Pick"}]}
+    pid, html = _reject_row(client, con, one)
+    assert "Single Pick is excluded from later problems" in html and "Remembered" in html
+    # two picks: nobody excluded
+    two = {"title": "Two", "picks": [{"player_id": 900002, "name": "Pick A"}, {"player_id": 900003, "name": "Pick B"}]}
+    _, html = _reject_row(client, con, two)
+    assert "Nothing was added to memory" in html and "excluded from later problems" not in html
+    # stale: nothing recorded
+    stale = {"title": "Stale", "player_id": 900004, "player_name": "Old Pick"}
+    _, html = _reject_row(client, con, stale, dv="2020-01-01-oldsnap")
+    assert "Nothing was added to memory" in html
+    # forgotten afterwards: the row says so instead of claiming nothing was added
+    for pref in repo.list_preferences(con, "exclude_player"):
+        if pref.value.get("proposal_id") == pid:
+            memory.remove_preference(pref.id, db=con)
+    q = client.get("/queue").text
+    assert "Single Pick was excluded from later problems, then removed from memory" in q
+    assert "becomes a default constraint" not in q
+
+
+def test_pending_explanation_carries_its_failure_card(deferred):
+    """Parked M7: a 4xx, 5xx or dead server on POST /explain must not leave the spinner up for good."""
+    con, run = deferred["con"], deferred["run"]
+    tpl = deferred["client"].app.state.templates.get_template("partials/explain.html")
+    html = tpl.render(explanation=None, explanation_blocks=None, explanation_check="pending",
+                      explanation_issue=None, run_id=run.id)  # fmt: skip
+    assert '<template class="explain-fallback">' in html
+    fallback = html.split('<template class="explain-fallback">', 1)[1]
+    assert f'hx-post="/explain/{run.id}/retry"' in fallback and 'class="explain-issue"' in fallback
+    assert "about four minutes" not in html
+    assert "240 s" in html and "480 s" in html
+    base = (settings.root / "frontend" / "templates" / "base.html").read_text()
+    assert "explain-fallback" in base and "htmx.process" in base

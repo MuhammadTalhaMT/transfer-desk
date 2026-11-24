@@ -3,7 +3,9 @@
     explanation_issue, run_id. Four states:
     - written: the explanation, printed from `explanation_blocks` (backend/agent/prose.py) through autoescaping;
     - pending or running: a status line that asks POST /explain/{run_id} on load (again after 3 s while
-      another request holds the call);
+      another request holds the call). It carries the failed card in an inert <template>: when that POST
+      answers 4xx or 5xx, or the server does not answer, base.html swaps the card in with the reason, so
+      the spinner never stays up;
     - failed or unavailable: the warn card with `explanation_issue` and a Retry button (POST
       /explain/{run_id}/retry, which re-runs the explain step only);
     - skipped or nothing stored: no section. -#}
@@ -17,6 +19,17 @@
 {%- for r in rs -%}
 {%- if r.style == "b" %}<strong>{{ r.text }}</strong>{% elif r.style == "code" %}<code>{{ r.text }}</code>{% else %}{{ r.text }}{% endif -%}
 {%- endfor -%}
+{%- endmacro -%}
+{%- macro failed_card(run, issue) -%}
+<section id="explain" class="card card-warn explain-failed" aria-labelledby="exp-h">
+  <h2 id="exp-h" class="card-h">No written explanation for this run</h2>
+  <p class="explain-issue">{{ issue if issue else "" }}</p>
+  <p class="muted">The decision does not depend on it: the pick, runner-up, shortlist, formal problem and sources come from the solver and the data, and stay as shown.</p>
+  {%- if run is not none %}
+  <p class="explain-retry"><button type="button" class="btn" hx-post="/explain/{{ run }}/retry" hx-target="#explain" hx-swap="outerHTML">Retry the explanation</button>
+    <span class="muted">Runs the explanation step again for this run only; the ask is not re-run.</span></p>
+  {%- endif %}
+</section>
 {%- endmacro -%}
 {%- if _text %}
 <section id="explain" class="explain" aria-labelledby="exp-h">
@@ -39,16 +52,9 @@
          hx-post="/explain/{{ _run }}" hx-trigger="load{{ ' delay:3s' if _check == 'running' else '' }}" hx-swap="outerHTML">
   <h2 id="exp-h" class="sec-h">Why this pick</h2>
   <p class="explain-status" role="status">{{ m.status_chip("running") }} <span>Writing the explanation from the solver output above.</span></p>
-  <p class="fine">The pick, shortlist, formal problem and sources are final. The explanation adds no figures of its own; if the model has not answered within about four minutes, this section says so.</p>
+  <p class="fine">The pick, shortlist, formal problem and sources are final. The explanation adds no figures of its own. The model gets 240 s; if it has not answered by then, this section says so. A call left running by a stopped server is given up after 480 s.</p>
+  <template class="explain-fallback">{{ failed_card(_run, none) }}</template>
 </section>
 {%- elif _check in ("failed", "unavailable") and _issue %}
-<section id="explain" class="card card-warn explain-failed" aria-labelledby="exp-h">
-  <h2 id="exp-h" class="card-h">No written explanation for this run</h2>
-  <p>{{ _issue }}</p>
-  <p class="muted">The decision does not depend on it: the pick, runner-up, shortlist, formal problem and sources come from the solver and the data, and stay as shown.</p>
-  {%- if _run is not none %}
-  <p class="explain-retry"><button type="button" class="btn" hx-post="/explain/{{ _run }}/retry" hx-target="#explain" hx-swap="outerHTML">Retry the explanation</button>
-    <span class="muted">Runs the explanation step again for this run only; the ask is not re-run.</span></p>
-  {%- endif %}
-</section>
+{{ failed_card(_run, _issue) }}
 {%- endif %}

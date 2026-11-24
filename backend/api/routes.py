@@ -11,6 +11,7 @@ alert because HTMX does not swap 4xx and 5xx responses.
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from datetime import date
 from typing import Any, Iterator
@@ -56,8 +57,17 @@ def _current_dv(con) -> str | None:
         return None
 
 
+def _decision_date_or_none(con) -> date | None:
+    try:
+        return decision_date(con)
+    except Exception:  # the banner then falls back to sim_clock; a page never 500s on it
+        log.exception("cannot work out the decision date")
+        return None
+
+
 def base_ctx(con, page: str | None = None) -> dict:
-    """Base keys for every page: page, today, sim_clock, data_version, pending_count, static_url, preview_note."""
+    """Base keys for every page: page, today, sim_clock, decision_date, simulated, data_version,
+    pending_count, static_url, preview_note."""
     from backend.scheduler import clock
 
     today = date.today()
@@ -65,6 +75,8 @@ def base_ctx(con, page: str | None = None) -> dict:
         "page": page or "ask",
         "today": today,
         "sim_clock": clock.get(db=con),
+        "decision_date": _decision_date_or_none(con),
+        "simulated": clock.is_simulated(db=con),
         "data_version": _current_dv(con) or "unknown",
         "pending_count": len(repo.list_proposals(con, "pending")),
         "static_url": "/static",
@@ -299,6 +311,12 @@ def proposal_action(
 # ---------------------------------------------------------------- clock
 
 
+# One clock change at a time: "+30 d" re-solves every touched watch inside the request (a new month trains
+# its models first), so a second press or a second tab must not start a second replay from the same date.
+ADVANCE_LOCK = threading.Lock()
+MAX_ADVANCE_DAYS = 366
+
+
 @router.post("/clock")
 def set_clock(
     request: Request,
@@ -307,22 +325,25 @@ def set_clock(
     advance_days: str = Form(""),
     con=Depends(get_db),
 ):
-    from backend.scheduler import clock, replay
+    from backend.scheduler import clock
 
-    cfg = request.app.state.cfg
+    if not ADVANCE_LOCK.acquire(blocking=False):
+        raise HTTPException(409, "A replay is already running. Wait for it to finish; the page reloads when it does.")
     try:
         if advance_days.strip():
-            days = int(advance_days)
-            replay.advance(days, db=con, explain=cfg.explain)
+            _advance(request, con, advance_days)
         else:
-            raw = date_.strip()
-            d = date.fromisoformat(raw) if raw else date.today()
-            if d == date.today():
-                clock.clear(db=con)
-            else:
-                clock.set(d, db=con)
-    except ValueError as exc:
-        raise HTTPException(400, f"The clock did not move: {exc}.") from None
+            try:
+                raw = date_.strip()
+                d = date.fromisoformat(raw) if raw else date.today()
+                if d == date.today():
+                    clock.clear(db=con)
+                else:
+                    clock.set(d, db=con)
+            except ValueError as exc:
+                raise HTTPException(400, f"The clock did not move: {exc}. Nothing changed.") from None
+    finally:
+        ADVANCE_LOCK.release()
     try:
         request.app.state.warmer.start(decision_date(con))
     except Exception:
@@ -330,6 +351,34 @@ def set_clock(
     if _is_htmx(request):
         return Response(status_code=200, headers={"HX-Refresh": "true"})
     return RedirectResponse(request.headers.get("referer") or "/", status_code=303)
+
+
+def _advance(request: Request, con, advance_days: str) -> None:
+    """The "+30 d" replay. Every refusal is a sentence; a failure part-way says where the clock now is."""
+    from backend.scheduler import clock, replay
+
+    try:
+        days = int(advance_days)
+    except ValueError:
+        raise HTTPException(400, f"The clock did not move: {advance_days!r} is not a number of days. Nothing changed.") from None
+    if not 1 <= days <= MAX_ADVANCE_DAYS:
+        raise HTTPException(400, f"The clock did not move: advance 1 to {MAX_ADVANCE_DAYS} days at a time. Nothing changed.")
+    if not clock.is_simulated(db=con):
+        raise HTTPException(400, f"The clock is not set, so there is nothing to replay: asks are already decided as of "
+                                 f"the data end, {decision_date(con).isoformat()}. Set the clock to a past date first, "
+                                 "for example 2022-07-01. Nothing changed.")  # fmt: skip
+    start = clock.get(db=con)
+    try:
+        replay.advance(days, db=con, explain=request.app.state.cfg.explain)
+    except Exception as exc:
+        log.exception("the replay from %s failed", start)
+        now = clock.get(db=con)
+        where = f"the clock is now {now.isoformat()}" if now != start else "the clock did not move"
+        raise HTTPException(500, f"The replay from {start.isoformat()} failed ({type(exc).__name__}: {exc}); {where}. "
+                                 "Check Runs for the watch that failed.") from None  # fmt: skip
+    if clock.get(db=con) == start:
+        raise HTTPException(400, f"The clock did not move: the data ends on {start.isoformat()}, so there is nothing "
+                                 "after it to replay. Set an earlier date to replay again. Nothing changed.")  # fmt: skip
 
 
 # ---------------------------------------------------------------- Runs

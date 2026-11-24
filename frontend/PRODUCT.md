@@ -39,7 +39,7 @@ A decision process, not a chatbot. The LLM only parses, clarifies and explains; 
 - Confidence is P(the pick's 24-month value growth beats the median of its eligible pool), isotonic-calibrated, shown with the CQR 80% interval (q10 to q90) on growth.
 - Price is a proxy: as-of market value times a fitted fee/value ratio. The real fee is shown only as a disagreement check.
 - Approval actions (approve, edit, reject) exist only in the UI, never over MCP. "Send" writes to an outbox file. Stale proposals (older data_version) cannot be sent.
-- Memory: rejected players and stated preferences become default constraints, shown as "applied from memory".
+- Memory: the player of a rejected single-player draft and the club's league become default constraints, shown as "applied from memory". The rejection reason is kept with the decision.
 - Out of scope: playing-style fit (no event data), wages, injuries, line-ups, real outbound messaging.
 - Terminology: as-of date, data version, pool, beat-pool, sub-position, proxied price, watch, proposal, run, tool call.
 

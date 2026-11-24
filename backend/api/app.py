@@ -9,7 +9,10 @@ Lifespan:
 Request guard (the panel can approve, send, ask with a billed key and move the clock, so another web
 page must not be able to drive it):
 - `TrustedHostMiddleware` serves only Host localhost, 127.0.0.1 and [::1], plus the comma-separated
-  `TDA_ALLOWED_HOSTS`; any other Host header (DNS rebinding) gets 400.
+  `TDA_ALLOWED_HOSTS`; any other Host header (DNS rebinding) gets 400. An entry containing `*` is dropped
+  with a warning: a wildcard would turn this check off, and under rebinding Origin equals Host.
+- Every response says `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`, so
+  no other page can frame the panel and steer a click onto Approve, an ask or the clock.
 - Every request other than GET, HEAD and OPTIONS must carry an `Origin` (or, without one, a `Referer`)
   whose host and port equal the request's own Host, and must not say `Sec-Fetch-Site: cross-site` or
   `same-site`; otherwise 403 with a sentence. HTMX and form posts from the panel send Origin.
@@ -46,9 +49,15 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
+NO_FRAMING = {"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'"}
+
+
 def allowed_hosts() -> list[str]:
     extra = [h.strip() for h in os.environ.get("TDA_ALLOWED_HOSTS", "").split(",") if h.strip()]
-    return [*LOCAL_HOSTS, *extra]
+    wild = [h for h in extra if "*" in h]
+    if wild:
+        log.warning("TDA_ALLOWED_HOSTS: ignoring %s; a wildcard would switch the Host check off", ", ".join(wild))
+    return [*LOCAL_HOSTS, *(h for h in extra if "*" not in h)]
 
 
 def same_origin(request: Request) -> bool:
@@ -143,12 +152,15 @@ def create_app(
     @app.middleware("http")
     async def same_origin_writes(request: Request, call_next):
         if request.method not in SAFE_METHODS and not same_origin(request):
-            return JSONResponse(
+            response = JSONResponse(
                 {"detail": "Refused: this change did not come from the panel's own page (Origin or Referer "
                            "missing or from another site). Nothing changed."},
                 status_code=403,
             )  # fmt: skip
-        return await call_next(request)
+        else:
+            response = await call_next(request)
+        response.headers.update(NO_FRAMING)
+        return response
 
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts())  # outermost: runs first
     app.mount("/static", StaticFiles(directory=FRONTEND / "static"), name="static")

@@ -26,13 +26,15 @@ Every template accepts dicts and objects, because Jinja attribute access covers 
 |---|---|---|---|
 | `sim_clock` | date | yes | The replay clock. |
 | `today` | date, or a callable returning one | yes | The real date. |
+| `decision_date` | date or None | no | The as-of date an ask would use now (`routes.decision_date`): the clock when set, else the data end or today, whichever is earlier. |
+| `simulated` | bool | no | True when the clock is set. |
 | `data_version` | str | yes | Pinned snapshot id, shown on the band. |
 | `page` | str | no | Nav highlight: `ask`, `queue`, `runs`, `run`, `backtest`. Each page template sets its own; routes may omit it. |
 | `pending_count` | int | no | Badge on the Queue tab. |
 | `static_url` | str | no | Default `/static`. |
 | `preview_note` | str | no | Preview renders only. Routes pass `None` or omit it. |
 
-The SIMULATED CLOCK banner shows when `sim_clock` differs from `today`.
+The SIMULATED CLOCK banner shows when the date asks are decided as of differs from `today`: `sim_clock` when the clock is set, else `decision_date` (with `simulated` false the banner says the clock is not set and the data ends on that date).
 - It fails closed: when either key is missing, it shows "CLOCK UNKNOWN".
 - Recommended wiring: inject `sim_clock`, `today` and `data_version` as Jinja globals, or through one dependency that every route merges in. Then no route can forget them.
 
@@ -141,7 +143,8 @@ Proposal dict:
 ```
 {id: int, run_id: int, kind: str, payload: dict (parsed payload_json), data_version: str,
  status: "pending"|"approved"|"sent"|"rejected"|"stale", created_at, decided_at,
- reason: str (optional, the last decision's reason)}
+ reason: str (optional, the last decision's reason),
+ excluded: [{name, active}] (rejected only: the exclusions that rejection put in memory)}
 ```
 
 `payload` keys the row reads, all optional:
@@ -254,7 +257,7 @@ Calibration bin:
 | POST | `/proposals/{id}/edit` | `note` | `partials/proposal_row.html` |
 | POST | `/proposals/{id}/reject` | `reason` | `partials/proposal_row.html` |
 | POST | `/proposals/{id}/send` | none | `partials/proposal_row.html`. 400 or 409 when stale. |
-| POST | `/clock` | `date` with `action=set`, or `advance_days` | Either the header `HX-Refresh: true` with an empty body, or the full current page. The form swaps `body`. |
+| POST | `/clock` | `date` with `action=set`, or `advance_days` | Either the header `HX-Refresh: true` with an empty body, or the full current page. The form swaps `body`. One clock change at a time: 409 while another runs. `advance_days`: 400 when the clock is not set, when it is already at the data end, or outside 1 to 366; 500 with a sentence naming where the clock now is when the replay fails part-way. |
 | POST | `/preferences/remove` | `note`: the exact `applied_from_memory` string | An empty 200 body. HTMX replaces the note's `<li>`. |
 | GET | `/runs` | none | `runs.html` |
 | GET | `/runs/{id}` | none | `run_detail.html` |
