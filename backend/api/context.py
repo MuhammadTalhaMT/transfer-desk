@@ -15,6 +15,7 @@ Writes go through the registry (`propose_action`), never straight to the store.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict
 from datetime import date, timedelta
 from pathlib import Path
@@ -384,7 +385,8 @@ HEADLINE_YEARS = (2020, 2023)
 def backtest_context(path: Path, current_dv: str | None) -> dict:
     """Adapt reports/backtest.json ("panel" plus report.generated and data_version) to backtest.html's keys."""
     empty = {"available": False, "windows": [], "calibration": [], "coverage_80": None,
-             "headline_years": HEADLINE_YEARS, "caveat": "", "generated": None}  # fmt: skip
+             "headline_years": HEADLINE_YEARS, "caveat": "", "generated": None,
+             "verdicts": None, "beat_rates": None, "coverage": None}  # fmt: skip
     try:
         raw = json.loads(Path(path).read_text())
         panel = raw["panel"]
@@ -410,6 +412,189 @@ def backtest_context(path: Path, current_dv: str | None) -> dict:
             "caveat": caveat,
             "generated": report.get("generated"),
             "backtest_data_version": dv,
+            "verdicts": _verdicts(raw),
+            "beat_rates": _beat_rates(raw),
+            "coverage": _coverage(raw),
         }
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return empty
+
+
+# Verdict band. Every figure and every verdict word is read from reports/backtest.json; nothing here
+# decides ahead, tie or behind. `panel.comparison` carries sign_one; squad_fill is read from
+# `headline.intervals.squad_fill` (same {value, lo, hi, verdict} shape, keyed by baseline).
+
+_VIEW_TEXT = {"valued": "still valued", "leavers_lost": "leavers counted as losses"}
+_METRIC_TEXT = {
+    "growth": "Median 24-month value growth",
+    "beat_rate": "Beat their position median",
+    "hit_rate": "Grew more than the real signing",
+    "left_share": "Left the covered leagues",
+}
+# (metric, view, panel.comparison key or None)
+_SIGN_ONE_ROWS = {
+    "actual": [("growth", "valued", "growth"), ("growth", "leavers_lost", "growth_leavers_lost"),
+               ("beat_rate", "valued", "beat_rate"), ("beat_rate", "leavers_lost", None),
+               ("hit_rate", "valued", "hit_rate"), ("hit_rate", "leavers_lost", "hit_rate_leavers_lost"),
+               ("left_share", "valued", "left_share")],
+    "youngest": [("growth", "valued", "growth"), ("growth", "leavers_lost", "growth_leavers_lost"),
+                 ("beat_rate", "valued", "beat_rate"), ("beat_rate", "leavers_lost", "beat_rate_leavers_lost"),
+                 ("left_share", "valued", "left_share")],
+}  # fmt: skip
+_SQUAD_ROWS = [("growth", "valued"), ("growth", "leavers_lost"), ("beat_rate", "valued"),
+               ("beat_rate", "leavers_lost"), ("left_share", "valued")]  # fmt: skip
+
+
+def _num(v: Any) -> float | None:
+    """A finite float, else None (NaN and missing both read as no figure)."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f and f not in (float("inf"), float("-inf")) else None
+
+
+def _get(d: Any, *keys: str) -> Any:
+    for k in keys:
+        if not isinstance(d, dict) or k not in d:
+            return None
+        d = d[k]
+    return d
+
+
+def _baseline_key(d: Any, baseline: str) -> str:
+    """The report names the real signing "actual" in some blocks and "actual_signing" in others."""
+    if isinstance(d, dict) and baseline not in d and baseline == "actual" and "actual_signing" in d:
+        return "actual_signing"
+    return baseline
+
+
+def _row(metric: str, view: str, src: str, cell: Any, agent: Any, base: Any, unit: str) -> dict | None:
+    """One comparison row, or None when the report lacks its difference, interval or verdict."""
+    if not isinstance(cell, dict):
+        return None
+    diff = _num(cell.get("difference", cell.get("value")))
+    lo, hi = _num(cell.get("lo")), _num(cell.get("hi"))
+    verdict = cell.get("verdict")
+    if diff is None or lo is None or hi is None or not isinstance(verdict, str) or not verdict:
+        return None
+    return {
+        "metric": metric, "view": view, "family": "growth" if metric == "growth" else "rate",
+        "label": _METRIC_TEXT[metric], "view_text": f"{unit} {_VIEW_TEXT[view]}" if view == "valued" else _VIEW_TEXT[view],
+        "agent": _num(agent), "baseline": _num(base), "difference": diff, "lo": lo, "hi": hi,
+        "verdict": verdict.strip().lower(), "source": src,
+        "baseline_is_coin": metric == "hit_rate",
+    }  # fmt: skip
+
+
+def _sign_one_rows(raw: dict, baseline: str) -> list[dict]:
+    comp = _get(raw, "panel", "comparison") or {}
+    pair = comp.get(f"agent_vs_{baseline}") or {}
+    iv = _get(raw, "headline", "intervals", "sign_one") or {}
+    rows = []
+    for metric, view, ckey in _SIGN_ONE_ROWS[baseline]:
+        cell = pair.get(ckey) if ckey else None
+        if isinstance(cell, dict):
+            src = f"panel.comparison.agent_vs_{baseline}.{ckey}"
+            agent, base = cell.get("agent"), cell.get("baseline")
+        else:
+            v = iv.get(view) or {}
+            bk = _baseline_key(v.get("diff"), baseline)
+            cell = _get(v, "diff", bk, metric)
+            src = f"headline.intervals.sign_one.{view}.diff.{bk}.{metric}"
+            agent = _get(v, "strategies", "agent", metric, "value")
+            base = 0.5 if metric == "hit_rate" else _get(v, "strategies", _baseline_key(v.get("strategies"), baseline), metric, "value")
+        r = _row(metric, view, src, cell, agent, base, "picks")
+        if r:
+            rows.append(r)
+    return rows
+
+
+def _squad_rows(raw: dict, baseline: str) -> list[dict]:
+    iv = _get(raw, "headline", "intervals", "squad_fill") or {}
+    rows = []
+    for metric, view in _SQUAD_ROWS:
+        v = iv.get(view) or {}
+        bk = _baseline_key(v.get("diff"), baseline)
+        r = _row(metric, view, f"headline.intervals.squad_fill.{view}.diff.{bk}.{metric}", _get(v, "diff", bk, metric),
+                 _get(v, "strategies", "agent", metric, "value"),
+                 _get(v, "strategies", _baseline_key(v.get("strategies"), baseline), metric, "value"), "members")  # fmt: skip
+        if r:
+            rows.append(r)
+    return rows
+
+
+def _scale(rows: list[dict], steps: tuple[float, ...]) -> dict | None:
+    """A shared axis for one family of rows: the data extent plus zero, padded 6%, with ticks at whole
+    multiples of a step (zero is always a tick)."""
+    if not rows:
+        return None
+    lo = min([0.0] + [r["lo"] for r in rows] + [r["difference"] for r in rows])
+    hi = max([0.0] + [r["hi"] for r in rows] + [r["difference"] for r in rows])
+    pad = (hi - lo) * 0.06 or 0.05
+    lo, hi = lo - pad, hi + pad
+    step = next((s for s in steps if (hi - lo) / s <= 6), steps[-1])
+    ticks = [round(k * step, 6) for k in range(math.ceil(lo / step - 1e-9), math.floor(hi / step + 1e-9) + 1)]
+    return {"lo": lo, "hi": hi, "ticks": ticks}
+
+
+def _verdicts(raw: dict) -> dict | None:
+    """The verdict band: sign_one and squad_fill against the actual signing and Youngest, 95% intervals."""
+    try:
+        comp = _get(raw, "panel", "comparison") or {}
+        iv = _get(raw, "headline", "intervals") or {}
+        groups = []
+        so_n = comp.get("questions") or _get(iv, "sign_one", "valued", "n")
+        tiles = []
+        for b, title in (("actual", "the club's actual signing"), ("youngest", "the youngest affordable player")):
+            rows = _sign_one_rows(raw, b)
+            if rows and rows[0]["metric"] == "growth" and rows[0]["view"] == "valued":
+                tiles.append({"id": f"sign_one-{b}", "baseline": b, "title": f"Agent pick vs {title}", "hero": rows[0], "rows": rows[1:]})
+        if tiles:
+            groups.append({"problem": "sign_one", "title": "One signing per question", "n": _num(so_n),
+                           "unit": "questions", "tiles": tiles})  # fmt: skip
+        sq_n = _get(iv, "squad_fill", "valued", "n")
+        tiles = []
+        for b, title in (("actual", "the club's actual squad"), ("youngest", "the youngest affordable players")):
+            rows = _squad_rows(raw, b)
+            if rows and rows[0]["metric"] == "growth" and rows[0]["view"] == "valued":
+                tiles.append({"id": f"squad_fill-{b}", "baseline": b, "title": f"Agent squad vs {title}", "hero": rows[0], "rows": rows[1:]})
+        if tiles:
+            groups.append({"problem": "squad_fill", "title": "Several signings on one shared budget", "n": _num(sq_n),
+                           "unit": "club-windows", "tiles": tiles})  # fmt: skip
+        if not groups:
+            return None
+        every = [r for g in groups for t in g["tiles"] for r in [t["hero"], *t["rows"]]]
+        method = _get(raw, "report", "intervals_method") or {}
+        return {
+            "groups": groups,
+            "scales": {"growth": _scale([r for r in every if r["family"] == "growth"], (0.1, 0.2, 0.25, 0.5, 1.0)),
+                       "rate": _scale([r for r in every if r["family"] == "rate"], (0.02, 0.05, 0.1, 0.2, 0.25))},
+            "resamples": method.get("resamples"), "seed": method.get("seed"),
+            "method": comp.get("method"), "source": comp.get("source"),
+        }  # fmt: skip
+    except (TypeError, ValueError, AttributeError, KeyError):
+        return None
+
+
+def _beat_rates(raw: dict) -> dict | None:
+    """Pooled 2020 to 2023 beat rates, picks still valued and with leavers counted as losses."""
+    try:
+        h = _get(raw, "headline", "sign_one") or {}
+        ll = _get(raw, "panel", "comparison", "leavers_lost") or {}
+        out = {"agent": _num(_get(h, "agent", "beat_rate")), "actual": _num(_get(h, "actual", "beat_rate")),
+               "agent_ll": _num(_get(ll, "agent", "beat_rate")), "actual_ll": _num(_get(ll, "actual", "beat_rate"))}  # fmt: skip
+        return out if out["agent"] is not None else None
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def _coverage(raw: dict) -> dict | None:
+    """80% interval coverage: whole pool and agent picks over the headline windows, agent picks over all windows."""
+    try:
+        h = raw.get("headline") or {}
+        out = {"pool": _num(h.get("coverage_pool")), "picks": _num(h.get("coverage_picks")),
+               "all_windows_picks": _num(_get(raw, "panel", "coverage_80"))}  # fmt: skip
+        return out if out["pool"] is not None or out["picks"] is not None else None
+    except (TypeError, ValueError, AttributeError):
+        return None

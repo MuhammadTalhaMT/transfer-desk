@@ -1,6 +1,7 @@
 {%- extends "base.html" -%}
 {%- import "partials/macros.html" as m -%}
 {%- import "partials/charts.html" as ch -%}
+{%- import "partials/verdicts.html" as vd -%}
 {%- set page = "backtest" -%}
 {%- block title %}Backtest · Transfer Decision Agent{% endblock -%}
 {%- block main %}
@@ -19,18 +20,56 @@
 </div>
 {%- else %}
 {%- set generated = generated if generated is defined else none -%}
-{%- set bprov = {"as_of": generated, "data_version": data_version if data_version is defined else none, "model_bundle": none, "solver": none} -%}
+{%- set bdv = backtest_data_version if backtest_data_version is defined and backtest_data_version else (data_version if data_version is defined else none) -%}
+{%- set bprov = {"as_of": generated, "data_version": bdv, "model_bundle": none, "solver": none} -%}
 {%- set hy = headline_years -%}
 {%- set hy_text = hy if hy is string else (hy|list|join(" to ")) -%}
-{%- set src = "reports/backtest.json" ~ (", written " ~ m.date(generated) if generated else "") ~ (", data " ~ data_version if data_version is defined and data_version else "") -%}
+{%- set src = "reports/backtest.json" ~ (", written " ~ m.date(generated) if generated else "") ~ (", data " ~ bdv if bdv else "") -%}
+{%- set hw = "Windows as of 1 July " ~ hy_text ~ " (headline), outcomes at +24 months." -%}
 {%- set ns = namespace(beat=0.0, n=0, act=0.0, an=0) -%}
 {%- for w in windows if ch.year_in(w, hy)|trim -%}
   {%- set b = ch.sval(w, "agent", "beat_rate")|trim -%}{% if b %}{% set ns.beat = ns.beat + b|float %}{% set ns.n = ns.n + 1 %}{% endif -%}
   {%- set a = ch.sval(w, "actual", "beat_rate")|trim -%}{% if a %}{% set ns.act = ns.act + a|float %}{% set ns.an = ns.an + 1 %}{% endif -%}
 {%- endfor -%}
-<dl class="totals totals-lead">
-  <div><dt>80% interval coverage</dt><dd>{{ m.pct(coverage_80, 1) }}{{ m.cite(none, (), "80% interval coverage", ("backtest", "Share of agent picks whose realised 24-month log growth fell inside [q10, q90], all windows"), bprov) }} <span class="dd-sub">target 80%</span></dd></div>
-  <div><dt>Agent beats pool median, {{ hy_text }}</dt><dd>{{ m.pct(ns.beat / ns.n if ns.n else none, 1) }}{{ m.cite(none, (), "Agent beat rate, headline", ("backtest", "Mean over the " ~ ns.n ~ " headline windows (" ~ hy_text ~ ") of the share of valued agent picks beating their position pool median"), bprov) }} <span class="dd-sub">actual signings {{ m.pct(ns.act / ns.an if ns.an else none, 1) }}</span></dd></div>
+{%- set verdicts = verdicts if verdicts is defined else none -%}
+{%- set br = beat_rates if beat_rates is defined else none -%}
+{%- set cov = coverage if coverage is defined else none -%}
+{%- if verdicts and verdicts.groups %}{{ vd.band(verdicts, hy_text, bprov) }}{% endif %}
+<dl class="totals totals-lead bt-totals">
+  <div>
+    <dt>Agent picks beating their position median, {{ hy_text }}</dt>
+    {%- if br %}
+    <dd><span class="dd-pair">
+      <span class="dd-one">{{ m.pct(br.agent, 1) }}{{ m.cite(none, (), "Agent beat rate, picks still valued", ("backtest", "Pooled share of agent picks still valued at +24 months whose growth beat their position pool median. Picks that left the covered leagues are left out, which flatters this figure. " ~ hw ~ " Key: headline.sign_one.agent.beat_rate."), bprov) }}<span class="dd-sub">picks still valued</span></span>
+      {%- if br.agent_ll is not none %}
+      <span class="dd-one">{{ m.pct(br.agent_ll, 1) }}{{ m.cite(none, (), "Agent beat rate, leavers as losses", ("backtest", "Same share with every pick that left the covered leagues counted as a miss. " ~ hw ~ " Key: panel.comparison.leavers_lost.agent.beat_rate."), bprov) }}<span class="dd-sub">leavers counted as losses</span></span>
+      {%- endif %}
+    </span>
+    {%- if br.actual is not none %}
+    <span class="dd-line">Actual signings: {{ m.pct(br.actual, 1) }}{{ m.cite(none, (), "Actual signing beat rate, still valued", ("backtest", "Pooled share of the clubs' real signings still valued at +24 months that beat their position pool median. " ~ hw ~ " Key: headline.sign_one.actual.beat_rate."), bprov) }} still valued{% if br.actual_ll is not none %}, {{ m.pct(br.actual_ll, 1) }}{{ m.cite(none, (), "Actual signing beat rate, leavers as losses", ("backtest", "Same share with real signings that left counted as misses. " ~ hw ~ " Key: panel.comparison.leavers_lost.actual.beat_rate."), bprov) }} with leavers as losses{% endif %}</span>
+    {%- endif %}
+    </dd>
+    {%- else %}
+    <dd>{{ m.pct(ns.beat / ns.n if ns.n else none, 1) }}{{ m.cite(none, (), "Agent beat rate, headline", ("backtest", "Mean over the " ~ ns.n ~ " headline windows (" ~ hy_text ~ ") of the share of agent picks still valued that beat their position pool median"), bprov) }} <span class="dd-sub">picks still valued; actual signings {{ m.pct(ns.act / ns.an if ns.an else none, 1) }}</span></dd>
+    {%- endif %}
+  </div>
+  <div>
+    <dt>80% interval coverage{% if cov %}, {{ hy_text }}{% endif %}</dt>
+    {%- if cov %}
+    <dd><span class="dd-pair">
+      {%- if cov.pool is not none %}
+      <span class="dd-one">{{ m.pct(cov.pool, 1) }}{{ m.cite(none, (), "80% interval coverage, whole pool", ("backtest", "Share of the scored candidate pool, players still valued at +24 months, whose realised 24-month log growth fell inside the model's [q10, q90]. " ~ hw ~ " Key: headline.coverage_pool."), bprov) }}<span class="dd-sub">whole pool, still valued</span></span>
+      {%- endif %}
+      {%- if cov.picks is not none %}
+      <span class="dd-one">{{ m.pct(cov.picks, 1) }}{{ m.cite(none, (), "80% interval coverage, agent picks", ("backtest", "Same share for the agent's picks only. " ~ hw ~ " Key: headline.coverage_picks."), bprov) }}<span class="dd-sub">agent picks</span></span>
+      {%- endif %}
+    </span>
+    <span class="dd-line">Target 80%.{% if cov.all_windows_picks is not none %} Agent picks, all {{ windows|length }} windows: {{ m.pct(cov.all_windows_picks, 1) }}{{ m.cite(none, (), "80% interval coverage, agent picks, all windows", ("backtest", "Share of agent picks whose realised 24-month log growth fell inside [q10, q90], every window including 2018 and 2019. Key: panel.coverage_80."), bprov) }}{% endif %}</span>
+    </dd>
+    {%- else %}
+    <dd>{{ m.pct(coverage_80, 1) }}{{ m.cite(none, (), "80% interval coverage", ("backtest", "Share of agent picks whose realised 24-month log growth fell inside [q10, q90], all windows"), bprov) }} <span class="dd-sub">agent picks, all windows; target 80%</span></dd>
+    {%- endif %}
+  </div>
   <div><dt>Windows</dt><dd>{{ ns.n }} <span class="dd-sub">headline, of {{ windows|length }} run</span></dd></div>
 </dl>
 <p class="fine">Source: {{ src }}, written by <span class="mono">uv run tda backtest</span> on the pinned snapshot. Outcomes are player_valuations at +24 months. Headline figures use {{ hy_text }} only.</p>

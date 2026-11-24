@@ -226,11 +226,101 @@ def test_backtest_shows_real_numbers(env):
     html = r.text
     assert "No backtest report yet" not in html
     assert "no data" not in html
-    panel = json.loads(REPORT.read_text())["panel"]
-    head = [w["agent_beat_rate"] for w in panel["windows"] if 2020 <= int(w["as_of"][:4]) <= 2023]
-    assert f"{100 * sum(head) / len(head):.1f}%" in html
+    raw = json.loads(REPORT.read_text())
+    panel, headline = raw["panel"], raw["headline"]
+    # Beat rate: pooled 2020 to 2023 figure, picks still valued, beside the leavers-as-losses rate.
+    assert f"{100 * headline['sign_one']['agent']['beat_rate']:.1f}%" in html
+    assert f"{100 * panel['comparison']['leavers_lost']['agent']['beat_rate']:.1f}%" in html
+    assert "picks still valued" in html and "leavers counted as losses" in html
+    # Coverage: whole pool and agent picks over the headline windows, plus agent picks over all windows.
+    assert f"{100 * headline['coverage_pool']:.1f}%" in html
+    assert f"{100 * headline['coverage_picks']:.1f}%" in html
     assert f"{100 * panel['coverage_80']:.1f}%" in html
     assert "2020 to 2023" in html
+
+
+# ---------------------------------------------------------------- backtest verdict band
+
+VERDICT_TILES = {
+    "sign_one-actual": ("panel", "comparison", "agent_vs_actual", "growth"),
+    "sign_one-youngest": ("panel", "comparison", "agent_vs_youngest", "growth"),
+    "squad_fill-actual": ("headline", "intervals", "squad_fill", "valued", "diff", "actual", "growth"),
+    "squad_fill-youngest": ("headline", "intervals", "squad_fill", "valued", "diff", "youngest", "growth"),
+}
+
+
+def _dig(d, path):
+    for k in path:
+        d = d[k]
+    return d
+
+
+def _tile(html: str, tile_id: str) -> str:
+    """The HTML of one verdict tile, from its opening tag to the closing </article>."""
+    start = html.index(f'id="vt-{tile_id}"')
+    return html[html.rindex("<article", 0, start) : html.index("</article>", start)]
+
+
+def _hero_verdict(tile_html: str) -> re.Match:
+    m = re.search(r'<span class="verdict v-(\w+) verdict-big" data-verdict="([^"]+)">', tile_html)
+    assert m, "tile has no headline verdict"
+    return m
+
+
+def test_backtest_verdict_tiles_show_the_reports_verdicts(env):
+    html = env["client"].get("/backtest").text
+    raw = json.loads(REPORT.read_text())
+    assert "Verdicts, 2020 to 2023" in html
+    for tile_id, path in VERDICT_TILES.items():
+        cell = _dig(raw, path)
+        t = _tile(html, tile_id)
+        cls, word = _hero_verdict(t).groups()
+        assert word == cell["verdict"], tile_id
+        assert f'data-verdict="{cell["verdict"]}"' in t
+        assert re.search(rf">\s*{cell['verdict']}</span>", t), f"{tile_id}: verdict word not printed"
+        diff = cell.get("difference", cell.get("value"))
+        assert f"{abs(diff) * 100:.1f}" in t, f"{tile_id}: difference missing"
+        assert f"{abs(cell['lo']) * 100:.1f}" in t and f"{abs(cell['hi']) * 100:.1f}" in t, f"{tile_id}: interval missing"
+        # Ties are neutral: the tile, its chip and its interval band never take the winning style.
+        if cell["verdict"] == "tie":
+            assert cls == "tie" and 'class="vt vt-tie"' in t and "ibar ib-tie ibar-hero" in t
+            assert "v-ahead" not in t.split('class="vt-rows"')[0] and "ib-ahead ibar-hero" not in t
+        # Every figure carries a source naming the report, its data version and the headline windows.
+        assert "reports/backtest.json" in t and raw["data_version"] in t and "1 July 2020 to 2023" in t
+    # The tie styling exists, so a tie never looks like a win.
+    css = (Path(__file__).resolve().parents[2] / "frontend" / "static" / "app.css").read_text()
+    assert ".v-tie" in css and ".ib-tie .ib-band" in css and "var(--ok)" not in css.split(".v-tie")[1].split("}")[0]
+
+
+def test_backtest_verdicts_come_from_the_report_not_the_template(tmp_path):
+    """A synthetic report whose verdict words disagree with their intervals renders them unchanged."""
+    raw = json.loads(REPORT.read_text())
+    comp = raw["panel"]["comparison"]
+    comp["agent_vs_actual"]["growth"]["verdict"] = "tie"  # interval excludes zero, report says tie
+    comp["agent_vs_youngest"]["growth"].update(lo=0.02, hi=0.3, verdict="behind")
+    path = tmp_path / "backtest.json"
+    path.write_text(json.dumps(raw))
+    app = create_app(tmp_path / "app.db", backtest_path=path, warm=False, scheduler=False)
+    with client_for(app) as client:
+        html = client.get("/backtest").text
+    assert _hero_verdict(_tile(html, "sign_one-actual")).groups() == ("tie", "tie")
+    assert 'class="vt vt-tie"' in _tile(html, "sign_one-actual")
+    assert _hero_verdict(_tile(html, "sign_one-youngest")).groups() == ("behind", "behind")
+
+
+def test_backtest_without_comparison_still_renders(tmp_path):
+    """An older report with no comparison or headline block drops the band, not the page."""
+    raw = json.loads(REPORT.read_text())
+    raw["panel"].pop("comparison")
+    raw.pop("headline")
+    path = tmp_path / "backtest.json"
+    path.write_text(json.dumps(raw))
+    app = create_app(tmp_path / "app.db", backtest_path=path, warm=False, scheduler=False)
+    with client_for(app) as client:
+        r = client.get("/backtest")
+    assert r.status_code == 200 and "No backtest report yet" not in r.text
+    assert 'class="verdicts"' not in r.text
+    assert f"{100 * raw['panel']['coverage_80']:.1f}%" in r.text
 
 
 def test_backtest_missing_report_is_empty_state(tmp_path):

@@ -168,6 +168,32 @@ Base keys, plus:
 | `headline_years` | (int, int) | `backend.backtest.windows.HEADLINE_YEARS`, currently (2020, 2023). A `"2020 to 2023"` string is also read. Headline figures average only these windows. |
 | `caveat` | str | Printed under the totals. |
 | `generated` | date or None | When `reports/backtest.json` was written. It is cited with `data_version`. |
+| `backtest_data_version` | str or None | Optional. The snapshot the report was built on. Backtest citations name it; without it they fall back to `data_version`. |
+| `verdicts` | dict or None | Optional. The verdict band at the top of the page. None or missing hides it. See Verdicts below. |
+| `beat_rates` | dict or None | Optional. `{agent, agent_ll, actual, actual_ll}`: pooled headline share beating the position median, picks still valued and with leavers counted as losses. Missing falls back to the mean of the headline windows' `beat_rate`. |
+| `coverage` | dict or None | Optional. `{pool, picks, all_windows_picks}`: 80% interval coverage over the headline windows for the whole pool and for agent picks, and agent picks over all windows (`panel.coverage_80`). Missing falls back to `coverage_80`. |
+
+### Verdicts
+
+`backend/api/context.py` (`_verdicts`) shapes it from `reports/backtest.json`. sign_one rows come from `panel.comparison` (falling back to `headline.intervals.sign_one`), squad_fill rows from `headline.intervals.squad_fill`. The template never decides a verdict: it prints `verdict` as written and styles by the word (`ahead`, `tie`, `behind`; any other word is neutral, like a tie).
+
+```
+{groups: [{problem: "sign_one"|"squad_fill", title: str, n: float|None, unit: str,
+           tiles: [{id: "sign_one-actual"|..., baseline: "actual"|"youngest", title: str,
+                    hero: Row, rows: [Row, ...]}]}],
+ scales: {growth: Scale|None, rate: Scale|None},
+ resamples: int|None, seed: int|None, method: str|None, source: str|None}
+
+Row:   {metric: "growth"|"beat_rate"|"hit_rate"|"left_share", view: "valued"|"leavers_lost",
+        family: "growth"|"rate", label: str, view_text: str, agent: float|None, baseline: float|None,
+        difference: float, lo: float, hi: float, verdict: str, source: str (the JSON key path),
+        baseline_is_coin: bool (hit_rate: the baseline is a coin flip, 50%)}
+Scale: {lo: float, hi: float, ticks: [float, ...]}   fractions; zero is always a tick
+```
+
+- Figures are fractions; the band prints differences in percentage points.
+- `hero` is always median growth with picks still valued. A tile is dropped when its hero is missing; a row is dropped when its difference, interval or verdict is missing.
+- Every row in one family shares one scale, so every interval bar puts zero at the same place.
 
 Window dict. It mirrors `WindowResult.metrics`, with fractions, not logs:
 
