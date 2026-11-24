@@ -385,6 +385,29 @@ def _join(items: list[str]) -> str:
     return "; ".join(items) if items else "none"
 
 
+def left_share_clause(view: dict, b: str, who: str, more: str, fewer: str, same: str) -> str:
+    """The agent's left share against baseline `b`, worded from that comparison's verdict.
+
+    Lower is better for the left share, so 'behind' means the agent loses more and 'ahead' fewer; a tie says so.
+    'more often than the real signings (9.8% against 3.1%; +6.7 pp, 95% interval +3.7 to +10.0)'.
+    """
+    s = view.get("strategies", {})
+    a, o = pct(s.get("agent", {}).get("left_share", {}).get("value")), pct(s.get(b, {}).get("left_share", {}).get("value"))
+    d = view.get("diff", {}).get(b, {}).get("left_share", {})
+    head = {"behind": f"{more} {who}", "ahead": f"{fewer} {who}", "tie": f"{same} {who}, a tie"}.get(d.get("verdict"), f"with no verdict against {who}")
+    return f"{head} ({a} against {o}; {diff_text(d, 'left_share')})"
+
+
+def reuse_clause(conc: dict) -> str:
+    """'Youngest reuses more than the agent (12.6 questions per pick against 3.9)', from the concentration figures; '' if missing."""
+    a, y = conc.get("agent", {}).get("questions_per_pick"), conc.get("youngest", {}).get("questions_per_pick")
+    if _nan(a) or _nan(y):
+        return ""
+    ra, ry = round(a, 1), round(y, 1)
+    word = "more than" if ry > ra else "less than" if ry < ra else "as much as"
+    return f"Youngest reuses {word} the agent ({ry:.1f} questions per pick against {ra:.1f})"
+
+
 def summary_lines(an: dict) -> list[str]:
     """The plain 'what the agent is and is not better at' bullets, built from the headline intervals."""
     h = an.get("headline", {}).get("sign_one", {})
@@ -407,8 +430,8 @@ def summary_lines(an: dict) -> list[str]:
     L.append(
         f"- Question by question the margin is thin. The agent's pick grew more than the real signing in {ci_cell(sv['agent']['hit_rate'], 'hit_rate')} "
         f"of questions where both were still valued ({hit_word.get(hv['verdict'], 'n/a')}), and in {ci_cell(sl['agent']['hit_rate'], 'hit_rate')} "
-        f"when a pick that left counts as a loss ({hit_word.get(hl['verdict'], 'n/a')}). Its picks leave the covered leagues more often: "
-        f"{pct(sv['agent']['left_share']['value'])} against {pct(sv['actual_signing']['left_share']['value'])}."
+        f"when a pick that left counts as a loss ({hit_word.get(hl['verdict'], 'n/a')}). Its picks leave the covered leagues "
+        f"{left_share_clause(val, 'actual_signing', 'the real signings', 'more often than', 'less often than', 'about as often as')}."
     )
     # 2. youngest
     core = ["growth", "beat_rate", "hit_rate"]
@@ -462,10 +485,11 @@ def summary_lines(an: dict) -> list[str]:
         rel = {"ahead": "ahead of", "tie": "tied with", "behind": "behind", "n/a": "not comparable with"}
         L.append(
             f"- squad_fill ({sq['valued']['n']:,} club-windows, every strategy on the same shared budget), median portfolio growth with leavers as losses: "
-            f"the agent is {rel[gl['actual_signing']['growth']['verdict']]} the clubs' actual squads ({diff_text(gl['actual_signing']['growth'], 'growth')}) "
-            f"and {rel[gl['youngest']['growth']['verdict']]} Youngest ({diff_text(gl['youngest']['growth'], 'growth')}). Agent squads lose more members: "
-            f"{pct(sq['valued']['strategies']['agent']['left_share']['value'])} against {pct(sq['valued']['strategies']['actual_signing']['left_share']['value'])} "
-            f"for the actual squads and {pct(sq['valued']['strategies']['youngest']['left_share']['value'])} for Youngest."
+            f"the agent is {rel.get(gl['actual_signing']['growth']['verdict'], 'compared with')} the clubs' actual squads ({diff_text(gl['actual_signing']['growth'], 'growth')}) "
+            f"and {rel.get(gl['youngest']['growth']['verdict'], 'compared with')} Youngest ({diff_text(gl['youngest']['growth'], 'growth')}). Agent squads lose "
+            + " and ".join(left_share_clause(sq["valued"], b, who, "a larger share of members than", "a smaller share of members than", "about the same share of members as")
+                           for b, who in (("actual_signing", "the actual squads"), ("youngest", "Youngest")))
+            + "."
         )
         bw = an.get("headline", {}).get("squad_by_window", [])
         ok = [r for r in bw if r.get("agent") is not None and r.get("youngest") is not None]
@@ -481,7 +505,8 @@ def summary_lines(an: dict) -> list[str]:
         L.append(
             f"- The agent reuses players: {c['questions']:,} questions are answered by {c['distinct']:,} distinct (window, player) picks; "
             f"the top 10% of picks ({c['top10_picks']}) answer {pct(c['top10_share'])} of questions, one player up to {c['max_reuse']}. "
-            "Youngest reuses more. Every interval resamples a reused player as one block, on both sides of a comparison, so this reuse widens the intervals "
+            + (f"{reuse}. " if (reuse := reuse_clause(an["headline"]["concentration"])) else "")
+            + "Every interval resamples a reused player as one block, on both sides of a comparison, so this reuse widens the intervals "
             "instead of counting as independent evidence."
         )
     return L
@@ -912,14 +937,27 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
         "- The agent's pool is players with 900+ minutes in covered competitions in the prior year; most real signings come from outside it "
         "(see the Windows table), so the agent and the club often chose from different sets. The subsets table compares like with like."
     )
+    reuse = reuse_clause(an.get("headline", {}).get("concentration", {}))
     cav.append(
-        "- The agent repeats players: one strong, cheap player can be the pick for many questions at his position (see Pick concentration), and Youngest "
-        "repeats more. The effective sample is the number of distinct picks, not the number of questions; the intervals resample a reused player as one block, for both sides of each comparison, and the "
+        "- The agent repeats players: one strong, cheap player can be the pick for many questions at his position (see Pick concentration)"
+        + (f"; {reuse}" if reuse else "")
+        + ". The effective sample is the number of distinct picks, not the number of questions; the intervals resample a reused player as one block, for both sides of each comparison, and the "
         "\"once per distinct pick\" table reweights them. Reliability tables show distinct picks."
     )
-    lefts = ", ".join(f"{w.as_of.year} {pct(w.counts['pool_left'] / w.counts['pool_size'])}" for w in ws if w.counts.get("pool_size"))
+    shares = [(w.as_of.year, w.counts["pool_left"] / w.counts["pool_size"]) for w in ws if w.counts.get("pool_size")]
+    lefts = ", ".join(f"{y} {pct(x)}" for y, x in shares)
+    xs = [x for _, x in shares]
+    if len(xs) > 1 and all(b > a for a, b in zip(xs, xs[1:])):
+        trend = "rises in every window"
+    elif len(xs) > 1 and all(b < a for a, b in zip(xs, xs[1:])):
+        trend = "falls in every window"
+    elif len(xs) > 1:
+        trend = f"is not steady across windows and ends {'higher' if xs[-1] > xs[0] else 'lower' if xs[-1] < xs[0] else 'where it starts'}"
+        trend += "" if xs[-1] == xs[0] else " than it starts"
+    else:
+        trend = "by window"
     cav.append(
-        f"- Left share of the pool rises across windows ({lefts}; pool players with no valuation in as_of + 640 to 820 days). Part of this may be the "
+        f"- Left share of the pool {trend} ({lefts}; pool players with no valuation in as_of + 640 to 820 days). Part of the change may be the "
         "snapshot updating values less often in recent years rather than players leaving the covered leagues; the cause is not verified. "
         "The leavers-as-losses tables show how much the headline depends on it."
     )
