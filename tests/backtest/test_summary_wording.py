@@ -94,3 +94,13 @@ def test_mixed_squad_verdicts_name_each_baseline():
     assert "a larger share of members than the actual squads" in squad
     assert "about the same share of members as Youngest, a tie" in squad
     assert "larger share of members than Youngest" not in squad
+
+
+def test_window_count_beside_a_tie_does_not_read_as_a_lead():
+    """m5: "above Youngest's in 4 of 4 headline windows" next to a tie must say the count is not a test."""
+    tie = _bullet(summary_lines(_analysis("tie", youngest_per_pick=4.0)), "- squad_fill against Youngest")
+    assert "(tie)" in tie
+    assert "1 of 1 headline windows" in tie
+    assert "too few windows to test, so this is not evidence of a lead" in tie
+    ahead = _bullet(summary_lines(_analysis("ahead", youngest_per_pick=4.0)), "- squad_fill against Youngest")
+    assert "not evidence of a lead" not in ahead

@@ -498,7 +498,8 @@ def summary_lines(an: dict) -> list[str]:
             L.append(
                 f"- squad_fill against Youngest, valued members: {diff_text(gv, 'growth')} ({gv['verdict']}). The interval resamples players shared across "
                 f"club-windows (one agent pick sits in up to {an['headline'].get('squad_concentration', {}).get('agent', {}).get('max_reuse', 'n/a')} portfolios). "
-                f"By window, the agent's median squad growth is above Youngest's in {sum(r['agent'] > r['youngest'] for r in ok)} of {len(ok)} headline windows."
+                f"By window, the agent's median squad growth is above Youngest's in {sum(r['agent'] > r['youngest'] for r in ok)} of {len(ok)} headline windows"
+                + ("; too few windows to test, so this is not evidence of a lead." if gv["verdict"] == "tie" else ".")
             )
     c = an.get("headline", {}).get("concentration", {}).get("agent")
     if c:

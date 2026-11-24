@@ -263,8 +263,12 @@ def _eur(v: float) -> str:
     return f"EUR {v:,.0f}"
 
 
-def _violations(pool: _Pool, i: int, headroom: float) -> list[str]:
-    """Constraints that keep candidate row i out, given the budget left for its slot."""
+def _violations(pool: _Pool, i: int, headroom: float, over_29_room: int | None = None) -> list[str]:
+    """Constraints that keep candidate row i out, given the budget left for its slot.
+
+    `over_29_room` is how many over-29 players the slot may still take (the cap less the other picks'
+    over-29 count); it defaults to the whole cap, as for a single pick.
+    """
     out = []
     row = pool.df.iloc[i]
     if row["price_eur"] > headroom + TOL:
@@ -272,49 +276,82 @@ def _violations(pool: _Pool, i: int, headroom: float) -> list[str]:
     for name, mask in pool.masks.items():
         if bool(mask.iloc[i]):
             out.append(name)
-    if pool.over_29 is not None and pool.spec.constraints.max_over_29 == 0 and bool(pool.over_29.iloc[i]):
+    room = pool.spec.constraints.max_over_29 if over_29_room is None else over_29_room
+    if pool.over_29 is not None and room < 1 and bool(pool.over_29.iloc[i]):
         out.append("max_over_29")
     return out
 
 
-def _deciding(pool: _Pool, picks: list[Pick], runner_up: Pick | None, lam: float, kappa: float) -> str:
+def _deciding(pool: _Pool, picks: list[Pick], runner_up: Pick | None, lam: float, kappa: float, binding: list[str]) -> str:
     """Name what separates the answer from the next-best option.
 
-    1. If a higher-scoring candidate at a picked position is kept out by exactly one
-       constraint, that constraint decides. Among those, prefer the one closest to
-       admissible: the smallest overspend for budget, else the lowest score above the pick.
-    2. Otherwise the pick is the best its position offers, and the objective term with the
-       largest share of the gap to the runner-up decides (value, fit via lam, risk via kappa).
+    Each higher-scoring candidate at a picked position is tested as a swap for that pick: the budget
+    left for the slot, the filters, and the over-29 quota left once the other picks are counted.
+    1. If some are kept out by exactly one constraint, that constraint decides. Among those, prefer the
+       one closest to admissible: the smallest overspend for budget, else the lowest score above the pick.
+    2. Else, if some are kept out by several constraints at once, name the closest of them (fewest
+       constraints, then smallest overspend, then lowest score) and every constraint he fails. Say a
+       single relaxation does not admit him only when `binding` is empty; otherwise name `binding`.
+    3. Otherwise the pick is the best its position offers, and the objective term with the
+       largest share of the gap to the runner-up decides (value, fit via lam, risk via kappa). The
+       sentence says no constraint excludes a better candidate only when `binding` is empty.
     """
     df = pool.df
     coef = _coef(df, lam, kappa)
     total = sum(p.price_eur for p in picks)
-    blocked = []
+    picked = {q.player_id for q in picks}
+    old_ids = set()
+    if pool.over_29 is not None:
+        old_ids = {int(pid) for pid, m in zip(df["player_id"], pool.over_29) if m}
+    old_picked = sum(q.player_id in old_ids for q in picks)
+    blocked, joint = [], []
     for p in picks:
         headroom = pool.spec.constraints.budget_eur - (total - p.price_eur)
+        room = None
+        if pool.over_29 is not None:
+            room = pool.spec.constraints.max_over_29 - (old_picked - (p.player_id in old_ids))
         for i in range(len(df)):
             row = df.iloc[i]
-            if row["sub_position"] != p.sub_position or int(row["player_id"]) in {q.player_id for q in picks}:
+            if row["sub_position"] != p.sub_position or int(row["player_id"]) in picked:
                 continue
             if coef.iloc[i] <= p.objective_contrib + TOL:
                 continue
-            v = _violations(pool, i, headroom)
+            v = _violations(pool, i, headroom, room)
+            over = row["price_eur"] - headroom if "budget" in v else 0.0
             if len(v) == 1:
-                over = row["price_eur"] - headroom if v[0] == "budget" else 0.0
                 blocked.append((v[0], over, coef.iloc[i], i, p, headroom))
+            elif len(v) > 1:
+                joint.append((v, over, coef.iloc[i], i, p, headroom))
     if blocked:
-        n_by = {}
+        n_by: dict[str, set[int]] = {}
         for b in blocked:
-            n_by[b[0]] = n_by.get(b[0], 0) + 1
+            n_by.setdefault(b[0], set()).add(int(df.iloc[b[3]]["player_id"]))
         name, over, score, i, p, headroom = min(blocked, key=lambda b: (b[1], b[2], int(df.iloc[b[3]]["player_id"])))
         row = df.iloc[i]
-        counts = ", ".join(f"{k} {v}" for k, v in sorted(n_by.items()))
+        counts = ", ".join(f"{k} {len(v)}" for k, v in sorted(n_by.items()))
         head = f"{name}: {row['name']} scores {_eur(score)} against {_eur(p.objective_contrib)} for {p.name}"
         if name == "budget":
             head += f" but costs {_eur(row['price_eur'])}, {_eur(over)} over the {_eur(headroom)} available"
         else:
             head += f" but fails the {name} constraint"
         return f"{head}. Higher-scoring candidates kept out by one constraint: {counts}."
+    if joint:
+        v, over, score, i, p, headroom = min(joint, key=lambda b: (len(b[0]), b[1], b[2], int(df.iloc[b[3]]["player_id"])))
+        row = df.iloc[i]
+        names = " and ".join(v) if len(v) == 2 else ", ".join(v[:-1]) + f" and {v[-1]}"
+        fails = [f"costs {_eur(row['price_eur'])}, {_eur(over)} over the {_eur(headroom)} available"] if "budget" in v else []
+        fails += [f"fails the {n} constraint" for n in v if n != "budget"]
+        n_joint = len({int(df.iloc[b[3]]["player_id"]) for b in joint})
+        # A one-for-one swap needs every constraint relaxed; a wider reshuffle may need only one (`binding`).
+        alone = (
+            f", so relaxing one constraint alone does not admit {row['name']}."
+            if not binding
+            else f". Relaxing {' or '.join(binding)} alone would raise the objective by changing more than one pick."
+        )
+        return (
+            f"{names} together: {row['name']} scores {_eur(score)} against {_eur(p.objective_contrib)} for {p.name} "
+            f"but {' and '.join(fails)}{alone} Higher-scoring candidates kept out by more than one constraint: {n_joint}."
+        )
     if runner_up is None:
         return "no alternative: only one selection satisfies the constraints"
     p = next((q for q in picks if q.sub_position == runner_up.sub_position), picks[0])
@@ -326,9 +363,14 @@ def _deciding(pool: _Pool, picks: list[Pick], runner_up: Pick | None, lam: float
     }
     key = max(terms, key=lambda k: terms[k])
     gap = p.objective_contrib - runner_up.objective_contrib
+    tail = (
+        "No constraint excludes a better candidate."
+        if not binding
+        else f"Relaxing {' or '.join(binding)} alone would raise the objective."
+    )
     return (
         f"weights: {p.name} leads {runner_up.name} by {_eur(gap)}; the term that favours {p.name} most is "
-        f"{key}, by {_eur(terms[key])}. No constraint excludes a better candidate."
+        f"{key}, by {_eur(terms[key])}. {tail}"
     )
 
 
@@ -506,7 +548,7 @@ def solve(spec: Spec, scored: pd.DataFrame) -> Solution:
         picks=picks,
         top_alternatives=alternatives,
         runner_up=runner_up,
-        deciding_constraint=_deciding(pool, picks, runner_up, lam, kappa),
+        deciding_constraint=_deciding(pool, picks, runner_up, lam, kappa, binding),
         binding_constraints=binding,
         objective_value=objective,
         lp_text=base.lp_text,

@@ -266,3 +266,96 @@ def test_exported_solution_roundtrips():
     raw = (FIXTURES / "solution_2022_lb.json").read_text()
     sol = Solution.model_validate_json(raw)
     assert sol.status == "optimal" and len(sol.picks) == 1
+
+
+# ---------------------------------------------------------------- deciding-constraint sentence (review A-I2)
+
+
+def _frame(pool: pd.DataFrame, rows: list[tuple]) -> pd.DataFrame:
+    """Tiny pools built on one real row: (player_id, name, age, price, ev). p_fit and downside are 0, so score = ev - price."""
+    base = pool.iloc[0]
+    out = []
+    for pid, name, age, price, ev in rows:
+        r = base.copy()
+        r["player_id"], r["name"], r["age"], r["price_eur"], r["ev_eur"] = pid, name, age, float(price), float(ev)
+        r["sub_position"], r["foot"], r["p_fit"], r["downside_eur"] = "Left-Back", "left", 0.0, 0.0
+        out.append(r)
+    return pd.DataFrame(out).reset_index(drop=True)
+
+
+def test_deciding_names_a_candidate_kept_out_by_two_constraints(pool):
+    """Star scores far above the pick but fails budget and age; the sentence must not say nothing excludes him."""
+    rows = _frame(pool, [(1, "A", 24, 1_000_000, 2_000_000), (2, "B", 23, 1_000_000, 1_500_000), (3, "Star", 31, 5_000_000, 20_000_000)])
+    sol = solve(spec(budget=3_000_000, age_max=28), rows)
+    assert sol.status == "optimal" and [p.name for p in sol.picks] == ["A"]
+    assert sol.binding_constraints == []  # neither relaxation alone admits Star
+    text = sol.deciding_constraint
+    assert "No constraint excludes" not in text
+    assert text.startswith("budget and age")
+    assert "Star" in text and "EUR 2,000,000 over the EUR 3,000,000 available" in text and "age" in text
+
+
+def test_deciding_names_a_used_max_over_29_quota(pool):
+    """The parked Task 6 case: the quota is used by OldBest, so OldSecond is kept out by max_over_29."""
+    rows = _frame(pool, [(1, "OldBest", 32, 1_000_000, 9_000_000), (2, "OldSecond", 31, 1_000_000, 8_000_000),
+                         (3, "Young1", 22, 1_000_000, 3_000_000), (4, "Young2", 21, 1_000_000, 2_000_000)])  # fmt: skip
+    sol = solve(spec("squad_fill", 10_000_000, (("Left-Back", 2),), max_over_29=1), rows)
+    assert sol.status == "optimal" and sorted(p.name for p in sol.picks) == ["OldBest", "Young1"]
+    assert sol.binding_constraints == ["max_over_29"]
+    text = sol.deciding_constraint
+    assert text.startswith("max_over_29: OldSecond")
+    assert "No constraint excludes" not in text
+    assert "max_over_29 1" in text  # one distinct candidate kept out
+
+
+def test_old_for_old_swap_is_not_blocked_by_the_quota(pool):
+    """Replacing an over-29 pick with another over-29 player keeps the count; the quota does not block that swap."""
+    rows = _frame(pool, [(1, "Old1", 32, 1_000_000, 9_000_000), (2, "Old2", 31, 3_000_000, 12_000_000),
+                         (3, "Young1", 22, 1_000_000, 3_000_000), (4, "Young2", 21, 1_000_000, 2_000_000)])  # fmt: skip
+    sol = solve(spec("squad_fill", 2_000_000, (("Left-Back", 2),), max_over_29=1), rows)
+    assert sorted(p.name for p in sol.picks) == ["Old1", "Young1"]
+    assert sol.deciding_constraint.startswith("budget: Old2")  # budget alone, not budget and max_over_29
+
+
+def test_joint_block_names_binding_when_a_reshuffle_needs_one_relaxation(pool):
+    """OldB fails budget and the quota as a swap for YoungB, but relaxing budget alone admits him by also
+    swapping OldA for YoungA. The sentence must not say one relaxation does not admit him."""
+    rows = _frame(pool, [(1, "OldA", 32, 1_000_000, 11_000_000), (2, "YoungA", 22, 1_000_000, 10_000_000),
+                         (3, "YoungB", 22, 1_000_000, 3_000_000), (4, "OldB", 31, 2_000_000, 10_000_000)])  # fmt: skip
+    rows.loc[2:3, "sub_position"] = "Centre-Forward"
+    sol = solve(spec("squad_fill", 2_000_000, (("Left-Back", 1), ("Centre-Forward", 1)), max_over_29=1), rows)
+    assert sorted(p.name for p in sol.picks) == ["OldA", "YoungB"]
+    assert sol.binding_constraints == ["budget"]
+    text = sol.deciding_constraint
+    assert text.startswith("budget and max_over_29 together: OldB")
+    assert "does not admit" not in text and "No constraint excludes" not in text
+    assert "Relaxing budget alone would raise the objective" in text
+
+
+def test_distinct_candidates_are_counted_once(pool):
+    """A candidate who outscores two picks at his position counts once (review A Minor 10)."""
+    rows = _frame(pool, [(1, "Dear", 24, 5_000_000, 30_000_000), (2, "P1", 24, 1_000_000, 4_000_000),
+                         (3, "P2", 24, 1_000_000, 3_500_000), (4, "P3", 24, 1_000_000, 1_100_000)])  # fmt: skip
+    sol = solve(spec("squad_fill", 2_000_000, (("Left-Back", 2),)), rows)
+    assert sorted(p.name for p in sol.picks) == ["P1", "P2"]
+    assert sol.deciding_constraint.endswith("kept out by one constraint: budget 1.")
+
+
+@pytest.mark.parametrize(
+    "budget,slots,kw",
+    [
+        (3_000_000, (("Left-Back", 1),), {}),
+        (3_000_000, (("Left-Back", 1),), {"age_max": 25}),
+        (6_000_000, (("Left-Back", 2),), {"max_over_29": 1}),
+        (3_000_000, (("Left-Back", 1),), {"foot": "right"}),
+        (10**9, (("Left-Back", 1), ("Centre-Forward", 1)), {}),
+    ],
+)
+def test_no_constraint_excludes_only_when_none_binds(pool, budget, slots, kw):
+    s = spec("sign_one" if sum(n for _, n in slots) == 1 else "squad_fill", budget, slots, **kw)
+    sol = solve(s, pool)
+    assert sol.status == "optimal"
+    if "No constraint excludes" in sol.deciding_constraint or "does not admit" in sol.deciding_constraint:
+        assert sol.binding_constraints == []
+    if sol.binding_constraints:
+        assert any(b in sol.deciding_constraint for b in sol.binding_constraints)

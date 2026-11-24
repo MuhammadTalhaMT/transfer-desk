@@ -53,6 +53,7 @@ from backend.data import asof
 from backend.data.citation import Citation
 from backend.data.duck import INCLUDE, data_version_of, open_duck, pinned_version
 from backend.data.fetch import load_manifest
+from backend.models.cohorts import growth_window
 from backend.models.score import ModelBundle, cohort_dates, train_models
 from backend.solver.milp import solve
 from backend.solver.solution import Solution
@@ -408,8 +409,9 @@ def _strategy(metrics: dict, *names: str) -> dict | None:
 def backtest_spec(spec: Spec, *, path: Path | None = None, current_data_version: str | None = None) -> ToolResult:
     """Backtest evidence from `reports/backtest.json`, limited to what was knowable at `spec.as_of`.
 
-    Only windows whose 24-month outcome date is on or before spec.as_of count (window as_of + 24 months
-    <= spec.as_of), so a replayed decision never cites outcomes from its own future. The report's pooled
+    Only windows whose whole outcome window has closed by spec.as_of count. A window's outcome is the
+    latest valuation in [as_of + 640, as_of + 821) days (`growth_window`), so the window qualifies when
+    its as_of + 821 days <= spec.as_of, and a replayed decision never cites outcomes from its own future. The report's pooled
     headline is not used for that reason: it mixes windows. For each qualifying window the agent's and the
     actual signings' metrics for the problem type are returned; for sign_one, the per-position beat rates
     over the qualifying windows' questions at the requested positions (pooled from each window's
@@ -440,13 +442,13 @@ def _backtest_evidence(spec: Spec, report: dict, current_dv: str) -> ToolResult:
     known = []
     for w in windows:
         w_as_of = date.fromisoformat(str(w["as_of"])[:10])
-        outcome = _add_years(w_as_of, 2)
+        outcome = growth_window(w_as_of, None)[1]  # first day every outcome valuation is in the past
         if outcome <= spec.as_of:
             known.append((w_as_of, outcome, w))
     if not known:
         first = min((date.fromisoformat(str(w["as_of"])[:10]) for w in windows), default=None)
-        when = f" The earliest window, {first.isoformat()}, resolves on {_add_years(first, 2).isoformat()}." if first else ""
-        return _unavailable(f"No backtest window has its 24-month outcome on or before {spec.as_of.isoformat()}.{when}")
+        when = f" The earliest window, {first.isoformat()}, resolves on {growth_window(first, None)[1].isoformat()}." if first else ""
+        return _unavailable(f"No backtest window has its outcome window closed on or before {spec.as_of.isoformat()}.{when}")
 
     sign_one = spec.problem_type == "sign_one"
     out_windows = []

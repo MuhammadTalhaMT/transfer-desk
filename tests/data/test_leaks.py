@@ -1,4 +1,4 @@
-"""Leak guards: present-day snapshot columns must never reach data, model or backtest code.
+"""Leak guards: present-day snapshot columns must never reach data, model, backtest, solver, tool or scheduler code.
 
 Two layers. The authoritative one is the DuckDB include-list: a forbidden column does not exist
 in the materialised database, so no query can read it, whatever the alias. The source grep is a
@@ -11,7 +11,7 @@ import re
 
 from backend.config import settings
 
-GUARDED_DIRS = ["backend/data", "backend/models", "backend/backtest"]
+GUARDED_DIRS = ["backend/data", "backend/models", "backend/backtest", "backend/solver", "backend/tools", "backend/scheduler"]
 
 # Present-day columns. Each is a bare column name matched as a whole word, so `p.contract_expiration_date`
 # or an alias in another table is caught too.
@@ -35,6 +35,7 @@ MARKET_VALUE_ALLOWED = {
     "backend/data/duck.py",
     "backend/data/asof.py",
     "backend/data/price.py",
+    "backend/scheduler/replay.py",  # `_EVENTS_SQL` reads it from player_valuations v
 }
 
 
@@ -107,4 +108,7 @@ def test_snapshot_db_has_no_snapshot_columns(con):
 
 
 def test_guard_scans_existing_code():
-    assert any(rel.startswith("backend/data/") for rel, _ in _sources())
+    scanned = {rel for rel, _ in _sources()}
+    for d in GUARDED_DIRS:
+        assert any(rel.startswith(f"{d}/") for rel in scanned), d
+    assert {"backend/tools/registry.py", "backend/tools/reveal.py"} <= scanned
