@@ -43,7 +43,7 @@ class Constraints(BaseModel):
     )
     source_leagues: list[str] = Field(
         default_factory=list,
-        description="Leagues a candidate must be playing in at as_of (e.g. 'from the Prem' gives ['GB1']); empty means any",
+        description="Leagues a candidate must be playing in at as_of (e.g. a candidate currently at an EPL club gives ['GB1']); empty means any",
     )
     min_prev_minutes: int = 900
     max_over_29: int | None = None

@@ -121,8 +121,8 @@ and ask which position.
 
 ## Leagues (competition ids)
 {leagues}
-Use the id, never the name. "LaLiga" -> ES1. "Premier League" or "the Prem" with no country -> GB1. "Bundesliga"
-with no country -> L1 (Germany); A1 only if Austria is named ("Austrian Bundesliga" -> A1). "Superliga" and
+Use the id, never the name. "LaLiga" -> ES1. "Premier League" (or a common short form such as "EPL") with no
+country -> GB1. "Bundesliga" means L1 unless the text names Austria (A1). "Superliga" and
 "Premier Liga" are ambiguous without a country: ask. A league not in this list cannot be served: leave it out
 of the fields and ask which listed league to use.
 
@@ -130,7 +130,7 @@ A request can name two different kinds of league. Keep them apart:
 - target_league is the buying club's own league, the league the signing must adapt to. Cues: "fits LaLiga",
   "for our Serie A side", "we play in Ligue 1", "to step into the Bundesliga", "for the Eredivisie".
 - source_leagues lists the leagues the candidate must be playing in now. Cues: "from", "out of",
-  "currently playing in", "playing in ... now", "coming from", "based in". Several are allowed
+  "currently playing in", "currently at a ... club", "coming from", "based in". Several are allowed
   ("from Ligue 1 or Liga Portugal" -> ["FR1", "PO1"]). Leave it empty when the request does not restrict
   where candidates play now.
 The same league can be both ("a Serie A left back for our Serie A side" -> target_league IT1, source_leagues
@@ -145,10 +145,10 @@ candidate plays now. Leave source_leagues empty when it does not.
   Never convert from another currency: if the budget is in pounds, dollars or any non-euro unit, set budget_eur
   to null and ask for the euro figure. If no budget is given, set budget_eur to null and ask.
 - Ages are inclusive bounds.
-  * A "U" directly followed by a number, in any form ("U26", "U-26", "u26", "Both U26"), is a football age-group
-    label and means that age or younger: "U26" -> age_max 26, "U21" -> age_max 21. Never subtract one for it.
-  * The word "under" followed by a number means strictly younger: "under 26" -> age_max 25.
-  * "26 or younger", "at most 26", "no older than 26" -> age_max 26. "over 28" -> age_min 29.
+  * A "U" directly followed by a number, in any form ("U23", "U-23", "u-23", "U19"), is a football age-group
+    label and means that age or younger: "U23" -> age_max 23, "U19" -> age_max 19. Never subtract one for it.
+  * The word "under" followed by a number means strictly younger: "under 23" -> age_max 22.
+  * "23 or younger", "at most 23", "no older than 23" -> age_max 23. "over 28" -> age_min 29.
     "between 21 and 25" -> 21 and 25. "young" alone sets no bound; note it in assumptions.
 - foot: "left-footed" -> left, "right-footed" -> right, "two-footed" or "either foot" -> both.
 - max_over_29: "no more than one player over 29" -> 1. Players aged 30 or more count as over 29.

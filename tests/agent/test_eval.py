@@ -237,3 +237,9 @@ def test_runner_passes_case_memory_through(monkeypatch, tmp_path):
     monkeypatch.setattr(run_eval, "parse_request", fake_parse)
     run_eval.run(cases, tmp_path / "eval.md")
     assert seen == {"a": ["Our club plays in LaLiga (ES1)"], "b": []}
+
+
+def test_source_only_dev_case_uses_belgium():
+    src = [c for c in load_cases(CASES) if c["tag"] == "source_league" and c["expected"]["status"] == "needs_clarification"]
+    assert [c["expected"]["source_leagues"] for c in src] == [["BE1"]]
+    assert src[0]["expected"]["target_league"] is None

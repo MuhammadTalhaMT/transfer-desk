@@ -77,19 +77,20 @@ def test_system_prompt_is_stable_and_complete():
 
 
 def test_system_prompt_separates_club_league_from_source_leagues():
-    a = build_system_prompt(VOCAB)
+    a = " ".join(build_system_prompt(VOCAB).split())  # whitespace-normalised: line wrapping is free to change
     for needle in ["source_leagues", "target_league", "Which league does your club play in?", '"from"', '"out of"',
-                   '"currently playing in"', '"fits LaLiga"', '"U26" -> age_max 26', '"under 26" -> age_max 25',
-                   '"Our club plays in LaLiga (ES1)"', "do not ask which league the\nclub plays in"]:
+                   '"currently playing in"', '"fits LaLiga"', '"U23" -> age_max 23', '"under 23" -> age_max 22',
+                   '"Our club plays in LaLiga (ES1)"', "do not ask which league the club plays in",
+                   "L1 unless the text names Austria (A1)"]:
         assert needle in a, needle
 
 
 def test_to_spec_maps_source_leagues():
-    parsed = ParsedRequest(problem_type="sign_one", slots=[{"position": "Goalkeeper"}], budget_eur=2_000_000,
-                           target_league=None, source_leagues=["A1"], status="needs_clarification",
+    parsed = ParsedRequest(problem_type="sign_one", slots=[{"position": "Central Midfield"}], budget_eur=3_500_000,
+                           target_league=None, source_leagues=["BE1"], status="needs_clarification",
                            clarification_question="Which league does your club play in?")
-    spec = to_spec(parsed, "keeper out of the Austrian Bundesliga", date(2022, 7, 1))
-    assert spec.constraints.source_leagues == ["A1"]
+    spec = to_spec(parsed, "a box-to-box midfielder currently at a Belgian top-flight club", date(2022, 7, 1))
+    assert spec.constraints.source_leagues == ["BE1"]
     assert spec.constraints.target_league is None
 
 
