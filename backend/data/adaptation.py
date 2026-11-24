@@ -2,27 +2,30 @@
 
 Definition (one row per player and summer):
 
-- Club league by season. A club's league in season s (1 July s to 30 June s+1) is the most
-  frequent `player_valuations.player_club_domestic_competition_id` among valuation rows of its
-  players in that season (ties broken alphabetically). Clubs outside the covered leagues have no
-  league and map to source "NONE". Present-day club tables are not used.
-- Mover. A `transfers` row dated 1 June to 30 September of year Y whose to-club plays in the
-  target league in season Y, and whose from-club played in a different league (or "NONE") in
+- Club league by season. A club's league in season s is the `games.competition_id` of its
+  `competition_type = 'domestic_league'` games with `games.season = s` (most frequent, ties
+  alphabetical). A club with no such games that season (outside the covered leagues, or in a
+  division below them) has no league and maps to source "NONE". Neither the club columns of
+  `player_valuations` nor the present-day club table are used: both carry one static league
+  per club.
+- Mover. A `transfers` row dated 1 June to 30 September of year Y whose to-club plays target
+  league games in season Y, and whose from-club played in a different league (or "NONE") in
   season Y-1. Loans and loan returns count: a player who arrives on 30 June to play in the target
   league is a mover. If a player has several qualifying rows in one summer, the latest is kept.
 - Outcome. Reached 900 minutes: the sum of `appearances.minutes_played` over games with
   `games.competition_id = target` and `games.season = Y` is at least 900.
 - As-of. Only seasons that finished before `as_of` count (1 July Y+1 <= as_of), every transfer
-  has `transfer_date < as_of`, and every valuation and appearance read is dated before `as_of`.
+  has `transfer_date < as_of`, and every game and appearance read is dated before `as_of`.
 - Shrinkage. rate = (k + PRIOR_STRENGTH * p0) / (n + PRIOR_STRENGTH), where k of n movers from
   the source reached 900 minutes and p0 is the pooled rate over all movers into the target.
 
-Note: the reference figures were described as "the player's valuation-row league changes across
-a summer". Applied literally (several window variants tried) it gives 84 to 154 GB1 to ES1
-movers at 64% to 70% for 2015 to 2023, outside the tolerance. The transfer-anchored definition above reproduces them. Measured with
-as_of = 2024-07-01, summers 2015 to 2023, into ES1:
-GB1 173 / 0.578, IT1 100 / 0.560, L1 62 / 0.484, FR1 94 / 0.436, PO1 93 / 0.398, NONE 706 / 0.197
-(reference: 173 / 58%, 100 / 56%, 62 / 48%, 94 / 44%, 95 / 39%, 707 / 20%).
+Reference figures. The design's 173 / 58% (GB1 into ES1, 2015 to 2023) came from a static
+club-league map in which a club keeps one league for ever, so 402 of 1,452 ES1 movers joined
+clubs that played no ES1 games that season (almost none reached 900 minutes). With per-season
+leagues from games, measured with as_of = 2024-07-01, summers 2015 to 2023, into ES1 (n / share
+reaching 900 minutes): GB1 141 / 0.660, IT1 79 / 0.671, L1 54 / 0.537, FR1 80 / 0.512,
+PO1 73 / 0.507, NONE 698 / 0.341; all sources 1,216 / 0.433. The controller's independent
+recount gives GB1 141 / 0.66.
 """
 
 from __future__ import annotations
@@ -39,15 +42,15 @@ MIN_MINUTES = 900
 NONE_LEAGUE = "NONE"
 
 _MOVERS_SQL = """
-with vr as (
-    select current_club_id as club,
-           player_club_domestic_competition_id as lg,
-           case when month(date) >= 7 then year(date) else year(date) - 1 end as season
-    from player_valuations
-    where date < $as_of and player_club_domestic_competition_id is not null
+with dl as (
+    select home_club_id as club, season, competition_id as lg from games
+    where competition_type = 'domestic_league' and date < $as_of
+    union all
+    select away_club_id, season, competition_id from games
+    where competition_type = 'domestic_league' and date < $as_of
 ),
 clg as (
-    select club, season, lg from (select club, season, lg, count(*) as n from vr group by all)
+    select club, season, lg from (select club, season, lg, count(*) as n from dl group by all)
     qualify row_number() over (partition by club, season order by n desc, lg) = 1
 ),
 t as (

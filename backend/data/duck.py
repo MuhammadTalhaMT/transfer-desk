@@ -6,8 +6,10 @@ Every later open is `read_only=True`.
 
 Only include-listed columns are materialised. Columns that describe the player or club as of the
 scrape date (present-day value, present-day club, contract, club aggregates) are left out, so
-no query against this database can read them. Historical club and league come from
-`player_valuations` and `appearances.player_club_id`.
+no query against this database can read them. That includes the club id and league columns of
+`player_valuations`, whose club id is often the present-day club written back onto old rows.
+The as-of club comes from `transfers.to_club_id` and `appearances.player_club_id`; a club's
+league in a season comes from its `domestic_league` games.
 """
 
 from __future__ import annotations
@@ -31,10 +33,7 @@ INCLUDE: dict[str, str] = {
         appearance_id, game_id, player_id, player_club_id, date, competition_id,
         yellow_cards, red_cards, goals, assists, minutes_played
     """,
-    "player_valuations": """
-        player_id, date, market_value_in_eur, current_club_id, current_club_name,
-        player_club_domestic_competition_id
-    """,
+    "player_valuations": "player_id, date, market_value_in_eur, current_club_name",
     "transfers": """
         player_id, transfer_date, transfer_season, from_club_id, to_club_id, from_club_name,
         to_club_name, transfer_fee, market_value_in_eur, player_name
@@ -67,8 +66,12 @@ def raw_dir_for(version: str, manifest_path: Path | None = None) -> Path:
     return p if p.is_absolute() else settings.root / p
 
 
+# Bump when INCLUDE changes, so an existing database built with older columns is never reused.
+SCHEMA_REV = 2
+
+
 def snapshot_db_path(version: str) -> Path:
-    return settings.data_dir / f"{version}.duckdb"
+    return settings.data_dir / f"{version}-s{SCHEMA_REV}.duckdb"
 
 
 def materialise(version: str) -> Path:

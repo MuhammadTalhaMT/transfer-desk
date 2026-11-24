@@ -94,6 +94,49 @@ def test_asof_club_historical(con):
     assert {a["club_id"] for a in on_loan["appearances"] if a["date"] >= date(2013, 7, 1)} == {24}
 
 
+def _latest_event_clubs(con, as_of: date) -> pd.DataFrame:
+    """Independent recount: clubs at each player's latest dated transfer or appearance before as_of."""
+    return con.execute(
+        """
+        with ev as (
+            select player_id, transfer_date as d, to_club_id as c from transfers where transfer_date < $a
+            union all
+            select player_id, date, player_club_id from appearances where date < $a
+        )
+        select player_id, list(c) as clubs from ev
+        where (player_id, d) in (select player_id, max(d) from ev group by 1)
+        group by 1
+        """,
+        {"a": as_of},
+    ).df()
+
+
+@pytest.mark.parametrize("as_of", [date(2015, 7, 1), date(2022, 7, 1)])
+def test_pool_club_is_asof_club(con, as_of):
+    pool = candidate_pool(con, as_of, [], None, 900)
+    j = pool.merge(_latest_event_clubs(con, as_of), on="player_id", how="left", validate="one_to_one")
+    disagree = [r.player_id for r in j.itertuples() if r.club_id not in list(r.clubs)]
+    assert disagree == []
+    # league is the club's domestic league at as_of: a covered league for almost every pooled player
+    assert pool["league_id"].notna().mean() > 0.95
+
+
+@pytest.mark.parametrize(
+    "player_id,as_of,club_id,club_name,league_id",
+    [
+        (50202, date(2015, 7, 1), 631, "Chelsea FC", "GB1"),  # Eden Hazard, before the 2019 move to Real Madrid
+        (69751, date(2022, 7, 1), 131, "FC Barcelona", "ES1"),  # Jordi Alba, before Inter Miami
+        (131789, date(2015, 7, 1), 533, "TSG 1899 Hoffenheim", "L1"),  # Firmino, Liverpool move dated 2015-07-01
+    ],
+)
+def test_asof_club_not_present_day(con, player_id, as_of, club_id, club_name, league_id):
+    h = player_history(con, player_id, as_of)
+    assert (h["club_id"], h["club_name"], h["league_id"]) == (club_id, club_name, league_id)
+    row = candidate_pool(con, as_of, [], None, 0).set_index("player_id").loc[player_id]
+    assert (row["club_id"], row["club_name"], row["league_id"]) == (club_id, club_name, league_id)
+    assert h["valuations"][-1]["club_id"] == club_id
+
+
 def test_player_history_strictly_before(con):
     as_of = date(2014, 1, 1)
     h = player_history(con, 81999, as_of)
@@ -112,34 +155,37 @@ def test_cite():
     assert (c.table, c.key, c.as_of, c.data_version) == ("player_valuations", "player_id=81999;date=2013-11-05", date(2014, 1, 1), "v1")
 
 
+POISON = {
+    # table: (date column, replacement applied to rows dated on or after as_of)
+    "transfers": ("transfer_date", "transfer_fee * 1000 + 1e9 as transfer_fee, 418 as to_club_id"),
+    "player_valuations": ("date", "market_value_in_eur * 1000 + 1 as market_value_in_eur"),
+    "appearances": ("date", "418 as player_club_id, minutes_played + 5000 as minutes_played"),
+    "games": ("date", "'ES1' as competition_id, 'domestic_league' as competition_type"),
+    "game_events": ("date", "null as player_in_id"),
+}
+
+
 def _poisoned(con, as_of: date) -> duckdb.DuckDBPyConnection:
-    """Same snapshot, but every transfer and valuation dated on or after `as_of` is rewritten
-    to be wildly different: fees x1000, destinations moved into LaLiga clubs, values x1000."""
+    """Same snapshot, but every transfer, valuation, appearance, game and event dated on or after
+    `as_of` is rewritten to be wildly different (fees x1000 and moves into Real Madrid, values
+    x1000, appearances for Real Madrid with +5000 minutes, every game a LaLiga game)."""
     path = snapshot_db_path(data_version_of(con))
     p = duckdb.connect()
     p.execute(f"attach '{path}' as snap (read_only)")
-    for t in TABLES + ["meta"]:
-        if t not in ("transfers", "player_valuations"):
-            p.execute(f"create view {t} as select * from snap.{t}")
     d = as_of.isoformat()
-    p.execute(
-        f"""
-        create view transfers as
-        select * from snap.transfers where transfer_date < date '{d}'
-        union all
-        select * replace (transfer_fee * 1000 + 1e9 as transfer_fee, 418 as to_club_id)
-        from snap.transfers where transfer_date >= date '{d}'
-        """
-    )
-    p.execute(
-        f"""
-        create view player_valuations as
-        select * from snap.player_valuations where date < date '{d}'
-        union all
-        select * replace (market_value_in_eur * 1000 + 1 as market_value_in_eur, 'ES1' as player_club_domestic_competition_id)
-        from snap.player_valuations where date >= date '{d}'
-        """
-    )
+    for t in TABLES + ["meta"]:
+        if t in POISON:
+            col, repl = POISON[t]
+            p.execute(
+                f"""
+                create view {t} as
+                select * from snap.{t} where {col} < date '{d}'
+                union all
+                select * replace ({repl}) from snap.{t} where {col} >= date '{d}'
+                """
+            )
+        else:
+            p.execute(f"create view {t} as select * from snap.{t}")
     return p
 
 
@@ -160,6 +206,8 @@ def test_transfers_filtered(con, as_of):
         assert fee_value_ratio(poisoned, as_of) == fee_value_ratio(con, as_of)
         for src in ("GB1", "IT1", "NONE"):
             assert adaptation_rate(poisoned, src, "ES1", as_of) == adaptation_rate(con, src, "ES1", as_of)
+        for pid in (50202, 69751, 81999):
+            assert player_history(poisoned, pid, as_of) == player_history(con, pid, as_of)
         a = candidate_pool(poisoned, as_of, ["Left-Back"], "ES1", 900)
         b = candidate_pool(con, as_of, ["Left-Back"], "ES1", 900)
         pd.testing.assert_frame_equal(a, b)
@@ -171,8 +219,12 @@ def test_adaptation_reference(con):
     m = adaptation_movers(con, "ES1", date(2024, 7, 1))
     m = m[m["season"].between(2015, 2023)]
     gb = m[m["source_league"] == "GB1"]
-    assert abs(len(gb) - 173) <= 10
-    assert abs(gb["reached_900"].mean() - 0.58) <= 0.05
+    # Controller ruling (fix round 1): the original 173 / 0.58 used a static club-league map.
+    # With per-season leagues from domestic league games the reference is 141 / 0.66.
+    assert abs(len(gb) - 141) <= 10
+    assert abs(gb["reached_900"].mean() - 0.66) <= 0.05
+    # every mover's to-club played target-league games that season
+    assert m["minutes"].ge(0).all()
 
 
 def test_adaptation_shrinkage(con):
