@@ -1,10 +1,14 @@
 """Fit classifier: P(>= 900 minutes in the target league next season).
 
 `p_fit` is the raw HistGradientBoostingClassifier probability (log loss), not isotonic-calibrated.
-Measured out of time (ECE over 5 quantile bins, test cohorts 1 July, pinned snapshot): raw vs
+Measured out of time on all rows, about 90% stayers (ECE over 5 quantile bins, test cohorts 1 July, pinned snapshot): raw vs
 isotonic on the calibration cohort 0.033/0.018 (2018), 0.053/0.029 (2019), 0.065/0.059 (2020),
 0.015/0.021 (2021), 0.020/0.083 (2022), 0.011/0.023 (2023). Isotonic helps only while training is
-thin and hurts in three of the four headline years, so it is not applied. `CalibratedHGB` without
+thin and hurts in three of the four headline years, so it is not applied. That choice was made on
+headline test years (2021 to 2023); on 2018/2019 alone isotonic would have won. Movers, the
+population the solver's fit term mostly prices, are worse calibrated than stayers: raw ECE 0.050
+to 0.106 out of time against 0.010 to 0.071, over-predicting in 5 of 6 years. `diagnostics["fit"]`
+records movers, stayers and all rows on the calibration cohort. `CalibratedHGB` without
 `calibrate()` returns the raw probability.
 
 Label and target league are defined in cohorts.py. Features are the value features plus
@@ -80,3 +84,19 @@ def oof_isotonic_brier(raw: np.ndarray, y: np.ndarray, k: int = 5, seed: int = S
         "brier_isotonic_oof": float(np.mean((cal - y) ** 2)),
         "brier_base_rate": float(np.mean((y.mean() - y) ** 2)),
     }
+
+
+def reliability(p: np.ndarray, y: np.ndarray, bins: int = 5) -> dict:
+    """n, base rate, mean prediction and ECE over `bins` quantile bins of the prediction."""
+    p, y = np.asarray(p, dtype=float), np.asarray(y, dtype=float)
+    if len(y) == 0:
+        return {"n": 0, "base_rate": float("nan"), "mean_p": float("nan"), "ece": float("nan")}
+    b = pd.qcut(p, bins, labels=False, duplicates="drop") if len(np.unique(p)) > 1 else np.zeros(len(p))
+    d = pd.DataFrame({"p": p, "y": y, "b": b}).groupby("b").agg(p=("p", "mean"), y=("y", "mean"), n=("y", "size"))
+    return {
+        "n": int(len(y)),
+        "base_rate": float(y.mean()),
+        "mean_p": float(p.mean()),
+        "ece": float((np.abs(d["p"] - d["y"]) * d["n"]).sum() / d["n"].sum()),
+    }
+

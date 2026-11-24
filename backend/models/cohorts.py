@@ -22,15 +22,19 @@ Fit (minutes classifier):
   where the player actually went: a summer mover into league L in season Y, as defined by
   `adaptation_movers` (latest qualifying transfer if several), otherwise his as-of league
   (`league_id` from the pool). He counts as a mover only when L differs from his as-of league_id
-  (10 to 16% of summer movers already sit at the target club on 1 July after a June transfer). This matches the score-time convention: a candidate outside the
-  target league is a mover, inside it (or with no league named) a stayer.
+  (10 to 16% of summer movers already sit at the target club on 1 July after a June transfer).
+  This matches the score-time convention: a candidate outside the target league is a mover, inside
+  it (or with no league named) a stayer.
 - fit_minutes: minutes in games with `games.competition_id = target` and `games.season = Y`, dated
   on or after as_of and before 1 September Y+1 (and before `outcome_before`). y_fit = minutes >= 900.
   NaN when the target league is unknown (stayer with no as-of league) or the window is clipped.
 - adaptation_rate for movers: `adaptation_table(con, target, as_of)` shrunk rate for the mover's
   source league, so it uses only seasons that finished before the cohort's as_of, exactly as the
   live pool does. Stayers keep NaN, which is what `candidate_pool` gives a candidate already in the
-  target league or with no league named.
+  target league or with no league named. fit_source_league keeps the source used for the lookup.
+  Train/serve difference: training takes the source from `adaptation_movers` (the from-club's
+  league in season Y-1), serving from the pool's as-of `league_id` (the club's latest domestic
+  game in the past 365 days). They disagree on 4 of 266 movers in the 2018 cohort.
 
 Beat pool: see `beat.beat_label`.
 """
@@ -66,6 +70,7 @@ OUTCOME_COLUMNS = [
     "y_left",
     "y_censored",
     "fit_target",
+    "fit_source_league",
     "moved",
     "fit_minutes",
     "fit_last_date",
@@ -192,6 +197,7 @@ def _build(con: duckdb.DuckDBPyConnection, as_of: date, outcome_before: date | N
     df["fit_target"] = df["fit_target"].where(df["moved"], df["league_id"])
     df["adaptation_rate"] = df["mover_rate"].where(df["moved"], np.nan).astype(float)
     df["adaptation_n"] = df["mover_n"].where(df["moved"], 0).fillna(0).astype(int)
+    df["fit_source_league"] = df["source_league"].where(df["moved"], None)
     df = df.drop(columns=["mover_rate", "mover_n", "source_league"])
 
     known = df[df["fit_target"].notna()]
@@ -213,10 +219,18 @@ def _build(con: duckdb.DuckDBPyConnection, as_of: date, outcome_before: date | N
 
 
 def _source_hash() -> str:
-    """Hash of the code that defines a cohort, so a change in the data layer invalidates the cache."""
+    """Hash of the code and settings that define a cohort, so a change in either invalidates the cache.
+
+    config.py is included because `settings.data_start` sets the first season `adaptation_movers` counts.
+    """
     h = hashlib.sha256()
     root = settings.root / "backend"
-    files = sorted((root / "data").glob("*.py")) + [root / "models" / "cohorts.py", root / "models" / "beat.py"]
+    files = sorted((root / "data").glob("*.py")) + [
+        root / "config.py",
+        root / "models" / "cohorts.py",
+        root / "models" / "beat.py",
+    ]
+    h.update(f"data_start={settings.data_start}".encode())
     for p in files:
         h.update(p.name.encode())
         h.update(p.read_bytes())

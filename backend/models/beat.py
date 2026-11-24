@@ -7,6 +7,7 @@ Label (`beat_label`), per cohort (one as_of date) and per `sub_position`:
   median of this exact budget band". The backtest's reliability table measures that gap.
 - the median is taken over players with a realised growth (not left, not censored);
 - 1 when y_growth is above that median, 0 when at or below it;
+- NaN when sub_position is null (no pool to compare with);
 - NaN when the player left (no valuation in the window) or is censored (calibration cohort only).
   Left is its own outcome (design, backtest section), so p_beat_pool is conditional on the player
   still being valued at 24 months, the same event the growth quantiles condition on.
@@ -34,4 +35,6 @@ def beat_label(cohort: pd.DataFrame) -> pd.Series:
     label = (cohort["y_growth"] > median).astype(float)
     label = label.where(cohort["y_growth"].notna(), np.nan)
     label = label.where(~cohort["y_left"].astype(bool) & ~cohort["y_censored"].astype(bool), np.nan)
+    # no sub_position means no pool to compare with (groupby drops the NaN key, so the median is NaN)
+    label = label.where(cohort["sub_position"].notna(), np.nan)
     return label

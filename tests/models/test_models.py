@@ -12,17 +12,23 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from backend.data.adaptation import adaptation_table, shrunk_lookup
 from backend.data.asof import candidate_pool
 from backend.data.duck import TABLES, data_version_of, snapshot_db_path
-from backend.data.schema import SCORED_COLUMNS
+from backend.data.schema import CANDIDATE_COLUMNS, SCORED_COLUMNS
+from backend.models.beat import beat_label
 from backend.models.cohorts import GROWTH_HORIZON_DAYS, GROWTH_WINDOW_DAYS, build_cohort
-from backend.models.score import ModelBundle, training_cohorts, train_models
+from backend.models.score import EXTRA_SCORE_COLUMNS, ModelBundle, training_cohorts, train_models
 
 from tests.models.conftest import TEST_AS_OF
 
 
 def _pool(con, as_of=TEST_AS_OF, positions=("Left-Back",), hint="ES1"):
     return candidate_pool(con, as_of, list(positions), hint, 900)
+
+
+def _score(bundle, con, pool, as_of=TEST_AS_OF):
+    return bundle.score(pool, as_of, con=con)
 
 
 def test_train_window_no_leak(con):
@@ -44,8 +50,9 @@ def test_bundle_records_outcome_bound(bundle_2022):
 
 def test_scored_columns(con, bundle_2022):
     pool = _pool(con)
-    scored = bundle_2022.score(pool, TEST_AS_OF)
-    assert list(scored.columns) == SCORED_COLUMNS
+    scored = _score(bundle_2022, con, pool)
+    assert list(scored.columns) == SCORED_COLUMNS + EXTRA_SCORE_COLUMNS
+    assert list(scored.columns[: len(SCORED_COLUMNS)]) == SCORED_COLUMNS
     assert len(scored) == len(pool)
     assert scored[["growth_q10", "growth_q50", "growth_q90"]].notna().all().all()
     assert (scored["growth_q10"] <= scored["growth_q50"]).all()
@@ -57,11 +64,17 @@ def test_scored_columns(con, bundle_2022):
 
 def test_coverage_reasonable(bundle_2022):
     assert 0.70 <= bundle_2022.coverage_80 <= 0.90
+    # out-of-fold CQR coverage is about 0.80 for any model, so also check what can fail: the raw
+    # (pre-CQR) 10-90 interval is in a sane band, and q50 beats a constant forecast out of sample
+    d = bundle_2022.diagnostics
+    assert 0.55 <= d["coverage_80_raw"] <= 0.90
+    assert d["pinball_q50_model"] < 0.95 * d["pinball_q50_constant"]
+    assert abs(bundle_2022.cqr_offset) < 0.5
 
 
 def test_probabilities_bounded(con, bundle_2022):
-    scored = bundle_2022.score(_pool(con, positions=()), TEST_AS_OF)
-    for col in ("p_fit", "p_beat_pool"):
+    scored = _score(bundle_2022, con, _pool(con, positions=()))
+    for col in ("p_fit", "p_beat_pool", "p_left"):
         assert scored[col].notna().all()
         assert scored[col].between(0, 1).all()
 
@@ -90,7 +103,9 @@ def test_cohort_definitions(con):
     assert c["y_fit"].dropna().isin([0, 1]).all()
     # beat label: undefined for left players (their own outcome); about half of the rest beat the position median
     assert c.loc[c["y_left"], "y_beat"].isna().all()
-    assert c.loc[has, "y_beat"].notna().all()
+    positioned = c["sub_position"].notna()
+    assert c.loc[has & positioned, "y_beat"].notna().all()
+    assert c.loc[~positioned, "y_beat"].isna().all()
     assert 0.4 < c.loc[has, "y_beat"].mean() < 0.6
     # a mover is a player whose target league differs from his as-of league; only movers carry a rate
     assert (c.loc[c["moved"], "fit_target"] != c.loc[c["moved"], "league_id"]).all()
@@ -109,12 +124,12 @@ def test_clipped_cohort_censors_rather_than_leaves(con):
 def test_score_rejects_earlier_as_of(con, bundle_2022):
     pool = _pool(con, as_of=date(2021, 7, 1))
     with pytest.raises(ValueError, match="as_of"):
-        bundle_2022.score(pool, date(2021, 7, 1))
+        bundle_2022.score(pool, date(2021, 7, 1), con=con)
 
 
 def test_p_fit_uses_target_league(con, bundle_2022):
-    with_hint = bundle_2022.score(_pool(con, hint="ES1"), TEST_AS_OF).set_index("player_id")
-    no_hint = bundle_2022.score(_pool(con, hint=None), TEST_AS_OF).set_index("player_id")
+    with_hint = _score(bundle_2022, con, _pool(con, hint="ES1")).set_index("player_id")
+    no_hint = _score(bundle_2022, con, _pool(con, hint=None)).set_index("player_id")
     movers = with_hint.index[with_hint["adaptation_rate"].notna()]
     assert len(movers) > 100
     diff = (with_hint.loc[movers, "p_fit"] - no_hint.loc[movers, "p_fit"]).abs()
@@ -129,13 +144,15 @@ def test_save_load_roundtrip(con, bundle_2022, tmp_path):
     bundle_2022.save(path)
     loaded = ModelBundle.load(path)
     pool = _pool(con)
-    pd.testing.assert_frame_equal(loaded.score(pool, TEST_AS_OF), bundle_2022.score(pool, TEST_AS_OF))
+    pd.testing.assert_frame_equal(_score(loaded, con, pool), _score(bundle_2022, con, pool))
     assert loaded.coverage_80 == bundle_2022.coverage_80
     assert loaded.cohort_sizes == bundle_2022.cohort_sizes
 
 
-def _poisoned(con, cutoff: date) -> duckdb.DuckDBPyConnection:
-    """Same snapshot, but every row dated on or after `cutoff` in the dated football tables is rewritten."""
+def _poisoned(con, cutoff: date, mode: str = "rewrite") -> duckdb.DuckDBPyConnection:
+    """Same snapshot, but every row dated on or after `cutoff` in the dated football tables is
+    rewritten (`mode="rewrite"`, values change, rows and dates stay) or deleted (`mode="delete"`,
+    a truncated copy of the snapshot, so leaks driven by row existence or dates also show)."""
     path = snapshot_db_path(data_version_of(con))
     p = duckdb.connect()
     p.execute(f"attach '{path}' as snap (read_only)")
@@ -150,14 +167,8 @@ def _poisoned(con, cutoff: date) -> duckdb.DuckDBPyConnection:
     for t in TABLES + ["meta"]:
         if t in poison:
             col, repl = poison[t]
-            p.execute(
-                f"""
-                create view {t} as
-                select * from snap.{t} where {col} < date '{d}'
-                union all
-                select * replace ({repl}) from snap.{t} where {col} >= date '{d}'
-                """
-            )
+            later = "" if mode == "delete" else f"union all select * replace ({repl}) from snap.{t} where {col} >= date '{d}'"
+            p.execute(f"create view {t} as select * from snap.{t} where {col} < date '{d}' {later}")
         else:
             p.execute(f"create view {t} as select * from snap.{t}")
     return p
@@ -171,6 +182,93 @@ def test_poisoned_future_changes_nothing(con, bundle_2022):
     finally:
         poisoned.close()
     pool = _pool(con, positions=())
-    pd.testing.assert_frame_equal(b.score(pool, TEST_AS_OF), bundle_2022.score(pool, TEST_AS_OF))
+    pd.testing.assert_frame_equal(_score(b, con, pool), _score(bundle_2022, con, pool))
     assert b.coverage_80 == bundle_2022.coverage_80
     assert b.cohort_sizes == bundle_2022.cohort_sizes
+
+
+def test_truncated_snapshot_changes_nothing(con, bundle_2022):
+    """Deleting every row dated on or after test_as_of (not just rewriting it) leaves the bundle unchanged."""
+    truncated = _poisoned(con, TEST_AS_OF, mode="delete")
+    try:
+        b = train_models(truncated, TEST_AS_OF, cache=False)
+    finally:
+        truncated.close()
+    pool = _pool(con, positions=())
+    pd.testing.assert_frame_equal(_score(b, con, pool), _score(bundle_2022, con, pool))
+    assert b.coverage_80 == bundle_2022.coverage_80
+    assert b.cohort_sizes == bundle_2022.cohort_sizes
+    assert b.diagnostics["fit"] == bundle_2022.diagnostics["fit"]
+
+
+COHORT_AS_OF = date(2018, 7, 1)
+
+
+@pytest.fixture(scope="module")
+def cohort_2018(con):
+    return build_cohort(con, COHORT_AS_OF)
+
+
+def test_cohort_rates_use_cohort_as_of(con, cohort_2018):
+    """Every training mover's adaptation_rate is the table as of the cohort date, not a later one."""
+    movers = cohort_2018[cohort_2018["moved"]]
+    assert len(movers) > 100 and movers["adaptation_rate"].notna().all()
+    tables = {lg: adaptation_table(con, lg, COHORT_AS_OF) for lg in movers["fit_target"].unique()}
+    expected = [shrunk_lookup(*tables[t], s)[0] for t, s in zip(movers["fit_target"], movers["fit_source_league"])]
+    assert np.allclose(movers["adaptation_rate"].to_numpy(), expected)
+
+
+@pytest.mark.parametrize("mode", ["rewrite", "delete"])
+def test_cohort_features_blind_to_own_future(con, cohort_2018, mode):
+    """Poison a training cohort at its own as_of: features and movers' rates must not move.
+
+    The test-date poison cannot see a leak between a cohort's as_of and the test date; this can.
+    """
+    poisoned = _poisoned(con, COHORT_AS_OF, mode=mode)
+    try:
+        p = build_cohort(poisoned, COHORT_AS_OF)
+    finally:
+        poisoned.close()
+    feats = [c for c in CANDIDATE_COLUMNS if c not in ("adaptation_rate", "adaptation_n")]
+    pd.testing.assert_frame_equal(p[feats], cohort_2018[feats])
+    # who moved is an outcome and may differ; the rate of a move seen in both worlds may not
+    key = ["player_id", "fit_target", "fit_source_league"]
+    both = cohort_2018[cohort_2018["moved"]].merge(p[p["moved"]], on=key, suffixes=("", "_p"))
+    if mode == "rewrite":
+        assert len(both) > 20
+    assert np.allclose(both["adaptation_rate"], both["adaptation_rate_p"])
+
+
+def test_score_data_version_comes_from_the_pool(con, bundle_2022):
+    pool = _pool(con)
+    with pytest.raises(ValueError, match="data_version"):
+        bundle_2022.score(pool, TEST_AS_OF)
+    assert _score(bundle_2022, con, pool).attrs["data_version"] == data_version_of(con)
+    newer = pool.copy()
+    newer.attrs["data_version"] = "2026-09-01-newsnap"
+    scored = bundle_2022.score(newer, TEST_AS_OF)
+    assert scored.attrs["data_version"] == "2026-09-01-newsnap"
+    assert scored.attrs["model_data_version"] == bundle_2022.data_version
+    with pytest.raises(ValueError, match="conflicting"):
+        bundle_2022.score(newer, TEST_AS_OF, con=con)
+
+
+def test_beat_label_null_position_is_nan():
+    df = pd.DataFrame(
+        {
+            "sub_position": ["Left-Back", "Left-Back", "Left-Back", None],
+            "y_growth": [0.1, 0.2, 0.3, 0.5],
+            "y_left": [False, False, False, False],
+            "y_censored": [False, False, False, False],
+        }
+    )
+    lab = beat_label(df)
+    assert lab.tolist()[:3] == [0.0, 0.0, 1.0]
+    assert np.isnan(lab.iloc[3])
+
+
+def test_p_left_reported(bundle_2022):
+    d = bundle_2022.diagnostics
+    assert 0 < d["left"]["base_rate"] < 0.5
+    for g in ("movers", "stayers", "all"):
+        assert d["fit"][g]["n"] > 0 and 0 <= d["fit"][g]["ece"] <= 1

@@ -30,8 +30,9 @@ import pandas as pd
 
 from backend.config import settings
 from backend.data.schema import CANDIDATE_COLUMNS, SCORE_COLUMNS, SCORED_COLUMNS
-from backend.models.cohorts import build_cohort, data_version
-from backend.models.fit import CalibratedHGB, fit_rows, oof_isotonic_brier
+from backend.models.cohorts import build_cohort
+from backend.models.cohorts import data_version as cohort_data_version
+from backend.models.fit import CalibratedHGB, fit_rows, oof_isotonic_brier, reliability
 from backend.models.value import (
     ALPHA,
     FIT_FEATURES,
@@ -47,6 +48,10 @@ from backend.models.value import (
 )
 
 COHORT_MONTH_DAY = (7, 1)
+# Additive output beyond the SCORED_COLUMNS contract: P(no valuation in the 24-month window). The
+# growth quantiles, ev_eur and p_beat_pool all condition on the player still being valued.
+EXTRA_SCORE_COLUMNS = ["p_left"]
+LEFT_ISOTONIC = True
 
 
 def _years_back(d: date, years: int) -> date:
@@ -103,21 +108,38 @@ class ModelBundle:
     cqr_offset: float
     fit_model: CalibratedHGB
     beat_model: CalibratedHGB
+    left_model: CalibratedHGB
     coverage_80: float
     cohort_sizes: dict
     outcome_max_date: date
     diagnostics: dict = field(default_factory=dict)
 
-    def score(self, pool: pd.DataFrame, as_of: date) -> pd.DataFrame:
-        """`SCORED_COLUMNS` for an as-of pool. `attrs["data_version"]` names the snapshot."""
+    def score(
+        self,
+        pool: pd.DataFrame,
+        as_of: date,
+        *,
+        con: duckdb.DuckDBPyConnection | None = None,
+        data_version: str | None = None,
+    ) -> pd.DataFrame:
+        """`SCORED_COLUMNS` plus `EXTRA_SCORE_COLUMNS` (p_left) for an as-of pool.
+
+        `attrs["data_version"]` names the snapshot the pool came from, never the bundle's training
+        snapshot by default. Sources, any of which may be given: `data_version`, `pool.attrs
+        ["data_version"]`, `data_version_of(con)` for the connection the pool was built on. They must
+        agree. With none given, `score` raises: the bundle's training snapshot is never assumed, since a
+        newer snapshot scored with an older bundle would otherwise cite the wrong data.
+        `attrs["model_data_version"]` names the training snapshot.
+        """
         if as_of < self.test_as_of:
             raise ValueError(
                 f"as_of {as_of} is before this bundle's test_as_of {self.test_as_of}: "
                 "its training outcomes would be in the scorer's future; train a bundle for this date"
             )
+        dv = self._scoring_data_version(pool, con, data_version)
         out = pool[CANDIDATE_COLUMNS].reset_index(drop=True).copy()
         if out.empty:
-            for c in SCORE_COLUMNS:
+            for c in SCORE_COLUMNS + EXTRA_SCORE_COLUMNS:
                 out[c] = pd.Series(dtype=float)
         else:
             Xv = feature_frame(out, self.categories, VALUE_FEATURES)
@@ -128,14 +150,34 @@ class ModelBundle:
             out["downside_eur"] = mv * (np.exp(q[:, 1]) - np.exp(q[:, 0]))
             out["p_fit"] = self.fit_model.predict_proba(feature_frame(out, self.categories, FIT_FEATURES))
             out["p_beat_pool"] = self.beat_model.predict_proba(Xv)
-        out = out[SCORED_COLUMNS]
+            out["p_left"] = self.left_model.predict_proba(Xv)
+        out = out[SCORED_COLUMNS + EXTRA_SCORE_COLUMNS]
         out.attrs = {
-            "data_version": pool.attrs.get("data_version", self.data_version),
+            "data_version": dv,
             "model_data_version": self.data_version,
             "model_test_as_of": self.test_as_of.isoformat(),
             "as_of": as_of.isoformat(),
         }
         return out
+
+    def _scoring_data_version(
+        self, pool: pd.DataFrame, con: duckdb.DuckDBPyConnection | None, data_version: str | None
+    ) -> str:
+        given = {
+            "data_version argument": data_version,
+            "pool.attrs": pool.attrs.get("data_version"),
+            "connection": cohort_data_version(con) if con is not None else None,
+        }
+        found = {k: v for k, v in given.items() if v}
+        if not found:
+            raise ValueError(
+                "score() needs the pool's data_version: pass con= (the connection the pool was built on), "
+                "data_version=, or set pool.attrs['data_version']. The bundle's training snapshot "
+                f"({self.data_version}) is not assumed."
+            )
+        if len(set(found.values())) > 1:
+            raise ValueError(f"conflicting data_version sources for the pool: {found}")
+        return next(iter(found.values()))
 
     def save(self, path: str | Path) -> Path:
         path = Path(path)
@@ -188,6 +230,30 @@ def train_models(con: duckdb.DuckDBPyConnection, test_as_of: date, *, cache: boo
     beat_diag = oof_isotonic_brier(beat.raw(Xb_cal), b_cal["y_beat"].to_numpy())
     beat.calibrate(Xb_cal, b_cal["y_beat"].to_numpy())
 
+    # left classifier: P(no valuation in the 24-month window); censored rows carry no label
+    l_tr, l_cal = train[~train["y_censored"]], cal[~cal["y_censored"]]
+    left = CalibratedHGB().fit(feature_frame(l_tr, cats, VALUE_FEATURES), l_tr["y_left"].to_numpy().astype(int))
+    Xl_cal = feature_frame(l_cal, cats, VALUE_FEATURES)
+    left_diag = oof_isotonic_brier(left.raw(Xl_cal), l_cal["y_left"].to_numpy().astype(float))
+    if LEFT_ISOTONIC:
+        left.calibrate(Xl_cal, l_cal["y_left"].to_numpy().astype(float))
+
+    # fit reliability by mover status on the calibration cohort (raw p_fit is what ships); the solver's
+    # fit term mostly prices movers, who are about 7% of rows, so the all-rows figure hides them
+    p_fit_cal = fit.predict_proba(Xf_cal)
+    y_fit_cal = f_cal["y_fit"].to_numpy()
+    mv_mask = f_cal["moved"].to_numpy().astype(bool)
+    fit_diag["movers"] = reliability(p_fit_cal[mv_mask], y_fit_cal[mv_mask])
+    fit_diag["stayers"] = reliability(p_fit_cal[~mv_mask], y_fit_cal[~mv_mask])
+    fit_diag["all"] = reliability(p_fit_cal, y_fit_cal)
+
+    # skill check for the value model: out-of-sample pinball loss of q50 on the calibration cohort,
+    # against a constant forecast (the training median). CQR coverage is about 0.80 for any model,
+    # so this is the check that can fail.
+    const = float(np.median(g_tr["y_growth"]))
+    pinball_model = float(np.mean(np.abs(y_cal - q_cal[:, 1])) / 2)
+    pinball_const = float(np.mean(np.abs(y_cal - const)) / 2)
+
     dates = pd.concat([train["mv_24m_date"], cal["mv_24m_date"], train["fit_last_date"], cal["fit_last_date"]])
     outcome_max = pd.to_datetime(dates).max().date()
     if outcome_max >= test_as_of:  # cohorts.py guarantees this; fail loudly if it ever regresses
@@ -201,14 +267,17 @@ def train_models(con: duckdb.DuckDBPyConnection, test_as_of: date, *, cache: boo
 
     diagnostics = {
         # p_beat_pool and the growth quantiles condition on still being valued at 24 months; this is
-        # the share that was not, in the calibration cohort (no p_left column in SCORED_COLUMNS)
+        # the share that was not, in the calibration cohort (p_left estimates it per player)
         "calibration_left_share": float(cal["y_left"].mean()),
         "train_left_share": float(train["y_left"].mean()),
         "coverage_80_raw": float(covered(q_cal, y_cal).mean()),
         "coverage_80_in_sample": float(covered(apply_cqr(q_cal, offset), y_cal).mean()),
         "interval_width_median": float(np.median(q_cal[:, 2] - q_cal[:, 0] + 2 * offset)),
+        "pinball_q50_model": pinball_model,
+        "pinball_q50_constant": pinball_const,
         "fit": fit_diag,
         "beat": beat_diag,
+        "left": left_diag | {"isotonic": LEFT_ISOTONIC},
         "seconds_cohorts": round(t_cohorts, 2),
         "seconds_total": round(time.perf_counter() - t0, 2),
     }
@@ -216,12 +285,13 @@ def train_models(con: duckdb.DuckDBPyConnection, test_as_of: date, *, cache: boo
         test_as_of=test_as_of,
         train_as_ofs=train_dates,
         calibration_as_of=cal_date,
-        data_version=data_version(con),
+        data_version=cohort_data_version(con),
         categories=cats,
         value_model=value,
         cqr_offset=offset,
         fit_model=fit,
         beat_model=beat,
+        left_model=left,
         coverage_80=coverage,
         cohort_sizes=sizes,
         outcome_max_date=outcome_max,
