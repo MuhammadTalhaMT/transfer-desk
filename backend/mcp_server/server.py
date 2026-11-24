@@ -1,0 +1,229 @@
+"""Stdio MCP server exposing the decision tools to an external agent (Claude Desktop, Claude Code).
+
+Tools: query_players, player_history, estimate_value, solve_spec, backtest_spec, propose_action,
+list_watches. There is deliberately no approve, reject or send tool: `propose_action` only queues a
+pending proposal, and a human approves it in the control panel.
+
+Every call goes through `ToolLog`, so it lands in `tool_calls` like an orchestrator call. Because
+`tool_calls.run_id` is NOT NULL, the server opens one run per MCP session (trigger "user", on the
+first tool call) and closes it with status "ok" on shutdown.
+
+Inputs: dates are ISO strings (YYYY-MM-DD). A Spec is passed as a JSON object, parsed with
+`backend.agent.spec.Spec` and checked by `backend.agent.validator`; a Spec that needs clarification
+or is unsupported is refused with the question or reason. Failures come back as a plain message
+(`is_error` set), never a traceback. No Anthropic API call is made anywhere in this module.
+
+Run: `uv run python -c "from backend.mcp_server.server import main; main()"` (`tda mcp` wraps `main`).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import sqlite3
+import threading
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import BaseModel, ValidationError
+
+from backend.agent.spec import Spec
+from backend.agent.validator import load_vocab, validate
+from backend.store import repo
+from backend.store.db import connect
+from backend.tools import registry
+from backend.tools.registry import ToolLog, ToolResult
+
+SERVER_NAME = "transfer-decision-agent"
+TOOL_NAMES = (
+    "query_players", "player_history", "estimate_value", "solve_spec", "backtest_spec",
+    "propose_action", "list_watches",
+)  # fmt: skip
+MAX_ROWS = 50  # rows of a table returned to the caller; row_count always reports the full size
+MAX_HISTORY_ROWS = 100
+
+
+# ---------------------------------------------------------------- conversion
+
+
+def _plain(v: Any, max_rows: int = MAX_ROWS) -> Any:
+    """JSON-safe copy of a tool result: frames as capped record lists, models dumped, NaN as null."""
+    if isinstance(v, pd.DataFrame):
+        head = v.head(max_rows)
+        return json.loads(head.to_json(orient="records", date_format="iso"))
+    if isinstance(v, BaseModel):
+        return _plain(v.model_dump(mode="json"), max_rows)
+    if isinstance(v, dict):
+        return {str(k): _plain(x, max_rows) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x, max_rows) for x in v]
+    if isinstance(v, date):
+        return v.isoformat()
+    if hasattr(v, "item"):
+        return _plain(v.item(), max_rows)
+    if isinstance(v, float) and not math.isfinite(v):
+        return None
+    return v
+
+
+def _envelope(res: ToolResult, max_rows: int = MAX_ROWS) -> dict:
+    data = res.data
+    truncated = isinstance(data, pd.DataFrame) and len(data) > max_rows
+    return {
+        "data": _plain(data, max_rows),
+        "row_count": res.row_count,
+        "truncated": truncated,
+        "citations": [c.model_dump(mode="json") for c in res.citations],
+    }
+
+
+def _parse_date(text: str, field: str = "as_of") -> date:
+    try:
+        return date.fromisoformat(str(text).strip())
+    except ValueError as exc:
+        raise ToolError(f"{field} must be an ISO date such as 2022-07-01, got {text!r}.") from exc
+
+
+def _parse_spec(raw: dict) -> Spec:
+    """Spec from a JSON object, validated by the contract and by the deterministic validator."""
+    try:
+        spec = Spec.model_validate(raw)
+    except ValidationError as exc:
+        problems = "; ".join(
+            f"{'.'.join(str(p) for p in e['loc']) or 'spec'}: {e['msg']}" for e in exc.errors()
+        )
+        raise ToolError(f"The Spec is not valid: {problems}") from exc
+    checked = validate(spec, load_vocab())
+    if checked.status == "unsupported":
+        raise ToolError(f"The Spec is not supported: {checked.unsupported_reason or 'no reason given'}")
+    if checked.status == "needs_clarification":
+        raise ToolError(f"The Spec needs clarification before it can be used: {checked.clarification_question}")
+    return checked
+
+
+# ---------------------------------------------------------------- server
+
+
+class Session:
+    """State of one MCP session: the SQLite handle, the run row and a lock serialising tool calls."""
+
+    def __init__(self, db_path: Path | None = None):
+        self._db_path = db_path
+        self._db: sqlite3.Connection | None = None
+        self._run_id: int | None = None
+        self._lock = threading.Lock()
+
+    def _ensure(self) -> tuple[sqlite3.Connection, int]:
+        if self._db is None:
+            self._db = connect(self._db_path)
+        if self._run_id is None:
+            self._run_id = repo.insert_run(self._db, "user")
+            repo.update_run(self._db, self._run_id, model="MCP session")
+        return self._db, self._run_id
+
+    def call(self, name: str, fn: Any, *args: Any, needs_db: bool = False, needs_run: bool = False, **kwargs: Any) -> ToolResult:
+        with self._lock:
+            db, run_id = self._ensure()
+            if needs_db:
+                kwargs["db"] = db
+            if needs_run:
+                kwargs["run_id"] = run_id
+            try:
+                return ToolLog(db, run_id).call(name, fn, *args, **kwargs)
+            except ToolError:
+                raise
+            except registry.ToolError as exc:
+                raise ToolError(str(exc)) from exc
+            except (ValueError, KeyError) as exc:
+                raise ToolError(f"{name} could not answer: {exc}") from exc
+
+    @property
+    def run_id(self) -> int | None:
+        return self._run_id
+
+    def close(self) -> None:
+        """Mark the session's run ok and release the SQLite handle. Safe to call twice."""
+        with self._lock:
+            if self._db is not None:
+                if self._run_id is not None:
+                    repo.update_run(self._db, self._run_id, status="ok")
+                self._db.close()
+                self._db = None
+
+
+def _propose(kind: str, payload: dict, *, db: sqlite3.Connection, run_id: int) -> ToolResult:
+    return registry.propose_action(run_id, kind, payload, db=db)
+
+
+def build_server(db_path: Path | None = None) -> tuple[MCPServer, Session]:
+    """The MCP server and its session. `db_path` overrides state/app.db (tests)."""
+    session = Session(db_path)
+    server = MCPServer(SERVER_NAME)
+
+    @server.tool()
+    def query_players(spec: dict) -> dict:
+        """List the as-of candidate pool for a Spec (positions, budget, leagues). `spec` is the Spec JSON object; its as_of is an ISO date. Returns at most 50 rows plus the full row_count and citations."""
+        s = _parse_spec(spec)
+        return _envelope(session.call("query_players", registry.query_players, s))
+
+    @server.tool()
+    def player_history(player_id: int, as_of: str) -> dict:
+        """Valuations, appearances and transfers of one player strictly before as_of (ISO date, YYYY-MM-DD)."""
+        d = _parse_date(as_of)
+        res = session.call("player_history", registry.player_history, int(player_id), d)
+        return _envelope(res, MAX_HISTORY_ROWS)
+
+    @server.tool()
+    def estimate_value(player_ids: list[int], as_of: str, target_league: str | None = None) -> dict:
+        """Growth quantiles, expected value, downside, P(fit) and P(beat pool) for players eligible on as_of (ISO date). target_league is a competition id such as ES1. The first call for a new month trains a model and can take a minute or two."""
+        d = _parse_date(as_of)
+        if not player_ids:
+            raise ToolError("player_ids is empty; give at least one player id.")
+        res = session.call(
+            "estimate_value", registry.estimate_value, [int(i) for i in player_ids], d, target_league=target_league
+        )
+        return _envelope(res)
+
+    @server.tool()
+    def solve_spec(spec: dict) -> dict:
+        """Solve the Spec's optimisation (best pick, runner-up, binding constraints, sensitivity). Builds the pool and value estimates itself; the first call for a new month trains a model and can take a minute or two."""
+        s = _parse_spec(spec)
+        return _envelope(session.call("solve_spec", registry.solve_spec, s))
+
+    @server.tool()
+    def backtest_spec(spec: dict) -> dict:
+        """Backtest evidence for the Spec's problem type and positions, from reports/backtest.json. Says so when the report has not been generated."""
+        s = _parse_spec(spec)
+        return _envelope(session.call("backtest_spec", registry.backtest_spec, s))
+
+    @server.tool()
+    def propose_action(kind: str, payload: dict) -> dict:
+        """Queue a draft action (for example kind "shortlist_note" or "offer_draft") as a PENDING proposal. Nothing is sent or executed: a human approves or rejects it in the control panel. This server cannot approve."""
+        if not kind or not kind.strip():
+            raise ToolError("kind must be a non-empty label for the action, for example 'shortlist_note'.")
+        res = session.call("propose_action", _propose, kind.strip(), payload, needs_db=True, needs_run=True)
+        return _envelope(res)
+
+    @server.tool()
+    def list_watches() -> dict:
+        """List the active watches (saved Specs re-checked when upstream data changes)."""
+        return _envelope(session.call("list_watches", registry.list_watches, needs_db=True))
+
+    return server, session
+
+
+def main() -> None:
+    """Run the server on stdio until the client disconnects, then close the session's run."""
+    server, session = build_server()
+    try:
+        server.run(transport="stdio")
+    finally:
+        session.close()
+
+
+if __name__ == "__main__":
+    main()
