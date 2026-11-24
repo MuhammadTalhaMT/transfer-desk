@@ -1,0 +1,67 @@
+{
+  "pinned": "2026-06-12-c629edba",
+  "pinned_on": "2026-11-24",
+  "upstream_base": "https://pub-e682421888d945d684bcae8890b0ec20.r2.dev/data/",
+  "versions": {
+    "2026-06-12-c629edba": {
+      "files": {
+        "appearances.csv.gz": {
+          "bytes": 45253638,
+          "etag": "\"e0444486c9d78a44a74544d7dfbcc8cc-6\"",
+          "last_modified": "Sat, 05 Sep 2026 09:11:59 GMT",
+          "sha256": "e096c2b158fc3d52c4550526c4d4850dd62f31007652f4bcae112eadb1646802"
+        },
+        "club_games.csv.gz": {
+          "bytes": 2138062,
+          "etag": "\"03a381f50511ac86e7784dd952d9f52f\"",
+          "last_modified": "Sat, 05 Sep 2026 09:12:01 GMT",
+          "sha256": "dac0ffdc13d415ad032f1480fdd05c402f6dee7ac3c6308c7799afdf4f0d93d3"
+        },
+        "clubs.csv.gz": {
+          "bytes": 51281,
+          "etag": "\"f30713f2d0022ca4ecbb382cd695e389\"",
+          "last_modified": "Sat, 05 Sep 2026 09:12:01 GMT",
+          "sha256": "aa57ab56e87faffaea1e8697439a32caf10116d8f2f2dfb3a57193c0bb1d641b"
+        },
+        "competitions.csv.gz": {
+          "bytes": 2242,
+          "etag": "\"cc53fe35e2c82d73f57f3f5d3d8cf605\"",
+          "last_modified": "Sat, 05 Sep 2026 09:12:02 GMT",
+          "sha256": "8924ddfbc0e9989f4a42a3c32ebb6faa671614625086d7fa84353f955352ea88"
+        },
+        "game_events.csv.gz": {
+          "bytes": 45466137,
+          "etag": "\"b32b30d67634979e40e1b43a7eb7788c-6\"",
+          "last_modified": "Sat, 05 Sep 2026 09:12:14 GMT",
+          "sha256": "80eb3b2a85c780b2caaf1e8850c3d16de7f8b1240b53aaf415bdc56b641d7d68"
+        },
+        "games.csv.gz": {
+          "bytes": 4995595,
+          "etag": "\"9d56854283f5d47601688ffbd3baaedd\"",
+          "last_modified": "Sat, 05 Sep 2026 09:12:20 GMT",
+          "sha256": "142561989017d379bcf9e72bad0b87e0996bae0e7b710ebb3def9255f464c741"
+        },
+        "player_valuations.csv.gz": {
+          "bytes": 7197935,
+          "etag": "\"087cb1d21a2469ff4a597b6ca86cced4\"",
+          "last_modified": "Sat, 05 Sep 2026 09:12:22 GMT",
+          "sha256": "608e32e5ad2231074f3505c469ad727be66d7e6efda6af918afd85379439631d"
+        },
+        "players.csv.gz": {
+          "bytes": 4389958,
+          "etag": "\"bf46ce79e2aec6db1decce7713bb618c\"",
+          "last_modified": "Sat, 05 Sep 2026 09:12:22 GMT",
+          "sha256": "d22e407981d5b51a79bf8ff59835729f3526f7dc3495a6d8ed2f852ed2e86403"
+        },
+        "transfers.csv.gz": {
+          "bytes": 5809514,
+          "etag": "\"21cdd99be19205ed521890c45da44235\"",
+          "last_modified": "Sat, 05 Sep 2026 09:12:23 GMT",
+          "sha256": "90326983daf7e6ac7aabdfe62b90936d9bf1dd2171e53dec75c3751eb1620a83"
+        }
+      },
+      "max_valuation_date": "2026-06-12",
+      "raw_dir": "data/raw"
+    }
+  }
+}

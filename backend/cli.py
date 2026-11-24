@@ -33,3 +33,17 @@ def eval_cmd() -> None:
     except anthropic.AuthenticationError:
         typer.echo("tda eval: the API rejected ANTHROPIC_API_KEY (authentication error). Check the key.", err=True)
         raise typer.Exit(code=2) from None
+
+
+@app.command()
+def fetch(
+    version: str = typer.Option(None, help="data_version to fetch; default the pinned one; 'latest' pins a fresh upstream copy"),
+) -> None:
+    """Fetch the pinned data snapshot into data/raw (skips files whose sha256 already matches) and build its DuckDB."""
+    from backend.config import settings
+    from backend.data.duck import materialise
+    from backend.data.fetch import fetch_snapshot
+
+    data_version = fetch_snapshot(settings.raw_dir, version)
+    path = materialise(data_version)
+    typer.echo(f"data_version {data_version}, duckdb {path.relative_to(settings.root)}")
