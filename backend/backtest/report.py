@@ -8,7 +8,11 @@ position), and:
   calibration: the reliability rows of the agent's distinct sign_one picks, all windows.
   coverage_80: share of the agent's valued sign_one picks (every question) whose 24-month log growth
   fell inside [growth_q10, growth_q90], all windows. The whole-pool coverage is in "report".
-- "report": every figure in backtest.md, by window and pooled.
+- "report": every figure in backtest.md, by window and pooled. Intervals (backend/backtest/stats.py) sit
+  under "headline"."intervals" (sign_one views valued / leavers_lost / distinct, like_for_like,
+  squad_fill, concentration), "report"."all_windows"."intervals" and each window's "intervals"; every
+  entry is {value, lo, hi} and every agent-minus-baseline difference adds a verdict (ahead / tie / behind).
+  Per-question rows carry every deterministic baseline's pick and outcome.
 Strategy keys everywhere in the file: agent, actual, max_mv, youngest, most_minutes, random (the real
 signing is `actual_signing` inside backend/backtest and `actual` in the file; columns likewise).
 Missing values are null; the file is written with allow_nan=False.
@@ -18,12 +22,14 @@ from __future__ import annotations
 
 import json
 import math
+import warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from backend.backtest import baselines as bl
+from backend.backtest import stats as st
 from backend.backtest.run import (
     BacktestReport,
     WindowResult,
@@ -113,8 +119,22 @@ def _in(ws: list[WindowResult], span: tuple[int, int]) -> list[WindowResult]:
 # ---------------------------------------------------------------- panel
 
 
-def caveat_text(report: BacktestReport) -> str:
+def caveat_text(report: BacktestReport, an: dict | None = None) -> str:
     parts = []
+    h = (an or {}).get("headline", {}).get("sign_one", {})
+    if h.get("valued", {}).get("diff", {}).get("youngest"):
+        dy, dyl = h["valued"]["diff"]["youngest"], h["leavers_lost"]["diff"]["youngest"]
+        da = h["valued"]["diff"]["actual_signing"]["growth"]
+        parts.append(
+            f"Agent minus actual signing, median growth: {diff_text(da, 'growth')} ({da['verdict']}). "
+            f"Agent minus youngest affordable player: growth {diff_text(dy['growth'], 'growth')} ({dy['growth']['verdict']}), "
+            f"beat rate {diff_text(dy['beat_rate'], 'beat_rate')} ({dy['beat_rate']['verdict']}); 95% cluster-bootstrap intervals."
+        )
+        sl = h["leavers_lost"]["strategies"]
+        parts.append(
+            f"Growth and beat rates here count only picks still valued; with leavers counted as losses the agent's median growth is "
+            f"{spct(sl['agent']['growth']['value'])} and Youngest's {spct(sl['youngest']['growth']['value'])} (difference {dyl['growth']['verdict']})."
+        )
     thin = [w for w in report.windows if w.as_of.year in (2018, 2019)]
     if thin:
         sizes = ", ".join(f"{w.as_of.year}: {w.bundle_info['calibration_growth_rows']:,} calibration rows" for w in thin)
@@ -123,11 +143,11 @@ def caveat_text(report: BacktestReport) -> str:
         "Two model choices (p_beat_pool conditional on still being valued; p_fit uncalibrated) were picked on "
         "2021 to 2023 test-year calibration, which overlaps the headline years."
     )
-    parts.append("Growth is Transfermarkt value change, a crowd estimate; picks that left the covered leagues are counted apart, not as zero.")
+    parts.append("Growth is Transfermarkt value change, a crowd estimate.")
     return " ".join(parts)
 
 
-def panel_context(report: BacktestReport) -> dict:
+def panel_context(report: BacktestReport, an: dict | None = None) -> dict:
     windows = []
     for w in report.windows:
         m = w.metrics
@@ -146,7 +166,7 @@ def panel_context(report: BacktestReport) -> dict:
         "calibration": pooled_calibration(report.windows, "picks_distinct"),
         "coverage_80": pooled_coverage(report.windows, "picks"),
         "headline_years": f"{a} to {b}",
-        "caveat": caveat_text(report),
+        "caveat": caveat_text(report, an if an is not None else st.analyse(report)),
     }
     return _clean(ctx)
 
@@ -200,22 +220,235 @@ def _reliability_table(rows: list[dict]) -> str:
     )
 
 
-def _behind(m: dict, metric: str) -> list[str]:
-    ag = m["agent"][metric]
-    return [LABELS[b] for b in bl.BASELINES if b in m and not _nan(m[b][metric]) and not _nan(ag) and m[b][metric] > ag]
+METRIC_NAMES = {
+    "growth": "median growth",
+    "beat_rate": "share beating the position median",
+    "hit_rate": "share beating the actual signing",
+    "left_share": "share leaving the covered leagues",
+    "minutes_share": "minutes share",
+    "regret": "median regret",
+}
+CI_HEADER = ["Strategy", "Median growth vs season", "Beats position median", "Beats actual signing", "Left covered leagues", "Minutes share", "Median regret (x budget)"]
 
 
-def _losses(ws: list[WindowResult], metric: str) -> list[str]:
-    out = []
-    for w in ws:
-        lost = _behind(w.metrics, metric)
-        if lost:
-            out.append(f"{w.as_of.year} (behind {', '.join(lost)})")
+def _bare(v, kind: str) -> str:
+    if _nan(v):
+        return "n/a"
+    if kind == "growth":
+        return f"{v * 100:+.1f}"
+    if kind == "regret":
+        return f"{v:.2f}"
+    return f"{v * 100:.1f}"
+
+
+def ci_cell(d: dict, metric: str) -> str:
+    """'+110.5% (+90.5 to +140.0)': point estimate and 95% interval."""
+    v = d.get("value")
+    main = spct(v) if metric == "growth" else (mult(v) if metric == "regret" else pct(v))
+    if _nan(d.get("lo")) or _nan(d.get("hi")):
+        return main
+    return f"{main} ({_bare(d['lo'], metric)} to {_bare(d['hi'], metric)})"
+
+
+def diff_text(d: dict, metric: str) -> str:
+    """'+10.5 pp, 95% interval -12.3 to +40.0' (regret in multiples of the budget)."""
+    if _nan(d.get("value")):
+        return "n/a"
+    if metric == "regret":
+        unit, f = "x", (lambda x: f"{x:+.2f}")
+    else:
+        unit, f = " pp", (lambda x: f"{x * 100:+.1f}")
+    if _nan(d.get("lo")) or _nan(d.get("hi")):
+        return f"{f(d['value'])}{unit}"
+    return f"{f(d['value'])}{unit}, 95% interval {f(d['lo'])} to {f(d['hi'])}"
+
+
+def diff_cell(d: dict, metric: str) -> str:
+    return "n/a" if _nan(d.get("value")) else f"{d['verdict']}, {diff_text(d, metric)}"
+
+
+def ahead_line(diffs: dict, metric: str) -> str:
+    """'ahead of X (...); tie with Y (...); behind Z (...)' for one metric.
+
+    A baseline is listed as ahead or behind only when the 95% interval of the difference excludes zero;
+    an interval that crosses zero is a tie.
+    """
+    groups: dict[str, list[str]] = {"ahead": [], "tie": [], "behind": []}
+    for b, d in diffs.items():
+        m = d.get(metric)
+        if not m or m["verdict"] not in groups:
+            continue
+        label = LABELS.get(b, b)
+        if metric == "hit_rate" and b == "actual_signing":
+            label = "a coin flip (50%)"
+        groups[m["verdict"]].append(f"{label} ({diff_text(m, metric)})")
+    parts = []
+    if groups["ahead"]:
+        parts.append("ahead of " + "; ".join(groups["ahead"]))
+    if groups["tie"]:
+        parts.append("tie with " + "; ".join(groups["tie"]))
+    if groups["behind"]:
+        parts.append("behind " + "; ".join(groups["behind"]))
+    return ", ".join(parts) if parts else "n/a"
+
+
+def _ci_rows(view: dict) -> list[list[str]]:
+    rows = []
+    for s in LABELS:
+        x = view.get("strategies", {}).get(s)
+        if x is None:
+            continue
+        rows.append([LABELS[s]] + [ci_cell(x[m], m) if not (m == "hit_rate" and s == "actual_signing") else "n/a" for m in st.METRICS])
+    return rows
+
+
+def _diff_rows(view: dict) -> list[list[str]]:
+    rows = []
+    for b in LABELS:
+        d = view.get("diff", {}).get(b)
+        if d is None:
+            continue
+        label = LABELS[b] + (" (beats actual: agent minus 50%)" if b == "actual_signing" else "")
+        rows.append([label] + [diff_cell(d[m], m) for m in st.METRICS])
+    return rows
+
+
+def _verdicts(view: dict, b: str, metrics) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {"ahead": [], "tie": [], "behind": []}
+    for m in metrics:
+        d = view.get("diff", {}).get(b, {}).get(m)
+        if d and d["verdict"] in out:
+            out[d["verdict"]].append(f"{METRIC_NAMES[m]} ({diff_text(d, m)})")
     return out
 
 
-def render_markdown(report: BacktestReport) -> str:
+def _join(items: list[str]) -> str:
+    return "; ".join(items) if items else "none"
+
+
+def summary_lines(an: dict) -> list[str]:
+    """The plain 'what the agent is and is not better at' bullets, built from the headline intervals."""
+    h = an.get("headline", {}).get("sign_one", {})
+    val, ll, dis = h.get("valued", {}), h.get("leavers_lost", {}), h.get("distinct", {})
+    if not val.get("strategies"):
+        return ["No headline window in this run."]
+    sv, sl = val["strategies"], ll["strategies"]
+    L = []
+    # 1. real signings
+    dg, dgl = val["diff"]["actual_signing"]["growth"], ll["diff"]["actual_signing"]["growth"]
+    word = {"ahead": "leads", "tie": "is tied with", "behind": "trails"}
+    L.append(
+        f"- Against the clubs' real signings the agent {word.get(dg['verdict'], 'compares with')} them on median growth: "
+        f"{spct(sv['agent']['growth']['value'])} against {spct(sv['actual_signing']['growth']['value'])} ({diff_text(dg, 'growth')}). "
+        f"Counting picks that left as losses it {word.get(dgl['verdict'], 'compares with')} them: {spct(sl['agent']['growth']['value'])} against "
+        f"{spct(sl['actual_signing']['growth']['value'])} ({diff_text(dgl, 'growth')})."
+    )
+    hv, hl = val["diff"]["actual_signing"]["hit_rate"], ll["diff"]["actual_signing"]["hit_rate"]
+    hit_word = {"ahead": "more often than not", "tie": "no more often than a coin flip", "behind": "less often than not"}
+    L.append(
+        f"- Question by question the margin is thin. The agent's pick grew more than the real signing in {ci_cell(sv['agent']['hit_rate'], 'hit_rate')} "
+        f"of questions where both were still valued ({hit_word.get(hv['verdict'], 'n/a')}), and in {ci_cell(sl['agent']['hit_rate'], 'hit_rate')} "
+        f"when a pick that left counts as a loss ({hit_word.get(hl['verdict'], 'n/a')}). Its picks leave the covered leagues more often: "
+        f"{pct(sv['agent']['left_share']['value'])} against {pct(sv['actual_signing']['left_share']['value'])}."
+    )
+    # 2. youngest
+    core = ["growth", "beat_rate", "hit_rate"]
+    yv, yl = _verdicts(val, "youngest", core), _verdicts(ll, "youngest", core)
+    n_core = 2 * len(core)
+    counts = {k: len(yv[k]) + len(yl[k]) for k in ("ahead", "tie", "behind")}
+    if counts["tie"] == n_core:
+        lead = "is statistically tied on growth, beat rate and hit rate, with leavers excluded and with leavers as losses"
+    elif counts["ahead"] == n_core:
+        lead = "is ahead on growth, beat rate and hit rate in both views"
+    elif counts["behind"] == n_core:
+        lead = "is behind on growth, beat rate and hit rate in both views"
+    else:
+        lead = "has mixed results"
+    L.append(
+        f"- Against the one-line rule \"sign the youngest affordable player\" the agent {lead}. "
+        f"Leavers excluded: tie on {_join(yv['tie'])}; ahead on {_join(yv['ahead'])}; behind on {_join(yv['behind'])}. "
+        f"Leavers as losses: tie on {_join(yl['tie'])}; ahead on {_join(yl['ahead'])}; behind on {_join(yl['behind'])}."
+    )
+    if dis.get("strategies"):
+        dd = dis["diff"]["youngest"]["growth"]
+        L.append(
+            f"- Counted once per distinct pick, Youngest's median growth is {spct(dis['strategies']['youngest']['growth']['value'])} against the agent's "
+            f"{spct(dis['strategies']['agent']['growth']['value'])} (agent minus Youngest {diff_text(dd, 'growth')}, {dd['verdict']})."
+        )
+    # 3. edges
+    edge = ["left_share", "minutes_share", "regret"]
+    ev = _verdicts(val, "youngest", edge)
+    rl = ll["diff"]["youngest"]["regret"]
+    line = (
+        f"- Where the intervals support a real edge over Youngest: {_join(ev['ahead'])}. "
+        f"Ties: {_join(ev['tie'])}. Behind: {_join(ev['behind'])}. "
+        f"Regret with leavers as losses: {rl['verdict']} ({diff_text(rl, 'regret')})."
+    )
+    if dis.get("strategies"):
+        dv = _verdicts(dis, "youngest", edge)
+        line += f" Weighted once per distinct pick: ahead on {_join(dv['ahead'])}; tie on {_join(dv['tie'])}; behind on {_join(dv['behind'])}."
+    L.append(line)
+    # 4. weak baselines
+    rest = []
+    for b in ("max_mv", "most_minutes", "random"):
+        if b not in val["diff"]:
+            continue
+        not_ahead = [METRIC_NAMES[m] for m in core if val["diff"][b][m]["verdict"] != "ahead" or ll["diff"].get(b, {}).get(m, {}).get("verdict") != "ahead"]
+        rest.append(f"{LABELS[b]}: {'ahead on growth, beat rate and hit rate in both views' if not not_ahead else 'not clearly ahead on ' + ', '.join(not_ahead)}")
+    if rest:
+        L.append("- Against the other baselines: " + "; ".join(rest) + ".")
+    sq = an.get("headline", {}).get("squad_fill", {})
+    if sq.get("valued", {}).get("diff", {}).get("youngest"):
+        gl = sq["leavers_lost"]["diff"]
+        rel = {"ahead": "ahead of", "tie": "tied with", "behind": "behind", "n/a": "not comparable with"}
+        L.append(
+            f"- squad_fill ({sq['valued']['n']:,} club-windows, every strategy on the same shared budget), median portfolio growth with leavers as losses: "
+            f"the agent is {rel[gl['actual_signing']['growth']['verdict']]} the clubs' actual squads ({diff_text(gl['actual_signing']['growth'], 'growth')}) "
+            f"and {rel[gl['youngest']['growth']['verdict']]} Youngest ({diff_text(gl['youngest']['growth'], 'growth')}). Agent squads lose more members: "
+            f"{pct(sq['valued']['strategies']['agent']['left_share']['value'])} against {pct(sq['valued']['strategies']['actual_signing']['left_share']['value'])} "
+            f"for the actual squads and {pct(sq['valued']['strategies']['youngest']['left_share']['value'])} for Youngest."
+        )
+    c = an.get("headline", {}).get("concentration", {}).get("agent")
+    if c:
+        L.append(
+            f"- The agent reuses players: {c['questions']:,} questions are answered by {c['distinct']:,} distinct (window, player) picks; "
+            f"the top 10% of picks ({c['top10_picks']}) answer {pct(c['top10_share'])} of questions, one player up to {c['max_reuse']}. "
+            "The intervals resample whole picks, so they already allow for this."
+        )
+    return L
+
+
+def _window_table(an: dict, ws: list[WindowResult], metric: str) -> str:
+    rows = []
+    for w in ws:
+        v = an["windows"].get(w.as_of.isoformat(), {}).get("sign_one", {}).get("valued", {})
+        rows.append([w.as_of.isoformat()] + [diff_cell(v.get("diff", {}).get(b, {}).get(metric, {}), metric) for b in LABELS if b != "agent"])
+    return _table(["As of"] + [LABELS[b] for b in LABELS if b != "agent"], rows)
+
+
+def _concentration_rows(c: dict) -> list[list[str]]:
+    return [[LABELS[s], f"{x['questions']:,}", f"{x['distinct']:,}", f"{x['questions_per_pick']:.1f}", pct(x["top10_share"]), str(x["max_reuse"])]
+            for s, x in c.items()]
+
+
+def _subset_points(df: pd.DataFrame, rnd: dict) -> dict:
+    """Point estimates, valued basis, for every strategy on a subset of questions."""
+    if df.empty:
+        return {}
+    out = {}
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        for s_, mets in st.sign_one_arrays(df, "valued").items():
+            out[s_] = {m: float(np.expm1(np.nanmedian(x))) if m == "growth" else float(np.nanmedian(x)) if m == "regret" else float(np.nanmean(x))
+                       for m, x in mets.items()}
+        if rnd:
+            out["random"] = st._random_point(st.sign_one_random(df, rnd, "valued"))
+    return out
+
+
+def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
     ws = report.windows
+    an = an if an is not None else st.analyse(report)
     dv = report.data_version
     a, b = report.headline_years
     head = report.headline()
@@ -237,52 +470,106 @@ def render_markdown(report: BacktestReport) -> str:
     )
     L.append("")
 
+    # What the agent is and is not better at
+    L.append(f"## What the agent is and is not better at ({a} to {b})")
+    L.append("")
+    L.append(
+        f"Read from the 95% intervals below (cluster bootstrap by window and agent pick, {st.RESAMPLES:,} resamples, seed {st.SEED}). "
+        "A difference counts as a lead only when its interval excludes zero; otherwise it is a tie. "
+        f"Source: {src}; windows as of 1 July {_years(head)}; outcomes 24 months later."
+    )
+    L.append("")
+    L.extend(summary_lines(an))
+    L.append("")
+
     # Headline
     L.append(f"## Headline ({a} to {b})")
     L.append("")
     if head:
+        h = an["headline"]["sign_one"]
         pm = pooled(head)
-        L.append(f"sign_one, {sum(w.counts['optimal'] for w in head):,} questions pooled over the windows as of 1 July {_years(head)}. Source: {src}.")
-        L.append("")
-        L.append(_table(METRIC_HEADER, _metric_rows(pm)))
-        L.append("")
-        ag, ac = pm["agent"], pm["actual_signing"]
         L.append(
-            f"- Agent median growth against the season median: {spct(ag['growth'])}; actual signings: {spct(ac['growth'])}. "
-            f"The agent's pick grew more than the actual signing in {pct(ag['hit_rate'])} of questions where both were still valued."
+            f"sign_one, {sum(w.counts['optimal'] for w in head):,} questions pooled over the windows as of 1 July {_years(head)}, "
+            f"{h['valued']['clusters']:,} distinct (window, agent pick) clusters. Source: {src}. "
+            "Each cell: point estimate, then its 95% interval in brackets (percent, or multiples of the budget for regret)."
         )
+        L.append("")
+        L.append("### Valued picks (picks that left are excluded and counted in the left share)")
+        L.append("")
+        L.append(_table(CI_HEADER, _ci_rows(h["valued"])))
+        L.append("")
         L.append(
-            f"- Agent picks beat their position median in {pct(ag['beat_rate'])} of valued cases; {pct(ag['left_share'])} of picks left the covered leagues "
-            f"(actual signings: {pct(ac['left_share'])})."
+            "Valued picks per strategy: " + ", ".join(f"{LABELS[s]} {int(round(pm[s].get('valued', 0))):,}" for s in LABELS if s in pm)
+            + f" of {sum(w.counts['optimal'] for w in head):,}. Random: the bracket on its point estimate is the bootstrap interval, not the spread across draws "
+            f"(that spread, 5th to 95th percentile of the per-draw median growth, is {spct(pm['random'].get('growth_p05'))} to {spct(pm['random'].get('growth_p95'))})."
         )
-        if not _nan(ag["hit_rate"]) and ag["hit_rate"] < 0.5:
+        L.append("")
+        L.append("### Leavers counted as losses")
+        L.append("")
+        L.append(
+            "A pick that left the covered leagues counts as growth -100%, never beats the position median, loses to a still-valued real signing, "
+            "and creates minus its price in value (regret on that basis). Questions where both players left are dropped from the hit rate."
+        )
+        L.append("")
+        L.append(_table(CI_HEADER, _ci_rows(h["leavers_lost"])))
+        L.append("")
+        L.append("### Once per distinct pick")
+        L.append("")
+        L.append(
+            "Valued basis; each question weighted 1 / (questions the same strategy answered with the same player in the same window), "
+            "so every distinct pick counts once. Random has no fixed picks and is left out."
+        )
+        L.append("")
+        L.append(_table(CI_HEADER, _ci_rows(h["distinct"])))
+        L.append("")
+        for key, title in [("valued", "valued picks"), ("leavers_lost", "leavers counted as losses"), ("distinct", "once per distinct pick")]:
+            L.append(f"### Agent minus each baseline, {title}")
+            L.append("")
             L.append(
-                f"- Question by question the agent loses more often than it wins against the real signing: its pick grew more in only "
-                f"{pct(ag['hit_rate'])} of questions. The higher median comes from the size of its wins, not their number."
+                "Verdict from the agent's side: ahead or behind only when the 95% interval excludes zero, tie otherwise. Lower is better for the left share and regret. "
+                "Growth and rates in percentage points; regret in multiples of the budget."
             )
-        for metric, name in [("growth", "median growth"), ("beat_rate", "share beating the position median"), ("hit_rate", "share beating the actual signing")]:
-            behind = _behind(pm, metric)
-            L.append(f"- Pooled, baselines ahead of the agent on {name}: {', '.join(behind) if behind else 'none'}.")
-            lost = _losses(head, metric)
-            L.append(f"- Windows where at least one baseline is ahead of the agent on {name}: {', '.join(lost) if lost else 'none'}.")
-        sel = pd.concat([w.cases[w.cases["status"] == "optimal"] for w in head], ignore_index=True)
-        inp = sel[sel["actual_in_pool"].astype(bool)]
-        if len(inp):
-            ai, ci = strategy_metrics(inp, "agent"), strategy_metrics(inp, "actual_signing")
-            L.append(
-                f"- Like for like ({len(inp):,} questions whose real signing was in the agent's 900-minute pool): agent {spct(ai['growth'])}, "
-                f"actual signing {spct(ci['growth'])}; agent ahead in {pct(ai['hit_rate'])}; beats position median {pct(ai['beat_rate'])} against {pct(ci['beat_rate'])}."
-            )
-        L.append(f"- 80% interval coverage, whole pool, pooled: {pct(pooled_coverage(head, 'pool'))} (target 80%); on the agent's picks: {pct(pooled_coverage(head, 'picks'))}.")
-        ps = pooled_squads(head)
-        if ps:
-            L.append(
-                f"- squad_fill, {ps['agent']['n']:,} club-windows (regret only where no portfolio member left): agent portfolio growth {spct(ps['agent']['growth'])} against the clubs' actual "
-                f"portfolios {spct(ps['actual_signing']['growth'])}; agent ahead in {pct(ps['agent']['hit_rate'])} of club-windows."
-            )
+            L.append("")
+            L.append(_table(["Baseline"] + CI_HEADER[1:], _diff_rows(h[key])))
+            L.append("")
+        L.append("### Agent against each baseline, pooled and by window")
+        L.append("")
+        for metric in ["growth", "beat_rate", "hit_rate"]:
+            L.append(f"- Pooled {a} to {b}, {METRIC_NAMES[metric]}, valued picks: {ahead_line(h['valued']['diff'], metric)}.")
+            L.append(f"- Pooled {a} to {b}, {METRIC_NAMES[metric]}, leavers as losses: {ahead_line(h['leavers_lost']['diff'], metric)}.")
+        L.append("")
+        for metric in ["growth", "beat_rate", "hit_rate"]:
+            note = " (the Actual signing column is the agent's hit rate minus 50%)" if metric == "hit_rate" else ""
+            L.append(f"Agent minus baseline by window, {METRIC_NAMES[metric]}, valued picks{note}:")
+            L.append("")
+            L.append(_window_table(an, head, metric))
+            L.append("")
+        L.append("### Pick concentration")
+        L.append("")
+        L.append(
+            "Distinct picks are (window, player) pairs. Top 10% share: the share of questions answered by the most reused tenth of a strategy's distinct picks. "
+            f"Pooled {a} to {b}. Source: {src}."
+        )
+        L.append("")
+        conc_header = ["Strategy", "Questions", "Distinct picks", "Questions per pick", "Top 10% share", "Most questions for one pick"]
+        L.append(_table(conc_header, _concentration_rows(an["headline"]["concentration"])))
+        L.append("")
+        crow = []
+        for w in ws:
+            c = an["windows"].get(w.as_of.isoformat(), {}).get("concentration", {}).get("agent")
+            if c:
+                crow.append([w.as_of.isoformat(), f"{c['questions']:,}", f"{c['distinct']:,}", f"{c['questions_per_pick']:.1f}", pct(c["top10_share"]), str(c["max_reuse"])])
+        L.append("Agent picks by window:")
+        L.append("")
+        L.append(_table(["As of", "Questions", "Distinct picks", "Questions per pick", "Top 10% share", "Most questions for one pick"], crow))
+        L.append("")
+        L.append("### Coverage")
+        L.append("")
+        L.append(f"80% interval coverage, whole pool, pooled: {pct(pooled_coverage(head, 'pool'))} (target 80%); on the agent's picks: {pct(pooled_coverage(head, 'picks'))}.")
+        L.append("")
     else:
         L.append("No headline window in this run.")
-    L.append("")
+        L.append("")
 
     # Per window counts
     L.append("## Windows")
@@ -343,37 +630,71 @@ def render_markdown(report: BacktestReport) -> str:
     L.append(f"### Subsets ({a} to {b})")
     L.append("")
     if head:
-        sel = pd.concat([w.cases[w.cases["status"] == "optimal"] for w in head], ignore_index=True)
-        srows = []
-        for name, mask in [
-            ("All questions", pd.Series(True, index=sel.index)),
-            ("Buyer in a covered league", sel["buyer_league"].notna()),
-            ("Buyer outside the covered leagues", sel["buyer_league"].isna()),
-            ("Actual signing in the 900-minute pool", sel["actual_in_pool"].astype(bool)),
-            ("Actual signing outside the pool", ~sel["actual_in_pool"].astype(bool)),
-        ]:
-            sub = sel[mask]
-            ag, ac = strategy_metrics(sub, "agent"), strategy_metrics(sub, "actual_signing")
-            srows.append([name, f"{len(sub):,}", spct(ag["growth"]), spct(ac["growth"]), pct(ag["hit_rate"]), pct(ag["beat_rate"]), pct(ac["beat_rate"])])
-        L.append(_table(["Subset", "Questions", "Agent growth", "Actual growth", "Agent beats actual", "Agent beats median", "Actual beats median"], srows))
+        sel, rnd = st.sign_one_frame(head)
+        subsets = [
+            ("All questions", np.ones(len(sel), dtype=bool)),
+            ("Buyer in a covered league", sel["buyer_league"].notna().to_numpy()),
+            ("Buyer outside the covered leagues", sel["buyer_league"].isna().to_numpy()),
+            ("Actual signing in the 900-minute pool", sel["actual_in_pool"].astype(bool).to_numpy()),
+            ("Actual signing outside the pool", ~sel["actual_in_pool"].astype(bool).to_numpy()),
+        ]
+        pts = [(name, int(m.sum()), _subset_points(sel[m].reset_index(drop=True), {k: v[m] for k, v in rnd.items()})) for name, m in subsets]
+        for metric in ["growth", "beat_rate", "hit_rate"]:
+            L.append(f"{METRIC_NAMES[metric].capitalize()}, valued picks, every strategy:")
+            L.append("")
+            rows = []
+            for name, n, p in pts:
+                fmt = spct if metric == "growth" else pct
+                rows.append([name, f"{n:,}"] + [fmt(p.get(st_, {}).get(metric)) if not (metric == "hit_rate" and st_ == "actual_signing") else "n/a" for st_ in LABELS])
+            L.append(_table(["Subset", "Questions"] + [LABELS[x] for x in LABELS], rows))
+            L.append("")
+        L.append(
+            "The agent chooses only from the 900-minute pool; most real signings come from outside it. "
+            "The row \"Actual signing in the 900-minute pool\" compares like with like: every strategy chose from the same players."
+        )
         L.append("")
-        L.append("The agent chooses only from the 900-minute pool; most real signings come from outside it. The row \"Actual signing in the 900-minute pool\" compares like with like.")
-        L.append("")
+        lfl = an["headline"].get("like_for_like", {})
+        if lfl.get("valued", {}).get("n"):
+            L.append(f"#### Like for like with intervals ({lfl['valued']['n']:,} questions whose real signing was in the pool)")
+            L.append("")
+            for key, title in [("valued", "Valued picks"), ("leavers_lost", "Leavers counted as losses")]:
+                L.append(f"{title}:")
+                L.append("")
+                L.append(_table(CI_HEADER, _ci_rows(lfl[key])))
+                L.append("")
+                L.append(_table(["Agent minus"] + CI_HEADER[1:], _diff_rows(lfl[key])))
+                L.append("")
 
     # Squad fill
     L.append("## Squad fill")
     L.append("")
     L.append(
         "One question per club with 2 or more priced signings in the window: slots are their positions, the budget their total proxied price. "
-        "Baselines fill each slot at that signing's own price, no player twice. Growth is the portfolio's ln(sum of 24-month values / sum of as-of values) "
-        f"less the season median. Source: {src}."
+        "Every strategy works to that one shared budget: the agent solves the MILP; each baseline fills the slots in signing order, taking its rule's "
+        "best candidate (Random: a uniform draw) among those whose price still leaves enough budget to fill the remaining slots with the cheapest "
+        "players at their positions; no player twice. Growth is the portfolio's ln(sum of 24-month values / sum of as-of values) less the season median. "
+        f"Intervals: bootstrap over club-windows, {st.RESAMPLES:,} resamples, seed {st.SEED}. Source: {src}."
     )
     L.append("")
-    if head and pooled_squads(head):
-        L.append(f"### Pooled ({a} to {b})")
+    sq = an["headline"].get("squad_fill", {})
+    if head and sq.get("valued", {}).get("n"):
+        L.append(f"### Pooled ({a} to {b}), {sq['valued']['n']:,} club-windows")
         L.append("")
-        L.append(_table(["Strategy", "Median growth vs season", "Beats position median", "Beats actual portfolio", "Left", "Minutes share", "Median regret (x budget)", "Club-windows"], _squad_rows(pooled_squads(head))))
-        L.append("")
+        for key, title in [("valued", "Valued members only (members that left are dropped from growth and beat rate; regret only where no member left)"),
+                           ("leavers_lost", "Leavers counted as losses (a member that left is worth 0 at 24 months, never beats, creates minus its price)")]:
+            L.append(f"{title}:")
+            L.append("")
+            L.append(_table(["Strategy", "Median growth vs season", "Beats position median", "Beats actual portfolio", "Left", "Minutes share", "Median regret (x budget)"],
+                            _ci_rows(sq[key])))
+            L.append("")
+            L.append(_table(["Agent minus"] + ["Median growth vs season", "Beats position median", "Beats actual portfolio", "Left", "Minutes share", "Median regret (x budget)"],
+                            _diff_rows(sq[key])))
+            L.append("")
+        sdf, _ = st.squad_frame(head)
+        unfilled = [f"{LABELS[s_]} {int((sdf[f'{s_}_filled'] < sdf['n_slots']).sum())}" for s_ in ["agent", *bl.DETERMINISTIC] if f"{s_}_filled" in sdf]
+        if unfilled:
+            L.append(f"Club-windows where a strategy left a slot empty (no feasible candidate under the shared budget): {', '.join(unfilled)}.")
+            L.append("")
     srows = []
     for w in ws:
         sm = w.squad_metrics
@@ -381,11 +702,13 @@ def render_markdown(report: BacktestReport) -> str:
             continue
         ok = w.squads[w.squads["status"] == "optimal"]
         srows.append([w.as_of.isoformat(), str(sm["agent"]["n"]), spct(sm["agent"]["growth"]), spct(sm["actual_signing"]["growth"]),
-                      spct(sm.get("random", {}).get("growth")), pct(sm["agent"]["hit_rate"]), mult(sm["agent"]["regret"]),
+                      spct(sm.get("youngest", {}).get("growth")), spct(sm.get("random", {}).get("growth")), pct(sm["agent"]["hit_rate"]), mult(sm["agent"]["regret"]),
                       str(int(ok["agent_regret"].notna().sum())), mult(sm["actual_signing"]["regret"]), str(int(ok["actual_signing_regret"].notna().sum()))])
-    L.append(_table(["As of", "Club-windows", "Agent growth", "Actual growth", "Random growth", "Agent beats actual", "Agent regret", "n", "Actual regret", "n"], srows))
+    L.append("By window, valued members only (point estimates):")
     L.append("")
-    L.append("Regret is computed only for club-windows where no member of that portfolio left the covered leagues (n beside it).")
+    L.append(_table(["As of", "Club-windows", "Agent growth", "Actual growth", "Youngest growth", "Random growth", "Agent beats actual", "Agent regret", "n", "Actual regret", "n"], srows))
+    L.append("")
+    L.append("Valued-members regret is computed only for club-windows where no member of that portfolio left the covered leagues (n beside it); the leavers-as-losses table above has no such gap.")
     L.append("")
 
     # Calibration
@@ -479,7 +802,11 @@ def render_markdown(report: BacktestReport) -> str:
             "- Left covered leagues: no valuation in the 24-month window (as_of + 640 to 820 days).",
             "- Minutes share: domestic league minutes in the season after as_of over 90 x league games of the club the player played most league minutes for; 0 if no covered league minutes. Agent picks did not move, so this is their minutes at their real club.",
             "- Regret: (best value created in the valued affordable pool - the pick's value created) / budget, value created = 24-month value - proxied price; median over questions with a valued pick. Negative for an actual signing from outside the pool that beat everything in it.",
-            "- Random: 1,000 uniform draws per question from the affordable pool, seed 7; each metric is computed per draw and averaged over draws (5th to 95th percentile of the growth in brackets).",
+            "- Random: 1,000 uniform draws per question from the affordable pool, seed 7; each metric is computed per draw and averaged over draws. In the per-window and all-window Baselines tables the bracket after its growth is the 5th to 95th percentile across draws, not a confidence interval; in the Headline tables the bracket is the bootstrap interval.",
+            f"- 95% intervals: cluster bootstrap, {st.RESAMPLES:,} resamples, numpy seed {st.SEED}. sign_one resamples (window, agent pick) clusters, because one player answers many questions; squad_fill resamples club-windows. Every strategy and every agent-minus-baseline difference is computed on the same resample. Random's medians use its first {st.RANDOM_BOOT_DRAWS} draws in the bootstrap. Baselines' own reuse of a player is not resampled as a block, so their intervals are if anything too narrow, which favours a tie verdict over a win for the agent.",
+            "- Ahead, behind, tie: ahead or behind only when the 95% interval of agent minus baseline excludes zero, else tie. For beats actual signing the agent is compared with 50%.",
+            "- Leavers counted as losses: growth -100% (ln value ratio minus infinity), never beats the position median, loses to a still-valued real signing, value created = minus the proxied price. Questions where both players left are dropped from the hit rate.",
+            "- Once per distinct pick: each question weighted 1 / (questions answered by the same strategy with the same player in the same window); valued basis.",
             "- Price: as-of market value x median fee/value ratio over fee-paid transfers before as_of (`backend/data/price.py`), for picks and actual signings alike. Real fees appear only as `fee_check` in backtest.json.",
         ]
     )
@@ -506,7 +833,21 @@ def render_markdown(report: BacktestReport) -> str:
         "- The agent's pool is players with 900+ minutes in covered competitions in the prior year; most real signings come from outside it "
         "(see the Windows table), so the agent and the club often chose from different sets. The subsets table compares like with like."
     )
-    cav.append("- The agent repeats players: one strong, cheap player can be the pick for many questions at his position. Reliability tables show distinct picks.")
+    cav.append(
+        "- The agent repeats players: one strong, cheap player can be the pick for many questions at his position (see Pick concentration), and Youngest "
+        "repeats more. The effective sample is the number of distinct picks, not the number of questions; the intervals resample whole picks and the "
+        "\"once per distinct pick\" table reweights them. Reliability tables show distinct picks."
+    )
+    lefts = ", ".join(f"{w.as_of.year} {pct(w.counts['pool_left'] / w.counts['pool_size'])}" for w in ws if w.counts.get("pool_size"))
+    cav.append(
+        f"- Left share of the pool rises across windows ({lefts}; pool players with no valuation in as_of + 640 to 820 days). Part of this may be the "
+        "snapshot updating values less often in recent years rather than players leaving the covered leagues; the cause is not verified. "
+        "The leavers-as-losses tables show how much the headline depends on it."
+    )
+    cav.append(
+        "- squad_fill baselines fill slots greedily in signing order under the shared budget; the agent optimises all slots jointly. "
+        "Both face the same total budget, so the comparison is fair on money, but a jointly optimised baseline could do better than its greedy fill."
+    )
     cav.append("- Value is Transfermarkt's crowd estimate, so the target is partly circular; minutes share and paid fees are the outside checks.")
     cav.append("- The price proxy breaks for release clauses, contracts near expiry and loan fees (a fee-paid loan counts as a signing).")
     cav.append("- Agent picks are counterfactual: their minutes and value are at the club they really played for, not at the buying club.")
@@ -542,21 +883,29 @@ def by_position(ws: list[WindowResult]) -> dict:
     return out
 
 
-def report_json(report: BacktestReport) -> dict:
+def report_json(report: BacktestReport, an: dict | None = None) -> dict:
     a, b = report.headline_years
     head = report.headline()
+    an = an if an is not None else st.analyse(report)
     case_cols = [
         "as_of", "player_id", "name", "sub_position", "transfer_date", "to_club_id", "to_club_name", "buyer_league", "actual_in_pool",
         "actual_price_eur", "budget_eur", "fee_check", "status", "n_affordable", "agent_id", "agent_name", "agent_price_eur", "agent_p_beat",
-        "agent_q10", "agent_q50", "agent_q90", "agent_log_growth", "agent_left", "agent_beat", "actual_signing_log_growth",
-        "actual_signing_left", "actual_signing_beat", "hindsight_value", "data_version",
+        "agent_q10", "agent_q50", "agent_q90", "hindsight_value", "data_version",
     ]
-    squad_cols = ["as_of", "to_club_id", "to_club_name", "buyer_league", "slots", "budget_eur", "fee_check", "status", "actual_ids", "agent_ids",
-                  "agent_dlog", "actual_signing_dlog", "agent_regret", "actual_signing_regret", "data_version"]
+    for s_ in st.STRATEGIES:
+        if s_ != "agent" and s_ != "actual_signing":
+            case_cols.append(f"{s_}_id")
+        case_cols += [f"{s_}_log_growth", f"{s_}_dlog", f"{s_}_left", f"{s_}_beat", f"{s_}_minutes_share", f"{s_}_price_eur", f"{s_}_regret", f"{s_}_regret_ll"]
+    case_cols = list(dict.fromkeys(case_cols))
+    squad_cols = ["as_of", "to_club_id", "to_club_name", "buyer_league", "slots", "n_slots", "budget_eur", "fee_check", "status", "actual_ids", "agent_ids",
+                  *[f"{r}_ids" for r in bl.DETERMINISTIC], "hindsight_value", "data_version"]
+    for s_ in st.STRATEGIES:
+        squad_cols += [f"{s_}_dlog", f"{s_}_dlog_ll", f"{s_}_beat", f"{s_}_beat_ll", f"{s_}_left", f"{s_}_regret", f"{s_}_regret_ll", f"{s_}_filled"]
     windows = []
     for w in report.windows:
         cases = w.cases[[c for c in case_cols if c in w.cases]].astype(object).where(w.cases[[c for c in case_cols if c in w.cases]].notna(), None)
         sq = w.squads[[c for c in squad_cols if c in w.squads]] if len(w.squads) else pd.DataFrame()
+        sq = sq.astype(object).where(sq.notna(), None) if len(sq) else sq
         windows.append(
             {
                 "as_of": w.as_of.isoformat(),
@@ -570,6 +919,7 @@ def report_json(report: BacktestReport) -> dict:
                 "coverage": w.coverage,
                 "ece": {k: ece([v]) for k, v in w.ece_data.items()},
                 "seconds": w.seconds,
+                "intervals": an["windows"].get(w.as_of.isoformat(), {}),
                 "cases": cases.to_dict("records"),
                 "squads": sq.to_dict("records"),
             }
@@ -580,8 +930,10 @@ def report_json(report: BacktestReport) -> dict:
         "seconds": report.seconds,
         "headline_years": [a, b],
         "headline": {"sign_one": pooled(head) | {"by_position": by_position(head)}, "squad_fill": pooled_squads(head),
-                     "coverage_pool": pooled_coverage(head, "pool"), "coverage_picks": pooled_coverage(head, "picks")} if head else {},
-        "all_windows": {"sign_one": pooled(report.windows), "squad_fill": pooled_squads(report.windows)},
+                     "coverage_pool": pooled_coverage(head, "pool"), "coverage_picks": pooled_coverage(head, "picks"),
+                     "intervals": an["headline"], "summary": summary_lines(an)} if head else {},
+        "intervals_method": an["method"],
+        "all_windows": {"sign_one": pooled(report.windows), "squad_fill": pooled_squads(report.windows), "intervals": an["all_windows"]},
         "ece": {
             f"{s[0]}_{s[1]}": {k: ece([w.ece_data.get(k) for w in _in(report.windows, s)]) for k in ["beat_pool", "beat_picks", "fit_pool", "left_pool"]}
             for s in (EARLY, LATE)
@@ -598,14 +950,15 @@ def write_report(report: BacktestReport, path: str | Path = "reports/backtest.md
     if not md.is_absolute():
         md = settings.root / md
     md.parent.mkdir(parents=True, exist_ok=True)
-    text = render_markdown(report)
+    an = st.analyse(report)
+    text = render_markdown(report, an)
     if "\u2014" in text:
         raise ValueError("report text contains an em dash")
     md.write_text(text)
     js = md.with_suffix(".json")
-    rj = _clean(report_json(report))
+    rj = _clean(report_json(report, an))
     # Top level: data_version and the headline block first (tools look them up by key), then the panel's
     # Backtest page context exactly as the template takes it, then every figure in the report.
-    payload = {"data_version": report.data_version, "headline": rj.pop("headline"), "panel": panel_context(report), "report": rj}
-    js.write_text(json.dumps(payload, indent=1, allow_nan=False))
+    payload = {"data_version": report.data_version, "headline": rj.pop("headline"), "panel": panel_context(report, an), "report": rj}
+    js.write_text(json.dumps(payload, allow_nan=False, separators=(",", ":")))
     return md, js

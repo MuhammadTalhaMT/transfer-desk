@@ -323,20 +323,10 @@ def decide_window(
             "slot_budgets": [int(math.ceil(x)) for x in g["actual_price_eur"]],
             "data_version": dv,
         }
-        # per-slot baselines: each slot priced at its own signing, no player twice
+        # baselines share the agent's total budget across slots (no per-slot cap), no player twice
         for rule in bl.DETERMINISTIC:
-            taken: set[int] = set()
-            ids = []
-            for pos, b in zip(row["slot_positions"], row["slot_budgets"]):
-                pid = bl.pick(bl.affordable(scored, pos, b, exclude), rule, taken)
-                ids.append(pid)
-                if pid is not None:
-                    taken.add(pid)
-            row[f"{rule}_ids"] = ids
-        squad_rand.append(
-            np.vstack([bl.random_ids(bl.affordable(scored, pos, b, exclude)["player_id"].to_numpy(), srng)
-                       for pos, b in zip(row["slot_positions"], row["slot_budgets"])])
-        )
+            row[f"{rule}_ids"] = bl.fill_shared(scored, row["slot_positions"], budget, exclude, rule)
+        squad_rand.append(bl.random_fill_shared(scored, row["slot_positions"], budget, exclude, srng))
         squads.append(row)
 
     counts = {
@@ -467,7 +457,12 @@ def _strategy_cols(cases: pd.DataFrame, out: pd.DataFrame, season_median: float,
     cases[f"{prefix}_beat"] = o["beat"].to_numpy(dtype=float)
     cases[f"{prefix}_minutes_share"] = o["minutes_share"].to_numpy(dtype=float)
     cases[f"{prefix}_value_created"] = o["value_created"].to_numpy(dtype=float)
+    cases[f"{prefix}_price_eur"] = o["price_eur"].to_numpy(dtype=float)
     cases[f"{prefix}_regret"] = (cases["hindsight_value"] - cases[f"{prefix}_value_created"]) / cases["budget_eur"]
+    # leavers counted as losses: a pick with no 24-month value created minus its price
+    left = o["left"].to_numpy(dtype=float) > 0.5
+    vc_ll = np.where(left, -cases[f"{prefix}_price_eur"].to_numpy(dtype=float), cases[f"{prefix}_value_created"].to_numpy(dtype=float))
+    cases[f"{prefix}_regret_ll"] = (cases["hindsight_value"].to_numpy(dtype=float) - vc_ll) / cases["budget_eur"].to_numpy(dtype=float)
 
 
 def evaluate_window(future_con: duckdb.DuckDBPyConnection, dec: Decisions, seconds: float = 0.0) -> WindowResult:
@@ -525,6 +520,8 @@ def evaluate_window(future_con: duckdb.DuckDBPyConnection, dec: Decisions, secon
         "regret": ((hind - mat("value_created")) / budget).astype(np.float32),
         "left": np.where(mask, np.nan, flat["left"].to_numpy(dtype=float).reshape(shape)).astype(np.float32),
     }
+    vc_ll = np.where(rnd["left"] > 0.5, -mat("price_eur"), mat("value_created"))
+    rnd["regret_ll"] = ((hind - vc_ll) / budget).astype(np.float32)
 
     sel = cases[ok] if len(cases) else cases
     metrics = {s: strategy_metrics(sel, s) for s in id_cols}
@@ -634,6 +631,14 @@ def _evaluate_squads(dec: Decisions, squads: pd.DataFrame, out: pd.DataFrame, se
         res["beat"] = float(valued["beat"].mean()) if len(valued) else np.nan
         res["minutes_share"] = float(o["minutes_share"].mean()) if n else np.nan
         res["value"] = float(o["value_created"].sum()) if n and o["value_created"].notna().all() else np.nan
+        # leavers counted as losses: worth 0 at 24 months, never beat, value created = -price
+        lv = o["left"].astype(bool).to_numpy()
+        with np.errstate(divide="ignore"):
+            res["dlog_ll"] = float(np.log(valued["mv_24m"].sum() / o["mv0"].sum()) - season_median) if n and o["mv0"].sum() > 0 else np.nan
+        res["beat_ll"] = _nanmean(np.where(lv, 0.0, o["beat"].to_numpy(dtype=float))) if n else np.nan
+        vc = np.where(lv, -o["price_eur"].to_numpy(dtype=float), o["value_created"].to_numpy(dtype=float))
+        res["value_ll"] = float(vc.sum()) if n and not np.isnan(vc).any() else np.nan
+        res["filled"] = n
         return res
 
     hind = []
@@ -643,17 +648,20 @@ def _evaluate_squads(dec: Decisions, squads: pd.DataFrame, out: pd.DataFrame, se
     for s in strategies:
         col = {"agent": "agent_ids", "actual_signing": "actual_ids"}.get(s, f"{s}_ids")
         res = [portfolio(ids) if st == "optimal" else {} for ids, st in zip(squads[col], squads["status"])]
-        for k in ["dlog", "left", "beat", "minutes_share", "value"]:
+        for k in ["dlog", "left", "beat", "minutes_share", "value", "dlog_ll", "beat_ll", "value_ll", "filled"]:
             squads[f"{s}_{k}"] = [x.get(k, np.nan) for x in res]
         squads[f"{s}_regret"] = (squads["hindsight_value"] - squads[f"{s}_value"]) / squads["budget_eur"]
+        squads[f"{s}_regret_ll"] = (squads["hindsight_value"] - squads[f"{s}_value_ll"]) / squads["budget_eur"]
 
     ok = (squads["status"] == "optimal").to_numpy()
     # random portfolios: per club-window, per draw
     draws = bl.RANDOM_DRAWS
-    rd = {k: np.full((len(squads), draws), np.nan, dtype=np.float32) for k in ["dlog", "beat", "minutes_share", "regret", "left"]}
+    rd = {k: np.full((len(squads), draws), np.nan, dtype=np.float32)
+          for k in ["dlog", "beat", "minutes_share", "regret", "left", "dlog_ll", "beat_ll", "regret_ll"]}
     for i, (r, ids) in enumerate(zip(squads.itertuples(), dec.squad_random_ids)):
-        if not ok[i] or (ids < 0).any():
+        if not ok[i]:
             continue
+        bad = (ids < 0).any(axis=0)  # draws that could not fill every slot under the shared budget
         o_mv24 = out["mv_24m"].reindex(ids.ravel()).to_numpy(dtype=float).reshape(ids.shape)
         o_mv0 = out["mv0"].reindex(ids.ravel()).to_numpy(dtype=float).reshape(ids.shape)
         o_left = out["left"].reindex(ids.ravel()).to_numpy(dtype=float).reshape(ids.shape)
@@ -671,6 +679,17 @@ def _evaluate_squads(dec: Decisions, squads: pd.DataFrame, out: pd.DataFrame, se
         rd["left"][i] = o_left.mean(0)
         val = o_val.sum(0)
         rd["regret"][i] = np.where(np.isnan(val), np.nan, (r.hindsight_value - val) / r.budget_eur)
+        o_price = out["price_eur"].reindex(ids.ravel()).to_numpy(dtype=float).reshape(ids.shape)
+        mv0_all = o_mv0.sum(0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            rd["dlog_ll"][i] = np.where(mv0_all > 0, np.log(mv24 / mv0_all) - season_median, np.nan)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            rd["beat_ll"][i] = np.nanmean(np.where(valued, o_beat, 0.0), axis=0)
+        val_ll = np.where(valued, o_val, -o_price).sum(0)
+        rd["regret_ll"][i] = (r.hindsight_value - val_ll) / r.budget_eur
+        for k in rd:
+            rd[k][i, bad] = np.nan
     sel = squads[ok]
     m = {s: _squad_metrics(sel, s) for s in strategies}
     m["random"] = _squad_random_metrics({k: v[ok] for k, v in rd.items()})
@@ -883,7 +902,7 @@ def pooled_squads(windows: list[WindowResult]) -> dict:
 
 def pooled_calibration(windows: list[WindowResult], name: str) -> list[dict]:
     if name == "pool":
-        # recombine bins from per-window rows is lossy; recompute from stored rows is not possible, so sum
+        # pool (p, y) pairs are not kept per window, so pooled bins are count-weighted merges of the per-window bins
         return _merge_bins([w.calibration["pool"] for w in windows])
     sel = pd.concat([w.cases[w.cases["status"] == "optimal"] for w in windows], ignore_index=True)
     if sel.empty:

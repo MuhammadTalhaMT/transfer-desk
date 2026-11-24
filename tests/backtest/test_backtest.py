@@ -15,7 +15,8 @@ import pandas as pd
 import pytest
 
 from backend.backtest import run as bt_run
-from backend.backtest.report import panel_context, write_report
+from backend.backtest.report import ahead_line, panel_context, write_report
+from backend.backtest.stats import verdict
 from backend.backtest.run import BacktestReport, run_window
 from backend.backtest.windows import real_signings
 from backend.data.asof import candidate_pool
@@ -151,7 +152,8 @@ def test_report_has_sections(window, tmp_path):
     md_path = tmp_path / "backtest.md"
     write_report(rep, md_path)
     text = md_path.read_text()
-    for h in ["Headline (2020 to 2023)", "Calibration", "Baselines", "Caveats"]:
+    for h in ["What the agent is and is not better at", "Headline (2020 to 2023)", "Leavers counted as losses", "Once per distinct pick",
+              "Agent minus each baseline", "Pick concentration", "Like for like", "Squad fill", "Calibration", "Baselines", "Caveats"]:
         assert h in text
     assert "\u2014" not in text
     data = json.loads((tmp_path / "backtest.json").read_text())
@@ -166,3 +168,30 @@ def test_report_has_sections(window, tmp_path):
     for b in panel["calibration"]:
         assert set(b) == {"bin_mid", "predicted", "observed", "n"} and b["n"] > 0
     assert panel == panel_context(rep)
+
+
+def test_ahead_wording_says_tie_when_interval_crosses_zero():
+    diffs = {
+        "actual_signing": {"growth": {"value": 0.45, "lo": 0.26, "hi": 0.80, "verdict": verdict(0.26, 0.80)}},
+        "youngest": {"growth": {"value": 0.105, "lo": -0.15, "hi": 0.39, "verdict": verdict(-0.15, 0.39)}},
+        "max_mv": {"growth": {"value": -0.2, "lo": -0.3, "hi": -0.1, "verdict": verdict(-0.3, -0.1)}},
+    }
+    assert verdict(-0.15, 0.39) == "tie"
+    assert verdict(0.0, 0.2) == "tie"  # touching zero is not a win
+    assert verdict(0.01, 0.2, higher_is_better=False) == "behind"
+    line = ahead_line(diffs, "growth")
+    assert "tie with Youngest" in line
+    assert "ahead of Actual signing" in line
+    assert "behind Highest MV" in line
+    assert "ahead of Youngest" not in line and "behind Youngest" not in line
+
+
+def test_squad_baselines_share_the_budget(con, window):
+    sq = window.squads[window.squads["status"] == "optimal"]
+    assert len(sq)
+    for r in sq.itertuples():
+        for rule in ["max_mv", "youngest", "most_minutes"]:
+            ids = [i for i in getattr(r, f"{rule}_ids") if i is not None]
+            assert len(set(ids)) == len(ids)
+            prices = proxy_price(con, ids, AS_OF).set_index("player_id")["price_eur"]
+            assert prices.reindex(ids).sum() <= r.budget_eur + 1e-6
