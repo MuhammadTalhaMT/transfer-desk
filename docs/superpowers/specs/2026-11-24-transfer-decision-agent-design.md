@@ -89,7 +89,7 @@ Rule zero: no mock data, and every data point shown carries its source.
 **Leakage facts (verified on the local copy, 24 Nov):**
 - `players` is a 2026 snapshot. Its market_value, highest_value, current_club and contract_expiration are never used as historical features.
 - `appearances.player_current_club_id` is a snapshot (one value per player). The as-of club is `appearances.player_club_id`.
-- `player_valuations.current_club_id` and `player_club_domestic_competition_id` are historical, so they are safe as-of.
+- `player_valuations.current_club_id` and `player_club_domestic_competition_id` are NOT safe as-of (corrected 24 Nov after the data-layer review): the id is often the present-day club back-filled onto old rows, and the league is that club's static league. The as-of club is the latest of `transfers.to_club_id` and `appearances.player_club_id` before as_of; a club's league in a season comes from its domestic-league `games`.
 - `transfers` contains dates up to 2030, so filter by as-of date.
 - Fees: only about 17.5k of 175k transfers have fee > 0. Price is proxied by as-of market value, with a fee/value ratio fitted on the fee-paid subset and labelled as such.
 
