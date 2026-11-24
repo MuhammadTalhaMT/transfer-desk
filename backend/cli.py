@@ -47,3 +47,19 @@ def fetch(
     data_version = fetch_snapshot(settings.raw_dir, version)
     path = materialise(data_version)
     typer.echo(f"data_version {data_version}, duckdb {path.relative_to(settings.root)}")
+
+
+@app.command()
+def backtest(
+    start: int = typer.Option(2018, help="first window year (as of 1 July)"),
+    end: int = typer.Option(2023, help="last window year (as of 1 July); later windows run past the snapshot's 24-month outcomes"),
+    fresh: bool = typer.Option(False, help="ignore window checkpoints in state/backtest/ and recompute"),
+) -> None:
+    """Run the walk-forward backtest and write reports/backtest.md and reports/backtest.json."""
+    from backend.backtest.report import write_report
+    from backend.backtest.run import run_backtest
+    from backend.config import settings
+
+    report = run_backtest(range(start, end + 1), resume=not fresh, log=typer.echo)
+    md, js = write_report(report, settings.reports_dir / "backtest.md")
+    typer.echo(f"wrote {md.relative_to(settings.root)} and {js.relative_to(settings.root)} ({report.seconds / 60:.1f} min)")
