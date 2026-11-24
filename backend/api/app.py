@@ -6,6 +6,14 @@ Lifespan:
 - The model bundle for the date an ask would use is warmed in a daemon thread unless `TDA_NO_WARM=1`
   or `warm=False`; an ask that arrives for a month still training gets a plain 503.
 
+Request guard (the panel can approve, send, ask with a billed key and move the clock, so another web
+page must not be able to drive it):
+- `TrustedHostMiddleware` serves only Host localhost, 127.0.0.1 and [::1], plus the comma-separated
+  `TDA_ALLOWED_HOSTS`; any other Host header (DNS rebinding) gets 400.
+- Every request other than GET, HEAD and OPTIONS must carry an `Origin` (or, without one, a `Referer`)
+  whose host and port equal the request's own Host, and must not say `Sec-Fetch-Site: cross-site` or
+  `same-site`; otherwise 403 with a sentence. HTMX and form posts from the panel send Origin.
+
 The app never loads a .env file: ANTHROPIC_API_KEY comes from the process environment only. Without
 it every page renders and POST /ask returns the orchestrator's error card. `TDA_STATE_DB` points the
 panel at another SQLite file (default `state/app.db`).
@@ -19,8 +27,12 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import FastAPI
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from backend.agent.orchestrator import ExplainFn, ParseFn
@@ -30,6 +42,30 @@ from backend.config import settings
 log = logging.getLogger(__name__)
 
 FRONTEND = settings.root / "frontend"
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def allowed_hosts() -> list[str]:
+    extra = [h.strip() for h in os.environ.get("TDA_ALLOWED_HOSTS", "").split(",") if h.strip()]
+    return [*LOCAL_HOSTS, *extra]
+
+
+def same_origin(request: Request) -> bool:
+    """True when the request names this panel as its origin: Origin (else Referer) host:port equals Host."""
+    if request.headers.get("sec-fetch-site", "").lower() in ("cross-site", "same-site"):
+        return False
+    host = request.headers.get("host", "").lower()
+    src = request.headers.get("origin")
+    if not src or src == "null":
+        src = request.headers.get("referer")
+    if not src or not host:
+        return False
+    try:
+        netloc = urlsplit(src).netloc.lower()
+    except ValueError:
+        return False
+    return netloc == host
 
 
 @dataclass
@@ -103,6 +139,18 @@ def create_app(
     app.state.templates = Environment(
         loader=FileSystemLoader(FRONTEND / "templates"), autoescape=True, undefined=StrictUndefined
     )
+
+    @app.middleware("http")
+    async def same_origin_writes(request: Request, call_next):
+        if request.method not in SAFE_METHODS and not same_origin(request):
+            return JSONResponse(
+                {"detail": "Refused: this change did not come from the panel's own page (Origin or Referer "
+                           "missing or from another site). Nothing changed."},
+                status_code=403,
+            )  # fmt: skip
+        return await call_next(request)
+
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts())  # outermost: runs first
     app.mount("/static", StaticFiles(directory=FRONTEND / "static"), name="static")
     app.include_router(routes.router)
     return app

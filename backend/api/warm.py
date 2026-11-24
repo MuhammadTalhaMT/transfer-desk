@@ -4,6 +4,10 @@ A bundle is trained per decision month (`registry.bundle_test_date`). The app wa
 would use (the simulated clock when set, else the live default date) in a daemon thread at startup and
 after every clock change. While a month is training, `/ask` answers 503 with a plain message instead
 of blocking the request on the same lock.
+
+State is keyed by (data_version, month), the same key the registry caches bundles under: when the
+scheduler switches the active snapshot, the next `pending()` sees a key it has not warmed, starts
+warming it and answers pending, so an ask never trains a new snapshot's bundle inline.
 """
 
 from __future__ import annotations
@@ -22,12 +26,18 @@ class Warmer:
     def __init__(self, enabled: bool = True):
         self.enabled = enabled
         self._lock = threading.Lock()
-        self._state: dict[date, dict] = {}  # month -> {status, started, finished, error}
+        self._state: dict[tuple[str, date], dict] = {}  # (data_version, month) -> {status, started, finished, error}
 
-    def _bundle_on_disk(self, month: date) -> bool:
+    @staticmethod
+    def _key(as_of: date) -> tuple[str, date]:
+        return registry.data_version(), registry.bundle_test_date(as_of)
+
+    @staticmethod
+    def _bundle_on_disk(key: tuple[str, date]) -> bool:
         """Fast path: a cached bundle file loads in about a second, so it counts as ready."""
+        dv, month = key
         try:
-            name = f"agent-bundle-{registry.data_version()}-{registry.model_code_hash()}-{month.isoformat()}.joblib"
+            name = f"agent-bundle-{dv}-{registry.model_code_hash()}-{month.isoformat()}.joblib"
             return (registry.BUNDLE_DIR / name).exists()
         except Exception:
             return False
@@ -36,15 +46,16 @@ class Warmer:
         """Warm the bundle for as_of's month in a daemon thread (no-op when disabled or already started)."""
         if not self.enabled:
             return
-        month = registry.bundle_test_date(as_of)
+        key = self._key(as_of)
         with self._lock:
-            st = self._state.get(month)
+            st = self._state.get(key)
             if st and st["status"] in ("warming", "ready"):
                 return
-            self._state[month] = {"status": "warming", "started": time.time(), "finished": None, "error": None}
-        threading.Thread(target=self._run, args=(month, as_of), name=f"warm-{month}", daemon=True).start()
+            self._state[key] = {"status": "warming", "started": time.time(), "finished": None, "error": None}
+        threading.Thread(target=self._run, args=(key, as_of), name=f"warm-{key[1]}", daemon=True).start()
 
-    def _run(self, month: date, as_of: date) -> None:
+    def _run(self, key: tuple[str, date], as_of: date) -> None:
+        month = key[1]
         cur = None
         try:
             cur = registry.duck()
@@ -57,7 +68,7 @@ class Warmer:
             if cur is not None:
                 cur.close()
         with self._lock:
-            self._state[month].update(status=status, error=error, finished=time.time())
+            self._state[key].update(status=status, error=error, finished=time.time())
 
     def pending(self, as_of: date) -> dict | None:
         """The warm state when as_of's month is still training, else None (the ask may run).
@@ -66,17 +77,17 @@ class Warmer:
         """
         if not self.enabled:
             return None
-        month = registry.bundle_test_date(as_of)
+        key = self._key(as_of)
         with self._lock:
-            st = self._state.get(month)
+            st = self._state.get(key)
         if st is None:
-            if self._bundle_on_disk(month):
+            if self._bundle_on_disk(key):
                 return None
             self.start(as_of)
             with self._lock:
-                st = self._state.get(month)
+                st = self._state.get(key)
         if st and st["status"] == "warming":
-            return {"month": month, **st}
+            return {"month": key[1], "data_version": key[0], **st}
         return None
 
     def snapshot(self) -> list[dict]:
@@ -84,7 +95,7 @@ class Warmer:
             items = sorted(self._state.items())
         now = time.time()
         return [
-            {"month": m.isoformat(), "status": s["status"], "error": s["error"],
+            {"data_version": dv, "month": m.isoformat(), "status": s["status"], "error": s["error"],
              "seconds": round((s["finished"] or now) - s["started"], 1)}
-            for m, s in items
+            for (dv, m), s in items
         ]  # fmt: skip

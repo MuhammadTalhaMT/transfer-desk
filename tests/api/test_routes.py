@@ -30,6 +30,12 @@ PDF_QUERY = "We need a left back under 3M EUR who fits LaLiga"
 AS_OF = date(2022, 7, 1)
 MODEL = "claude-opus-5-5"
 HX = {"HX-Request": "true"}
+ORIGIN = "http://localhost"
+
+
+def client_for(app) -> TestClient:
+    """A browser on the panel's own page: Host localhost, and Origin on every request."""
+    return TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
 REPORT = settings.reports_dir / "backtest.json"
 
 
@@ -71,7 +77,7 @@ def env(tmp_path_factory):
                      backtest_path=REPORT, warm=False, scheduler=False)  # fmt: skip
     with pytest.MonkeyPatch.context() as mp:
         mp.delenv("ANTHROPIC_API_KEY", raising=False)
-        with TestClient(app) as client:
+        with client_for(app) as client:
             r = client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
             assert r.status_code == 200 and r.headers.get("HX-Refresh") == "true"
             ask = client.post("/ask", data={"query": PDF_QUERY}, headers=HX)
@@ -124,7 +130,7 @@ def test_reveal_blocked_live(env):
 
 def test_runs_page_without_key(tmp_path):
     app = create_app(tmp_path / "app.db", outbox_dir=tmp_path / "outbox", backtest_path=REPORT, warm=False, scheduler=False)
-    with TestClient(app) as client:
+    with client_for(app) as client:
         for path in ("/runs", "/queue", "/backtest", "/"):
             r = client.get(path)
             assert r.status_code == 200, (path, r.text[:300])
@@ -148,6 +154,21 @@ def test_reveal_in_past_shows_real_outcome(env):
     assert ("Beat the pool median" in r.text) or ("Did not beat the pool median" in r.text)
     assert "2024-" in r.text  # the outcome valuation is dated about 24 months later
     assert "Reveal what happened" not in r.text  # the button is gone once revealed
+    # the outcome came from the realised_outcome tool, logged on the run it reveals
+    calls = [t for t in repo.list_tool_calls(env["con"], run.id) if t.tool == "realised_outcome"]
+    assert calls and calls[-1].row_count == 1
+    # and it is the label p_beat_pool was trained on: beat_label over the cohort at as_of
+    from backend.models.cohorts import build_cohort
+    from backend.tools import registry
+
+    pick = repo.latest_solution_for_spec(env["con"], run.spec_id).solution.picks[0]
+    cur = registry.duck()
+    try:
+        row = build_cohort(cur, AS_OF, cache=True).set_index("player_id").loc[pick.player_id]
+    finally:
+        cur.close()
+    expected = "Beat the pool median" if row["y_beat"] == 1.0 else "Did not beat the pool median"
+    assert expected in r.text
 
 
 def test_reveal_unknown_run_is_400(env):
@@ -214,7 +235,7 @@ def test_backtest_shows_real_numbers(env):
 
 def test_backtest_missing_report_is_empty_state(tmp_path):
     app = create_app(tmp_path / "app.db", backtest_path=tmp_path / "none.json", warm=False, scheduler=False)
-    with TestClient(app) as client:
+    with client_for(app) as client:
         r = client.get("/backtest")
     assert r.status_code == 200 and "uv run tda backtest" in r.text
 
@@ -305,7 +326,7 @@ def test_ask_while_models_warm_is_503(tmp_path):
             return []
 
     app = create_app(tmp_path / "app.db", parse=fake_parse, explain=grounded_explain, warm=False, scheduler=False)
-    with TestClient(app) as client:
+    with client_for(app) as client:
         app.state.warmer = Busy()
         r = client.post("/ask", data={"query": PDF_QUERY}, headers=HX)
     assert r.status_code == 503
@@ -323,5 +344,169 @@ def test_no_dotenv_loading():
 def test_lifespan_with_scheduler_starts_and_stops(tmp_path, monkeypatch):
     monkeypatch.delenv("TDA_NO_SCHEDULER", raising=False)
     app = create_app(tmp_path / "app.db", parse=fake_parse, explain=grounded_explain, warm=False, scheduler=True)
-    with TestClient(app) as client:
+    with client_for(app) as client:
         assert client.get("/status").json()["scheduler"] is True
+
+
+# ---------------------------------------------------------------- request guard (cross-site writes)
+
+
+def test_cross_site_post_is_403_and_changes_nothing(env):
+    client = env["client"]
+    before = client.get("/status").json()["sim_clock"]
+    evil = {"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}
+    r = client.post("/clock", data={"date": "2016-07-01", "action": "set"}, headers=evil)
+    assert r.status_code == 403 and "Nothing changed" in r.json()["detail"]
+    r = client.post("/clock", data={"date": "2016-07-01", "action": "set"}, headers={"Origin": "https://evil.example"})
+    assert r.status_code == 403
+    assert client.get("/status").json()["sim_clock"] == before
+    # no Origin and no Referer: refused as well
+    bare = TestClient(client.app, base_url=ORIGIN)
+    assert bare.post("/clock", data={"date": "2016-07-01", "action": "set"}).status_code == 403
+    assert client.get("/status").json()["sim_clock"] == before
+
+
+def test_same_origin_post_still_works(env):
+    client = env["client"]
+    r = client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)  # Origin: localhost
+    assert r.status_code == 200
+    # a form post without Origin but with the panel's Referer is accepted too
+    ref = TestClient(client.app, base_url=ORIGIN, headers={"Referer": f"{ORIGIN}/queue"})
+    assert ref.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX).status_code == 200
+
+
+def test_foreign_host_header_is_refused(env):
+    other = TestClient(env["client"].app, base_url="http://attacker.example")
+    assert other.get("/queue").status_code == 400
+    for host in ("http://127.0.0.1:8000", "http://[::1]:8000"):
+        assert TestClient(env["client"].app, base_url=host).get("/status").status_code == 200
+
+
+# ---------------------------------------------------------------- the run page draws only stored data
+
+
+def test_stored_run_page_never_rescores(env, monkeypatch):
+    from backend.tools import registry
+
+    def boom(*a, **k):
+        raise AssertionError("the run page must not rescore the pool")
+
+    monkeypatch.setattr(registry, "estimate_value", boom)
+    monkeypatch.setattr(registry, "bundle_for", boom)
+    r = env["client"].get(f"/?run_id={env['run'].id}")
+    assert r.status_code == 200
+    stored = repo.latest_solution_for_spec(env["con"], env["run"].spec_id).payload["view"]
+    assert stored["pool_points"] and stored["model_bundle"].startswith("test_as_of=2022-07-01")
+    assert "Where the pick sits" in r.text and stored["model_bundle"] in r.text
+    pick = stored["players"][str(repo.latest_solution_for_spec(env["con"], env["run"].spec_id).solution.picks[0].player_id)]
+    assert pick["club_name"] in r.text
+
+
+# ---------------------------------------------------------------- the ask's proposal for a squad
+
+
+def squad_parse(text, as_of, mem):
+    return Spec(
+        problem_type="squad_fill", as_of=as_of, source_text=text,
+        constraints=Constraints(budget_eur=8_000_000, slots=[PositionSlot(position="Centre-Back"),
+                                PositionSlot(position="Centre-Forward")], age_max=27, target_league="ES1"),
+        assumptions=["'Nobody over 27' read as age 27 or younger on the as-of date."],
+    ), Usage(MODEL, input_tokens=1300, output_tokens=320)  # fmt: skip
+
+
+def squad_explain(spec, payload):
+    p = payload["picks"]
+    return f"{p[0]['name']} and {p[1]['name']} fill the two slots.", Usage(MODEL, input_tokens=2400, output_tokens=300)
+
+
+def test_squad_proposal_lists_each_price_and_the_total(tmp_path):
+    app = create_app(tmp_path / "app.db", parse=squad_parse, explain=squad_explain, outbox_dir=tmp_path / "outbox",
+                     backtest_path=REPORT, warm=False, scheduler=False)  # fmt: skip
+    with client_for(app) as client:
+        assert client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX).status_code == 200
+        assert client.post("/ask", data={"query": "Fill a centre-back and a striker with 8M EUR"}, headers=HX).status_code == 200
+        con = connect(tmp_path / "app.db")
+        try:
+            (prop,) = repo.list_proposals(con)
+            run = repo.list_runs(con)[0]
+            srow = repo.latest_solution_for_spec(con, run.spec_id)
+        finally:
+            con.close()
+        pl = prop.payload
+        assert "price_eur" not in pl  # never one summed figure labelled Price
+        assert pl["solution_id"] == srow.id and pl["data_version"] == run.data_version and pl["source"] == "ask"
+        prices = [round(p.price_eur) for p in srow.solution.picks]
+        assert [p["price_eur"] for p in pl["picks"]] == prices and pl["total_price_eur"] == sum(prices)
+        assert all(p["citations"] for p in pl["picks"])
+        page = client.get("/queue").text
+        assert "Total" in page and "<dt>Price</dt>" not in page
+        for p in srow.solution.picks:
+            assert p.name in page
+
+
+# ---------------------------------------------------------------- warm state follows the snapshot
+
+
+def test_warmer_is_keyed_by_data_version(monkeypatch, tmp_path):
+    import threading
+
+    from backend.api.warm import Warmer
+    from backend.tools import registry
+
+    dv = {"v": "snap-a"}
+    gate = threading.Event()
+    trained = []
+    monkeypatch.setattr(registry, "data_version", lambda: dv["v"])
+    monkeypatch.setattr(registry, "BUNDLE_DIR", tmp_path)
+    monkeypatch.setattr(registry, "duck", lambda: type("C", (), {"close": lambda self: None})())
+
+    def fake_bundle(cur, as_of):
+        gate.wait(5)
+        trained.append((dv["v"], as_of))
+
+    monkeypatch.setattr(registry, "bundle_for", fake_bundle)
+    w = Warmer(enabled=True)
+    assert w.pending(AS_OF) is not None  # snap-a: nothing on disk, starts warming
+    gate.set()
+    for _ in range(200):
+        if not w.pending(AS_OF):
+            break
+        threading.Event().wait(0.01)
+    assert w.pending(AS_OF) is None  # snap-a ready
+    gate.clear()
+    dv["v"] = "snap-b"  # the scheduler switched snapshots
+    st = w.pending(AS_OF)
+    assert st is not None and st["data_version"] == "snap-b"  # a new key warms; the ask gets 503
+    gate.set()
+
+
+def test_reveal_tool_outside_the_cohort_uses_the_cohort_median():
+    """A pick below the cohort's 900-minute floor is judged against the same cohort median."""
+    from backend.models.cohorts import build_cohort
+    from backend.tools import registry
+    from backend.tools.reveal import realised_outcome
+
+    cur = registry.duck()
+    try:
+        cohort = build_cohort(cur, AS_OF, cache=True)
+        inside = set(cohort["player_id"].astype(int))
+        rows = cur.execute(
+            """
+            select v.player_id, max(v.date) as d from player_valuations v
+            where v.date < date '2022-07-01' and v.date >= date '2022-01-01' and v.market_value_in_eur > 0
+            group by v.player_id order by v.player_id limit 4000
+            """
+        ).fetchall()
+        outside = [int(r[0]) for r in rows if int(r[0]) not in inside]
+        res = realised_outcome(AS_OF, [{"player_id": pid, "sub_position": "Centre-Back"} for pid in outside[:40]], con=cur)
+    finally:
+        cur.close()
+    assert res.row_count == len(res.data) > 0
+    valued = [r for r in res.data if not r["left"]]
+    assert valued, "expected at least one outside-cohort player still valued at +24 months"
+    for r in res.data:
+        assert r["in_cohort"] is False
+        if r["left"]:
+            assert r["beat_pool"] is None
+        else:
+            assert r["beat_pool"] == (r["realised_growth"] > r["pool_median_growth"])

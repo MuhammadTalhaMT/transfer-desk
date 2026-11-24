@@ -1,35 +1,27 @@
-"""Template contexts for the control panel (frontend/CONTEXT.md), built from stored rows and tool functions.
+"""Template contexts for the control panel (frontend/CONTEXT.md), built from stored rows and tool results.
 
-Read-only helpers. Nothing here writes app state except `queue_shortlist`, which goes through the
-tool registry's `propose_action` and is logged as a tool call of the run it belongs to.
+Adapters only: the numbers come from the stored run or from registered tools, each logged as a tool call.
+Writes go through the registry (`propose_action`), never straight to the store.
 
 - `ask_context(con, run_id)`: the Ask keys for a stored run. `/ask`, `/reveal` and `GET /?run_id=`
-  all render through it, so a re-render never drifts from the first one.
-- The scored pool behind a run is recomputed from the stored Spec with the registry's own tools
-  (`query_players`, `estimate_value`): the same price and EV columns the solver used. It feeds
-  `pool_points`, the pick details (club, age, foot) and the reveal, and is cached per run.
-- `reveal_for(...)`: realised outcomes at +24 months. Value: the latest `player_valuations` row in the
-  model's own outcome window (`cohorts.growth_window`), against the as-of value in the scored pool.
-  `beat_pool` is the label `p_beat_pool` predicts (`models.beat.beat_label`): realised log growth
-  strictly above the median of the valued players at the same sub_position in the run's pool.
-  Minutes: domestic-league appearances in the 365 days from the as-of date.
+  all render through it. The pool scatter, the model bundle line and the pick details (club, age, foot)
+  come from the `view` the orchestrator stored with the solution, so a re-render never rescores the
+  pool with another bundle or snapshot.
+- `reveal_for(...)`: maps the `realised_outcome` tool (backend/tools/reveal.py) to the reveal contract.
+- `queue_shortlist(...)`: the ask's draft, built from the stored solution row and queued through
+  `registry.propose_action`.
 """
 
 from __future__ import annotations
 
 import json
-import math
-import threading
-from collections import OrderedDict
 from dataclasses import asdict
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
 
 from backend.agent.spec import Spec
-from backend.data import asof as asof_data
 from backend.data.citation import Citation
 from backend.models.cohorts import growth_window
 from backend.solver.solution import Solution
@@ -51,84 +43,18 @@ def add_years(d: date, years: int) -> date:
         return d.replace(year=d.year + years, day=28)
 
 
-# ---------------------------------------------------------------- scored pool, cached per run
-
-_pool_lock = threading.Lock()
-_pools: OrderedDict[tuple, tuple[pd.DataFrame, str | None]] = OrderedDict()
-_POOLS_KEPT = 8
+# ---------------------------------------------------------------- stored display data
 
 
-def scored_pool(spec: Spec, key: Any = None) -> tuple[pd.DataFrame, str | None]:
-    """(scored pool, model bundle label) for the Spec, recomputed with the registry's tools."""
-    k = (key, spec.model_dump_json())
-    with _pool_lock:
-        if k in _pools:
-            _pools.move_to_end(k)
-            return _pools[k]
-    cur = registry.duck()
-    try:
-        pool = registry.query_players(spec, con=cur).data
-        scored = registry.estimate_value(
-            pool["player_id"].tolist(), spec.as_of, target_league=spec.constraints.target_league, pool=pool, con=cur
-        ).data  # fmt: skip
-        try:
-            b = registry.bundle_for(cur, spec.as_of)
-            train = list(b.train_as_ofs)
-            label = f"test_as_of={b.test_as_of.isoformat()}, trained on cohorts {train[0].isoformat()} to {train[-1].isoformat()}"
-        except Exception:
-            label = None
-    finally:
-        cur.close()
-    with _pool_lock:
-        _pools[k] = (scored, label)
-        while len(_pools) > _POOLS_KEPT:
-            _pools.popitem(last=False)
-    return scored, label
-
-
-def _eligible(spec: Spec, scored: pd.DataFrame) -> pd.DataFrame:
-    """Pool rows at the Spec's positions and age range (the solver's own filters for age and exclusions)."""
-    c = spec.constraints
-    df = scored[scored["sub_position"].isin({s.position for s in c.slots})]
-    age = pd.to_numeric(df["age"], errors="coerce").apply(lambda a: math.floor(a) if pd.notna(a) else math.nan)
-    keep = pd.Series(True, index=df.index)
-    if c.age_min is not None:
-        keep &= age >= c.age_min
-    if c.age_max is not None:
-        keep &= age <= c.age_max
-    if c.exclude_player_ids:
-        keep &= ~df["player_id"].isin(c.exclude_player_ids)
-    return df[keep]
-
-
-def pool_points(spec: Spec, sol: Solution, scored: pd.DataFrame) -> list[dict]:
-    picks = {p.player_id for p in sol.picks}
-    ru = sol.runner_up.player_id if sol.runner_up else None
-    return [
-        {
-            "player_id": int(r.player_id), "name": str(r.name), "sub_position": str(r.sub_position),
-            "price_eur": float(r.price_eur), "ev_eur": float(r.ev_eur), "p_beat_pool": float(r.p_beat_pool),
-            "is_pick": int(r.player_id) in picks, "is_runner_up": int(r.player_id) == ru,
-        }
-        for r in _eligible(spec, scored).itertuples()
-        if pd.notna(r.price_eur) and pd.notna(r.ev_eur) and r.price_eur > 0 and r.ev_eur > 0
-    ]  # fmt: skip
-
-
-def solution_view(sol: Solution, scored: pd.DataFrame | None) -> dict:
-    """The Solution as a dict, each pick carrying club, age and foot from the as-of pool (display only)."""
+def solution_view(sol: Solution, players: dict | None) -> dict:
+    """The Solution as a dict, each listed player carrying club, age and foot as stored with the run."""
     out = sol.model_dump(mode="python")
-    if scored is None or not len(scored):
-        return out
-    by_id = scored.drop_duplicates("player_id").set_index("player_id")
+    players = players or {}
 
     def enrich(p: dict | None) -> None:
-        if not p or p["player_id"] not in by_id.index:
-            return
-        r = by_id.loc[p["player_id"]]
-        p["club_name"] = None if pd.isna(r["club_name"]) else str(r["club_name"])
-        p["age"] = None if pd.isna(r["age"]) else int(math.floor(float(r["age"])))
-        p["foot"] = None if pd.isna(r["foot"]) else str(r["foot"])
+        d = players.get(str(p["player_id"])) if p else None
+        if d:
+            p.update({k: d.get(k) for k in ("club_name", "age", "foot")})
 
     for key in ("picks", "top_alternatives"):
         for p in out.get(key) or []:
@@ -184,18 +110,16 @@ def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None
             ctx["target_league_name"] = name
     if srow is None or spec.status != "ok":
         return ctx
-    sol = srow.solution
-    scored = None
-    try:
-        scored, bundle = scored_pool(spec, key=("run", run.id))
-        if bundle:
-            ctx["model_bundle"] = bundle
-        pts = pool_points(spec, sol, scored)
-        if pts:
-            ctx["pool_points"] = pts
-    except Exception:  # the answer still renders without the scatter and pick details
-        scored = None
-    ctx["solution"] = solution_view(sol, scored)
+    # Everything below comes from the stored run: a later page view never rescores the pool, so the
+    # scatter, the bundle line and the pick cards always come from the same model and snapshot.
+    view = srow.payload.get("view") or {}
+    if run.data_version:
+        ctx["data_version"] = run.data_version
+    if view.get("model_bundle"):
+        ctx["model_bundle"] = view["model_bundle"]
+    if view.get("pool_points"):
+        ctx["pool_points"] = view["pool_points"]
+    ctx["solution"] = solution_view(srow.solution, view.get("players"))
     return ctx
 
 
@@ -277,67 +201,36 @@ def check_reveal(con, run_id: int, sim_clock: date, today: date, *, simulated: b
     return spec, srow.solution
 
 
-def reveal_for(spec: Spec, sol: Solution, scored: pd.DataFrame) -> dict:
-    """Reveal dict(s) per frontend/CONTEXT.md: one dict for sign_one, {"picks": [...]} for squad_fill."""
-    as_of = spec.as_of
-    lo, hi_excl, _ = growth_window(as_of, None)
-    last_day = hi_excl - timedelta(days=1)
-    pool = scored[["player_id", "sub_position", "mv_eur"]].drop_duplicates("player_id")
+def reveal_for(con, run_id: int, spec: Spec, sol: Solution) -> dict:
+    """Reveal dict(s) per frontend/CONTEXT.md from the `realised_outcome` tool, logged on the run it reveals.
+    One dict for sign_one, {"picks": [...]} for squad_fill. A pick that left the covered leagues has no
+    beat-pool label (the event p_beat_pool conditions on), so it gets no outcome block."""
+    from backend.tools.reveal import realised_outcome
+
+    picks = [{"player_id": int(p.player_id), "sub_position": p.sub_position} for p in sol.picks]
     cur = registry.duck()
     try:
-        dv = registry.data_version()
-        latest = asof_data.mv_as_of(cur, pool["player_id"].tolist(), hi_excl)[["player_id", "valuation_date", "mv_eur"]]
-        pick_ids = [int(p.player_id) for p in sol.picks]
-        mins = cur.execute(
-            """
-            select a.player_id, sum(a.minutes_played) as minutes
-            from appearances a join games g on g.game_id = a.game_id
-            where g.competition_type = 'domestic_league' and a.date >= $lo and a.date < $hi
-              and list_contains($ids, a.player_id)
-            group by a.player_id
-            """,
-            {"lo": as_of, "hi": add_years(as_of, 1), "ids": pick_ids},
-        ).df()
+        res = ToolLog(con, run_id).call("realised_outcome", realised_outcome, spec.as_of, picks, con=cur)
     finally:
         cur.close()
-    t = pool.merge(latest.rename(columns={"mv_eur": "mv_24m"}), on="player_id", how="left")
-    vdate = pd.to_datetime(t["valuation_date"])
-    valued = (t["mv_24m"].astype(float) > 0) & (vdate >= pd.Timestamp(lo)) & (t["mv_eur"].astype(float) > 0)
-    t["growth"] = (t["mv_24m"].astype(float) / t["mv_eur"].astype(float)).where(valued).apply(
-        lambda x: math.log(x) if pd.notna(x) else math.nan
-    )
-    medians = t[valued].groupby("sub_position")["growth"].median()
-    by_id = t.set_index("player_id")
-    minutes = dict(zip(mins["player_id"].astype(int), mins["minutes"].fillna(0).astype(int)))
-
-    out, missing = [], []
-    for p in sol.picks:
-        r = by_id.loc[p.player_id] if p.player_id in by_id.index else None
-        if r is None or pd.isna(r["growth"]):
-            missing.append(p.name)
+    per = len(res.citations) // max(len(res.data), 1)
+    out, left = [], []
+    for i, (p, r) in enumerate(zip(sol.picks, res.data)):
+        if r["left"] or r["beat_pool"] is None:
+            left.append(p.name)
             continue
-        med = medians.get(p.sub_position)
-        vd = pd.Timestamp(r["valuation_date"]).date()
         out.append({
-            "player_id": int(p.player_id),
-            "actual_mv_eur": float(r["mv_24m"]),
-            "realised_growth": float(r["growth"]),
-            "beat_pool": bool(med is not None and r["growth"] > med),
-            "minutes_next_season": int(minutes.get(int(p.player_id), 0)),
-            "as_of_outcome_date": vd,
-            "pool_median_growth": None if med is None or pd.isna(med) else float(med),
-            "citations": [
-                Citation(table="player_valuations", key=f"player_id={p.player_id};latest date<{hi_excl.isoformat()}, "
-                         f"in window {lo.isoformat()} to {last_day.isoformat()}", as_of=vd, data_version=dv),
-                Citation(table="appearances", key=f"player_id={p.player_id};domestic_league;date in "
-                         f"[{as_of.isoformat()}, {add_years(as_of, 1).isoformat()})", as_of=add_years(as_of, 1), data_version=dv),
-            ],
+            "player_id": r["player_id"], "actual_mv_eur": r["mv_24m_eur"], "realised_growth": r["realised_growth"],
+            "beat_pool": r["beat_pool"], "minutes_next_season": r["minutes_next_season"],
+            "as_of_outcome_date": r["mv_24m_date"], "pool_median_growth": r["pool_median_growth"],
+            "citations": res.citations[i * per:(i + 1) * per],
         })  # fmt: skip
     if not out:
-        who = ", ".join(missing)
+        lo, hi_excl, _ = growth_window(spec.as_of, None)
         raise RevealRefused(
-            f"{who} has no market value between {lo.isoformat()} and {last_day.isoformat()} (left the covered "
-            "leagues or stopped being valued), so there is no 24-month outcome to show."
+            f"{', '.join(left)} has no market value between {lo.isoformat()} and "
+            f"{(hi_excl - timedelta(days=1)).isoformat()} (left the covered leagues or stopped being valued). "
+            "The beat-pool chance is conditional on still being valued, so there is no outcome to show."
         )
     if spec.problem_type == "sign_one":
         return out[0]
@@ -348,30 +241,49 @@ def reveal_for(spec: Spec, sol: Solution, scored: pd.DataFrame) -> dict:
 
 
 def _positions(spec: Spec) -> str:
-    return ", ".join(f"{s.count} x {s.position}" if s.count > 1 else s.position for s in spec.constraints.slots)
+    return ", ".join(s.position for s in spec.constraints.slots)
 
 
-def queue_shortlist(con, run_id: int, spec: Spec, sol: Solution, query: str) -> int | None:
-    """Queue the answer as a pending `shortlist_to_club` draft (logged as the run's propose_action call)."""
-    if sol.status != "optimal" or not sol.picks:
+def _eur(v: float) -> str:
+    return f"EUR {v:,.0f}"
+
+
+def queue_shortlist(con, run_id: int, query: str) -> int | None:
+    """Queue the stored answer of `run_id` as a pending `shortlist_to_club` draft through the registry's
+    `propose_action`, logged as the run's tool call. Every figure comes from the stored solution row (as
+    the MCP server's proposals do): each pick with its own price and citations, the solution id and the
+    run's data version. A squad shows each price and the total, never one summed "price"."""
+    run = repo.get_run(con, run_id)
+    spec = repo.get_spec(con, run.spec_id) if run and run.spec_id else None
+    srow = repo.latest_solution_for_spec(con, run.spec_id) if spec else None
+    if srow is None or srow.solution.status != "optimal" or not srow.solution.picks:
         return None
-    names = ", ".join(p.name for p in sol.picks)
-    top = sol.picks[0]
+    sol = srow.solution
+    picks = [
+        {
+            "player_id": int(p.player_id), "name": p.name, "sub_position": p.sub_position, "price_eur": round(p.price_eur),
+            "ev_eur": round(p.ev_eur), "p_fit": round(p.p_fit, 3), "p_beat_pool": round(p.p_beat_pool, 3),
+            "citations": [c.model_dump(mode="json") for c in p.citations],
+        }
+        for p in sol.picks
+    ]  # fmt: skip
+    names = ", ".join(p["name"] for p in picks)
+    reason = f"Answer to \"{' '.join(query.split())}\" as of {spec.as_of.isoformat()}, budget {_eur(spec.constraints.budget_eur)}."
     payload: dict[str, Any] = {
-        "source": "ask",
-        "spec_id": repo.get_run(con, run_id).spec_id,
-        "as_of": spec.as_of.isoformat(),
+        "source": "ask", "run_id": run_id, "solution_id": srow.id, "spec_id": run.spec_id,
+        "data_version": run.data_version, "as_of": spec.as_of.isoformat(),
         "title": f"Send the {_positions(spec)} shortlist to the club: {names}",
-        "reason": f"Answer to \"{query.strip()}\" as of {spec.as_of.isoformat()}, budget EUR {spec.constraints.budget_eur:,}.",
-        "player_id": int(top.player_id),
-        "player_ids": [int(p.player_id) for p in sol.picks],
-        "picks": [{"player_id": int(p.player_id), "name": p.name, "price_eur": round(p.price_eur),
-                   "p_beat_pool": round(p.p_beat_pool, 3)} for p in sol.picks],  # fmt: skip
-    }
-    if len(sol.picks) == 1:
-        payload |= {"player_name": top.name, "price_eur": round(top.price_eur), "p_beat_pool": round(top.p_beat_pool, 3)}
+        "player_ids": [p["player_id"] for p in picks], "picks": picks,
+    }  # fmt: skip
+    if len(picks) == 1:
+        top = picks[0]
+        payload |= {"player_id": top["player_id"], "player_name": top["name"], "price_eur": top["price_eur"],
+                    "p_beat_pool": top["p_beat_pool"], "reason": reason}  # fmt: skip
     else:
-        payload |= {"player_name": names, "price_eur": round(sum(p.price_eur for p in sol.picks))}
+        total = sum(p["price_eur"] for p in picks)
+        each = "; ".join(f"{p['name']} {_eur(p['price_eur'])}" for p in picks)
+        payload |= {"player_name": names, "total_price_eur": total,
+                    "reason": f"{reason} Prices: {each}; total {_eur(total)}."}  # fmt: skip
     res = ToolLog(con, run_id).call("propose_action", registry.propose_action, run_id, ASK_KIND, payload, db=con)
     return int(res.data["proposal_id"])
 

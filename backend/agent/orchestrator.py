@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import sys
 import time
 from datetime import timedelta
@@ -275,6 +276,65 @@ def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: 
     return out
 
 
+# ---------------------------------------------------------------- what the run page draws
+
+VIEW_VERSION = 1
+
+
+def _eligible(spec: Spec, scored: pd.DataFrame) -> pd.DataFrame:
+    """Pool rows at the Spec's positions and age range, without excluded players (the solver's own filters)."""
+    c = spec.constraints
+    df = scored[scored["sub_position"].isin({s.position for s in c.slots})]
+    age = pd.to_numeric(df["age"], errors="coerce").apply(lambda a: math.floor(a) if pd.notna(a) else math.nan)
+    keep = pd.Series(True, index=df.index)
+    if c.age_min is not None:
+        keep &= age >= c.age_min
+    if c.age_max is not None:
+        keep &= age <= c.age_max
+    if c.exclude_player_ids:
+        keep &= ~df["player_id"].isin(c.exclude_player_ids)
+    return df[keep]
+
+
+def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: str | None) -> dict:
+    """Everything the run page draws besides the Solution, frozen at run time so a later page view never
+    rescores the pool with another bundle or snapshot: the pool scatter (`pool_points`, the same price and
+    EV columns the solver used), the model bundle line, and club, age and foot for every listed player."""
+    picks = {p.player_id for p in sol.picks}
+    ru = sol.runner_up.player_id if sol.runner_up else None
+    points = [
+        {
+            "player_id": int(r.player_id), "name": str(r.name), "sub_position": str(r.sub_position),
+            "price_eur": float(r.price_eur), "ev_eur": float(r.ev_eur), "p_beat_pool": float(r.p_beat_pool),
+            "is_pick": int(r.player_id) in picks, "is_runner_up": int(r.player_id) == ru,
+        }
+        for r in _eligible(spec, scored).itertuples()
+        if pd.notna(r.price_eur) and pd.notna(r.ev_eur) and r.price_eur > 0 and r.ev_eur > 0
+    ]  # fmt: skip
+    listed = {p.player_id for p in [*sol.picks, *sol.top_alternatives, *([sol.runner_up] if sol.runner_up else [])]}
+    players = {}
+    for r in scored.drop_duplicates("player_id").itertuples():
+        if int(r.player_id) in listed:
+            players[str(int(r.player_id))] = {
+                "club_name": None if pd.isna(r.club_name) else str(r.club_name),
+                "age": None if pd.isna(r.age) else int(math.floor(float(r.age))),
+                "foot": None if pd.isna(r.foot) else str(r.foot),
+            }
+    return {"version": VIEW_VERSION, "data_version": scored.attrs.get("data_version"), "model_bundle": model_bundle,
+            "pool_points": points, "players": players}  # fmt: skip
+
+
+def _bundle_label(citations: list) -> str | None:
+    """The bundle line, read from the model Citation `estimate_value` returned (no second bundle lookup)."""
+    for c in citations:
+        if getattr(c, "table", None) != "model":
+            continue
+        m = re.search(r"trained on cohorts (\S+) to (\S+),.*outcomes before (\d{4}-\d{2}-\d{2})", c.key)
+        if m:
+            return f"test_as_of={m.group(3)}, trained on cohorts {m.group(1)} to {m.group(2)}"
+    return None
+
+
 # ---------------------------------------------------------------- the run
 
 
@@ -434,8 +494,13 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         res.solution = sol
         res.explanation_check = "pending"
         parsed = res.parsed_spec.model_dump(mode="json") if res.parsed_spec else None
+        view = None
+        try:
+            view = view_extras(spec, sol, scored.data, _bundle_label(scored.citations))
+        except Exception as exc:
+            _degrade(res, "pool chart data", exc)
         solution_id = repo.insert_solution(db, spec_id, sol, {"explanation": None, "explanation_check": "pending",
-                                                              "parsed_spec": parsed})  # fmt: skip
+                                                              "parsed_spec": parsed, "view": view})  # fmt: skip
         res.status = "ok"
 
         histories = {}
@@ -498,6 +563,7 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
             "rigor": rigor.to_json(res.rigor),
             "issues": list(res.issues),
             "parsed_spec": parsed,
+            "view": view,
         })  # fmt: skip
     except Exception as exc:
         _degrade(res, "storing the explanation and rigor block", exc)

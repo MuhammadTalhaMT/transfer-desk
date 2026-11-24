@@ -11,7 +11,11 @@
     {%- if pl.reason is defined and pl.reason %}<p class="prop-why">{{ pl.reason }}</p>{% endif %}
     <dl class="prop-facts">
       {%- if pl.player_name is defined %}<div><dt>Player</dt><dd>{{ pl.player_name }}{% if pl.previous_pick is defined and pl.previous_pick %} <span class="muted">replaces {{ pl.previous_pick }}</span>{% endif %}</dd></div>{% endif %}
-      {%- if pl.price_eur is defined %}<div><dt>Price</dt><dd class="num">{{ m.eur(pl.price_eur) }}</dd></div>{% endif %}
+      {%- if pl.price_eur is defined %}<div><dt>Price</dt><dd class="num">{{ m.eur(pl.price_eur) }}</dd></div>
+      {%- elif pl.picks is defined and pl.picks and pl.picks|length > 1 %}
+      {%- for k in pl.picks %}<div><dt>{{ k.name }}</dt><dd class="num">{{ m.eur(k.price_eur) }}</dd></div>{% endfor %}
+      {%- if pl.total_price_eur is defined %}<div><dt>Total</dt><dd class="num">{{ m.eur(pl.total_price_eur) }}</dd></div>{% endif %}
+      {%- endif %}
       {%- if pl.p_beat_pool is defined %}<div><dt>Beats pool</dt><dd class="num">{{ m.pct(pl.p_beat_pool) }}</dd></div>{% endif %}
       <div><dt>From run</dt><dd class="num">{% if p.run_id %}<a href="/runs/{{ p.run_id }}">{{ m.catno("R", p.run_id) }}</a>{% else %}n/a{% endif %}</dd></div>
       <div><dt>Data</dt><dd class="num">{{ p.data_version }}</dd></div>

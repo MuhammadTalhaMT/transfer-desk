@@ -73,13 +73,13 @@ def base_ctx(con, page: str | None = None) -> dict:
 
 
 def decision_date(con) -> date:
-    """The as_of an ask uses: the simulated clock when set, else min(today, the snapshot's last valuation)."""
+    """The as_of an ask uses: the simulated clock when set, else the replay's live date (one definition)."""
     from backend.scheduler import clock
-    from backend.tools import registry
+    from backend.scheduler.replay import _live_date
 
     if clock.is_simulated(db=con):
         return clock.get(db=con)
-    return min(date.today(), registry.vocab().data_end)
+    return _live_date()
 
 
 def _ask_page(request: Request, con, ctx: dict) -> HTMLResponse:
@@ -130,7 +130,7 @@ def ask(request: Request, query: str = Form(""), clarification: str = Form(""), 
         return _ask_page(request, con, dict(EMPTY_ASK) | {"error": res.error})
     if res.status == "ok" and res.spec is not None and res.solution is not None:
         try:
-            cx.queue_shortlist(con, res.run_id, res.spec, res.solution, query)
+            cx.queue_shortlist(con, res.run_id, text)
         except Exception:
             log.exception("run %s: queueing the shortlist proposal failed", res.run_id)
     ctx = cx.ask_context(con, res.run_id)
@@ -149,8 +149,7 @@ def reveal(request: Request, run_id: int, con=Depends(get_db)):
     sim = clock.get(db=con)
     try:
         spec, sol = cx.check_reveal(con, run_id, sim, date.today(), simulated=clock.is_simulated(db=con))
-        scored, _ = cx.scored_pool(spec, key=("run", run_id))
-        outcome = cx.reveal_for(spec, sol, scored)
+        outcome = cx.reveal_for(con, run_id, spec, sol)
     except cx.RevealRefused as exc:
         raise HTTPException(400, str(exc)) from None
     return _ask_page(request, con, cx.ask_context(con, run_id, reveal=outcome))
