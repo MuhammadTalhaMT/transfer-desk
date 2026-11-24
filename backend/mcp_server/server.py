@@ -2,7 +2,7 @@
 
 Tools: query_players, player_history, estimate_value, solve_spec, backtest_spec, propose_action,
 list_watches. There is deliberately no approve, reject or send tool: `propose_action` only queues a
-pending proposal, and a human approves it in the control panel.
+pending proposal built from a stored solution, and a human approves it in the control panel.
 
 Every call goes through `ToolLog`, so it lands in `tool_calls` like an orchestrator call. Because
 `tool_calls.run_id` is NOT NULL, the server opens one run per MCP session (trigger "user", on the
@@ -18,6 +18,7 @@ Run: `uv run python -c "from backend.mcp_server.server import main; main()"` (`t
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import sqlite3
@@ -43,6 +44,10 @@ TOOL_NAMES = (
     "query_players", "player_history", "estimate_value", "solve_spec", "backtest_spec",
     "propose_action", "list_watches",
 )  # fmt: skip
+ALLOWED_PROPOSAL_KINDS = ("shortlist_to_club",)  # the only action a client can queue; the server builds the payload
+MAX_NOTE_CHARS = 500
+MAX_PLAYER_IDS = 500
+MIN_MODEL_DATE = date(2017, 7, 1)  # earliest decision date the value model can be trained for (two cohorts)
 MAX_ROWS = 50  # rows of a table returned to the caller; row_count always reports the full size
 MAX_HISTORY_ROWS = 100
 
@@ -88,6 +93,18 @@ def _parse_date(text: str, field: str = "as_of") -> date:
         raise ToolError(f"{field} must be an ISO date such as 2022-07-01, got {text!r}.") from exc
 
 
+def _check_range(d: date, *, earliest: date | None = None) -> date:
+    """Refuse a date outside the snapshot (validator range) or before `earliest`, before any work is done."""
+    vocab = load_vocab()
+    lo = max(vocab.data_start, earliest) if earliest else vocab.data_start
+    if not lo <= d <= vocab.data_end:
+        raise ToolError(
+            f"as_of {d.isoformat()} is outside the supported range {lo.isoformat()} to {vocab.data_end.isoformat()}"
+            " (the span of the data snapshot" + (", and the earliest date the value model can be trained for)." if earliest else ").")
+        )
+    return d
+
+
 def _parse_spec(raw: dict) -> Spec:
     """Spec from a JSON object, validated by the contract and by the deterministic validator."""
     try:
@@ -115,6 +132,7 @@ class Session:
         self._db_path = db_path
         self._db: sqlite3.Connection | None = None
         self._run_id: int | None = None
+        self._errored = False
         self._lock = threading.Lock()
 
     def _ensure(self) -> tuple[sqlite3.Connection, int]:
@@ -135,28 +153,60 @@ class Session:
             try:
                 return ToolLog(db, run_id).call(name, fn, *args, **kwargs)
             except ToolError:
+                self._errored = True
                 raise
             except registry.ToolError as exc:
+                self._errored = True
                 raise ToolError(str(exc)) from exc
             except (ValueError, KeyError) as exc:
+                self._errored = True
                 raise ToolError(f"{name} could not answer: {exc}") from exc
+            except Exception:
+                self._errored = True
+                raise
+
+    def mark_error(self) -> None:
+        self._errored = True
 
     @property
     def run_id(self) -> int | None:
         return self._run_id
 
     def close(self) -> None:
-        """Mark the session's run ok and release the SQLite handle. Safe to call twice."""
+        """Mark the session's run ok (error if any tool call failed) and release the SQLite handle. Safe to call twice."""
         with self._lock:
             if self._db is not None:
                 if self._run_id is not None:
-                    repo.update_run(self._db, self._run_id, status="ok")
+                    repo.update_run(self._db, self._run_id, status="error" if self._errored else "ok")
                 self._db.close()
                 self._db = None
 
 
-def _propose(kind: str, payload: dict, *, db: sqlite3.Connection, run_id: int) -> ToolResult:
-    return registry.propose_action(run_id, kind, payload, db=db)
+def _propose(kind: str, target_run_id: int, note: str | None, *, db: sqlite3.Connection) -> ToolResult:
+    """Pending proposal built only from the stored ok solution of `target_run_id`; client text is the note alone."""
+    run = repo.get_run(db, target_run_id)
+    if run is None:
+        raise ToolError(f"No run with id {target_run_id}.")
+    sol = repo.latest_solution_for_spec(db, run.spec_id) if run.status == "ok" and run.spec_id else None
+    if sol is None or sol.solution.status != "optimal" or not sol.solution.picks:
+        raise ToolError(f"Run {target_run_id} has no solved result with picks (status {run.status!r}); nothing to propose.")
+    if not run.data_version:
+        raise ToolError(f"Run {target_run_id} does not record a data version, so a proposal cannot be checked for staleness.")
+    picks = [
+        {
+            "player_id": p.player_id, "name": p.name, "sub_position": p.sub_position, "price_eur": p.price_eur,
+            "ev_eur": p.ev_eur, "p_fit": p.p_fit, "p_beat_pool": p.p_beat_pool,
+            "citations": [c.model_dump(mode="json") for c in p.citations],
+        }
+        for p in sol.solution.picks
+    ]  # fmt: skip
+    payload = {
+        "source": "mcp", "run_id": target_run_id, "solution_id": sol.id, "data_version": run.data_version,
+        "picks": picks, "player_ids": [p["player_id"] for p in picks],
+        "untrusted_note": note.strip() if note and note.strip() else None,
+    }  # fmt: skip
+    pid = repo.insert_proposal(db, target_run_id, kind, payload, run.data_version)
+    return ToolResult({"proposal_id": pid, "status": "pending"}, [c for p in sol.solution.picks for c in p.citations], len(picks))
 
 
 def build_server(db_path: Path | None = None) -> tuple[MCPServer, Session]:
@@ -164,51 +214,68 @@ def build_server(db_path: Path | None = None) -> tuple[MCPServer, Session]:
     session = Session(db_path)
     server = MCPServer(SERVER_NAME)
 
-    @server.tool()
+    def tool(fn: Any) -> Any:
+        """Register `fn` and flag the session when it refuses, so the run closes as "error"."""
+
+        @functools.wraps(fn)
+        def wrapped(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return fn(*args, **kwargs)
+            except ToolError:
+                session.mark_error()
+                raise
+
+        return server.tool()(wrapped)
+
+    @tool
     def query_players(spec: dict) -> dict:
         """List the as-of candidate pool for a Spec (positions, budget, leagues). `spec` is the Spec JSON object; its as_of is an ISO date. Returns at most 50 rows plus the full row_count and citations."""
         s = _parse_spec(spec)
         return _envelope(session.call("query_players", registry.query_players, s))
 
-    @server.tool()
+    @tool
     def player_history(player_id: int, as_of: str) -> dict:
         """Valuations, appearances and transfers of one player strictly before as_of (ISO date, YYYY-MM-DD)."""
-        d = _parse_date(as_of)
+        d = _check_range(_parse_date(as_of))
         res = session.call("player_history", registry.player_history, int(player_id), d)
         return _envelope(res, MAX_HISTORY_ROWS)
 
-    @server.tool()
+    @tool
     def estimate_value(player_ids: list[int], as_of: str, target_league: str | None = None) -> dict:
         """Growth quantiles, expected value, downside, P(fit) and P(beat pool) for players eligible on as_of (ISO date). target_league is a competition id such as ES1. The first call for a new month trains a model and can take a minute or two."""
-        d = _parse_date(as_of)
+        d = _check_range(_parse_date(as_of), earliest=MIN_MODEL_DATE)
         if not player_ids:
             raise ToolError("player_ids is empty; give at least one player id.")
+        if len(player_ids) > MAX_PLAYER_IDS:
+            raise ToolError(f"Give at most {MAX_PLAYER_IDS} player ids per call, got {len(player_ids)}.")
         res = session.call(
             "estimate_value", registry.estimate_value, [int(i) for i in player_ids], d, target_league=target_league
         )
         return _envelope(res)
 
-    @server.tool()
+    @tool
     def solve_spec(spec: dict) -> dict:
         """Solve the Spec's optimisation (best pick, runner-up, binding constraints, sensitivity). Builds the pool and value estimates itself; the first call for a new month trains a model and can take a minute or two."""
         s = _parse_spec(spec)
         return _envelope(session.call("solve_spec", registry.solve_spec, s))
 
-    @server.tool()
+    @tool
     def backtest_spec(spec: dict) -> dict:
         """Backtest evidence for the Spec's problem type and positions, from reports/backtest.json. Says so when the report has not been generated."""
         s = _parse_spec(spec)
         return _envelope(session.call("backtest_spec", registry.backtest_spec, s))
 
-    @server.tool()
-    def propose_action(kind: str, payload: dict) -> dict:
-        """Queue a draft action (for example kind "shortlist_note" or "offer_draft") as a PENDING proposal. Nothing is sent or executed: a human approves or rejects it in the control panel. This server cannot approve."""
-        if not kind or not kind.strip():
-            raise ToolError("kind must be a non-empty label for the action, for example 'shortlist_note'.")
-        res = session.call("propose_action", _propose, kind.strip(), payload, needs_db=True, needs_run=True)
+    @tool
+    def propose_action(kind: str, run_id: int, note: str | None = None) -> dict:
+        """Queue a PENDING shortlist proposal from the stored solution of an earlier run (kind "shortlist_to_club"). The server builds the payload (picks, figures, citations, data version) from that run; you supply only the run id and an optional note of at most 500 characters. Nothing is sent: a human approves or rejects it in the control panel. This server cannot approve."""
+        if kind not in ALLOWED_PROPOSAL_KINDS:
+            raise ToolError(f"Unknown kind {kind!r}. Allowed kinds: {', '.join(ALLOWED_PROPOSAL_KINDS)}.")
+        if note is not None and len(note) > MAX_NOTE_CHARS:
+            raise ToolError(f"note is {len(note)} characters; the limit is {MAX_NOTE_CHARS}.")
+        res = session.call("propose_action", _propose, kind, int(run_id), note, needs_db=True)
         return _envelope(res)
 
-    @server.tool()
+    @tool
     def list_watches() -> dict:
         """List the active watches (saved Specs re-checked when upstream data changes)."""
         return _envelope(session.call("list_watches", registry.list_watches, needs_db=True))
