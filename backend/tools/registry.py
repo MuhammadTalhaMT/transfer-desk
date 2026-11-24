@@ -380,9 +380,11 @@ def _add_years(d: date, years: int) -> date:
         return d.replace(year=d.year + years, day=28)
 
 
-def _rate(rows: list[dict], col: str) -> float | None:
-    vals = [r[col] for r in rows if r.get(col) is not None]
-    return float(sum(bool(v) for v in vals) / len(vals)) if vals else None
+def _rate(aggs: list[dict], strategy: str) -> float | None:
+    """Pooled beat rate from per-window position aggregates: beats over labelled questions (beat_n)."""
+    n = sum((a.get(strategy) or {}).get("beat_n") or 0 for a in aggs)
+    k = sum((a.get(strategy) or {}).get("beats") or 0 for a in aggs)
+    return float(k / n) if n else None
 
 
 def _unavailable(reason: str) -> ToolResult:
@@ -404,7 +406,8 @@ def backtest_spec(spec: Spec, *, path: Path | None = None, current_data_version:
     <= spec.as_of), so a replayed decision never cites outcomes from its own future. The report's pooled
     headline is not used for that reason: it mixes windows. For each qualifying window the agent's and the
     actual signings' metrics for the problem type are returned; for sign_one, the per-position beat rates
-    over the qualifying windows' questions at the requested positions.
+    over the qualifying windows' questions at the requested positions (pooled from each window's
+    "positions"."sign_one" aggregates).
 
     Unavailable (with a reason) when the file is missing, unreadable or of an unexpected shape, when it
     was built on another data snapshot, or when no window qualifies.
@@ -453,12 +456,13 @@ def _backtest_evidence(spec: Spec, report: dict, current_dv: str) -> ToolResult:
     by_pos = {}
     if sign_one:
         for pos in positions:
-            rows = [r for _, _, w in known for r in (w.get("cases") or []) if r.get("sub_position") == pos]
-            if rows:
+            # per-window aggregates; per-question rows live in reports/backtest_cases.parquet
+            aggs = [a for _, _, w in known if (a := ((w.get("positions") or {}).get("sign_one") or {}).get(pos))]
+            if aggs:
                 by_pos[pos] = {
-                    "questions": len(rows),
-                    "agent_beat_rate": _rate(rows, "agent_beat"),
-                    "actual_beat_rate": _rate(rows, "actual_beat"),
+                    "questions": sum(int(a.get("questions") or 0) for a in aggs),
+                    "agent_beat_rate": _rate(aggs, "agent"),
+                    "actual_beat_rate": _rate(aggs, "actual"),
                 }
     evaluated_through = max(o for _, o, _ in known)
     out = {

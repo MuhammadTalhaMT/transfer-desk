@@ -421,6 +421,20 @@ def _case(pos: str, agent_beat: float | None, actual_beat: float | None) -> dict
             "player_id": 2, "status": "ok", "actual_in_pool": True, "actual_left": False}  # fmt: skip
 
 
+def _positions(cases: list[dict]) -> dict:
+    """The writer's per-window "positions"."sign_one" aggregates for these case rows (beat_n counts labelled beats)."""
+    out: dict = {}
+    for c in cases:
+        row = out.setdefault(c["sub_position"], {"questions": 0})
+        row["questions"] += 1
+        for s in ("agent", "actual"):
+            agg = row.setdefault(s, {"beat_n": 0, "beats": 0, "valued": 0, "left": 0, "growth": None})
+            if c[f"{s}_beat"] is not None:
+                agg["beat_n"] += 1
+                agg["beats"] += int(c[f"{s}_beat"] == 1)
+    return out
+
+
 def _report(dv: str) -> dict:
     """A backtest.json shaped like reports/backtest.json (data_version, headline, panel, report.windows[]).
 
@@ -435,9 +449,11 @@ def _report(dv: str) -> dict:
             "as_of": f"{y}-07-01",
             "metrics": metrics,
             "squad_metrics": {k: dict(v) for k, v in metrics.items()},
-            "cases": [_case("Left-Back", 1.0, 1.0 if y % 2 == 0 else 0.0),
-                      _case("Centre-Back", 0.0, 1.0),
-                      _case("Left-Back", None, None)],  # unresolved outcome: excluded from rates, counted as a question
+            "positions": {"sign_one": _positions([
+                _case("Left-Back", 1.0, 1.0 if y % 2 == 0 else 0.0),
+                _case("Centre-Back", 0.0, 1.0),
+                _case("Left-Back", None, None),  # unresolved outcome: excluded from rates, counted as a question
+            ])},
         })  # fmt: skip
     body = {"data_version": dv, "generated": "2026-11-24T21:05:00", "seconds": 1.0, "headline_years": [],
             "all_windows": {}, "ece": {}, "windows": windows}  # fmt: skip
@@ -493,9 +509,13 @@ def test_real_backtest_report_resolves_every_lookup_key():
         for block in ("metrics", "squad_metrics"):
             for strategy in ("agent", "actual"):
                 assert set(fields) <= set(w[block][strategy]), (w["as_of"], block, strategy)
-        assert w["cases"]
-        for case in w["cases"]:
-            assert {"sub_position", "agent_beat", "actual_beat"} <= set(case), w["as_of"]
+        assert "cases" not in w  # per-question rows live in reports/backtest_cases.parquet
+        positions = w["positions"]["sign_one"]
+        assert positions
+        for pos, agg in positions.items():
+            assert agg["questions"] > 0, (w["as_of"], pos)
+            for strategy in ("agent", "actual"):
+                assert {"beat_n", "beats"} <= set(agg[strategy]), (w["as_of"], pos, strategy)
 
     out = registry.backtest_spec(pdf_spec(date(2026, 6, 12)), path=real, current_data_version=dv).data
     assert out["available"] is True, out.get("reason")

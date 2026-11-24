@@ -150,7 +150,7 @@ def test_data_version_on_scored_picks(window):
 def test_report_has_sections(window, tmp_path):
     rep = BacktestReport(windows=[window], data_version=window.data_version, seconds=1.0)
     md_path = tmp_path / "backtest.md"
-    write_report(rep, md_path)
+    md, js, pq = write_report(rep, md_path)
     text = md_path.read_text()
     for h in ["What the agent is and is not better at", "Headline (2020 to 2023)", "Leavers counted as losses", "Once per distinct pick",
               "Agent minus each baseline", "Pick concentration", "Like for like", "Squad fill", "Calibration", "Baselines", "Caveats"]:
@@ -159,8 +159,25 @@ def test_report_has_sections(window, tmp_path):
     data = json.loads((tmp_path / "backtest.json").read_text())
     assert data["data_version"] == window.data_version
     panel = data["panel"]
-    assert set(panel) == {"available", "windows", "calibration", "coverage_80", "headline_years", "caveat"}
+    ruled = {"available", "windows", "calibration", "coverage_80", "headline_years", "caveat"}
+    assert set(panel) == ruled | {"comparison"}  # the ruled keys unchanged, the comparison added beside them
     assert panel["available"] is True
+    cmp_ = panel["comparison"]
+    assert cmp_["available"] is True and cmp_["headline_years"] == panel["headline_years"]
+    for key in ("growth", "growth_leavers_lost", "hit_rate", "hit_rate_leavers_lost"):
+        assert {"agent", "baseline", "difference", "lo", "hi", "verdict"} == set(cmp_["agent_vs_actual"][key])
+    assert cmp_["agent_vs_actual"]["hit_rate"]["baseline"] == 0.5
+    for key in ("growth", "growth_leavers_lost", "growth_distinct", "beat_rate", "beat_rate_leavers_lost", "regret"):
+        assert cmp_["agent_vs_youngest"][key]["verdict"] in {"ahead", "tie", "behind", None}
+    assert "actual" in cmp_["leavers_lost"] and "agent" in cmp_["leavers_lost"]
+    assert all("cases" not in w and "squads" not in w for w in data["report"]["windows"])
+    assert data["report"]["windows"][0]["positions"]["sign_one"]
+    detail = pd.read_parquet(pq)
+    assert pq == tmp_path / "backtest_cases.parquet"
+    assert set(detail["problem_type"]) <= {"sign_one", "squad_fill"} and "sign_one" in set(detail["problem_type"])
+    assert {"actual_beat", "agent_beat", "sub_position", "data_version"} <= set(detail.columns)
+    assert not any(c.startswith("actual_signing") for c in detail.columns)
+    assert (detail["problem_type"] == "sign_one").sum() == len(window.cases)
     w = panel["windows"][0]
     assert set(w) == {"as_of", "agent_growth", "agent_beat_rate", "baselines"}
     assert set(w["baselines"]) == {"actual", "max_mv", "youngest", "most_minutes", "random"}

@@ -55,14 +55,25 @@ def backtest(
     end: int = typer.Option(2023, help="last window year (as of 1 July); later windows run past the snapshot's 24-month outcomes"),
     fresh: bool = typer.Option(False, help="ignore window checkpoints in state/backtest/ and recompute"),
 ) -> None:
-    """Run the walk-forward backtest and write reports/backtest.md and reports/backtest.json."""
+    """Run the walk-forward backtest and write reports/backtest.md, reports/backtest.json (summaries) and
+    reports/backtest_cases.parquet (one row per question and club-window)."""
+    import time
+
     from backend.backtest.report import write_report
     from backend.backtest.run import run_backtest
     from backend.config import settings
 
+    def took(s: float) -> str:
+        return f"{s:.0f}s" if s < 60 else f"{s / 60:.1f} min"
+
+    t0 = time.perf_counter()
     report = run_backtest(range(start, end + 1), resume=not fresh, log=typer.echo)
-    md, js = write_report(report, settings.reports_dir / "backtest.md")
-    typer.echo(f"wrote {md.relative_to(settings.root)} and {js.relative_to(settings.root)} ({report.seconds / 60:.1f} min)")
+    paths = write_report(report, settings.reports_dir / "backtest.md")
+    # On a resumed run most windows load from checkpoints, so this run's time alone would read as "0.0 min";
+    # the windows' own compute time (stored in each checkpoint) is shown beside it.
+    windows = sum(w.seconds for w in report.windows)
+    names = ", ".join(str(p.relative_to(settings.root)) for p in paths)
+    typer.echo(f"wrote {names} (this run {took(time.perf_counter() - t0)}; window compute {took(windows)} over {len(report.windows)} windows)")
 
 
 @app.command()

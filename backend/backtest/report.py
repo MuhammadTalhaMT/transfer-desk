@@ -2,8 +2,9 @@
 
 backtest.json holds, in order: "data_version", "headline" (pooled headline metrics, sign_one also by
 position), and:
-- "panel": the Backtest page context, exactly {available, windows, calibration, coverage_80,
-  headline_years, caveat}. windows: [{as_of, agent_growth, agent_beat_rate, baselines: {name:
+- "panel": the Backtest page context, {available, windows, calibration, coverage_80, headline_years,
+  caveat} as ruled, plus "comparison" (the headline comparison with 95% intervals; see
+  panel_comparison). windows: [{as_of, agent_growth, agent_beat_rate, baselines: {name:
   {growth, beat_rate}}}], growth fractional (deflated by the season median), beat rates fractional.
   calibration: the reliability rows of the agent's distinct sign_one picks, all windows.
   coverage_80: share of the agent's valued sign_one picks (every question) whose 24-month log growth
@@ -12,7 +13,10 @@ position), and:
   under "headline"."intervals" (sign_one views valued / leavers_lost / distinct, like_for_like,
   squad_fill, concentration), "report"."all_windows"."intervals" and each window's "intervals"; every
   entry is {value, lo, hi} and every agent-minus-baseline difference adds a verdict (ahead / tie / behind).
-  Per-question rows carry every deterministic baseline's pick and outcome.
+  Each window has "positions"."sign_one": per sub_position, the question count and per strategy the
+  beat_n / beats / valued / left counts and median growth.
+Per-question rows (every sign_one question and squad_fill club-window, every strategy's pick and outcome)
+are in reports/backtest_cases.parquet, not in the JSON.
 Strategy keys everywhere in the file: agent, actual, max_mv, youngest, most_minutes, random (the real
 signing is `actual_signing` inside backend/backtest and `actual` in the file; columns likewise).
 Missing values are null; the file is written with allow_nan=False.
@@ -147,7 +151,59 @@ def caveat_text(report: BacktestReport, an: dict | None = None) -> str:
     return " ".join(parts)
 
 
+def _pair(view: dict, baseline: str, metric: str) -> dict:
+    """{agent, baseline, difference, lo, hi, verdict} for one headline comparison."""
+    d = view["diff"][baseline][metric]
+    hit_vs_half = metric == "hit_rate" and baseline == "actual_signing"
+    base = 0.5 if hit_vs_half else view["strategies"][baseline][metric]["value"]
+    return {"agent": view["strategies"]["agent"][metric]["value"], "baseline": base, "difference": d["value"],
+            "lo": d["lo"], "hi": d["hi"], "verdict": d["verdict"]}
+
+
+def panel_comparison(report: BacktestReport, an: dict) -> dict:
+    """The headline comparison with 95% intervals (added after the ruled panel keys; existing keys unchanged).
+
+    Fractions throughout. `difference` is agent minus baseline; for hit_rate against the actual signing the
+    baseline is 0.5 (a coin flip). verdict: ahead or behind only when [lo, hi] excludes zero, else tie.
+    """
+    h = an.get("headline", {}).get("sign_one", {})
+    if not h.get("valued", {}).get("strategies"):
+        return {"available": False}
+    a, b = report.headline_years
+    v, ll, dis = h["valued"], h["leavers_lost"], h["distinct"]
+    return {
+        "available": True,
+        "headline_years": f"{a} to {b}",
+        "questions": v["n"],
+        "clusters": v["clusters"],
+        "method": f"95% cluster bootstrap by window and agent pick, {st.RESAMPLES} resamples, seed {st.SEED}",
+        "source": f"transfermarkt-datasets snapshot {report.data_version}, windows as of 1 July {a} to {b}, outcomes at +24 months",
+        "agent_vs_actual": {
+            "growth": _pair(v, "actual_signing", "growth"),
+            "growth_leavers_lost": _pair(ll, "actual_signing", "growth"),
+            "beat_rate": _pair(v, "actual_signing", "beat_rate"),
+            "hit_rate": _pair(v, "actual_signing", "hit_rate"),
+            "hit_rate_leavers_lost": _pair(ll, "actual_signing", "hit_rate"),
+            "left_share": _pair(v, "actual_signing", "left_share"),
+        },
+        "agent_vs_youngest": {
+            "growth": _pair(v, "youngest", "growth"),
+            "growth_leavers_lost": _pair(ll, "youngest", "growth"),
+            "growth_distinct": _pair(dis, "youngest", "growth"),
+            "beat_rate": _pair(v, "youngest", "beat_rate"),
+            "beat_rate_leavers_lost": _pair(ll, "youngest", "beat_rate"),
+            "hit_rate": _pair(v, "youngest", "hit_rate"),
+            "left_share": _pair(v, "youngest", "left_share"),
+            "minutes_share": _pair(v, "youngest", "minutes_share"),
+            "regret": _pair(v, "youngest", "regret"),
+        },
+        "leavers_lost": {s_: {"growth": x["growth"]["value"], "beat_rate": x["beat_rate"]["value"], "left_share": x["left_share"]["value"]}
+                         for s_, x in ll["strategies"].items()},
+    }
+
+
 def panel_context(report: BacktestReport, an: dict | None = None) -> dict:
+    an = an if an is not None else st.analyse(report)
     windows = []
     for w in report.windows:
         m = w.metrics
@@ -166,7 +222,8 @@ def panel_context(report: BacktestReport, an: dict | None = None) -> dict:
         "calibration": pooled_calibration(report.windows, "picks_distinct"),
         "coverage_80": pooled_coverage(report.windows, "picks"),
         "headline_years": f"{a} to {b}",
-        "caveat": caveat_text(report, an if an is not None else st.analyse(report)),
+        "caveat": caveat_text(report, an),
+        "comparison": panel_comparison(report, an),
     }
     return _clean(ctx)
 
@@ -883,29 +940,80 @@ def by_position(ws: list[WindowResult]) -> dict:
     return out
 
 
+def _case_columns() -> list[str]:
+    cols = [
+        "as_of", "player_id", "name", "sub_position", "transfer_date", "to_club_id", "to_club_name", "buyer_league", "actual_in_pool",
+        "actual_price_eur", "budget_eur", "fee_check", "status", "n_affordable", "agent_id", "agent_name", "agent_price_eur", "agent_p_beat",
+        "agent_p_left", "agent_q10", "agent_q50", "agent_q90", "hindsight_value", "data_version",
+    ]
+    for s_ in st.STRATEGIES:
+        if s_ not in ("agent", "actual_signing"):
+            cols.append(f"{s_}_id")
+        cols += [f"{s_}_log_growth", f"{s_}_dlog", f"{s_}_left", f"{s_}_beat", f"{s_}_minutes_share", f"{s_}_price_eur", f"{s_}_regret", f"{s_}_regret_ll"]
+    return list(dict.fromkeys(cols))
+
+
+def _squad_columns() -> list[str]:
+    cols = ["as_of", "to_club_id", "to_club_name", "buyer_league", "slots", "n_slots", "budget_eur", "fee_check", "status", "actual_ids", "agent_ids",
+            *[f"{r}_ids" for r in bl.DETERMINISTIC], "hindsight_value", "data_version"]
+    for s_ in st.STRATEGIES:
+        cols += [f"{s_}_dlog", f"{s_}_dlog_ll", f"{s_}_beat", f"{s_}_beat_ll", f"{s_}_left", f"{s_}_minutes_share", f"{s_}_regret", f"{s_}_regret_ll", f"{s_}_filled"]
+    return cols
+
+
+def detail_frame(report: BacktestReport) -> pd.DataFrame:
+    """Every sign_one question and squad_fill club-window, one row each, for reports/backtest_cases.parquet.
+
+    `problem_type` tells the rows apart. sign_one `{s}_left` is 1.0 / 0.0 (the pick left or not);
+    squad_fill `{s}_left` is the share of the portfolio's members that left. Column names use the public
+    strategy keys (`actual`, not `actual_signing`).
+    """
+    frames = []
+    for w in report.windows:
+        c = w.cases[[x for x in _case_columns() if x in w.cases]].copy()
+        for col in [x for x in c.columns if x.endswith("_left") or x == "actual_in_pool"]:
+            c[col] = st._left(c[col])
+        frames.append(c.assign(problem_type="sign_one"))
+        if len(w.squads):
+            frames.append(w.squads[[x for x in _squad_columns() if x in w.squads]].assign(problem_type="squad_fill"))
+    if not frames:
+        return pd.DataFrame()
+    df = pd.concat(frames, ignore_index=True)
+    for col in [x for x in df.columns if x.endswith("_ids")]:
+        df[col] = df[col].map(lambda v: [None if i is None or (isinstance(i, float) and math.isnan(i)) else int(i) for i in v] if isinstance(v, list) else None)
+    df = df.rename(columns={c: _key(c) for c in df.columns})
+    # actual_signing_price_eur is the same series as actual_price_eur (run.py sets it from it): keep one
+    df = df.loc[:, ~df.columns.duplicated()]
+    return df[["problem_type"] + [c for c in df.columns if c != "problem_type"]]
+
+
+def position_aggregates(cases: pd.DataFrame) -> dict:
+    """sign_one per sub_position over every question (any solver status): the question count, and per strategy
+    beat_n (labelled beats), beats, valued (picks with a 24-month value), left and median growth."""
+    out = {}
+    for pos, sub in cases.groupby("sub_position", sort=True):
+        row = {"questions": int(len(sub))}
+        for s_ in st.STRATEGIES:
+            if f"{s_}_beat" not in sub:
+                continue
+            beat = st._f(sub[f"{s_}_beat"])
+            dlog = st._f(sub[f"{s_}_dlog"])
+            left = st._left(sub[f"{s_}_left"])
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)
+                growth = float(np.expm1(np.nanmedian(dlog))) if (~np.isnan(dlog)).any() else np.nan
+            row[s_] = {"beat_n": int((~np.isnan(beat)).sum()), "beats": int((beat == 1).sum()), "valued": int((~np.isnan(dlog)).sum()),
+                       "left": int((left == 1).sum()), "growth": growth}
+        out[str(pos)] = row
+    return out
+
+
 def report_json(report: BacktestReport, an: dict | None = None) -> dict:
     a, b = report.headline_years
     head = report.headline()
     an = an if an is not None else st.analyse(report)
-    case_cols = [
-        "as_of", "player_id", "name", "sub_position", "transfer_date", "to_club_id", "to_club_name", "buyer_league", "actual_in_pool",
-        "actual_price_eur", "budget_eur", "fee_check", "status", "n_affordable", "agent_id", "agent_name", "agent_price_eur", "agent_p_beat",
-        "agent_q10", "agent_q50", "agent_q90", "hindsight_value", "data_version",
-    ]
-    for s_ in st.STRATEGIES:
-        if s_ != "agent" and s_ != "actual_signing":
-            case_cols.append(f"{s_}_id")
-        case_cols += [f"{s_}_log_growth", f"{s_}_dlog", f"{s_}_left", f"{s_}_beat", f"{s_}_minutes_share", f"{s_}_price_eur", f"{s_}_regret", f"{s_}_regret_ll"]
-    case_cols = list(dict.fromkeys(case_cols))
-    squad_cols = ["as_of", "to_club_id", "to_club_name", "buyer_league", "slots", "n_slots", "budget_eur", "fee_check", "status", "actual_ids", "agent_ids",
-                  *[f"{r}_ids" for r in bl.DETERMINISTIC], "hindsight_value", "data_version"]
-    for s_ in st.STRATEGIES:
-        squad_cols += [f"{s_}_dlog", f"{s_}_dlog_ll", f"{s_}_beat", f"{s_}_beat_ll", f"{s_}_left", f"{s_}_regret", f"{s_}_regret_ll", f"{s_}_filled"]
     windows = []
     for w in report.windows:
-        cases = w.cases[[c for c in case_cols if c in w.cases]].astype(object).where(w.cases[[c for c in case_cols if c in w.cases]].notna(), None)
-        sq = w.squads[[c for c in squad_cols if c in w.squads]] if len(w.squads) else pd.DataFrame()
-        sq = sq.astype(object).where(sq.notna(), None) if len(sq) else sq
         windows.append(
             {
                 "as_of": w.as_of.isoformat(),
@@ -920,8 +1028,7 @@ def report_json(report: BacktestReport, an: dict | None = None) -> dict:
                 "ece": {k: ece([v]) for k, v in w.ece_data.items()},
                 "seconds": w.seconds,
                 "intervals": an["windows"].get(w.as_of.isoformat(), {}),
-                "cases": cases.to_dict("records"),
-                "squads": sq.to_dict("records"),
+                "positions": {"sign_one": position_aggregates(w.cases)},
             }
         )
     return {
@@ -942,8 +1049,8 @@ def report_json(report: BacktestReport, an: dict | None = None) -> dict:
     }
 
 
-def write_report(report: BacktestReport, path: str | Path = "reports/backtest.md") -> tuple[Path, Path]:
-    """Write backtest.md at `path` and backtest.json beside it."""
+def write_report(report: BacktestReport, path: str | Path = "reports/backtest.md") -> tuple[Path, Path, Path]:
+    """Write backtest.md at `path`, the summary backtest.json beside it, and the per-question backtest_cases.parquet."""
     from backend.config import settings
 
     md = Path(path)
@@ -961,4 +1068,8 @@ def write_report(report: BacktestReport, path: str | Path = "reports/backtest.md
     # Backtest page context exactly as the template takes it, then every figure in the report.
     payload = {"data_version": report.data_version, "headline": rj.pop("headline"), "panel": panel_context(report, an), "report": rj}
     js.write_text(json.dumps(payload, allow_nan=False, separators=(",", ":")))
-    return md, js
+    pq = md.with_name(f"{md.stem}_cases.parquet")
+    tmp = pq.with_name(f"{pq.name}.tmp")
+    detail_frame(report).to_parquet(tmp, index=False, compression="zstd")
+    tmp.replace(pq)
+    return md, js, pq
