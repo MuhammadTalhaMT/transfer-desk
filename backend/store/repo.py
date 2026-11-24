@@ -278,6 +278,23 @@ def set_proposal_status(con: sqlite3.Connection, proposal_id: int, status: Propo
     con.commit()
 
 
+def mark_proposal_stale(
+    con: sqlite3.Connection, proposal_id: int, from_statuses: tuple[ProposalStatus, ...] = ("pending",)
+) -> bool:
+    """Set a proposal to `stale` only while its status is one of `from_statuses`, in one conditional UPDATE.
+
+    True when this call changed the row. A proposal decided in the meantime (approved, sent, rejected by
+    another tab or thread) is left as it is, so stale marking never overwrites a decision.
+    """
+    marks = ",".join("?" * len(from_statuses))
+    cur = con.execute(
+        f"update proposals set status = 'stale', decided_at = ? where id = ? and status in ({marks})",
+        (_now(con), proposal_id, *from_statuses),
+    )
+    con.commit()
+    return cur.rowcount == 1
+
+
 @dataclass(frozen=True)
 class DecisionRow:
     id: int

@@ -2,7 +2,9 @@
 
 A watch is a saved problem (a Spec). Re-solving a watch runs the same Spec through `run_request` at a
 new date, with memory applied and no parse call, and logs a run with trigger "event" (replay) or
-"schedule" (upstream trigger). A proposal is queued only when the answer changes.
+"schedule" (upstream trigger). A proposal is queued only when the answer changes, with one exception:
+after a data_version change, a watch whose latest draft was just marked stale gets a fresh proposal on
+the new version even when its picks are the same, so the human re-confirms on fresh data.
 
 "The answer changed" is `solution_hash`: the solver status plus the sorted ids of the picked players.
 It leaves out everything else in the Solution: the objective value, prices and EV move with every
@@ -34,7 +36,7 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, timedelta
-from typing import Iterator, Literal
+from typing import Collection, Iterator, Literal
 
 from backend.agent.orchestrator import ExplainFn, run_request
 from backend.agent.spec import Spec
@@ -184,9 +186,19 @@ def resolve_watch(
     events: list[dict] | None = None,
     interval: tuple[date, date] | None = None,
     why: str | None = None,
+    refresh: Collection[int] = (),
 ) -> int | None:
-    """Re-solve one watch as of `as_of`. Returns a new proposal id when the answer changed, else None."""
+    """Re-solve one watch as of `as_of`. Returns a new proposal id when the answer changed, else None.
+
+    `refresh` holds proposal ids just marked stale by a data_version change (the upstream switch). When
+    this watch's latest proposal is one of them, a re-solve with the same picks still creates a proposal,
+    stamped with the new data_version, so the human re-confirms on fresh data and the queue does not lose
+    the draft. Within one data_version a proposal is created only when the answer changed.
+    """
     state = watch_state(w.id, db=db)
+    mine = [p for p in repo.list_proposals(db) if isinstance(p.payload, dict) and p.payload.get("watch_id") == w.id]
+    latest = max(mine, key=lambda p: p.id) if mine else None
+    renew = latest is not None and latest.id in set(refresh) and latest.status == "stale"
     base_json = state.get("base_spec")
     base = Spec.model_validate(base_json) if base_json else repo.get_spec(db, w.spec_id)
     base_json = base_json or base.model_dump(mode="json")
@@ -194,8 +206,8 @@ def resolve_watch(
     def same_spec(text: str, a: date, mem: list[str]):
         return base.model_copy(update={"as_of": a}, deep=True), None  # memory is applied by run_request
 
-    def changed(sol: Solution) -> bool:
-        return solution_hash(sol) != w.last_solution_hash
+    def changed(sol: Solution) -> bool:  # also decides whether the run is explained
+        return renew or solution_hash(sol) != w.last_solution_hash
 
     res = run_request(base.source_text, as_of, trigger, parse=same_spec, explain=explain, db=db, explain_when=changed)
     if res.status != "ok" or res.solution is None:
@@ -206,7 +218,7 @@ def resolve_watch(
     new_hash = solution_hash(sol)
     spec_id = repo.get_run(db, res.run_id).spec_id
     new_state = _state_from(w.spec_id, base_json, spec_id, res.run_id, as_of, sol)
-    if new_hash == w.last_solution_hash:
+    if not changed(sol):
         _save_state(db, w.id, new_state)
         return None
 
@@ -225,6 +237,14 @@ def resolve_watch(
         "reason": f"Watch W-{w.id} ({_positions(base)}, budget EUR {base.constraints.budget_eur:,}) re-solved as of "
         f"{as_of.isoformat()} {cause}. The answer changed from {before} to {after}.".replace("  ", " "),
     }
+    renewed = latest if renew and new_hash == w.last_solution_hash else None
+    if renewed is not None:
+        payload |= {
+            "renews": renewed.id,
+            "reason": f"Watch W-{w.id} ({_positions(base)}, budget EUR {base.constraints.budget_eur:,}) re-solved as of "
+            f"{as_of.isoformat()} {cause}. The answer is unchanged ({after}), but the earlier draft P-{renewed.id} "
+            f"was made on data {renewed.data_version} and is stale. Re-confirm it on the new data.".replace("  ", " "),
+        }
     if interval:
         payload["interval"] = [interval[0].isoformat(), interval[1].isoformat()]
     if events is not None:
@@ -251,9 +271,11 @@ def resolve_watch(
             "title": f"Watch W-{w.id}: no candidate fits the {_positions(base)} problem any more",
             "note": sol.deciding_constraint or "",
         }
-    for old in repo.list_proposals(db, "pending"):  # the newer answer replaces this watch's older drafts
-        if isinstance(old.payload, dict) and old.payload.get("watch_id") == w.id:
-            repo.set_proposal_status(db, old.id, "stale")
+    if renewed is not None and sol.picks:
+        payload["title"] = f"Re-confirm the {_positions(base)} pick on new data: {after}"
+    for old in mine:  # the newer answer replaces this watch's older drafts (only those still pending)
+        if old.status == "pending":
+            repo.mark_proposal_stale(db, old.id)
     pid = ToolLog(db, res.run_id).call("propose_action", registry.propose_action, res.run_id, kind, payload, db=db).data["proposal_id"]
     repo.set_watch_hash(db, w.id, new_hash)
     _save_state(db, w.id, new_state)
@@ -300,13 +322,17 @@ def resolve_all(
     db: sqlite3.Connection | None = None,
     explain: ExplainFn | None = None,
     why: str | None = None,
+    refresh: Collection[int] = (),
 ) -> list[int]:
-    """Re-solve every active watch at the current clock (the upstream trigger's path). Returns new proposal ids."""
+    """Re-solve every active watch at the current clock (the upstream trigger's path). Returns new proposal ids.
+
+    `refresh`: proposal ids just staled by a data_version change; see `resolve_watch`.
+    """
     with _conn(db) as con:
         as_of = clock.get(db=con) if clock.is_simulated(db=con) else _live_date()
         out = []
         for w in repo.list_watches(con):
-            pid = resolve_watch(w, as_of, trigger, db=con, explain=explain, why=why)
+            pid = resolve_watch(w, as_of, trigger, db=con, explain=explain, why=why, refresh=refresh)
             if pid is not None:
                 out.append(pid)
         return out

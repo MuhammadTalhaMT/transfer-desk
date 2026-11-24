@@ -250,6 +250,35 @@ def test_stale_cannot_send(db, tmp_path):
     assert repo.list_preferences(db, "exclude_player") == []
 
 
+def test_stale_marking_never_overwrites_a_decision(db, tmp_path, monkeypatch):
+    """N-1: a marker that read a proposal as pending, then lost a race to approve or reject, leaves the
+    decision in place. Simulated by replaying the marker's earlier read after the decisions."""
+    out = tmp_path / "outbox"
+    current = registry.data_version()
+    sent, rejected = _proposal(db, current), _proposal(db, current)
+    pending_read = repo.list_proposals(db, "pending")  # what a slow marker saw
+    sent_read = repo.get_proposal(db, sent)
+    assert approvals.decide(sent, "approve", db=db, outbox_dir=out).status == "sent"
+    approvals.decide(rejected, "reject", reason="Not now", db=db, outbox_dir=out)
+
+    with monkeypatch.context() as m:  # mark_stale acts on its old read
+        m.setattr(repo, "list_proposals", lambda con, status=None: pending_read)
+        assert approvals.mark_stale("2027-01-01-abcdef12", db=db) == []
+    assert repo.get_proposal(db, sent).status == "sent" and repo.get_proposal(db, rejected).status == "rejected"
+
+    # _refuse_if_stale on a read that predates the approval: refuses, but does not overwrite "sent"
+    with pytest.raises(StaleProposal):
+        approvals._refuse_if_stale(db, dataclasses.replace(sent_read, data_version="2025-01-01-00000000"), "approved")
+    assert repo.get_proposal(db, sent).status == "sent" and (out / f"{sent}.md").exists()
+
+    # the replay loop's helper: only the listed statuses are replaced
+    assert repo.mark_proposal_stale(db, sent) is False and repo.mark_proposal_stale(db, sent, ("pending", "approved")) is False
+    assert repo.mark_proposal_stale(db, rejected) is False and repo.get_proposal(db, rejected).status == "rejected"
+    fresh = _proposal(db, current)
+    assert approvals.mark_stale("2027-01-01-abcdef12", db=db) == [fresh]  # a pending one is still marked
+    assert repo.get_proposal(db, fresh).status == "stale"
+
+
 def test_current_data_version_follows_upstream(db):
     assert approvals.current_data_version(db=db) == registry.data_version()
     pid = _proposal(db, registry.data_version())
@@ -455,8 +484,9 @@ def test_upstream_network_error_is_recorded(db, manifest_copy, monkeypatch, upst
 
 
 def test_upstream_new_version_switches_and_resolves(manifest_copy, monkeypatch, upstream_sandbox, tmp_path):
-    """I-6 / C-1: a new upstream version becomes the active snapshot, old drafts go stale, watches re-solve
-    on it, new proposals are not stale on arrival, and a second check sends HEAD requests only."""
+    """I-6 / C-1 / N-2: a new upstream version becomes the active snapshot, old drafts go stale, watches
+    re-solve on it, a watch whose draft went stale gets a fresh proposal on the new version even with the
+    same picks, and a second check sends HEAD requests only."""
     con = connect(tmp_path / "app.db")
     pinned = registry.data_version()
     res = run_request(QUERY, AS_OF, parse=fake_parse, explain=fake_explain, db=con)
@@ -464,6 +494,9 @@ def test_upstream_new_version_switches_and_resolves(manifest_copy, monkeypatch, 
     wid = replay.add_watch(repo.get_run(con, res.run_id).spec_id, db=con)
     clock.set(AS_OF, db=con)
     old = _proposal(con, pinned)
+    top = res.solution.picks[0]
+    draft_payload = {"watch_id": wid, "player_id": int(top.player_id), "player_name": top.name}
+    draft = registry.propose_action(res.run_id, "shortlist_to_club", draft_payload, db=con).data["proposal_id"]
 
     # Same tables, but competitions.csv.gz re-compressed: new bytes, so a new content hash and data_version.
     recompressed = gzip.compress(gzip.decompress((settings.raw_dir / "competitions.csv.gz").read_bytes()), compresslevel=1, mtime=0)
@@ -483,20 +516,24 @@ def test_upstream_new_version_switches_and_resolves(manifest_copy, monkeypatch, 
     state = json.loads(upstream_sandbox.read_text())
     assert state["active"] == new and new in state["versions"]
     assert upstream_sandbox.parent.joinpath("snapshots", f"{new}.duckdb").exists()
-    assert repo.get_proposal(con, old).status == "stale"
+    assert repo.get_proposal(con, old).status == "stale" and repo.get_proposal(con, draft).status == "stale"
 
-    # the watch was re-solved on the new snapshot; identical tables give the same pick, so no proposal
+    # the watch was re-solved on the new snapshot; identical tables give the same pick, but its draft went
+    # stale with the version change, so it gets a fresh proposal (explained once) to re-confirm
     runs = [r for r in repo.list_runs(con, 100) if r.trigger == "schedule"]
     assert [(r.status, r.data_version) for r in runs] == [("ok", new)]
-    assert counting.calls == 0
+    assert counting.calls == 1
+    renewed = [p for p in repo.list_proposals(con, "pending") if p.payload.get("watch_id") == wid]
+    assert len(renewed) == 1 and renewed[0].data_version == new and renewed[0].run_id == runs[0].id
+    assert renewed[0].payload["renews"] == draft and renewed[0].payload["player_ids"] == [int(top.player_id)]
+    assert "unchanged" in renewed[0].payload["reason"] and renewed[0].payload["title"].startswith("Re-confirm")
     cites = [c for t in repo.list_tool_calls(con, runs[0].id) if t.tool == "estimate_value" for c in t.citations]
     assert cites and all(c.data_version == new for c in cites)  # the model citation names the scoring snapshot
     assert replay.watch_state(wid, db=con)["run_id"] == runs[0].id
 
-    fresh = registry.propose_action(runs[0].id, "shortlist_to_club", {"player_id": 594227, "player_name": "Bjorn Meijer"}, db=con)
-    fid = fresh.data["proposal_id"]
-    assert repo.get_proposal(con, fid).data_version == new
-    assert approvals.decide(fid, "approve", db=con, outbox_dir=tmp_path / "outbox").status == "sent"
+    # within the same data_version, an unchanged answer still proposes nothing and explains nothing
+    assert replay.resolve_all("schedule", db=con, explain=counting) == [] and counting.calls == 1
+    assert approvals.decide(renewed[0].id, "approve", db=con, outbox_dir=tmp_path / "outbox").status == "sent"
 
     seen = _mock_transport(monkeypatch, moved, get_body=body)
     assert upstream.check(db=con, manifest_path=manifest_copy, explain=counting) is False

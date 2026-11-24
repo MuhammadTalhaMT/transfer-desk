@@ -98,13 +98,16 @@ def is_stale(p: repo.ProposalRow, current: str) -> bool:
 
 
 def mark_stale(current: str | None = None, *, db: sqlite3.Connection | None = None) -> list[int]:
-    """Mark every pending proposal whose data_version is not `current` as stale. Returns their ids."""
+    """Mark every pending proposal whose data_version is not `current` as stale. Returns their ids.
+
+    Each write is conditional on the row still being pending, so a proposal approved or rejected between
+    the list and the write keeps its decision and is not returned.
+    """
     with _conn(db) as con:
         current = current or current_data_version(db=con)
         ids = []
         for p in repo.list_proposals(con, "pending"):
-            if p.data_version != current:
-                repo.set_proposal_status(con, p.id, "stale")
+            if p.data_version != current and repo.mark_proposal_stale(con, p.id):  # still pending
                 ids.append(p.id)
         return sorted(ids)
 
@@ -182,7 +185,7 @@ def _refuse_if_stale(con: sqlite3.Connection, p: repo.ProposalRow, verb: str) ->
     current = current_data_version(db=con)
     if is_stale(p, current):
         if p.status in ("pending", "approved"):
-            repo.set_proposal_status(con, p.id, "stale")
+            repo.mark_proposal_stale(con, p.id, ("pending", "approved"))  # never over a decision made since the read
         raise StaleProposal(
             f"P-{p.id} was proposed on data {p.data_version} and the current data is {current}, or a newer "
             f"answer replaced it: stale, re-solve. It cannot be {verb}."

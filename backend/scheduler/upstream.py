@@ -12,7 +12,8 @@
    `state/snapshots/<v>.duckdb`, and the version and headers are recorded in `state/upstream.json`.
    Then `meta.current_data_version` is set and this process's tools switch to it
    (`registry.set_active_data_version`), pending proposals made on any other version are marked
-   `stale`, and every watch is re-solved on the new data (trigger "schedule"). Returns True.
+   `stale`, and every watch is re-solved on the new data (trigger "schedule"). A watch whose draft was
+   just staled gets a fresh proposal on the new version even when its picks are the same. Returns True.
 
 The backtest stays on the pinned snapshot by design.
 """
@@ -150,7 +151,8 @@ def check(
         repo.set_meta(con, approvals.CURRENT_DATA_VERSION, new)
         registry.set_active_data_version(new)
         stale = approvals.mark_stale(new, db=con)
-        proposals = replay.resolve_all("schedule", db=con, explain=explain, why=f"on the new data version {new}")
+        proposals = replay.resolve_all("schedule", db=con, explain=explain, why=f"on the new data version {new}",
+                                       refresh=stale)  # fmt: skip
         repo.set_meta(con, LAST_RESULT, f"{now} switched to data_version {new}; {len(stale)} proposal(s) marked stale, "
                                         f"{len(proposals)} new from watches")  # fmt: skip
         return True
