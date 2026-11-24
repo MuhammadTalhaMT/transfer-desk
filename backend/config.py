@@ -18,8 +18,8 @@ class Settings:
     outbox_dir: Path = ROOT / "outbox"
     reports_dir: Path = ROOT / "reports"
     upstream_base: str = "https://pub-e682421888d945d684bcae8890b0ec20.r2.dev/data/"
-    parse_model: str = "claude-sonnet-5-5"
-    explain_model: str = "claude-sonnet-5-5"
+    parse_model: str = "claude-opus-5-5"
+    explain_model: str = "claude-opus-5-5"
     # USD per million tokens: input, output, cache read, cache write (5 min). Source: Anthropic pricing, Nov 2026.
     prices: dict = field(
         default_factory=lambda: {
