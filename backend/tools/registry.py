@@ -302,7 +302,7 @@ def _backtest_evidence(spec: Spec, report: dict, current_dv: str) -> ToolResult:
             "as_of": w_as_of.isoformat(),
             "outcome_date": outcome.isoformat(),
             "agent": _strategy(metrics, "agent"),
-            "actual": _strategy(metrics, "actual_signing", "actual"),
+            "actual": _strategy(metrics, "actual"),  # the writer publishes actual_signing as `actual`
         })  # fmt: skip
     positions = sorted({s.position for s in spec.constraints.slots})
     by_pos = {}
@@ -313,7 +313,7 @@ def _backtest_evidence(spec: Spec, report: dict, current_dv: str) -> ToolResult:
                 by_pos[pos] = {
                     "questions": len(rows),
                     "agent_beat_rate": _rate(rows, "agent_beat"),
-                    "actual_beat_rate": _rate(rows, "actual_signing_beat"),
+                    "actual_beat_rate": _rate(rows, "actual_beat"),
                 }
     evaluated_through = max(o for _, o, _ in known)
     out = {

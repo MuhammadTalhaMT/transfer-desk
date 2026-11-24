@@ -409,19 +409,39 @@ def test_explain_retry_api_error_usage_is_costed(db):
     assert repo.get_run(db, res.run_id).cost_usd == pytest.approx(cost_usd(PARSE_USAGE) + cost_usd(first_attempt))
 
 
+def _metric(n: int, beat_rate: float) -> dict:
+    """One strategy's metrics with the fields backend/backtest/report.py writes; figures are test values."""
+    return {"n": n, "valued": n, "growth": 0.1, "beat_rate": beat_rate, "hit_rate": None, "left_share": 0.0,
+            "minutes_share": 0.3, "regret": 1.0, "coverage": 0.8, "coverage_n": n}  # fmt: skip
+
+
+def _case(pos: str, agent_beat: float | None, actual_beat: float | None) -> dict:
+    """A sign_one case row in the writer's public layout: `actual_*` columns, beats stored as 1.0 / 0.0 / null."""
+    return {"sub_position": pos, "agent_beat": agent_beat, "actual_beat": actual_beat, "agent_id": 1,
+            "player_id": 2, "status": "ok", "actual_in_pool": True, "actual_left": False}  # fmt: skip
+
+
 def _report(dv: str) -> dict:
-    """A backtest.json in Task 8's layout (report.windows[].as_of, metrics, cases); figures are test values."""
+    """A backtest.json shaped like reports/backtest.json (data_version, headline, panel, report.windows[]).
+
+    Strategy keys are the writer's public names (`agent`, `actual`, baselines); the internal `actual_signing`
+    never appears in the file. Figures are test values.
+    """
     windows = []
     for y in range(2018, 2024):
+        metrics = {"agent": _metric(10, 0.6), "actual": _metric(10, 0.5), "max_mv": _metric(10, 0.4),
+                   "most_minutes": _metric(10, 0.4), "random": _metric(10, 0.3), "youngest": _metric(10, 0.3)}
         windows.append({
             "as_of": f"{y}-07-01",
-            "metrics": {"agent": {"n": 10, "growth": 0.1, "beat_rate": 0.6, "hit_rate": 0.55},
-                        "actual_signing": {"n": 10, "growth": 0.0, "beat_rate": 0.5}},
-            "squad_metrics": {},
-            "cases": [{"sub_position": "Left-Back", "agent_beat": True, "actual_signing_beat": y % 2 == 0},
-                      {"sub_position": "Centre-Back", "agent_beat": False, "actual_signing_beat": True}],
+            "metrics": metrics,
+            "squad_metrics": {k: dict(v) for k, v in metrics.items()},
+            "cases": [_case("Left-Back", 1.0, 1.0 if y % 2 == 0 else 0.0),
+                      _case("Centre-Back", 0.0, 1.0),
+                      _case("Left-Back", None, None)],  # unresolved outcome: excluded from rates, counted as a question
         })  # fmt: skip
-    return {"data_version": dv, "headline": {"sign_one": {"beat_rate": 0.99}}, "report": {"windows": windows}}
+    body = {"data_version": dv, "generated": "2026-11-24T21:05:00", "seconds": 1.0, "headline_years": [],
+            "all_windows": {}, "ece": {}, "windows": windows}  # fmt: skip
+    return {"data_version": dv, "headline": {"sign_one": {"beat_rate": 0.99}}, "panel": {}, "report": body}
 
 
 def test_backtest_uses_only_windows_resolved_before_as_of(tmp_path):
@@ -434,7 +454,9 @@ def test_backtest_uses_only_windows_resolved_before_as_of(tmp_path):
     assert [w["as_of"] for w in out["windows"]] == ["2018-07-01", "2019-07-01", "2020-07-01"]
     assert all(w["outcome_date"] <= AS_OF.isoformat() for w in out["windows"])
     assert out["outcomes_through"] == "2022-07-01" and "headline" not in out
-    assert out["positions"]["Left-Back"] == {"questions": 3, "agent_beat_rate": 1.0, "actual_beat_rate": pytest.approx(2 / 3)}
+    assert out["positions"]["Left-Back"] == {"questions": 6, "agent_beat_rate": 1.0, "actual_beat_rate": pytest.approx(2 / 3)}
+    assert out["positions"]["Left-Back"]["actual_beat_rate"] is not None
+    assert all(w["agent"]["beat_rate"] == 0.6 and w["actual"]["beat_rate"] == 0.5 for w in out["windows"])
     assert res.citations[0].data_version == dv and "2022-07-01" in res.citations[0].key
 
     early = registry.backtest_spec(pdf_spec(date(2019, 7, 1)), path=path).data
@@ -448,6 +470,39 @@ def test_backtest_uses_only_windows_resolved_before_as_of(tmp_path):
     odd.write_text(json.dumps({"data_version": dv, "report": {"windows": [{"as_of": "not a date"}]}}))
     assert "unexpected shape" in registry.backtest_spec(pdf_spec(AS_OF), path=odd).data["reason"]
 
+
+
+def test_real_backtest_report_resolves_every_lookup_key():
+    """Every key backtest_spec reads exists in the real reports/backtest.json, and none comes back None."""
+    from backend.config import settings
+
+    real = settings.reports_dir / "backtest.json"  # the autouse fixture redirects registry.BACKTEST_JSON
+    if not real.exists():
+        pytest.skip("reports/backtest.json not generated")
+    try:
+        report = json.loads(real.read_text())
+    except ValueError:
+        pytest.skip("reports/backtest.json is mid-write")
+    body = report["report"]
+    dv = report.get("data_version") or body.get("data_version")
+    assert dv
+    fields = ("n", "growth", "beat_rate", "hit_rate", "left_share")
+    assert body["windows"]
+    for w in body["windows"]:
+        date.fromisoformat(str(w["as_of"])[:10])
+        for block in ("metrics", "squad_metrics"):
+            for strategy in ("agent", "actual"):
+                assert set(fields) <= set(w[block][strategy]), (w["as_of"], block, strategy)
+        assert w["cases"]
+        for case in w["cases"]:
+            assert {"sub_position", "agent_beat", "actual_beat"} <= set(case), w["as_of"]
+
+    out = registry.backtest_spec(pdf_spec(date(2026, 6, 12)), path=real, current_data_version=dv).data
+    assert out["available"] is True, out.get("reason")
+    assert out["windows"] and all(w["agent"] and w["actual"] for w in out["windows"])
+    assert all(w["agent"]["beat_rate"] is not None and w["actual"]["beat_rate"] is not None for w in out["windows"])
+    left_back = out["positions"]["Left-Back"]
+    assert left_back["agent_beat_rate"] is not None and left_back["actual_beat_rate"] is not None
 
 @pytest.mark.parametrize(
     "as_of, expected",
