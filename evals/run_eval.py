@@ -24,7 +24,8 @@ from backend.agent.spec import Spec
 from backend.agent.validator import load_vocab
 from backend.config import settings
 
-FIELDS = ("problem_type", "slots", "budget_eur", "age_min", "age_max", "foot", "target_league", "status", "proxy_offered")
+FIELDS = ("problem_type", "slots", "budget_eur", "age_min", "age_max", "foot", "target_league", "source_leagues", "status",
+          "proxy_offered", "applied_from_memory")
 # Style asks must offer the adaptation proxy: P(900+ league minutes next season). Scored on style cases only.
 _PROXY = re.compile(r"\bminutes?\b|\b900\b", re.IGNORECASE)
 EVAL_AS_OF = date(2022, 7, 1)  # a summer window inside the snapshot, so as_of checks never fire
@@ -46,7 +47,7 @@ def _slots_key(slots) -> Counter:
 
 
 def _actual(spec: Spec, field: str):
-    if field in ("problem_type", "status"):
+    if field in ("problem_type", "status", "applied_from_memory"):
         return getattr(spec, field)
     if field == "slots":
         return spec.constraints.slots
@@ -64,6 +65,10 @@ def score_case(expected: dict, spec: Spec) -> dict[str, bool]:
         got = _actual(spec, field)
         if field == "slots":
             out[field] = _slots_key(got) == _slots_key(expected[field])
+        elif field == "source_leagues":
+            out[field] = set(got) == set(expected[field])
+        elif field == "applied_from_memory":  # verbatim lines, order-insensitive, whitespace-trimmed
+            out[field] = {m.strip() for m in got} == {m.strip() for m in expected[field]}
         else:
             out[field] = got == expected[field]
     return out
@@ -82,7 +87,7 @@ def run(cases_path: Path = CASES_PATH, out_path: Path | None = None) -> Path:
     for i, case in enumerate(cases, 1):
         print(f"[{i}/{len(cases)}] {case['text']}", file=sys.stderr)
         try:
-            spec, usage = parse_request(case["text"], EVAL_AS_OF, [])
+            spec, usage = parse_request(case["text"], EVAL_AS_OF, list(case.get("memory", [])))
         except anthropic.AuthenticationError:
             raise  # a bad key fails every case; stop instead of billing nothing and reporting zeros
         except (LLMError, anthropic.APIError) as exc:  # scored as a miss on every expected field, run continues
@@ -103,14 +108,20 @@ def run(cases_path: Path = CASES_PATH, out_path: Path | None = None) -> Path:
 
     total_cost = sum(cost_usd(u) for u in usage_by_model.values())
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(_report(field_hits, rows, usage_by_model, total_cost, vocab.data_end), encoding="utf-8")
+    out_path.write_text(_report(field_hits, rows, usage_by_model, total_cost, vocab.data_end, cases_path), encoding="utf-8")
     print(f"field accuracy {_acc(sum(field_hits.values(), []))}, cost ${total_cost:.4f}; wrote {out_path}")
     return out_path
 
 
+def _display(path: Path) -> str:
+    """Repo-relative path when the cases file lives in the repo, else the absolute path."""
+    path = Path(path).resolve()
+    return str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
+
+
 def _fmt(v) -> str:
     if isinstance(v, list):
-        return "[" + ", ".join(f"{s.position} x{s.count}" for s in v) + "]"
+        return "[" + ", ".join(x if isinstance(x, str) else f"{x.position} x{x.count}" for x in v) + "]"
     return repr(v)
 
 
@@ -118,14 +129,14 @@ def _acc(hits: list[bool]) -> str:
     return f"{sum(hits)}/{len(hits)} ({100 * sum(hits) / len(hits):.1f}%)" if hits else "n/a"
 
 
-def _report(field_hits, rows, usage_by_model, total_cost, data_end) -> str:
+def _report(field_hits, rows, usage_by_model, total_cost, data_end, cases_path: Path) -> str:
     all_hits = sum(field_hits.values(), [])
     exact = sum(1 for _, _, misses, _ in rows if not misses)
     when = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
         "# NL-to-Spec eval",
         "",
-        f"Run {when}. Cases: `evals/nl_to_spec.jsonl` ({len(rows)} requests), decision date {EVAL_AS_OF.isoformat()}, "
+        f"Run {when}. Cases: `{_display(cases_path)}` ({len(rows)} requests), decision date {EVAL_AS_OF.isoformat()}, "
         f"Transfermarkt snapshot ending {data_end.isoformat()}. Specs are scored after the validator.",
         "",
         f"**Field accuracy: {_acc(all_hits)}.** Cases fully correct: {exact}/{len(rows)}.",

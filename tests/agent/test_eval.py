@@ -17,20 +17,26 @@ CASES = settings.root / "evals" / "nl_to_spec.jsonl"
 
 def test_eval_set_shape():
     cases = load_cases(CASES)
-    assert len(cases) == 20
+    assert len(cases) == 25
     tags = Counter(c["tag"] for c in cases)
-    assert tags == {"pdf": 1, "sign_one": 6, "squad_fill": 5, "ambiguous": 3, "style": 3, "out_of_scope": 2}
+    assert tags == {"pdf": 1, "sign_one": 6, "squad_fill": 5, "ambiguous": 3, "style": 3, "out_of_scope": 2,
+                    "source_league": 3, "memory": 2}
     vocab = load_vocab()
     for c in cases:
         exp = c["expected"]
         assert set(exp) <= set(FIELDS), c["text"]
+        assert set(c) <= {"tag", "text", "expected", "memory"}, c["text"]
         assert "status" in exp
         if exp.get("target_league"):
             assert exp["target_league"] in vocab.competitions, c["text"]
         for s in exp.get("slots", []):
             PositionSlot(**s)
+        assert set(exp.get("source_leagues", [])) <= vocab.competitions, c["text"]
+        if exp["status"] == "ok":
+            assert "source_leagues" in exp, c["text"]  # a spurious source league must cost a field
+            assert exp.get("target_league"), c["text"]  # ok needs the club's league, from text or memory
     statuses = Counter(c["expected"]["status"] for c in cases)
-    assert statuses == {"ok": 12, "needs_clarification": 3, "unsupported": 5}
+    assert statuses == {"ok": 16, "needs_clarification": 4, "unsupported": 5}
     assert "\u2014" not in CASES.read_text()
 
 
@@ -45,6 +51,7 @@ def test_pdf_case_expected_values():
         "age_max": None,
         "foot": None,
         "target_league": "ES1",
+        "source_leagues": [],
         "status": "ok",
     }
 
@@ -157,3 +164,76 @@ def test_run_counts_usage_from_failed_billed_calls(monkeypatch, tmp_path):
     report = run_eval.run(cases, tmp_path / "eval.md").read_text()
     assert "**Field accuracy: 0/1 (0.0%).**" in report
     assert "Total estimated cost: $0.0060" in report  # (1000 x $4 + 100 x $20) / 1e6
+
+
+# ---- source_leagues (controller follow-up)
+
+def test_source_league_dev_cases():
+    src = [c for c in load_cases(CASES) if c["tag"] == "source_league"]
+    assert any(c["expected"]["status"] == "ok" and c["expected"]["source_leagues"] for c in src)
+    assert any(len(c["expected"]["source_leagues"]) > 1 for c in src)
+    only_source = [c for c in src if c["expected"]["status"] == "needs_clarification"]
+    assert only_source and all(c["expected"]["target_league"] is None and c["expected"]["source_leagues"]
+                               for c in only_source)
+
+
+def test_score_case_source_leagues_is_a_set():
+    spec = _spec().model_copy(deep=True)
+    spec.constraints.source_leagues = ["PO1", "FR1"]
+    assert score_case({"source_leagues": ["FR1", "PO1"]}, spec) == {"source_leagues": True}
+    assert score_case({"source_leagues": ["FR1"]}, spec) == {"source_leagues": False}
+    assert score_case({"source_leagues": []}, _spec()) == {"source_leagues": True}
+
+
+def test_report_names_the_actual_cases_file(monkeypatch, tmp_path):
+    from backend.agent.cost import Usage
+    from evals import run_eval
+
+    cases = tmp_path / "other_cases.jsonl"
+    cases.write_text(json.dumps({"tag": "pdf", "text": "a", "expected": {"status": "ok"}}))
+    monkeypatch.setattr(run_eval, "_client", lambda: None)
+    monkeypatch.setattr(run_eval, "parse_request",
+                        lambda t, a, m: (_spec(), Usage(settings.parse_model, 1, 1, 0, 0)))
+    report = run_eval.run(cases, tmp_path / "eval.md").read_text()
+    assert "other_cases.jsonl" in report
+    assert "nl_to_spec.jsonl" not in report
+
+
+# ---- club-profile memory (controller ruling)
+
+def test_memory_dev_cases():
+    mem = [c for c in load_cases(CASES) if c["tag"] == "memory"]
+    assert len(mem) == 2 and all(c["memory"] and "applied_from_memory" in c["expected"] for c in mem)
+    from_profile = [c for c in mem if c["expected"]["applied_from_memory"]]
+    overridden = [c for c in mem if not c["expected"]["applied_from_memory"]]
+    assert from_profile and from_profile[0]["expected"]["source_leagues"]  # only a source league in the text
+    assert from_profile[0]["expected"]["status"] == "ok"
+    assert overridden and overridden[0]["expected"]["target_league"] not in overridden[0]["memory"][0]
+
+
+def test_score_case_applied_from_memory_only_when_expected():
+    spec = _spec().model_copy(update={"applied_from_memory": ["Our club plays in LaLiga (ES1)"]})
+    assert "applied_from_memory" not in score_case({"status": "ok"}, spec)
+    assert score_case({"applied_from_memory": ["Our club plays in LaLiga (ES1) "]}, spec) == {"applied_from_memory": True}
+    assert score_case({"applied_from_memory": []}, spec) == {"applied_from_memory": False}
+
+
+def test_runner_passes_case_memory_through(monkeypatch, tmp_path):
+    from backend.agent.cost import Usage
+    from evals import run_eval
+
+    cases = tmp_path / "cases.jsonl"
+    cases.write_text("\n".join(json.dumps(r) for r in [
+        {"tag": "memory", "memory": ["Our club plays in LaLiga (ES1)"], "text": "a", "expected": {"status": "ok"}},
+        {"tag": "pdf", "text": "b", "expected": {"status": "ok"}},
+    ]))
+    seen = {}
+
+    def fake_parse(text, as_of, memory):
+        seen[text] = memory
+        return _spec(), Usage(settings.parse_model, 1, 1, 0, 0)
+
+    monkeypatch.setattr(run_eval, "_client", lambda: None)
+    monkeypatch.setattr(run_eval, "parse_request", fake_parse)
+    run_eval.run(cases, tmp_path / "eval.md")
+    assert seen == {"a": ["Our club plays in LaLiga (ES1)"], "b": []}

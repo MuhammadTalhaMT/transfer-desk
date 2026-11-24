@@ -70,9 +70,16 @@ def _issues(spec: Spec, vocab: Vocab) -> list[str]:
     if c.budget_eur <= 0:
         out.append("What is the transfer budget in euros (fees only)?")
 
+    ids = ", ".join(sorted(vocab.competitions))
     if c.target_league is not None and c.target_league not in vocab.competitions:
-        ids = ", ".join(sorted(vocab.competitions))
         out.append(f"League id {c.target_league!r} is not in the data. Which of these leagues: {ids}?")
+    unknown_src = [s for s in c.source_leagues if s not in vocab.competitions]
+    if unknown_src:
+        named = ", ".join(repr(s) for s in unknown_src)
+        out.append(f"Current-league id(s) {named} are not in the data. Which of these leagues: {ids}?")
+    if c.target_league is None:
+        # fit and adaptation are estimated into the club's own league, so an ok Spec must carry it
+        out.append("Which league does your club play in?")
 
     total = sum(s.count for s in c.slots)
     if not c.slots:

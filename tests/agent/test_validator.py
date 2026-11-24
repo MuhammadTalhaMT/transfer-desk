@@ -112,3 +112,27 @@ def test_load_vocab_from_snapshot():
     assert v.data_start == date(2013, 7, 1)
     assert v.data_end >= date(2024, 1, 1)
     assert v.league_labels["ES1"].startswith("ES1")
+
+
+def test_unknown_source_league():
+    out = validate(pdf_spec(constraints={"source_leagues": ["NL1", "GB2"]}), VOCAB)
+    assert out.status == "needs_clarification"
+    assert "GB2" in out.clarification_question and "ES1" in out.clarification_question
+
+
+def test_known_source_leagues_pass():
+    out = validate(pdf_spec(constraints={"source_leagues": ["NL1", "PO1"]}), VOCAB)
+    assert out.status == "ok"
+
+
+def test_source_league_without_club_league_asks_for_it():
+    out = validate(pdf_spec(constraints={"source_leagues": ["NL1"], "target_league": None}), VOCAB)
+    assert out.status == "needs_clarification"
+    assert "Which league does your club play in?" in out.clarification_question
+    assert out.constraints.source_leagues == ["NL1"]
+
+
+def test_ok_requires_club_league_even_without_source_leagues():
+    out = validate(pdf_spec(constraints={"target_league": None}), VOCAB)
+    assert out.status == "needs_clarification"
+    assert out.clarification_question == "Which league does your club play in?"

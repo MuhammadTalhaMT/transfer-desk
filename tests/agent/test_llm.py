@@ -76,6 +76,23 @@ def test_system_prompt_is_stable_and_complete():
     assert "\u2014" not in a
 
 
+def test_system_prompt_separates_club_league_from_source_leagues():
+    a = build_system_prompt(VOCAB)
+    for needle in ["source_leagues", "target_league", "Which league does your club play in?", '"from"', '"out of"',
+                   '"currently playing in"', '"fits LaLiga"', '"U26" -> age_max 26', '"under 26" -> age_max 25',
+                   '"Our club plays in LaLiga (ES1)"', "do not ask which league the\nclub plays in"]:
+        assert needle in a, needle
+
+
+def test_to_spec_maps_source_leagues():
+    parsed = ParsedRequest(problem_type="sign_one", slots=[{"position": "Goalkeeper"}], budget_eur=2_000_000,
+                           target_league=None, source_leagues=["A1"], status="needs_clarification",
+                           clarification_question="Which league does your club play in?")
+    spec = to_spec(parsed, "keeper out of the Austrian Bundesliga", date(2022, 7, 1))
+    assert spec.constraints.source_leagues == ["A1"]
+    assert spec.constraints.target_league is None
+
+
 def test_to_spec_overwrites_code_owned_fields():
     parsed = ParsedRequest(
         problem_type="sign_one",
@@ -227,3 +244,17 @@ def test_scaled_or_currency_numbers_never_count_as_small_counts():
     assert ungrounded_numbers("Fee 9M.", sol) == ["9M"]
     assert ungrounded_numbers("Fee \u20ac9.", sol) == ["9"]
     assert ungrounded_numbers("Two of 3 shortlisted.", sol) == []
+
+
+def test_club_profile_memory_goes_in_user_turn_not_system(monkeypatch):
+    parsed = ParsedRequest(problem_type="sign_one", slots=[{"position": "Right Winger"}], budget_eur=8_000_000,
+                           target_league="ES1", source_leagues=["NL1"], status="ok",
+                           applied_from_memory=["Our club plays in LaLiga (ES1)"])
+    fake = FakeMessages([_json_resp(parsed.model_dump_json())])
+    monkeypatch.setattr(llm, "_client", lambda: NS(messages=fake))
+    spec, _ = parse_request("right winger from the Eredivisie, 8M", date(2022, 7, 1), ["Our club plays in LaLiga (ES1)"])
+    kw = fake.calls[0]
+    assert "Our club plays in LaLiga (ES1)" in kw["messages"][0]["content"]
+    assert kw["system"][0]["text"] == build_system_prompt(llm.load_vocab())  # unchanged by memory
+    assert spec.status == "ok" and spec.constraints.target_league == "ES1"
+    assert spec.applied_from_memory == ["Our club plays in LaLiga (ES1)"]
