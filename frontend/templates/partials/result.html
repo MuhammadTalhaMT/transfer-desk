@@ -1,0 +1,135 @@
+{#- Result area. Returned on its own by POST /ask (HTMX swaps #result).
+    Context: spec, solution, explanation, rigor, reveal, error (all may be None),
+    optional run_id (enables Reveal), sim_clock, today. -#}
+{%- import "partials/macros.html" as m -%}
+{%- import "partials/slot.html" as slots -%}
+{%- import "partials/charts.html" as ch -%}
+{%- set pool_points = pool_points if pool_points is defined else none -%}
+{%- set spec = spec if spec is defined else none -%}
+{%- set solution = solution if solution is defined else none -%}
+{%- set explanation = explanation if explanation is defined else none -%}
+{%- set rigor = rigor if rigor is defined else none -%}
+{%- set reveal = reveal if reveal is defined else none -%}
+{%- set error = error if error is defined else none -%}
+{%- set run_id = run_id if run_id is defined else none -%}
+<div id="result" class="result">
+
+{%- if error %}
+<section class="card card-err" role="alert" aria-labelledby="err-h">
+  <h2 id="err-h" class="card-h">The agent could not finish this request</h2>
+  <p class="err-msg">{{ error }}</p>
+  <p class="muted">Nothing was proposed and no data changed. The Queue and Runs pages keep working; the failed run is logged with its error in Runs.</p>
+</section>
+{%- endif %}
+
+{%- if spec is none and not error %}
+<section class="empty" aria-labelledby="empty-h">
+  <div class="empty-slot" aria-hidden="true"><span class="slot-no">1</span><span>Position</span><span>Budget</span></div>
+  <div class="empty-copy">
+    <h2 id="empty-h" class="empty-h">State one problem: a position, a budget, and what "fit" means</h2>
+    <p>The answer comes back as a formal problem you can check, the pick with its calibrated chance of beating the affordable pool, the runner-up, and every source.</p>
+    <ul class="examples">
+      <li><button type="button" class="link-btn" hx-post="/ask" hx-vals='{"query": "We need a left back under 3M EUR who fits LaLiga"}' hx-target="#result" hx-swap="outerHTML">We need a left back under 3M EUR who fits LaLiga</button></li>
+      <li><button type="button" class="link-btn" hx-post="/ask" hx-vals='{"query": "Fill a centre-back and a striker with 8M EUR total, nobody over 27"}' hx-target="#result" hx-swap="outerHTML">Fill a centre-back and a striker with 8M EUR total, nobody over 27</button></li>
+      <li><button type="button" class="link-btn" hx-post="/ask" hx-vals='{"query": "A right winger under 5M with resale upside, left-footed"}' hx-target="#result" hx-swap="outerHTML">A right winger under 5M with resale upside, left-footed</button></li>
+    </ul>
+  </div>
+</section>
+{%- endif %}
+
+{%- if spec %}
+<div class="workspace">
+  {% include "partials/spec_panel.html" %}
+
+  <section class="answer" aria-label="Answer">
+  {%- if spec.status == "needs_clarification" %}
+    <section class="card card-warn" aria-labelledby="clar-h">
+      <h2 id="clar-h" class="card-h">One question before solving</h2>
+      <p class="question">{{ spec.clarification_question }}</p>
+      <form class="reply" hx-post="/ask" hx-target="#result" hx-swap="outerHTML" action="/ask" method="post">
+        <input type="hidden" name="query" value="{{ spec.source_text }}">
+        <label for="clar-answer" class="field-label">Your answer</label>
+        <div class="reply-row">
+          <input id="clar-answer" name="clarification" type="text" required autocomplete="off">
+          <button type="submit" class="btn btn-primary">Answer and solve</button>
+        </div>
+      </form>
+      <p class="muted">Nothing is solved until the problem is unambiguous. The pool, prices and scores are not touched yet.</p>
+    </section>
+
+  {%- elif spec.status == "unsupported" %}
+    <section class="card card-warn" aria-labelledby="uns-h">
+      <h2 id="uns-h" class="card-h">This request asks for something the data cannot measure</h2>
+      <p class="question">{{ spec.unsupported_reason }}</p>
+      {%- if spec.assumptions %}
+      <h3 class="sub-h">What the agent can offer instead</h3>
+      <ul class="plain-list">{% for a in spec.assumptions %}<li>{{ a }}</li>{% endfor %}</ul>
+      {%- endif %}
+      <p class="muted">Rephrase with a measurable proxy (position, age, foot, minutes, target league) and ask again.</p>
+    </section>
+
+  {%- elif solution %}
+    {%- set picks = solution.picks or [] -%}
+    {%- set alts = solution.top_alternatives or [] -%}
+    {#- Expand spec slots into numbered album slots, matching picks by position in order. -#}
+    {%- set ns = namespace(slots=[], used=[]) -%}
+    {%- for s in spec.constraints.slots -%}
+      {%- for k in range(s.count) -%}
+        {%- set ns2 = namespace(hit=none) -%}
+        {%- for p in picks -%}{%- if ns2.hit is none and p.sub_position == s.position and p.player_id not in ns.used -%}{%- set ns2.hit = p -%}{%- endif -%}{%- endfor -%}
+        {%- if ns2.hit is not none %}{% set ns.used = ns.used + [ns2.hit.player_id] %}{% endif -%}
+        {%- set ns.slots = ns.slots + [{"position": s.position, "pick": ns2.hit}] -%}
+      {%- endfor -%}
+    {%- endfor %}
+
+    <div class="hero {{ 'hero-solo' if not pool_points else '' }}">
+    <div class="slots {% if ns.slots|length > 1 %}slots-many{% endif %}">
+        {%- for s in ns.slots %}
+          {{ slots.slot(loop.index, s.position, s.pick, spec, solution, reveal if loop.first and spec.problem_type == "sign_one" else none, run_id, sim_clock if sim_clock is defined else none) }}
+        {%- endfor %}
+        {%- if spec.problem_type == "sign_one" and solution.runner_up %}
+          {{ slots.swap(solution.runner_up, solution.deciding_constraint, picks[0] if picks else none) }}
+        {%- endif %}
+      </div>
+      {%- if pool_points %}
+      {{ ch.pool_scatter(pool_points, spec.constraints.budget_eur, spec.as_of, data_version if data_version is defined else none) }}
+      {%- endif %}
+    </div>
+
+    {%- set ru = solution.runner_up -%}
+    {%- set rr = namespace(rows=picks + ([ru] if ru and spec.problem_type == "sign_one" else [])) -%}
+    {%- for a in alts %}{% if not ru or a.player_id != ru.player_id %}{% set rr.rows = rr.rows + [a] %}{% endif %}{% endfor %}
+    {%- if rr.rows %}
+    {{ ch.value_ranges(rr.rows, ru.player_id if ru else none, picks|length, reveal if spec.problem_type == "sign_one" else none, spec.as_of, data_version if data_version is defined else none) }}
+    {%- endif %}
+
+    {%- if solution.status == "infeasible" %}
+    <section class="card card-err" aria-labelledby="inf-h">
+      <h2 id="inf-h" class="card-h">No player satisfies every constraint</h2>
+      <p>Binding: {% for b in solution.binding_constraints %}<span class="tag">{{ b|replace("_", " ") }}</span>{% endfor %}</p>
+      <p>{% if solution.deciding_constraint %}<b>Suggested relaxation:</b> {{ solution.deciding_constraint }}{% else %}Relax one binding constraint and solve again: raise the budget, widen the age range, lower the minutes floor, or drop the foot requirement.{% endif %}</p>
+    </section>
+    {%- endif %}
+
+    {%- if explanation %}
+    <section class="explain" aria-labelledby="exp-h">
+      <h2 id="exp-h" class="sec-h">Why this pick</h2>
+      <div class="prose">{% for para in (explanation|string).split("\n") if para.strip() %}<p>{{ para }}</p>{% endfor %}</div>
+      <p class="fine">Written by the model from solver output. Every figure in it comes from a tool call listed in Runs.</p>
+    </section>
+    {%- endif %}
+
+    {%- if picks or alts %}
+    {% include "partials/shortlist.html" %}
+    {%- endif %}
+
+    {% include "partials/formal.html" %}
+
+    {%- if rigor %}
+    {% include "partials/rigor.html" %}
+    {%- endif %}
+  {%- endif %}
+  </section>
+</div>
+{%- endif %}
+</div>

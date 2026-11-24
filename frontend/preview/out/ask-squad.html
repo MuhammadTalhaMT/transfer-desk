@@ -1,0 +1,804 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask · Transfer Decision Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
+<link rel="stylesheet" href="static/app.css">
+<script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+" crossorigin="anonymous" defer></script>
+</head><body class="page-ask">
+<a class="skip" href="#main">Skip to content</a>
+<header class="band">
+  <div class="band-inner">
+    <a class="brand" href="/" aria-label="Transfer Decision Agent, Ask">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2"/><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></svg>
+      <span class="brand-name">Transfer Decision Agent</span>
+    </a>
+    <nav class="tabs" aria-label="Pages">
+      <a href="/" aria-current="page">Ask</a>
+      <a href="/queue" >Queue</a>
+      <a href="/backtest" >Backtest</a>
+      <a href="/runs" >Runs</a>
+    </nav>
+    <form class="clock" hx-post="/clock" hx-target="body" hx-swap="outerHTML" action="/clock" method="post">
+      <label class="clock-field"><span class="clock-label">Clock</span>
+        <input type="date" name="date" value="2022-07-01" aria-label="Set the decision clock">
+      </label>
+      <button type="submit" class="btn-band" name="action" value="set">Set</button>
+      <button type="submit" class="btn-band" name="advance_days" value="30" title="Advance the clock 30 days and replay dated rows">+30 d</button>
+    </form>
+    <span class="dv" title="Dataset snapshot every number on this page was read from">data 2026-06-12-c629edba</span>
+  </div>
+</header>
+<div class="simclock" role="status">
+  <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4.6V8l2.4 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  <strong>SIMULATED CLOCK: 2022-07-01</strong>
+  <span class="simclock-note">Every query, model and price is as of this date. Outcomes after it stay hidden until you reveal them.</span>
+</div>
+<div class="preview-note" role="note"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 5.2v3M6 3.6v.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Preview render. Players, clubs, prices, minutes, fees and revealed outcomes are real rows from the pinned snapshot. Score fields (EV, intervals, fit, beat-pool) come from the solver test fixture&#39;s hand-written stand-in, not the trained model.</div>
+<main id="main" class="main">
+
+<section class="ask-bar" aria-label="Recruitment request">
+  <form class="ask-form" hx-post="/ask" hx-target="#result" hx-swap="outerHTML" hx-indicator="#ask-loading" hx-disabled-elt="find button" action="/ask" method="post">
+    <label class="ask-label" for="query">Describe the problem as you would to your head of recruitment</label>
+    <div class="ask-row">
+      <textarea id="query" name="query" rows="2" required placeholder="We need a left back under 3M EUR who fits LaLiga">Fill a left back and a striker with 8M EUR total, both able to play in LaLiga</textarea>
+      <button type="submit" class="btn btn-primary">
+        <span class="btn-idle">Formalise and solve</span>
+        <span class="btn-busy">Solving</span>
+      </button>
+    </div>
+    <p class="ask-hint">The agent turns this into a typed problem, scores the as-of pool, and solves a MILP. It asks if something is ambiguous.</p>
+  </form>
+  <div id="ask-loading" class="ask-loading" aria-live="polite">
+    <span class="step">Parsing request</span><span class="step">Building as-of pool</span><span class="step">Scoring</span><span class="step">Solving</span><span class="step">Explaining</span>
+  </div>
+</section>
+<div id="result" class="result">
+<div class="workspace">
+  <aside class="spec" aria-labelledby="spec-h">
+  <div class="spec-head">
+    <h2 id="spec-h" class="sec-h">Understood as</h2>
+    <span class="chip chip-ok"><svg class="chip-glyph" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>ok</span>
+  </div>
+  <blockquote class="spec-quote">Fill a left back and a striker with 8M EUR total, both able to play in LaLiga</blockquote>
+  <dl class="spec-rows">
+    <div><dt>Problem</dt><dd>Fill positions under one budget</dd></div>
+    <div><dt>As of</dt><dd class="num">2022-07-01</dd></div>
+    <div><dt>Budget</dt><dd class="num">€8.00M <span class="muted">total</span></dd></div>
+    <div><dt>Positions</dt><dd><span class="tag">Left-Back</span><span class="tag">Centre-Forward</span></dd></div>
+    <div><dt>Age</dt><dd class="num">30 or younger</dd></div>
+    <div><dt>Foot</dt><dd><span class="muted">any</span></dd></div>
+    <div><dt>Fits league</dt><dd><span class="mono">ES1</span></dd></div>
+    <div><dt>Min. minutes, prior season</dt><dd class="num">900</dd></div>
+    <div><dt>Weights</dt><dd class="num">λ fit 1.0, κ downside 0.5</dd></div>
+  </dl>
+  <section class="memory" aria-labelledby="mem-h">
+    <h3 id="mem-h" class="sub-h">Applied from memory</h3>
+    <ul class="memory-list">
+      <li>
+        <span>No one over 30 (your note on the rejected proposal P-0003)</span>
+        <button type="button" class="btn-x" hx-post="/preferences/remove" hx-vals='{"note": "No one over 30 (your note on the rejected proposal P-0003)"}' hx-target="closest li" hx-swap="outerHTML" aria-label="Stop applying: No one over 30 (your note on the rejected proposal P-0003)">
+          <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
+      </li>
+    </ul>
+  </section>
+  <section aria-labelledby="asm-h">
+    <h3 id="asm-h" class="sub-h">Assumed</h3>
+    <ul class="plain-list"><li>“Able to play in LaLiga” read as P(900+ LaLiga minutes next season).</li></ul>
+  </section>
+</aside>
+
+  <section class="answer" aria-label="Answer">
+
+    <div class="hero ">
+    <div class="slots slots-many">
+          <article class="slot slot-filled" aria-labelledby="slot-1-h">
+  <header class="slot-tab">
+    <span class="slot-no" aria-label="Slot 1">1</span>
+    <span class="slot-pos">Left-Back</span>
+    <span class="slot-cap">shared €8.00M</span>
+  </header><div class="sticker">
+    <div class="sticker-head">
+      <h2 id="slot-1-h" class="pick-name">Jesús Vázquez</h2>
+      <p class="pick-meta"><span>Valencia CF</span><span>age 19</span><span>left foot</span>
+        <span class="mono">id 623024</span>
+      </p>
+    </div>
+    <dl class="figs">
+      <div class="fig fig-conf">
+        <dt>Beats pool median <span class="dt-sub">calibrated</span></dt>
+        <dd class="conf-dd"><span class="num-xl">85%</span><span class="cite" tabindex="0" aria-label="Confidence: P(24-month growth beats the pool median), isotonic-calibrated"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Confidence: P(24-month growth beats the pool median), isotonic-calibrated</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=623024</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=623024,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span>
+          <span class="conf" role="img" aria-label="85%: about 17 in 20 picks with this calibrated score beat the pool median"><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell "></span><span class="conf-cell "></span><span class="conf-cell "></span></span>
+<span class="conf-read">about 17 in 20 picks scored like this beat the pool median</span></dd>
+      </div>
+      <div class="fig">
+        <dt>Proxied price</dt>
+        <dd><span class="num">€4.50M</span><span class="cite" tabindex="0" aria-label="Price: as-of market value times fee/value ratio"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Price: as-of market value times fee/value ratio</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=623024,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></dd>
+      </div>
+      <div class="fig">
+        <dt>Expected value, +24 months</dt>
+        <dd><span class="num">€6.76M</span><span class="cite" tabindex="0" aria-label="Expected value from the quantile model"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Expected value from the quantile model</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=623024</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=623024,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></dd>
+      </div>
+      <div class="fig">
+        <dt>Fit <span class="dt-sub">P(900+ league min)</span></dt>
+        <dd><span class="num">68%</span><span class="cite" tabindex="0" aria-label="Fit: minutes classifier with league adaptation rate"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Fit: minutes classifier with league adaptation rate</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=623024</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=623024,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></dd>
+      </div>
+      <div class="fig">
+        <dt>Objective contribution</dt>
+        <dd><span class="num">€5.30M</span><span class="cite" tabindex="0" aria-label="Objective: EV minus price, plus fit and downside terms at the stated weights"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Objective: EV minus price, plus fit and downside terms at the stated weights</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=623024,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></dd>
+      </div>
+      <div class="fig fig-wide">
+        <dt>Value at +24 months, 80% interval</dt>
+        <dd class="fig-interval">
+          <span class="num">€5.54M to €9.60M</span>
+          <span class="median">median €7.11M, +42%</span>
+          <span class="cite" tabindex="0" aria-label="Interval: CQR on the 10th and 90th quantiles"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Interval: CQR on the 10th and 90th quantiles</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=623024</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=623024,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span>
+        </dd>
+      </div>
+    </dl>
+    <div class="sticker-actions">
+      <button type="button" class="btn" hx-post="/reveal/43" hx-target="#result" hx-swap="outerHTML">Reveal what happened by 2024-07-01</button>
+      <a class="btn btn-primary" href="/queue">Review the proposal in Queue</a>
+    </div>
+  </div>
+</article>
+          <article class="slot slot-filled" aria-labelledby="slot-2-h">
+  <header class="slot-tab">
+    <span class="slot-no" aria-label="Slot 2">2</span>
+    <span class="slot-pos">Centre-Forward</span>
+    <span class="slot-cap">shared €8.00M</span>
+  </header><div class="sticker">
+    <div class="sticker-head">
+      <h2 id="slot-2-h" class="pick-name">Sandro Ramírez</h2>
+      <p class="pick-meta"><span>Getafe CF</span><span>age 26</span><span>right foot</span>
+        <span class="mono">id 199369</span>
+      </p>
+    </div>
+    <dl class="figs">
+      <div class="fig fig-conf">
+        <dt>Beats pool median <span class="dt-sub">calibrated</span></dt>
+        <dd class="conf-dd"><span class="num-xl">65%</span><span class="cite" tabindex="0" aria-label="Confidence: P(24-month growth beats the pool median), isotonic-calibrated"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Confidence: P(24-month growth beats the pool median), isotonic-calibrated</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=199369</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=199369,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span>
+          <span class="conf" role="img" aria-label="65%: about 13 in 20 picks with this calibrated score beat the pool median"><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell on"></span><span class="conf-cell "></span><span class="conf-cell "></span><span class="conf-cell "></span><span class="conf-cell "></span><span class="conf-cell "></span><span class="conf-cell "></span><span class="conf-cell "></span></span>
+<span class="conf-read">about 13 in 20 picks scored like this beat the pool median</span></dd>
+      </div>
+      <div class="fig">
+        <dt>Proxied price</dt>
+        <dd><span class="num">€3.15M</span><span class="cite" tabindex="0" aria-label="Price: as-of market value times fee/value ratio"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Price: as-of market value times fee/value ratio</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=199369,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></dd>
+      </div>
+      <div class="fig">
+        <dt>Expected value, +24 months</dt>
+        <dd><span class="num">€4.02M</span><span class="cite" tabindex="0" aria-label="Expected value from the quantile model"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Expected value from the quantile model</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=199369</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=199369,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></dd>
+      </div>
+      <div class="fig">
+        <dt>Fit <span class="dt-sub">P(900+ league min)</span></dt>
+        <dd><span class="num">82%</span><span class="cite" tabindex="0" aria-label="Fit: minutes classifier with league adaptation rate"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Fit: minutes classifier with league adaptation rate</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=199369</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=199369,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></dd>
+      </div>
+      <div class="fig">
+        <dt>Objective contribution</dt>
+        <dd><span class="num">€3.28M</span><span class="cite" tabindex="0" aria-label="Objective: EV minus price, plus fit and downside terms at the stated weights"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Objective: EV minus price, plus fit and downside terms at the stated weights</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=199369,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></dd>
+      </div>
+      <div class="fig fig-wide">
+        <dt>Value at +24 months, 80% interval</dt>
+        <dd class="fig-interval">
+          <span class="num">€3.16M to €5.48M</span>
+          <span class="median">median €4.06M, +16%</span>
+          <span class="cite" tabindex="0" aria-label="Interval: CQR on the 10th and 90th quantiles"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Interval: CQR on the 10th and 90th quantiles</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=199369</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=199369,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span>
+        </dd>
+      </div>
+    </dl>
+    <div class="sticker-actions">
+      <button type="button" class="btn" hx-post="/reveal/43" hx-target="#result" hx-swap="outerHTML">Reveal what happened by 2024-07-01</button>
+      <a class="btn btn-primary" href="/queue">Review the proposal in Queue</a>
+    </div>
+  </div>
+</article>
+      </div>
+      <figure class="viz viz-scatter" aria-labelledby="sc-cap">
+  <figcaption id="sc-cap" class="viz-cap">
+    <span class="viz-title">Where the pick sits in its pool</span>
+    <span class="viz-sub">21 eligible players as of 2022-07-01. Proxied price against expected value at +24 months, both on a log scale.</span>
+  </figcaption>
+  <ul class="legend" aria-label="Legend"><li><span class="key key-dot key-pick"></span>Pick</li><li><span class="key key-dot key-ru"></span>Runner-up</li>
+    <li><span class="key key-dot key-pool"></span>Rest of pool</li>
+    <li><span class="key key-line key-budget"></span>Budget €8.00M</li>
+    <li><span class="key key-line key-par"></span>EV equals price</li>
+  </ul>
+  <svg class="chart" width="100%" height="520" role="img" aria-label="Scatter of 21 candidates, price against expected value. Pick Jesús Vázquez. Pick Sandro Ramírez. Runner-up Fran García.">
+    <rect class="zone-over" x="67.129%" y="34" width="29.871%" height="440"><title>Over budget: priced above €8.00M</title></rect>
+    <text class="zone-label" x="97.0%" y="464" dx="-8" text-anchor="end">Over budget</text>
+    <line class="grid" x1="7.0%" x2="97.0%" y1="474.0" y2="474.0"/>
+    <line class="grid" x1="7.0%" x2="7.0%" y1="34" y2="474"/>
+    <text class="tick" x="7.0%" dx="-8" y="478.0" text-anchor="end">€200k</text>
+    <text class="tick tick-minor" x="7.0%" y="492" text-anchor="middle">€200k</text>
+    <line class="grid" x1="7.0%" x2="97.0%" y1="400.98" y2="400.98"/>
+    <line class="grid" x1="21.936%" x2="21.936%" y1="34" y2="474"/>
+    <text class="tick" x="7.0%" dx="-8" y="404.98" text-anchor="end">€500k</text>
+    <text class="tick" x="21.936%" y="492" text-anchor="middle">€500k</text>
+    <line class="grid" x1="7.0%" x2="97.0%" y1="345.75" y2="345.75"/>
+    <line class="grid" x1="33.234%" x2="33.234%" y1="34" y2="474"/>
+    <text class="tick" x="7.0%" dx="-8" y="349.75" text-anchor="end">€1M</text>
+    <text class="tick" x="33.234%" y="492" text-anchor="middle">€1M</text>
+    <line class="grid" x1="7.0%" x2="97.0%" y1="290.51" y2="290.51"/>
+    <line class="grid" x1="44.532%" x2="44.532%" y1="34" y2="474"/>
+    <text class="tick" x="7.0%" dx="-8" y="294.51" text-anchor="end">€2M</text>
+    <text class="tick tick-minor" x="44.532%" y="492" text-anchor="middle">€2M</text>
+    <line class="grid" x1="7.0%" x2="97.0%" y1="217.49" y2="217.49"/>
+    <line class="grid" x1="59.468%" x2="59.468%" y1="34" y2="474"/>
+    <text class="tick" x="7.0%" dx="-8" y="221.49" text-anchor="end">€5M</text>
+    <text class="tick" x="59.468%" y="492" text-anchor="middle">€5M</text>
+    <line class="grid" x1="7.0%" x2="97.0%" y1="162.25" y2="162.25"/>
+    <line class="grid" x1="70.766%" x2="70.766%" y1="34" y2="474"/>
+    <text class="tick" x="7.0%" dx="-8" y="166.25" text-anchor="end">€10M</text>
+    <text class="tick" x="70.766%" y="492" text-anchor="middle">€10M</text>
+    <line class="grid" x1="7.0%" x2="97.0%" y1="107.02" y2="107.02"/>
+    <line class="grid" x1="82.064%" x2="82.064%" y1="34" y2="474"/>
+    <text class="tick" x="7.0%" dx="-8" y="111.02" text-anchor="end">€20M</text>
+    <text class="tick tick-minor" x="82.064%" y="492" text-anchor="middle">€20M</text>
+    <line class="grid" x1="7.0%" x2="97.0%" y1="34.0" y2="34.0"/>
+    <line class="grid" x1="97.0%" x2="97.0%" y1="34" y2="474"/>
+    <text class="tick" x="7.0%" dx="-8" y="38.0" text-anchor="end">€50M</text>
+    <text class="tick" x="97.0%" y="492" text-anchor="middle">€50M</text>
+    <line class="axis" x1="7.0%" x2="97.0%" y1="474" y2="474"/>
+    <text class="axis-label" x="97.0%" y="512" text-anchor="end">Proxied price</text>
+    <text class="axis-label" x="7.0%" dx="-8" y="18">EV at +24 months</text>
+    <line class="ref-par" x1="7.0%" y1="474.0" x2="97.0%" y2="34.0"><title>EV equals price: above this line a player is expected to be worth more than he costs.</title></line>
+    <line class="ref-budget" x1="67.129%" x2="67.129%" y1="34" y2="474"><title>Budget €8.00M from the Spec</title></line>
+    <text class="ref-label" x="67.129%" y="48" dx="7">Budget €8.00M</text>
+    <g class="pt"><title>Chima Akas: price €315k, EV €395k, beats pool 63%. Source: player_valuations + value model, player_id=407577, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="14.404%" cy="419.79" r="12"/>
+      <circle class="dot dot-pool" cx="14.404%" cy="419.79" r="4.5"/>
+    </g>
+    <g class="pt"><title>Paulo Henrique: price €360k, EV €486k, beats pool 72%. Source: player_valuations + value model, player_id=292365, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="16.581%" cy="403.18" r="12"/>
+      <circle class="dot dot-pool" cx="16.581%" cy="403.18" r="4.5"/>
+    </g>
+    <g class="pt"><title>Pedro Amador: price €450k, EV €636k, beats pool 77%. Source: player_valuations + value model, player_id=564544, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="20.218%" cy="381.81" r="12"/>
+      <circle class="dot dot-pool" cx="20.218%" cy="381.81" r="4.5"/>
+    </g>
+    <g class="pt"><title>Rafa Soares: price €1.80M, EV €2.26M, beats pool 63%. Source: player_valuations + value model, player_id=198006, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="42.815%" cy="280.91" r="12"/>
+      <circle class="dot dot-pool" cx="42.815%" cy="280.91" r="4.5"/>
+    </g>
+    <g class="pt"><title>Francisco Moura: price €3.60M, EV €5.06M, beats pool 77%. Source: player_valuations + value model, player_id=478365, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="54.113%" cy="216.48" r="12"/>
+      <circle class="dot dot-pool" cx="54.113%" cy="216.48" r="4.5"/>
+    </g>
+    <g class="pt"><title>Wendell: price €4.50M, EV €5.41M, beats pool 58%. Source: player_valuations + value model, player_id=228433, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="57.75%" cy="211.21" r="12"/>
+      <circle class="dot dot-pool" cx="57.75%" cy="211.21" r="4.5"/>
+    </g>
+    <g class="pt"><title>Zaidu Sanusi: price €9.00M, EV €11.60M, beats pool 66%. Source: player_valuations + value model, player_id=544784, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="69.049%" cy="150.43" r="12"/>
+      <circle class="dot dot-pool" cx="69.049%" cy="150.43" r="4.5"/>
+    </g>
+    <g class="pt"><title>Mathías Olivera: price €13.50M, EV €17.74M, beats pool 68%. Source: player_valuations + value model, player_id=376514, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="75.658%" cy="116.55" r="12"/>
+      <circle class="dot dot-pool" cx="75.658%" cy="116.55" r="4.5"/>
+    </g>
+    <g class="pt"><title>Alfonso Pedraza: price €16.20M, EV €20.16M, beats pool 62%. Source: player_valuations + value model, player_id=356197, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="78.63%" cy="106.4" r="12"/>
+      <circle class="dot dot-pool" cx="78.63%" cy="106.4" r="4.5"/>
+    </g>
+    <g class="pt"><title>Reinildo Mandava: price €19.80M, EV €23.24M, beats pool 56%. Source: player_valuations + value model, player_id=240692, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="81.901%" cy="95.06" r="12"/>
+      <circle class="dot dot-pool" cx="81.901%" cy="95.06" r="4.5"/>
+    </g>
+    <g class="pt"><title>André Luis: price €450k, EV €561k, beats pool 62%. Source: player_valuations + value model, player_id=539203, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="20.218%" cy="391.81" r="12"/>
+      <circle class="dot dot-pool" cx="20.218%" cy="391.81" r="4.5"/>
+    </g>
+    <g class="pt"><title>Guilherme Schettine: price €810k, EV €1.05M, beats pool 67%. Source: player_valuations + value model, player_id=371245, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="29.799%" cy="341.51" r="12"/>
+      <circle class="dot dot-pool" cx="29.799%" cy="341.51" r="4.5"/>
+    </g>
+    <g class="pt"><title>Bruno Duarte: price €1.35M, EV €1.74M, beats pool 66%. Source: player_valuations + value model, player_id=598629, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="38.126%" cy="301.4" r="12"/>
+      <circle class="dot dot-pool" cx="38.126%" cy="301.4" r="4.5"/>
+    </g>
+    <g class="pt"><title>Marcos André: price €4.50M, EV €5.86M, beats pool 67%. Source: player_valuations + value model, player_id=481084, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="57.75%" cy="204.84" r="12"/>
+      <circle class="dot dot-pool" cx="57.75%" cy="204.84" r="4.5"/>
+    </g>
+    <g class="pt"><title>Chimy Ávila: price €7.20M, EV €8.59M, beats pool 57%. Source: player_valuations + value model, player_id=167721, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="65.411%" cy="174.36" r="12"/>
+      <circle class="dot dot-pool" cx="65.411%" cy="174.36" r="4.5"/>
+    </g>
+    <g class="pt"><title>Hugo Duro: price €9.00M, EV €12.50M, beats pool 75%. Source: player_valuations + value model, player_id=573775, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="69.049%" cy="144.47" r="12"/>
+      <circle class="dot dot-pool" cx="69.049%" cy="144.47" r="4.5"/>
+    </g>
+    <g class="pt"><title>Anthony Martial: price €14.40M, EV €17.95M, beats pool 62%. Source: player_valuations + value model, player_id=182877, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="76.71%" cy="115.64" r="12"/>
+      <circle class="dot dot-pool" cx="76.71%" cy="115.64" r="4.5"/>
+    </g>
+    <g class="pt"><title>Youssef En-Nesyri: price €22.50M, EV €28.60M, beats pool 64%. Source: player_valuations + value model, player_id=433049, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="83.984%" cy="78.51" r="12"/>
+      <circle class="dot dot-pool" cx="83.984%" cy="78.51" r="4.5"/>
+    </g><g class="pt pt-ru" tabindex="0"><title>Runner-up: Fran García, price €6.75M, EV €9.41M, beats pool 75%. Source: player_valuations + value model, player_id=341264, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="64.36%" cy="167.08" r="14"/>
+      <circle class="dot dot-ru" cx="64.36%" cy="167.08" r="6"/>
+      <text class="pt-label" x="64.36%" y="171.08" dx="12" text-anchor="start"><tspan class="pt-label-k">Runner-up</tspan> Fran García</text>
+    </g><g class="pt pt-pick" tabindex="0"><title>Pick: Jesús Vázquez, price €4.50M, EV €6.76M, beats pool 85%. Source: player_valuations + value model, player_id=623024, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="57.75%" cy="193.46" r="14"/>
+      <circle class="dot dot-pick" cx="57.75%" cy="193.46" r="7"/>
+      <text class="pt-label" x="57.75%" y="197.46" dx="-12" text-anchor="end"><tspan class="pt-label-k">Pick</tspan> Jesús Vázquez</text>
+    </g><g class="pt pt-pick" tabindex="0"><title>Pick: Sandro Ramírez, price €3.15M, EV €4.02M, beats pool 65%. Source: player_valuations + value model, player_id=199369, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="51.937%" cy="234.9" r="14"/>
+      <circle class="dot dot-pick" cx="51.937%" cy="234.9" r="7"/>
+      <text class="pt-label" x="51.937%" y="238.9" dx="-12" text-anchor="end"><tspan class="pt-label-k">Pick</tspan> Sandro Ramírez</text>
+    </g>
+  </svg>
+  <details class="tableview">
+    <summary>Table view</summary>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Pool table">
+    <table class="data data-compact">
+      <thead><tr><th scope="col">Player</th><th scope="col" class="r">Price</th><th scope="col" class="r">EV +24m</th><th scope="col" class="r">Beats pool</th></tr></thead>
+      <tbody>
+        <tr class=""><th scope="row">Youssef En-Nesyri</th><td class="r num">€22.50M</td><td class="r num">€28.60M</td><td class="r num">64%</td></tr>
+        <tr class=""><th scope="row">Reinildo Mandava</th><td class="r num">€19.80M</td><td class="r num">€23.24M</td><td class="r num">56%</td></tr>
+        <tr class=""><th scope="row">Alfonso Pedraza</th><td class="r num">€16.20M</td><td class="r num">€20.16M</td><td class="r num">62%</td></tr>
+        <tr class=""><th scope="row">Anthony Martial</th><td class="r num">€14.40M</td><td class="r num">€17.95M</td><td class="r num">62%</td></tr>
+        <tr class=""><th scope="row">Mathías Olivera</th><td class="r num">€13.50M</td><td class="r num">€17.74M</td><td class="r num">68%</td></tr>
+        <tr class=""><th scope="row">Hugo Duro</th><td class="r num">€9.00M</td><td class="r num">€12.50M</td><td class="r num">75%</td></tr>
+        <tr class=""><th scope="row">Zaidu Sanusi</th><td class="r num">€9.00M</td><td class="r num">€11.60M</td><td class="r num">66%</td></tr>
+        <tr class=""><th scope="row">Fran García <span class="sub">runner-up</span></th><td class="r num">€6.75M</td><td class="r num">€9.41M</td><td class="r num">75%</td></tr>
+        <tr class=""><th scope="row">Chimy Ávila</th><td class="r num">€7.20M</td><td class="r num">€8.59M</td><td class="r num">57%</td></tr>
+        <tr class="is-pick"><th scope="row">Jesús Vázquez <span class="sub">pick</span></th><td class="r num">€4.50M</td><td class="r num">€6.76M</td><td class="r num">85%</td></tr>
+        <tr class=""><th scope="row">Marcos André</th><td class="r num">€4.50M</td><td class="r num">€5.86M</td><td class="r num">67%</td></tr>
+        <tr class=""><th scope="row">Wendell</th><td class="r num">€4.50M</td><td class="r num">€5.41M</td><td class="r num">58%</td></tr>
+        <tr class=""><th scope="row">Francisco Moura</th><td class="r num">€3.60M</td><td class="r num">€5.06M</td><td class="r num">77%</td></tr>
+        <tr class="is-pick"><th scope="row">Sandro Ramírez <span class="sub">pick</span></th><td class="r num">€3.15M</td><td class="r num">€4.02M</td><td class="r num">65%</td></tr>
+        <tr class=""><th scope="row">Rafa Soares</th><td class="r num">€1.80M</td><td class="r num">€2.26M</td><td class="r num">63%</td></tr>
+        <tr class=""><th scope="row">Bruno Duarte</th><td class="r num">€1.35M</td><td class="r num">€1.74M</td><td class="r num">66%</td></tr>
+        <tr class=""><th scope="row">Guilherme Schettine</th><td class="r num">€810k</td><td class="r num">€1.05M</td><td class="r num">67%</td></tr>
+        <tr class=""><th scope="row">Pedro Amador</th><td class="r num">€450k</td><td class="r num">€636k</td><td class="r num">77%</td></tr>
+        <tr class=""><th scope="row">André Luis</th><td class="r num">€450k</td><td class="r num">€561k</td><td class="r num">62%</td></tr>
+        <tr class=""><th scope="row">Paulo Henrique</th><td class="r num">€360k</td><td class="r num">€486k</td><td class="r num">72%</td></tr>
+        <tr class=""><th scope="row">Chima Akas</th><td class="r num">€315k</td><td class="r num">€395k</td><td class="r num">63%</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="fine">Source: player_valuations (price), value model (EV, beat-pool), player_id per row, as of 2022-07-01, data 2026-06-12-c629edba.</p>
+  </details>
+</figure>
+    </div>
+    <figure class="viz viz-ranges" aria-labelledby="vr-cap">
+  <figcaption id="vr-cap" class="viz-cap">
+    <span class="viz-title">Market value in 24 months</span>
+    <span class="viz-sub">80% interval (CQR), median tick, today's price as a diamond. Base: as-of market value.</span>
+  </figcaption>
+  <ul class="legend ranges-legend" aria-label="Legend">
+    <li><span class="key key-band"></span>80% interval</li>
+    <li><span class="key key-tick"></span>Median</li>
+    <li><span class="key key-diamond"></span>Price today</li>
+  </ul>
+  <div class="vr" role="table" aria-label="Value ranges">
+    <div class="vr-row vr-axis" role="row" aria-hidden="true">
+      <span class="vr-name"></span>
+      <span class="vr-track"><span class="vr-tick" style="left: 0.0%">€0</span><span class="vr-tick" style="left: 16.667%">€2M</span><span class="vr-tick" style="left: 33.333%">€4M</span><span class="vr-tick" style="left: 50.0%">€6M</span><span class="vr-tick" style="left: 66.667%">€8M</span><span class="vr-tick" style="left: 83.333%">€10M</span><span class="vr-tick" style="left: 100.0%">€12M</span></span>
+      <span class="vr-num"></span>
+    </div>
+    <div class="vr-row vr-pick" role="row">
+      <span class="vr-name" role="rowheader">Jesús Vázquez<span class="sub">pick</span></span>
+      <span class="vr-track" role="cell"><span class="vr-grid" style="left: 0.0%"></span><span class="vr-grid" style="left: 16.667%"></span><span class="vr-grid" style="left: 33.333%"></span><span class="vr-grid" style="left: 50.0%"></span><span class="vr-grid" style="left: 66.667%"></span><span class="vr-grid" style="left: 83.333%"></span><span class="vr-grid" style="left: 100.0%"></span><span class="vr-band" style="left: 46.143%; width: 33.834%" title="80% interval €5.54M to €9.60M. Source: value model quantiles q10/q90 for player_id=623024, as of 2022-07-01, data 2026-06-12-c629edba"></span>
+        <span class="vr-mid" style="left: 59.249%" title="Median €7.11M. Source: value model q50, player_id=623024, as of 2022-07-01"></span>
+        <span class="vr-price" style="left: 37.5%" title="Proxied price €4.50M. Source: player_valuations, player_id=623024, latest before 2022-07-01"></span>
+      </span>
+      <span class="vr-num num" role="cell">€5.54M to €9.60M</span>
+    </div>
+    <div class="vr-row vr-pick" role="row">
+      <span class="vr-name" role="rowheader">Sandro Ramírez<span class="sub">pick</span></span>
+      <span class="vr-track" role="cell"><span class="vr-grid" style="left: 0.0%"></span><span class="vr-grid" style="left: 16.667%"></span><span class="vr-grid" style="left: 33.333%"></span><span class="vr-grid" style="left: 50.0%"></span><span class="vr-grid" style="left: 66.667%"></span><span class="vr-grid" style="left: 83.333%"></span><span class="vr-grid" style="left: 100.0%"></span><span class="vr-band" style="left: 26.345%; width: 19.317%" title="80% interval €3.16M to €5.48M. Source: value model quantiles q10/q90 for player_id=199369, as of 2022-07-01, data 2026-06-12-c629edba"></span>
+        <span class="vr-mid" style="left: 33.827%" title="Median €4.06M. Source: value model q50, player_id=199369, as of 2022-07-01"></span>
+        <span class="vr-price" style="left: 26.25%" title="Proxied price €3.15M. Source: player_valuations, player_id=199369, latest before 2022-07-01"></span>
+      </span>
+      <span class="vr-num num" role="cell">€3.16M to €5.48M</span>
+    </div>
+    <div class="vr-row vr-alt" role="row">
+      <span class="vr-name" role="rowheader">Guilherme Schettine</span>
+      <span class="vr-track" role="cell"><span class="vr-grid" style="left: 0.0%"></span><span class="vr-grid" style="left: 16.667%"></span><span class="vr-grid" style="left: 33.333%"></span><span class="vr-grid" style="left: 50.0%"></span><span class="vr-grid" style="left: 66.667%"></span><span class="vr-grid" style="left: 83.333%"></span><span class="vr-grid" style="left: 100.0%"></span><span class="vr-band" style="left: 6.936%; width: 5.086%" title="80% interval €832k to €1.44M. Source: value model quantiles q10/q90 for player_id=371245, as of 2022-07-01, data 2026-06-12-c629edba"></span>
+        <span class="vr-mid" style="left: 8.906%" title="Median €1.07M. Source: value model q50, player_id=371245, as of 2022-07-01"></span>
+        <span class="vr-price" style="left: 6.75%" title="Proxied price €810k. Source: player_valuations, player_id=371245, latest before 2022-07-01"></span>
+      </span>
+      <span class="vr-num num" role="cell">€832k to €1.44M</span>
+    </div>
+    <div class="vr-row vr-alt" role="row">
+      <span class="vr-name" role="rowheader">André Luis</span>
+      <span class="vr-track" role="cell"><span class="vr-grid" style="left: 0.0%"></span><span class="vr-grid" style="left: 16.667%"></span><span class="vr-grid" style="left: 33.333%"></span><span class="vr-grid" style="left: 50.0%"></span><span class="vr-grid" style="left: 66.667%"></span><span class="vr-grid" style="left: 83.333%"></span><span class="vr-grid" style="left: 100.0%"></span><span class="vr-band" style="left: 3.666%; width: 2.688%" title="80% interval €440k to €763k. Source: value model quantiles q10/q90 for player_id=539203, as of 2022-07-01, data 2026-06-12-c629edba"></span>
+        <span class="vr-mid" style="left: 4.708%" title="Median €565k. Source: value model q50, player_id=539203, as of 2022-07-01"></span>
+        <span class="vr-price" style="left: 3.75%" title="Proxied price €450k. Source: player_valuations, player_id=539203, latest before 2022-07-01"></span>
+      </span>
+      <span class="vr-num num" role="cell">€440k to €763k</span>
+    </div>
+    <div class="vr-row vr-alt" role="row">
+      <span class="vr-name" role="rowheader">Francisco Moura</span>
+      <span class="vr-track" role="cell"><span class="vr-grid" style="left: 0.0%"></span><span class="vr-grid" style="left: 16.667%"></span><span class="vr-grid" style="left: 33.333%"></span><span class="vr-grid" style="left: 50.0%"></span><span class="vr-grid" style="left: 66.667%"></span><span class="vr-grid" style="left: 83.333%"></span><span class="vr-grid" style="left: 100.0%"></span><span class="vr-band" style="left: 33.868%; width: 24.834%" title="80% interval €4.06M to €7.04M. Source: value model quantiles q10/q90 for player_id=478365, as of 2022-07-01, data 2026-06-12-c629edba"></span>
+        <span class="vr-mid" style="left: 43.488%" title="Median €5.22M. Source: value model q50, player_id=478365, as of 2022-07-01"></span>
+        <span class="vr-price" style="left: 30.0%" title="Proxied price €3.60M. Source: player_valuations, player_id=478365, latest before 2022-07-01"></span>
+      </span>
+      <span class="vr-num num" role="cell">€4.06M to €7.04M</span>
+    </div>
+  </div>
+</figure>
+    <section class="shortlist" aria-labelledby="sl-h">
+  <div class="sec-head">
+    <h2 id="sl-h" class="sec-h">Shortlist</h2>
+    <p class="sec-note">Ranked by objective contribution. Value change is the CQR 80% interval on 24-month market value.</p>
+  </div>
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="sl-h">
+  <table class="data">
+    <thead>
+      <tr>
+        <th scope="col" class="c-rank">#</th>
+        <th scope="col">Player</th>
+        <th scope="col" class="r">Price</th>
+        <th scope="col" class="r">EV +24m</th>
+        <th scope="col" class="r">Value change, 80% (median)</th>
+        <th scope="col" class="r">Fit</th>
+        <th scope="col" class="r">Beats pool</th>
+        <th scope="col" class="r">Objective</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="is-pick">
+        <td class="c-rank num"><span class="rank-pick" title="Selected by the solver">1</span></td>
+        <th scope="row" class="c-name">Jesús Vázquez<span class="sub">Left-Back, Valencia CF</span></th>
+        <td class="r num">€4.50M<span class="cite" tabindex="0" aria-label="Price"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Price</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=623024,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">€6.76M<span class="cite" tabindex="0" aria-label="Expected value"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Expected value</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=623024</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=623024,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">+11% to +92% <span class="muted">(+42%)</span></td>
+        <td class="r num">68%</td>
+        <td class="r num">85%<span class="cite" tabindex="0" aria-label="Confidence"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Confidence</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=623024</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=623024,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">€5.30M</td>
+      </tr>
+      <tr class="is-pick">
+        <td class="c-rank num"><span class="rank-pick" title="Selected by the solver">2</span></td>
+        <th scope="row" class="c-name">Sandro Ramírez<span class="sub">Centre-Forward, Getafe CF</span></th>
+        <td class="r num">€3.15M<span class="cite" tabindex="0" aria-label="Price"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Price</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=199369,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">€4.02M<span class="cite" tabindex="0" aria-label="Expected value"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Expected value</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=199369</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=199369,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">−10% to +57% <span class="muted">(+16%)</span></td>
+        <td class="r num">82%</td>
+        <td class="r num">65%<span class="cite" tabindex="0" aria-label="Confidence"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Confidence</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=199369</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=199369,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">€3.28M</td>
+      </tr>
+      <tr class="">
+        <td class="c-rank num">3</td>
+        <th scope="row" class="c-name">Fran García<span class="sub">Left-Back, Rayo Vallecano</span></th>
+        <td class="r num">€6.75M<span class="cite" tabindex="0" aria-label="Price"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Price</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=341264,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">€9.41M<span class="cite" tabindex="0" aria-label="Expected value"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Expected value</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=341264</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=341264,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">+1% to +74% <span class="muted">(+29%)</span></td>
+        <td class="r num">73%</td>
+        <td class="r num">75%<span class="cite" tabindex="0" aria-label="Confidence"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Confidence</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=341264</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=341264,date=2022-06-03</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">€7.56M</td>
+      </tr>
+      <tr class="">
+        <td class="c-rank num">4</td>
+        <th scope="row" class="c-name">Guilherme Schettine<span class="sub">Centre-Forward, FC Vizela</span></th>
+        <td class="r num">€810k<span class="cite" tabindex="0" aria-label="Price"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Price</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=371245,date=2022-05-31</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">€1.05M<span class="cite" tabindex="0" aria-label="Expected value"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Expected value</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=371245</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=371245,date=2022-05-31</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">−8% to +60% <span class="muted">(+19%)</span></td>
+        <td class="r num">85%</td>
+        <td class="r num">67%<span class="cite" tabindex="0" aria-label="Confidence"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Confidence</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=371245</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=371245,date=2022-05-31</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">€900k</td>
+      </tr>
+      <tr class="">
+        <td class="c-rank num">5</td>
+        <th scope="row" class="c-name">André Luis<span class="sub">Centre-Forward, Moreirense FC</span></th>
+        <td class="r num">€450k<span class="cite" tabindex="0" aria-label="Price"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Price</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=539203,date=2022-05-31</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">€561k<span class="cite" tabindex="0" aria-label="Expected value"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Expected value</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=539203</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=539203,date=2022-05-31</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">−12% to +53% <span class="muted">(+13%)</span></td>
+        <td class="r num">83%</td>
+        <td class="r num">62%<span class="cite" tabindex="0" aria-label="Confidence"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Confidence</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=539203</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=539203,date=2022-05-31</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">€450k</td>
+      </tr>
+      <tr class="">
+        <td class="c-rank num">6</td>
+        <th scope="row" class="c-name">Francisco Moura<span class="sub">Left-Back, SC Braga</span></th>
+        <td class="r num">€3.60M<span class="cite" tabindex="0" aria-label="Price"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Price</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=478365,date=2022-05-31</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">€5.06M<span class="cite" tabindex="0" aria-label="Expected value"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Expected value</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=478365</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=478365,date=2022-05-31</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">+2% to +76% <span class="muted">(+30%)</span></td>
+        <td class="r num">74%</td>
+        <td class="r num">77%<span class="cite" tabindex="0" aria-label="Confidence"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">Confidence</span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">players</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=478365</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span><span class="cite-one"><span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">player_valuations</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">player_id=478365,date=2022-05-31</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">2022-07-01</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">fixture-raw-2022-07-01</span></span></span></span></span></td>
+        <td class="r num">€4.13M</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+    <section class="formal" aria-labelledby="fp-h">
+  <div class="sec-head">
+    <h2 id="fp-h" class="sec-h">Formal problem</h2>
+    <p class="sec-note"><span class="chip chip-ok"><svg class="chip-glyph" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>optimal</span> <span>Objective value <b class="num">€8.58M</b>, solved with PuLP and HiGHS.</span></p>
+  </div>
+  <div class="formal-grid">
+    <div class="model">
+      <p class="model-line"><span class="model-k">choose</span> x<sub>i</sub> ∈ {0, 1} for each player i in the as-of pool</p>
+      <p class="model-line"><span class="model-k">maximise</span> Σ<sub>i</sub> x<sub>i</sub> (EV<sub>i</sub> − price<sub>i</sub> + λ · P(fit<sub>i</sub>) · price<sub>i</sub> − κ · downside<sub>i</sub>)</p>
+      <p class="model-line"><span class="model-k">subject to</span></p>
+      <ul class="model-cons">
+        <li class="is-binding">Σ price<sub>i</sub> x<sub>i</sub> ≤ <span class="num">€8.00M</span><span class="bind">binding</span></li>
+        <li>Σ<sub>i ∈ Left-Back</sub> x<sub>i</sub> = 1</li>
+        <li>Σ<sub>i ∈ Centre-Forward</sub> x<sub>i</sub> = 1</li><li class="">age<sub>i</sub> ≤ 30 for chosen i</li>
+        <li class="">prior-season minutes<sub>i</sub> ≥ <span class="num">900</span> (pool filter)</li>
+      </ul>
+      <p class="model-line muted">λ = 1.0, κ = 0.5 are stated assumptions; the grid shows whether the pick survives other values.</p>
+      <details class="lp">
+        <summary>LP file as sent to the solver</summary>
+        <pre class="lp-text" tabindex="0">\* transfer_decision *\
+Maximize
+value_created: 6193404.41093 x_167721 + 13897078.4291 x_182877
+ + 1800783.70091 x_198006 + 3282554.9937 x_199369 + 3978040.74772 x_228433
+ + 16017003.6073 x_240692 + 425513.480364 x_292365 + 7564648.44459 x_341264
+ + 965540.747724 x_34601 + 15537534.9654 x_356197 + 899824.082858 x_371245
+ + 13882656.267 x_376514 + 320905.49937 x_407577 + 21880407.4772 x_433049
+ + 144870.680476 x_44699 + 4127299.60295 x_478365 + 4743040.74772 x_481084
+ + 450304.074772 x_539203 + 9170000 x_544784 + 548293.774816 x_564544
+ + 9980000 x_573775 + 141765.626699 x_57825 + 6457656.26699 x_58864
+ + 1464765.6267 x_598629 + 1700706.80476 x_61812 + 5297937.74816 x_623024
+ + 2718040.74772 x_81999 + 579223.162998 x_85258 + 1062353.49654 x_93935
+ + 182670.680476 x_99499
+Subject To
+age: x_34601 + x_44699 + x_57825 + x_58864 + x_61812 + x_81999 + x_85258
+ + x_93935 + x_99499 = 0
+budget: 7200000 x_167721 + 14400000 x_182877 + 1800000 x_198006
+ + 3150000 x_199369 + 4500000 x_228433 + 19800000 x_240692 + 360000 x_292365
+ + 6750000 x_341264 + 2250000 x_34601 + 16200000 x_356197 + 810000 x_371245
+ + 13500000 x_376514 + 315000 x_407577 + 22500000 x_433049 + 270000 x_44699
+ + 3600000 x_478365 + 4500000 x_481084 + 450000 x_539203 + 9000000 x_544784
+ + 450000 x_564544 + 9000000 x_573775 + 1350000 x_57825 + 13500000 x_58864
+ + 1350000 x_598629 + 2700000 x_61812 + 4500000 x_623024 + 4500000 x_81999
+ + 1080000 x_85258 + 1620000 x_93935 + 270000 x_99499 &lt;= 8000000
+slot_Centre_Forward: x_167721 + x_182877 + x_199369 + x_34601 + x_371245
+ + x_433049 + x_481084 + x_539203 + x_573775 + x_57825 + x_58864 + x_598629
+ + x_81999 + x_99499 = 1
+slot_Left_Back: x_198006 + x_228433 + x_240692 + x_292365 + x_341264
+ + x_356197 + x_376514 + x_407577 + x_44699 + x_478365 + x_544784 + x_564544
+ + x_61812 + x_623024 + x_85258 + x_93935 = 1
+Binaries
+x_34601
+x_44699
+x_57825
+x_58864
+x_61812
+x_81999
+x_85258
+x_93935
+x_99499
+x_167721
+x_182877
+x_198006
+x_199369
+x_228433
+x_240692
+x_292365
+x_341264
+x_356197
+x_371245
+x_376514
+x_407577
+x_433049
+x_478365
+x_481084
+x_539203
+x_544784
+x_564544
+x_573775
+x_598629
+x_623024
+End
+</pre>
+      </details>
+    </div>
+    <figure class="viz viz-sens" aria-labelledby="sens-cap">
+  <figcaption id="sens-cap" class="viz-cap">
+    <span class="viz-title">Does the pick survive other weights?</span>
+    <span class="viz-sub">Pick changes in 3 of 12 re-solves. Outlined cell: as solved (λ 1.0, κ 0.5).</span>
+  </figcaption>
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="sens-cap">
+  <table class="sens">
+    <thead><tr><th scope="col"><span class="sens-corner">λ fit \ κ downside</span></th><th scope="col" class="num">κ 0</th><th scope="col" class="num">κ 0.5</th><th scope="col" class="num">κ 1</th></tr></thead>
+    <tbody>
+      <tr><th scope="row" class="num">λ 0</th><td class="is-same ">
+          <span class="sens-name">Jesús Vázquez</span>
+          <span class="sens-flag"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>holds</span></td><td class="is-same ">
+          <span class="sens-name">Jesús Vázquez</span>
+          <span class="sens-flag"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>holds</span></td><td class="is-changed ">
+          <span class="sens-name">Fran García</span>
+          <span class="sens-flag"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5h6l-2-2M8 6.5H2l2 2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>changed</span></td>
+      </tr>
+      <tr><th scope="row" class="num">λ 0.5</th><td class="is-same ">
+          <span class="sens-name">Jesús Vázquez</span>
+          <span class="sens-flag"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>holds</span></td><td class="is-same ">
+          <span class="sens-name">Jesús Vázquez</span>
+          <span class="sens-flag"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>holds</span></td><td class="is-changed ">
+          <span class="sens-name">Fran García</span>
+          <span class="sens-flag"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5h6l-2-2M8 6.5H2l2 2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>changed</span></td>
+      </tr>
+      <tr><th scope="row" class="num">λ 1</th><td class="is-same ">
+          <span class="sens-name">Jesús Vázquez</span>
+          <span class="sens-flag"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>holds</span></td><td class="is-same is-base">
+          <span class="sens-name">Jesús Vázquez</span>
+          <span class="sens-flag"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>holds</span></td><td class="is-changed ">
+          <span class="sens-name">Fran García</span>
+          <span class="sens-flag"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5h6l-2-2M8 6.5H2l2 2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>changed</span></td>
+      </tr>
+      <tr><th scope="row" class="num">λ 2</th><td class="is-same ">
+          <span class="sens-name">Jesús Vázquez</span>
+          <span class="sens-flag"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>holds</span></td><td class="is-same ">
+          <span class="sens-name">Jesús Vázquez</span>
+          <span class="sens-flag"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>holds</span></td><td class="is-same ">
+          <span class="sens-name">Jesús Vázquez</span>
+          <span class="sens-flag"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>holds</span></td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+</figure>
+  </div>
+</section>
+  </section>
+</div>
+</div>
+</main>
+<footer class="foot">
+  <span>Prices are proxied (as-of market value times the fitted fee/value ratio). Confidence is calibrated on cohorts whose outcomes precede the as-of date.</span>
+  <span>Data: <a href="https://github.com/dcaribou/transfermarkt-datasets">transfermarkt-datasets</a> (CC0).</span>
+</footer>
+</body>
+</html>

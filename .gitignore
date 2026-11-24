@@ -8,3 +8,4 @@ state/
 outbox/
 .superpowers/
 .pytest_cache/
+frontend/preview/shots/

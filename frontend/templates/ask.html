@@ -1,0 +1,22 @@
+{%- extends "base.html" -%}
+{%- set page = "ask" -%}
+{%- block title %}Ask · Transfer Decision Agent{% endblock -%}
+{%- block main %}
+<section class="ask-bar" aria-label="Recruitment request">
+  <form class="ask-form" hx-post="/ask" hx-target="#result" hx-swap="outerHTML" hx-indicator="#ask-loading" hx-disabled-elt="find button" action="/ask" method="post">
+    <label class="ask-label" for="query">Describe the problem as you would to your head of recruitment</label>
+    <div class="ask-row">
+      <textarea id="query" name="query" rows="2" required placeholder="We need a left back under 3M EUR who fits LaLiga">{{ spec.source_text if spec and spec.source_text else "" }}</textarea>
+      <button type="submit" class="btn btn-primary">
+        <span class="btn-idle">Formalise and solve</span>
+        <span class="btn-busy">Solving</span>
+      </button>
+    </div>
+    <p class="ask-hint">The agent turns this into a typed problem, scores the as-of pool, and solves a MILP. It asks if something is ambiguous.</p>
+  </form>
+  <div id="ask-loading" class="ask-loading" aria-live="polite">
+    <span class="step">Parsing request</span><span class="step">Building as-of pool</span><span class="step">Scoring</span><span class="step">Solving</span><span class="step">Explaining</span>
+  </div>
+</section>
+{% include "partials/result.html" %}
+{%- endblock %}

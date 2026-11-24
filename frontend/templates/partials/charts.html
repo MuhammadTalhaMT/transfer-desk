@@ -1,0 +1,317 @@
+{#- Server-rendered charts: inline SVG and positioned HTML, no chart library.
+    Horizontal positions are percentages so the plot reflows with its column while
+    text stays at its set size; vertical positions are pixels.
+    Every mark carries a <title> naming its source table, key and as-of date. -#}
+{%- import "partials/macros.html" as m -%}
+
+{#- Compact EUR for axis ticks: €0, €500k, €2.5M. -#}
+{%- macro eur_tick(v) -%}
+{%- if v == 0 -%}€0
+{%- elif v >= 1000000 -%}€{{ ("%.1f"|format(v / 1000000)).rstrip("0").rstrip(".") }}M
+{%- else -%}€{{ "%.0f"|format(v / 1000) }}k{%- endif -%}
+{%- endmacro %}
+
+{#- A clean tick step so the axis holds four to six ticks. -#}
+{%- macro nice_step(maxv) -%}
+{%- set ns = namespace(step=none) -%}
+{%- for s in [100000, 250000, 500000, 1000000, 2000000, 2500000, 5000000, 10000000, 20000000, 25000000, 50000000, 100000000] -%}
+{%- if ns.step is none and maxv / s <= 5.5 -%}{%- set ns.step = s -%}{%- endif -%}
+{%- endfor -%}{{ ns.step or 200000000 }}
+{%- endmacro %}
+
+{%- macro src_title(table, key, as_of, data_version) -%}
+Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, data {{ data_version }}{% endif %}
+{%- endmacro %}
+
+{#- (a) Pool scatter: proxied price (x) against expected value at +24 months (y), both on one
+    log scale so a EUR 300k full back and a EUR 20M one share the plot. The diagonal is EV = price:
+    above it a player is expected to be worth more than he costs. Right of the budget line is shaded. -#}
+{%- macro pool_scatter(points, budget, as_of, data_version) -%}
+{%- set H = 520 -%}{%- set top = 34 -%}{%- set bottom = 474 -%}
+{%- set xl = 7.0 -%}{%- set xr = 97.0 -%}
+{%- set TICKS = [50000, 100000, 200000, 500000, 1000000, 2000000, 5000000, 10000000, 20000000, 50000000, 100000000, 200000000] -%}
+{%- set ns = namespace(lo=budget, hi=budget, picks=[], ru=none) -%}
+{%- for p in points -%}
+  {%- for v in [p.price_eur, p.ev_eur] if v and v > 0 -%}
+    {%- if v < ns.lo %}{% set ns.lo = v %}{% endif -%}{%- if v > ns.hi %}{% set ns.hi = v %}{% endif -%}
+  {%- endfor -%}
+  {%- if p.is_pick %}{% set ns.picks = ns.picks + [p] %}{% endif -%}
+  {%- if p.is_runner_up %}{% set ns.ru = p %}{% endif -%}
+{%- endfor -%}
+{%- set dom = namespace(lo=TICKS[0], hi=TICKS[-1]) -%}
+{%- for t in TICKS %}{% if t <= ns.lo * 0.92 %}{% set dom.lo = t %}{% endif %}{% endfor -%}
+{%- for t in TICKS|reverse %}{% if t >= ns.hi * 1.08 %}{% set dom.hi = t %}{% endif %}{% endfor -%}
+{%- set L0 = m.lnf(dom.lo)|float -%}{%- set LS = m.lnf(dom.hi)|float - L0 -%}
+{%- macro fx(v) %}{{ xl + ((m.lnf(v)|float - L0) / LS) * (xr - xl) }}{% endmacro -%}
+{%- macro X(v) %}{{ fx(v)|float|round(3) }}%{% endmacro -%}
+{%- macro Y(v) %}{{ (bottom - ((m.lnf(v)|float - L0) / LS) * (bottom - top))|round(2) }}{% endmacro -%}
+{%- set ticks = TICKS|select(">=", dom.lo)|select("<=", dom.hi)|list -%}
+{%- set xb = fx(budget)|float -%}
+<figure class="viz viz-scatter" aria-labelledby="sc-cap">
+  <figcaption id="sc-cap" class="viz-cap">
+    <span class="viz-title">{{ "Where the pick sits in its pool" if ns.picks else "The pool against the budget" }}</span>
+    <span class="viz-sub">{{ points|length }} eligible players as of {{ m.date(as_of) }}. Proxied price against expected value at +24 months, both on a log scale.</span>
+  </figcaption>
+  <ul class="legend" aria-label="Legend">
+    {%- if ns.picks %}<li><span class="key key-dot key-pick"></span>Pick</li>{% endif %}
+    {%- if ns.ru %}<li><span class="key key-dot key-ru"></span>Runner-up</li>{% endif %}
+    <li><span class="key key-dot key-pool"></span>Rest of pool</li>
+    <li><span class="key key-line key-budget"></span>Budget {{ m.eur(budget) }}</li>
+    <li><span class="key key-line key-par"></span>EV equals price</li>
+  </ul>
+  <svg class="chart" width="100%" height="{{ H }}" role="img" aria-label="Scatter of {{ points|length }} candidates, price against expected value. {% for p in ns.picks %}Pick {{ p.name }}. {% endfor %}{% if ns.ru %}Runner-up {{ ns.ru.name }}.{% endif %}">
+    {%- if xb < xr %}
+    <rect class="zone-over" x="{{ xb|round(3) }}%" y="{{ top }}" width="{{ (xr - xb)|round(3) }}%" height="{{ bottom - top }}"><title>Over budget: priced above {{ m.eur(budget) }}</title></rect>
+    <text class="zone-label" x="{{ xr }}%" y="{{ bottom - 10 }}" dx="-8" text-anchor="end">Over budget</text>
+    {%- endif %}
+    {%- for v in ticks %}
+    <line class="grid" x1="{{ xl }}%" x2="{{ xr }}%" y1="{{ Y(v) }}" y2="{{ Y(v) }}"/>
+    <line class="grid" x1="{{ X(v) }}" x2="{{ X(v) }}" y1="{{ top }}" y2="{{ bottom }}"/>
+    <text class="tick" x="{{ xl }}%" dx="-8" y="{{ Y(v)|float + 4 }}" text-anchor="end">{{ eur_tick(v) }}</text>
+    <text class="tick{{ ' tick-minor' if eur_tick(v)[1] == '2' else '' }}" x="{{ X(v) }}" y="{{ bottom + 18 }}" text-anchor="middle">{{ eur_tick(v) }}</text>
+    {%- endfor %}
+    <line class="axis" x1="{{ xl }}%" x2="{{ xr }}%" y1="{{ bottom }}" y2="{{ bottom }}"/>
+    <text class="axis-label" x="{{ xr }}%" y="{{ bottom + 38 }}" text-anchor="end">Proxied price</text>
+    <text class="axis-label" x="{{ xl }}%" dx="-8" y="{{ top - 16 }}">EV at +24 months</text>
+    <line class="ref-par" x1="{{ X(dom.lo) }}" y1="{{ Y(dom.lo) }}" x2="{{ X(dom.hi) }}" y2="{{ Y(dom.hi) }}"><title>EV equals price: above this line a player is expected to be worth more than he costs.</title></line>
+    <line class="ref-budget" x1="{{ X(budget) }}" x2="{{ X(budget) }}" y1="{{ top }}" y2="{{ bottom }}"><title>Budget {{ m.eur(budget) }} from the Spec</title></line>
+    <text class="ref-label" x="{{ X(budget) }}" y="{{ top + 14 }}" dx="7">Budget {{ m.eur(budget) }}</text>
+    {%- for p in points if not p.is_pick and not p.is_runner_up and p.price_eur > 0 and p.ev_eur > 0 %}
+    <g class="pt"><title>{{ p.name }}: price {{ m.eur(p.price_eur) }}, EV {{ m.eur(p.ev_eur) }}, beats pool {{ m.pct(p.p_beat_pool) }}. {{ src_title("player_valuations + value model", "player_id=" ~ p.player_id, as_of, data_version) }}</title>
+      <circle class="hit" cx="{{ X(p.price_eur) }}" cy="{{ Y(p.ev_eur) }}" r="12"/>
+      <circle class="dot dot-pool" cx="{{ X(p.price_eur) }}" cy="{{ Y(p.ev_eur) }}" r="4.5"/>
+    </g>
+    {%- endfor %}
+    {%- set lab = namespace(items=[]) -%}
+    {%- if ns.ru %}{% set lab.items = [(ns.ru, "ru", "Runner-up")] %}{% endif -%}
+    {%- for p in ns.picks %}{% set lab.items = lab.items + [(p, "pick", "Pick")] %}{% endfor -%}
+    {%- for p, cls, label in lab.items %}
+    {%- set xp = fx(p.price_eur)|float -%}
+    {%- set yp = Y(p.ev_eur)|float -%}
+    {#- Runner-up labels to the right of its dot, picks to the left, unless the edge is too close. -#}
+    {%- set right = (cls == "ru" and xp < 72) or (cls == "pick" and xp < 30) -%}
+    {%- set dy = 4 if cls == "ru" or right == false else 20 -%}
+    <g class="pt pt-{{ cls }}" tabindex="0"><title>{{ label }}: {{ p.name }}, price {{ m.eur(p.price_eur) }}, EV {{ m.eur(p.ev_eur) }}, beats pool {{ m.pct(p.p_beat_pool) }}. {{ src_title("player_valuations + value model", "player_id=" ~ p.player_id, as_of, data_version) }}</title>
+      <circle class="hit" cx="{{ xp|round(3) }}%" cy="{{ yp }}" r="14"/>
+      <circle class="dot dot-{{ cls }}" cx="{{ xp|round(3) }}%" cy="{{ yp }}" r="{{ 7 if cls == 'pick' else 6 }}"/>
+      <text class="pt-label" x="{{ xp|round(3) }}%" y="{{ yp + dy }}" dx="{{ 12 if right else -12 }}" text-anchor="{{ 'start' if right else 'end' }}"><tspan class="pt-label-k">{{ label }}</tspan> {{ p.name }}</text>
+    </g>
+    {%- endfor %}
+  </svg>
+  <details class="tableview">
+    <summary>Table view</summary>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Pool table">
+    <table class="data data-compact">
+      <thead><tr><th scope="col">Player</th><th scope="col" class="r">Price</th><th scope="col" class="r">EV +24m</th><th scope="col" class="r">Beats pool</th></tr></thead>
+      <tbody>
+      {%- for p in points|sort(attribute="ev_eur", reverse=true) %}
+        <tr class="{{ 'is-pick' if p.is_pick else '' }}"><th scope="row">{{ p.name }}{% if p.is_pick %} <span class="sub">pick</span>{% elif p.is_runner_up %} <span class="sub">runner-up</span>{% endif %}</th><td class="r num">{{ m.eur(p.price_eur) }}</td><td class="r num">{{ m.eur(p.ev_eur) }}</td><td class="r num">{{ m.pct(p.p_beat_pool) }}</td></tr>
+      {%- endfor %}
+      </tbody>
+    </table>
+    </div>
+    <p class="fine">{{ src_title("player_valuations (price), value model (EV, beat-pool)", "player_id per row", as_of, data_version) }}.</p>
+  </details>
+</figure>
+{%- endmacro %}
+
+{#- (b) Value ranges in EUR: value at +24 months = base * exp(q), base = as-of market value
+    (mv_eur when the pick carries it, else the proxied price, and the chart says which). -#}
+{%- macro value_ranges(rows, runner_up_id, npicks=1, reveal=none, as_of=none, data_version=none) -%}
+{%- set ns = namespace(vmax=0, uses_mv=true, items=[]) -%}
+{%- for p in rows -%}
+  {%- set base = p.mv_eur if (p.mv_eur is defined and p.mv_eur) else p.price_eur -%}
+  {%- if not (p.mv_eur is defined and p.mv_eur) %}{% set ns.uses_mv = false %}{% endif -%}
+  {%- set lo = base * (m.expf(p.growth_q10)|float) -%}{%- set md = base * (m.expf(p.growth_q50)|float) -%}{%- set hi = base * (m.expf(p.growth_q90)|float) -%}
+  {%- set real = reveal.actual_mv_eur if (reveal and loop.first) else none -%}
+  {%- for v in [hi, p.price_eur, real or 0] %}{% if v > ns.vmax %}{% set ns.vmax = v %}{% endif %}{% endfor -%}
+  {%- set role = "pick" if loop.index <= npicks else ("ru" if p.player_id == runner_up_id else "alt") -%}
+  {%- set ns.items = ns.items + [{"p": p, "lo": lo, "md": md, "hi": hi, "real": real, "role": role, "base": base}] -%}
+{%- endfor -%}
+{%- set step = nice_step(ns.vmax * 1.05)|float -%}
+{%- set vmax = ((ns.vmax * 1.05 / step)|round(0, "ceil")) * step -%}
+<figure class="viz viz-ranges" aria-labelledby="vr-cap">
+  <figcaption id="vr-cap" class="viz-cap">
+    <span class="viz-title">Market value in 24 months</span>
+    <span class="viz-sub">80% interval (CQR), median tick, today's price as a diamond{% if reveal %}, actual 2-year value as a ring{% endif %}. Base: {{ "as-of market value" if ns.uses_mv else "proxied price" }}.</span>
+  </figcaption>
+  <ul class="legend ranges-legend" aria-label="Legend">
+    <li><span class="key key-band"></span>80% interval</li>
+    <li><span class="key key-tick"></span>Median</li>
+    <li><span class="key key-diamond"></span>Price today</li>
+    {%- if reveal %}<li><span class="key key-ring" style="border-color: var(--ok)"></span>Actual value</li>{% endif %}
+  </ul>
+  <div class="vr" role="table" aria-label="Value ranges">
+    <div class="vr-row vr-axis" role="row" aria-hidden="true">
+      <span class="vr-name"></span>
+      <span class="vr-track">
+        {%- for i in range(0, ((vmax / step)|int) + 1) %}<span class="vr-tick" style="left: {{ (i * step / vmax * 100)|round(3) }}%">{{ eur_tick(i * step) }}</span>{% endfor -%}
+      </span>
+      <span class="vr-num"></span>
+    </div>
+    {%- for it in ns.items %}
+    {%- set p = it.p %}
+    <div class="vr-row vr-{{ it.role }}" role="row">
+      <span class="vr-name" role="rowheader">{{ p.name }}{% if it.role == "pick" %}<span class="sub">pick</span>{% elif it.role == "ru" %}<span class="sub">runner-up</span>{% endif %}</span>
+      <span class="vr-track" role="cell">
+        {%- for i in range(0, ((vmax / step)|int) + 1) %}<span class="vr-grid" style="left: {{ (i * step / vmax * 100)|round(3) }}%"></span>{% endfor -%}
+        <span class="vr-band" style="left: {{ (it.lo / vmax * 100)|round(3) }}%; width: {{ ((it.hi - it.lo) / vmax * 100)|round(3) }}%" title="80% interval {{ m.eur(it.lo) }} to {{ m.eur(it.hi) }}. Source: value model quantiles q10/q90 for player_id={{ p.player_id }}, as of {{ m.date(as_of) }}{% if data_version %}, data {{ data_version }}{% endif %}"></span>
+        <span class="vr-mid" style="left: {{ (it.md / vmax * 100)|round(3) }}%" title="Median {{ m.eur(it.md) }}. Source: value model q50, player_id={{ p.player_id }}, as of {{ m.date(as_of) }}"></span>
+        <span class="vr-price" style="left: {{ (p.price_eur / vmax * 100)|round(3) }}%" title="Proxied price {{ m.eur(p.price_eur) }}. Source: player_valuations, player_id={{ p.player_id }}, latest before {{ m.date(as_of) }}"></span>
+        {%- if it.real %}
+        <span class="vr-real" style="left: {{ (it.real / vmax * 100)|round(3) }}%" title="Actual value {{ m.eur(it.real) }} on {{ m.date(reveal.as_of_outcome_date) }}. Source: player_valuations, player_id={{ p.player_id }}"></span>
+        {%- endif %}
+      </span>
+      <span class="vr-num num" role="cell">{{ m.eur(it.lo) }} to {{ m.eur(it.hi) }}</span>
+    </div>
+    {%- endfor %}
+  </div>
+</figure>
+{%- endmacro %}
+
+{#- (c) Calibrated probability as an icon array of 20: "about 14 in 20 picks scored like this beat the pool". -#}
+{%- macro confidence(p) -%}
+{%- set k = (p * 20)|round|int -%}
+<span class="conf" role="img" aria-label="{{ m.pct(p) }}: about {{ k }} in 20 picks with this calibrated score beat the pool median">
+  {%- for i in range(20) %}<span class="conf-cell {{ 'on' if i < k else '' }}"></span>{% endfor -%}
+</span>
+<span class="conf-read">about {{ k }} in 20 picks scored like this beat the pool median</span>
+{%- endmacro %}
+
+{#- (d) Sensitivity: does the top pick survive other weights? Rows lam, columns kappa. -#}
+{%- macro sensitivity(rows, lam0, kappa0) -%}
+{%- set lams = [0, 0.5, 1, 2] -%}{%- set kaps = [0, 0.5, 1] -%}
+{%- set ns = namespace(changed=0, total=0) -%}
+{%- for r in rows %}{% set ns.total = ns.total + 1 %}{% if r.changed %}{% set ns.changed = ns.changed + 1 %}{% endif %}{% endfor -%}
+<figure class="viz viz-sens" aria-labelledby="sens-cap">
+  <figcaption id="sens-cap" class="viz-cap">
+    <span class="viz-title">Does the pick survive other weights?</span>
+    <span class="viz-sub">{% if ns.changed == 0 %}Same pick in all {{ ns.total }} re-solves.{% else %}Pick changes in {{ ns.changed }} of {{ ns.total }} re-solves.{% endif %} Outlined cell: as solved (λ {{ lam0 }}, κ {{ kappa0 }}).</span>
+  </figcaption>
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="sens-cap">
+  <table class="sens">
+    <thead><tr><th scope="col"><span class="sens-corner">λ fit \ κ downside</span></th>{% for k in kaps %}<th scope="col" class="num">κ {{ k }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {%- for l in lams %}
+      <tr><th scope="row" class="num">λ {{ l }}</th>
+      {%- for k in kaps %}
+        {%- set cell = namespace(v=none) -%}
+        {%- for r in rows %}{% if (r.lam|float - l)|abs < 1e-9 and (r.kappa|float - k)|abs < 1e-9 %}{% set cell.v = r %}{% endif %}{% endfor -%}
+        {%- set base = (l - lam0|float)|abs < 1e-9 and (k - kappa0|float)|abs < 1e-9 -%}
+        <td class="{{ 'is-changed' if cell.v and cell.v.changed else 'is-same' }} {{ 'is-base' if base else '' }}">
+          {%- if cell.v %}
+          <span class="sens-name">{{ cell.v.top_pick_name }}</span>
+          <span class="sens-flag">{% if cell.v.changed %}<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5h6l-2-2M8 6.5H2l2 2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>changed{% else %}<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>holds{% endif %}</span>
+          {%- else %}<span class="muted">not run</span>{% endif -%}
+        </td>
+      {%- endfor %}
+      </tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  </div>
+</figure>
+{%- endmacro %}
+
+{#- Series identity for backtest strategies. Order is the validated categorical order. -#}
+{%- set SERIES = [("agent", "Agent"), ("actual_signing", "Actual signing"), ("max_mv", "Highest MV"), ("youngest", "Youngest"), ("most_minutes", "Most minutes"), ("random", "Random (1,000 draws)")] -%}
+
+{%- macro series_legend() -%}
+<ul class="legend" aria-label="Legend">{% for k, label in SERIES %}<li><span class="key key-bar s-{{ k|replace('_', '-') }}"></span>{{ label }}</li>{% endfor %}</ul>
+{%- endmacro %}
+
+{#- Grouped columns per backtest window. metric: "growth" or "beat_rate" (fractions). -#}
+{%- macro grouped_columns(windows, metric, title, sub, fmt_pct=true) -%}
+{%- set H = 300 -%}{%- set top = 22 -%}{%- set bottom = 262 -%}
+{%- set ns = namespace(lo=0.0, hi=0.0) -%}
+{%- for w in windows -%}
+  {%- set av = w.agent_growth if metric == "growth" else w.agent_beat_rate -%}
+  {%- for v in [av] + (w.baselines.values()|map(attribute=metric)|list) -%}
+    {%- if v is not none and v < ns.lo %}{% set ns.lo = v %}{% endif -%}{%- if v is not none and v > ns.hi %}{% set ns.hi = v %}{% endif -%}
+  {%- endfor -%}
+{%- endfor -%}
+{%- set lo = ((ns.lo / 0.1)|round(0, "floor")) * 0.1 if ns.lo < 0 else 0 -%}
+{%- set hi = (((ns.hi / 0.1)|round(0, "ceil")) * 0.1) if metric == "growth" else 1.0 -%}
+{%- set hi = hi if hi > lo else lo + 0.1 -%}
+{%- set gstep = 0.25 if (hi - lo) > 0.8 else (0.1 if (hi - lo) <= 0.5 else 0.2) -%}
+{%- macro Y(v) %}{{ (bottom - ((v - lo) / (hi - lo)) * (bottom - top))|round(2) }}{% endmacro -%}
+{%- set nw = windows|length -%}
+{%- set gw = 100.0 / nw -%}
+{%- macro pct_tick(v) %}{{ ("+" if v > 0.0001 and metric == "growth" else ("−" if v < -0.0001 else "")) ~ ("%.0f"|format((v * 100)|abs)) }}%{% endmacro -%}
+<figure class="viz viz-cols" aria-label="{{ title }}">
+  <figcaption class="viz-cap"><span class="viz-title">{{ title }}</span><span class="viz-sub">{{ sub }}</span></figcaption>
+  <div class="chart-row">
+  {#- Y tick labels sit in their own fixed-width column so they never collide with the first group. -#}
+  <svg class="chart chart-yaxis" width="44" height="{{ H }}" aria-hidden="true">
+    {%- for i in range(0, 30) %}{% set v = lo + i * gstep %}{% if v <= hi + 1e-9 %}
+    <text class="tick" x="40" y="{{ Y(v)|float + 4 }}" text-anchor="end">{{ pct_tick(v) }}</text>
+    {%- endif %}{% endfor %}
+  </svg>
+  <svg class="chart" width="100%" height="{{ H }}" role="img" aria-label="{{ title }}, {{ nw }} windows, 6 strategies">
+    {%- for i in range(0, 30) %}{% set v = lo + i * gstep %}{% if v <= hi + 1e-9 %}
+    <line class="grid" x1="0%" x2="100%" y1="{{ Y(v) }}" y2="{{ Y(v) }}"/>
+    {%- endif %}{% endfor %}
+    <line class="axis" x1="0%" x2="100%" y1="{{ Y(0) }}" y2="{{ Y(0) }}"/>
+    {%- for w in windows %}
+    {%- set g0 = (loop.index0) * gw -%}
+    {%- set bw = gw * 0.62 / 6 -%}
+    {%- set gap = gw * 0.62 / 6 * 0.18 -%}
+    {%- set x0 = g0 + gw * 0.19 -%}
+    <text class="tick tick-x" x="{{ (g0 + gw / 2)|round(3) }}%" y="{{ bottom + 22 }}" text-anchor="middle">{{ m.date(w.as_of)[:4] }}</text>
+    {%- for k, label in SERIES %}
+      {%- set v = (w.agent_growth if metric == "growth" else w.agent_beat_rate) if k == "agent" else (w.baselines[k][metric] if k in w.baselines else none) -%}
+      {%- if v is not none -%}
+      {%- set x = x0 + loop.index0 * bw -%}
+      {%- set y1 = Y([v, 0]|max)|float -%}{%- set y2 = Y([v, 0]|min)|float -%}
+      {%- set h = [y2 - y1, 1]|max -%}
+      <g class="col s-{{ k|replace('_', '-') }}"><title>{{ m.date(w.as_of)[:4] }} window, {{ label }}: {{ ("+" if v > 0 and metric == "growth" else "") ~ ("%.1f"|format(v * 100)) }}%. Source: backtest report, window as of {{ m.date(w.as_of) }}, outcomes from player_valuations at +24 months.</title>
+        <rect x="{{ x|round(3) }}%" y="{{ y1 }}" width="{{ (bw - gap)|round(3) }}%" height="{{ h }}" rx="3"/>
+        {%- if h > 4 %}<rect x="{{ x|round(3) }}%" y="{{ y2 - 4 if v >= 0 else y1 }}" width="{{ (bw - gap)|round(3) }}%" height="4"/>{% endif %}
+      </g>
+      {%- endif -%}
+    {%- endfor %}
+    {%- endfor %}
+  </svg>
+  </div>
+</figure>
+{%- endmacro %}
+
+{#- Reliability plot: predicted P(beat pool) per bin against the observed rate, with bin counts. -#}
+{%- macro calibration(bins) -%}
+{%- set H = 390 -%}{%- set top = 30 -%}{%- set bottom = 280 -%}{%- set nb = 360 -%}
+{%- set xl = 9.0 -%}{%- set xr = 96.0 -%}
+{%- set ns = namespace(nmax=1) -%}{%- for b in bins %}{% if b.n > ns.nmax %}{% set ns.nmax = b.n %}{% endif %}{% endfor -%}
+{%- macro X(v) %}{{ (xl + v * (xr - xl))|round(3) }}%{% endmacro -%}
+{%- macro Y(v) %}{{ (bottom - v * (bottom - top))|round(2) }}{% endmacro -%}
+<figure class="viz viz-calib" aria-labelledby="cal-cap">
+  <figcaption id="cal-cap" class="viz-cap"><span class="viz-title">Is the confidence calibrated?</span><span class="viz-sub">Predicted chance to beat the pool against how often it happened. On the diagonal is perfect. Columns underneath count picks per bin.</span></figcaption>
+  <svg class="chart" width="100%" height="{{ H }}" role="img" aria-label="Reliability plot, {{ bins|length }} bins">
+    {%- for v in [0, 0.25, 0.5, 0.75, 1.0] %}
+    <line class="grid" x1="{{ xl }}%" x2="{{ xr }}%" y1="{{ Y(v) }}" y2="{{ Y(v) }}"/>
+    <text class="tick" x="{{ xl - 1 }}%" y="{{ Y(v)|float + 4 }}" text-anchor="end">{{ "%.0f"|format(v * 100) }}%</text>
+    <text class="tick" x="{{ X(v) }}" y="{{ bottom + 16 }}" text-anchor="middle">{{ "%.0f"|format(v * 100) }}%</text>
+    {%- endfor %}
+    <line class="ref-par" x1="{{ X(0) }}" y1="{{ Y(0) }}" x2="{{ X(1) }}" y2="{{ Y(1) }}"><title>Perfect calibration</title></line>
+    <text class="axis-label" x="{{ xr }}%" y="{{ bottom + 32 }}" text-anchor="end">Predicted</text>
+    <text class="axis-label" x="{{ xl }}%" y="{{ top - 14 }}" dx="-8">Observed</text>
+    <line class="axis" x1="{{ xl }}%" x2="{{ xr }}%" y1="{{ nb }}" y2="{{ nb }}"/>
+    <text class="tick" x="{{ xl }}%" dx="-8" y="{{ nb - 8 }}" text-anchor="end">n</text>
+    {%- for b in bins %}
+    {%- set bh = (b.n / ns.nmax * 36)|round(1) %}
+    <g class="pt"><title>Bin {{ "%.0f"|format(b.bin_mid * 100) }}%: predicted {{ "%.1f"|format(b.predicted * 100) }}%, observed {{ "%.1f"|format(b.observed * 100) }}%, n = {{ b.n }}. Source: backtest calibration cohort, all windows.</title>
+      <rect class="n-bar" x="{{ (xl + b.bin_mid * (xr - xl) - 1.6)|round(3) }}%" y="{{ nb - bh }}" width="3.2%" height="{{ bh }}" rx="2"/>
+      <text class="tick" x="{{ X(b.bin_mid) }}" y="{{ nb + 16 }}" text-anchor="middle">{{ b.n }}</text>
+      <circle class="hit" cx="{{ X(b.predicted) }}" cy="{{ Y(b.observed) }}" r="12"/>
+      <circle class="dot dot-agent" cx="{{ X(b.predicted) }}" cy="{{ Y(b.observed) }}" r="5"/>
+    </g>
+    {%- endfor %}
+  </svg>
+  <details class="tableview">
+    <summary>Table view</summary>
+    <table class="data data-compact">
+      <thead><tr><th scope="col" class="r">Bin</th><th scope="col" class="r">Predicted</th><th scope="col" class="r">Observed</th><th scope="col" class="r">n</th></tr></thead>
+      <tbody>{% for b in bins %}<tr><td class="r num">{{ "%.0f"|format(b.bin_mid * 100) }}%</td><td class="r num">{{ "%.1f"|format(b.predicted * 100) }}%</td><td class="r num">{{ "%.1f"|format(b.observed * 100) }}%</td><td class="r num">{{ b.n }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </details>
+</figure>
+{%- endmacro %}

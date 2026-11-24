@@ -1,0 +1,38 @@
+{#- The formal problem as solved: objective, constraints, binding set, LP text, sensitivity. -#}
+{%- import "partials/macros.html" as m -%}
+{%- import "partials/charts.html" as ch -%}
+{%- set c = spec.constraints -%}
+<section class="formal" aria-labelledby="fp-h">
+  <div class="sec-head">
+    <h2 id="fp-h" class="sec-h">Formal problem</h2>
+    <p class="sec-note">{{ m.status_chip(solution.status) }} <span>{% if solution.status == "optimal" %}Objective value <b class="num">{{ m.eur(solution.objective_value) }}</b>, solved{% else %}Proved infeasible{% endif %} with PuLP and HiGHS.</span></p>
+  </div>
+  <div class="formal-grid">
+    <div class="model">
+      <p class="model-line"><span class="model-k">choose</span> x<sub>i</sub> ∈ {0, 1} for each player i in the as-of pool</p>
+      <p class="model-line"><span class="model-k">maximise</span> Σ<sub>i</sub> x<sub>i</sub> (EV<sub>i</sub> − price<sub>i</sub> + λ · P(fit<sub>i</sub>) · price<sub>i</sub> − κ · downside<sub>i</sub>)</p>
+      <p class="model-line"><span class="model-k">subject to</span></p>
+      <ul class="model-cons">
+        <li class="{{ 'is-binding' if 'budget' in solution.binding_constraints else '' }}">Σ price<sub>i</sub> x<sub>i</sub> ≤ <span class="num">{{ m.eur(c.budget_eur) }}</span>{% if 'budget' in solution.binding_constraints %}<span class="bind">binding</span>{% endif %}</li>
+        {%- for s in c.slots %}
+        <li>Σ<sub>i ∈ {{ s.position }}</sub> x<sub>i</sub> = {{ s.count }}</li>
+        {%- endfor %}
+        {%- if c.age_min is not none or c.age_max is not none %}<li class="{{ 'is-binding' if 'age' in solution.binding_constraints else '' }}">{% if c.age_min is not none and c.age_max is not none %}{{ c.age_min }} ≤ age<sub>i</sub> ≤ {{ c.age_max }}{% elif c.age_max is not none %}age<sub>i</sub> ≤ {{ c.age_max }}{% else %}age<sub>i</sub> ≥ {{ c.age_min }}{% endif %} for chosen i{% if 'age' in solution.binding_constraints %}<span class="bind">binding</span>{% endif %}</li>{% endif %}
+        {%- if c.foot %}<li>foot<sub>i</sub> = {{ c.foot }} for chosen i</li>{% endif %}
+        <li class="{{ 'is-binding' if 'min_prev_minutes' in solution.binding_constraints else '' }}">prior-season minutes<sub>i</sub> ≥ <span class="num">{{ m.int(c.min_prev_minutes) }}</span> (pool filter){% if 'min_prev_minutes' in solution.binding_constraints %}<span class="bind">binding</span>{% endif %}</li>
+        {%- if c.max_over_29 is not none %}<li>Σ<sub>i: age &gt; 29</sub> x<sub>i</sub> ≤ {{ c.max_over_29 }}</li>{% endif %}
+        {%- if c.exclude_player_ids %}<li>x<sub>i</sub> = 0 for {{ c.exclude_player_ids|length }} excluded players</li>{% endif %}
+      </ul>
+      <p class="model-line muted">λ = {{ spec.weights.lam }}, κ = {{ spec.weights.kappa }} are stated assumptions{% if solution.sensitivity %}; the grid shows whether the pick survives other values{% endif %}.</p>
+      {%- if solution.lp_text %}
+      <details class="lp">
+        <summary>LP file as sent to the solver</summary>
+        <pre class="lp-text" tabindex="0">{{ solution.lp_text }}</pre>
+      </details>
+      {%- endif %}
+    </div>
+    {%- if solution.sensitivity %}
+    {{ ch.sensitivity(solution.sensitivity, spec.weights.lam, spec.weights.kappa) }}
+    {%- endif %}
+  </div>
+</section>

@@ -1,0 +1,17 @@
+{#- Backtest reveal: what actually happened 24 months after the as-of date.
+    reveal: {actual_mv_eur, realised_growth, beat_pool, minutes_next_season, as_of_outcome_date}. -#}
+{%- import "partials/macros.html" as m -%}
+{%- macro reveal_block(pick, reveal) -%}
+{%- set inside = pick.growth_q10 <= reveal.realised_growth <= pick.growth_q90 -%}
+<section class="reveal {{ 'reveal-hit' if reveal.beat_pool else 'reveal-miss' }}" aria-labelledby="reveal-h">
+  <h3 id="reveal-h" class="reveal-h">
+    {{ m.status_chip("hit" if reveal.beat_pool else "missed") }}
+    <span>{{ "Beat the pool median" if reveal.beat_pool else "Did not beat the pool median" }}, outcome as of <span class="nowrap">{{ m.date(reveal.as_of_outcome_date) }}</span></span>
+  </h3>
+  <dl class="reveal-figs">
+    <div><dt>Actual market value</dt><dd class="num">{{ m.eur(reveal.actual_mv_eur) }}{% if reveal.citations is defined and reveal.citations %}{{ m.cite(reveal.citations, ("player_valuations",), "Outcome valuation") }}{% else %}<span class="src-inline">player_valuations, latest on or before {{ m.date(reveal.as_of_outcome_date) }}</span>{% endif %}</dd></div>
+    <div><dt>Realised value change</dt><dd class="num">{{ m.growth(reveal.realised_growth) }} <span class="muted">{{ "inside" if inside else "outside" }} the 80% interval{% if reveal.pool_median_growth is defined and reveal.pool_median_growth is not none %}; pool median {{ m.growth(reveal.pool_median_growth) }}{% endif %}</span></dd></div>
+    <div><dt>Minutes, next season</dt><dd class="num">{{ m.int(reveal.minutes_next_season) }}{% if reveal.citations is defined and reveal.citations %}{{ m.cite(reveal.citations, ("appearances",), "Minutes") }}{% else %}<span class="src-inline">appearances, season after the as-of date</span>{% endif %}</dd></div>
+  </dl>
+</section>
+{%- endmacro %}

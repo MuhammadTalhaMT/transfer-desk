@@ -1,0 +1,131 @@
+{#- Formatting and citation macros. Pure Jinja, so routes register no filters.
+    Every macro accepts dicts or objects: Jinja attribute access covers both. -#}
+
+{%- macro eur(n) -%}
+{%- if n is none -%}n/a
+{%- else -%}
+{%- set a = n|abs -%}
+{%- set sign = "−" if n < 0 else "" -%}
+{%- if a >= 1000000 -%}{{ sign }}€{{ "%.2f"|format(a / 1000000) }}M
+{%- elif a >= 1000 -%}{{ sign }}€{{ "%.0f"|format(a / 1000) }}k
+{%- else -%}{{ sign }}€{{ "%.0f"|format(a) }}{%- endif -%}
+{%- endif -%}
+{%- endmacro %}
+
+{%- macro pct(p, digits=0) -%}
+{%- if p is none -%}n/a{%- else -%}{{ ("%." ~ digits ~ "f")|format(p * 100) }}%{%- endif -%}
+{%- endmacro %}
+
+{#- exp(x) by series; inputs are log growths, |x| < 4, so 40 terms is exact to display precision. -#}
+{%- macro expf(x) -%}
+{%- set ns = namespace(t=1.0, s=1.0) -%}
+{%- for k in range(1, 40) -%}{%- set ns.t = ns.t * x / k -%}{%- set ns.s = ns.s + ns.t -%}{%- endfor -%}
+{{ ns.s }}
+{%- endmacro %}
+
+{#- Natural log by range reduction to [1, 2) and the atanh series; positive inputs only. -#}
+{%- macro lnf(x) -%}
+{%- set ns = namespace(y=x|float, k=0, z=0.0, t=0.0, s=0.0) -%}
+{%- for _ in range(80) -%}
+{%- if ns.y >= 2 %}{% set ns.y = ns.y / 2 %}{% set ns.k = ns.k + 1 %}{% elif ns.y < 1 %}{% set ns.y = ns.y * 2 %}{% set ns.k = ns.k - 1 %}{% endif -%}
+{%- endfor -%}
+{%- set ns.z = (ns.y - 1) / (ns.y + 1) -%}{%- set ns.t = ns.z -%}
+{%- for n in range(0, 14) -%}{%- set ns.s = ns.s + ns.t / (2 * n + 1) -%}{%- set ns.t = ns.t * ns.z * ns.z -%}{%- endfor -%}
+{{ ns.k * 0.6931471805599453 + 2 * ns.s }}
+{%- endmacro %}
+
+{#- Log growth to signed percent change in value: +21%, -18%. -#}
+{%- macro growth(g) -%}
+{%- if g is none -%}n/a{%- else -%}
+{%- set c = (expf(g)|float - 1) * 100 -%}
+{{ "+" if c >= 0 else "−" }}{{ "%.0f"|format(c|abs) }}%
+{%- endif -%}
+{%- endmacro %}
+
+{%- macro growth_value(g) -%}{{ (expf(g)|float - 1) }}{%- endmacro %}
+
+{%- macro int(n) -%}{%- if n is none -%}n/a{%- else -%}{{ "{:,}".format(n|int) }}{%- endif -%}{%- endmacro %}
+
+{%- macro usd(n) -%}{%- if n is none -%}n/a{%- else -%}${{ "%.4f"|format(n) }}{%- endif -%}{%- endmacro %}
+
+{%- macro catno(prefix, id) -%}{{ prefix }}-{{ "%04d"|format(id|int) }}{%- endmacro %}
+
+{%- macro date(d) -%}{%- if d is none -%}n/a{%- elif d is string -%}{{ d[:10] }}{%- else -%}{{ d.isoformat()[:10] }}{%- endif -%}{%- endmacro %}
+
+{#- One citation, as a focusable mark with its source on hover and focus.
+    The visible text inside .cite-pop is also read by screen readers. -#}
+{%- macro cite_body(c) -%}
+<span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">{{ c.table }}</span></span>
+<span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">{{ c.key }}</span></span>
+<span class="cite-row"><span class="cite-k">As of</span> <span class="cite-v">{{ date(c.as_of) }}</span></span>
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">{{ c.data_version }}</span></span>
+{%- endmacro %}
+
+{#- Citations matching any table prefix; all of them when none match, so nothing is ever unsourced. -#}
+{%- macro cite(citations, prefixes=(), label="Source") -%}
+{%- set ns = namespace(found=[]) -%}
+{%- for c in (citations or []) -%}
+{%- for p in prefixes -%}{%- if c.table.startswith(p) and c not in ns.found -%}{%- set ns.found = ns.found + [c] -%}{%- endif -%}{%- endfor -%}
+{%- endfor -%}
+{%- set shown = ns.found if ns.found else (citations or []) -%}
+{%- if shown -%}
+<span class="cite" tabindex="0" aria-label="{{ label }}"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">{{ label }}</span>
+{%- for c in shown %}<span class="cite-one">{{ cite_body(c) }}</span>{% endfor -%}
+</span></span>
+{%- else -%}<span class="uncited" title="No citation attached">no source</span>{%- endif -%}
+{%- endmacro %}
+
+{#- Inline source line for derived figures that come from app state, not the dataset. -#}
+{%- macro note_source(text) -%}<span class="src-inline">{{ text }}</span>{%- endmacro %}
+
+{%- macro status_chip(status) -%}
+{%- set s = (status or "unknown")|string|lower -%}
+{%- set cls = {"pending": "pending", "approved": "ok", "sent": "ok", "ok": "ok", "optimal": "ok", "succeeded": "ok", "done": "ok",
+               "rejected": "err", "error": "err", "failed": "err", "infeasible": "err",
+               "hit": "ok", "missed": "warn", "stale": "warn", "running": "run", "needs_clarification": "warn", "unsupported": "warn"}.get(s, "pending") -%}
+<span class="chip chip-{{ cls }}"><svg class="chip-glyph" viewBox="0 0 10 10" aria-hidden="true">
+{%- if cls == "ok" -%}<path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+{%- elif cls == "err" -%}<path d="M2.6 2.6 7.4 7.4M7.4 2.6 2.6 7.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+{%- elif cls == "warn" -%}<path d="M5 2v3.6M5 7.6v.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+{%- elif cls == "run" -%}<circle cx="5" cy="5" r="3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="4 2"/>
+{%- else -%}<circle cx="5" cy="5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.5"/>{%- endif -%}
+</svg>{{ s|replace("_", " ") }}</span>
+{%- endmacro %}
+
+{#- Growth interval on a shared axis (percent change in value, -60% to +160%).
+    q10 to q90 is the band, q50 the tick, the dot (optional) a realised outcome. -#}
+{%- macro interval_bar(q10, q50, q90, realised=none, lo=-0.6, hi=1.6) -%}
+{%- set span = hi - lo -%}
+{%- set a = ((growth_value(q10)|float - lo) / span * 100)|round(2) -%}
+{%- set m = ((growth_value(q50)|float - lo) / span * 100)|round(2) -%}
+{%- set b = ((growth_value(q90)|float - lo) / span * 100)|round(2) -%}
+{%- set z = ((0 - lo) / span * 100)|round(2) -%}
+<span class="ibar" role="img" aria-label="80% interval {{ growth(q10) }} to {{ growth(q90) }}, median {{ growth(q50) }}{% if realised is not none %}, realised {{ growth(realised) }}{% endif %}">
+<span class="ibar-zero" style="left: {{ z }}%"></span>
+<span class="ibar-band" style="left: {{ [a, 0]|max }}%; width: {{ ([b, 100]|min) - ([a, 0]|max) }}%"></span>
+<span class="ibar-mid" style="left: {{ [[m, 0]|max, 100]|min }}%"></span>
+{%- if realised is not none -%}
+{%- set r = ((growth_value(realised)|float - lo) / span * 100)|round(2) -%}
+<span class="ibar-real" style="left: {{ [[r, 0]|max, 100]|min }}%"></span>
+{%- endif -%}
+</span>
+{%- endmacro %}
+
+{#- Rigor values come as strings, lists, mappings or Citation objects. -#}
+{%- macro rigor_value(v) -%}
+{%- if v is none -%}<p class="muted">None recorded.</p>
+{%- elif v is string -%}<p>{{ v }}</p>
+{%- elif v is mapping -%}
+<dl class="kv">{% for k, x in v.items() %}<div><dt>{{ k|replace("_", " ") }}</dt><dd>{% if x is number and x > 10000 %}{{ eur(x) }}{% else %}{{ x }}{% endif %}</dd></div>{% endfor %}</dl>
+{%- elif v.table is defined and v.key is defined -%}
+<p class="cite-line">{{ cite_body(v) }}</p>
+{%- elif v is iterable -%}
+<ul class="rigor-list">{% for x in v %}<li>
+{%- if x is string %}{{ x }}
+{%- elif x.table is defined and x.key is defined %}<span class="cite-inline"><b>{{ x.table }}</b> <span class="mono">{{ x.key }}</span> <span class="muted">as of {{ date(x.as_of) }}, {{ x.data_version }}</span></span>
+{%- elif x is mapping %}{% for k, y in x.items() %}<span class="kv-inline"><span class="muted">{{ k|replace("_", " ") }}</span> {% if y is number and y > 10000 %}{{ eur(y) }}{% else %}{{ y }}{% endif %}</span>{% endfor %}
+{%- else %}{{ x }}{% endif -%}
+</li>{% endfor %}</ul>
+{%- else -%}<p>{{ v }}</p>
+{%- endif -%}
+{%- endmacro %}

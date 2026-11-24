@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backtest · Transfer Decision Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
+<link rel="stylesheet" href="static/app.css">
+<script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+" crossorigin="anonymous" defer></script>
+</head><body class="page-backtest">
+<a class="skip" href="#main">Skip to content</a>
+<header class="band">
+  <div class="band-inner">
+    <a class="brand" href="/" aria-label="Transfer Decision Agent, Ask">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2"/><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></svg>
+      <span class="brand-name">Transfer Decision Agent</span>
+    </a>
+    <nav class="tabs" aria-label="Pages">
+      <a href="/" >Ask</a>
+      <a href="/queue" >Queue</a>
+      <a href="/backtest" aria-current="page">Backtest</a>
+      <a href="/runs" >Runs</a>
+    </nav>
+    <form class="clock" hx-post="/clock" hx-target="body" hx-swap="outerHTML" action="/clock" method="post">
+      <label class="clock-field"><span class="clock-label">Clock</span>
+        <input type="date" name="date" value="2022-07-01" aria-label="Set the decision clock">
+      </label>
+      <button type="submit" class="btn-band" name="action" value="set">Set</button>
+      <button type="submit" class="btn-band" name="advance_days" value="30" title="Advance the clock 30 days and replay dated rows">+30 d</button>
+    </form>
+    <span class="dv" title="Dataset snapshot every number on this page was read from">data 2026-06-12-c629edba</span>
+  </div>
+</header>
+<div class="simclock" role="status">
+  <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4.6V8l2.4 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  <strong>SIMULATED CLOCK: 2022-07-01</strong>
+  <span class="simclock-note">Every query, model and price is as of this date. Outcomes after it stay hidden until you reveal them.</span>
+</div>
+<div class="preview-note" role="note"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 5.2v3M6 3.6v.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Preview render. SYNTHETIC backtest figures for layout only. Run uv run tda backtest for the real report.</div>
+<main id="main" class="main">
+
+<div class="page-head">
+  <h1 class="page-h">Backtest</h1>
+  <p class="page-sub">Walk-forward, as of 1 July each summer. For each real fee-paid signing, the agent picks from the same position and budget pool, then both are scored on 24-month value change. Headline windows: 2020 to 2023.</p>
+</div><dl class="totals totals-lead">
+  <div><dt>80% interval coverage</dt><dd>78.3% <span class="dd-sub">target 80%</span></dd></div>
+  <div><dt>Agent beats pool median, mean of windows</dt><dd>56%</dd></div>
+  <div><dt>Windows</dt><dd>6</dd></div>
+</dl>
+<p class="fine">Source: the backtest report written by <span class="mono">uv run tda backtest</span> on the pinned snapshot; outcomes are player_valuations at +24 months.</p><p class="caveat"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5 11 10.5H1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 5v2.6M6 9v.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>2018 and 2019 calibrate on thin cohorts (under 400 players each); read those windows with care.</p>
+<div class="bt-grid">
+  <div class="bt-wide">
+    <ul class="legend" aria-label="Legend"><li><span class="key key-bar s-agent"></span>Agent</li><li><span class="key key-bar s-actual-signing"></span>Actual signing</li><li><span class="key key-bar s-max-mv"></span>Highest MV</li><li><span class="key key-bar s-youngest"></span>Youngest</li><li><span class="key key-bar s-most-minutes"></span>Most minutes</li><li><span class="key key-bar s-random"></span>Random (1,000 draws)</li></ul>
+    <figure class="viz viz-cols" aria-label="Median 24-month value change">
+  <figcaption class="viz-cap"><span class="viz-title">Median 24-month value change</span><span class="viz-sub">Deflated by the season median. Agent against five baselines at the same price or lower.</span></figcaption>
+  <div class="chart-row"><svg class="chart chart-yaxis" width="44" height="300" aria-hidden="true">
+    <text class="tick" x="40" y="266.0" text-anchor="end">−20%</text>
+    <text class="tick" x="40" y="206.0" text-anchor="end">−10%</text>
+    <text class="tick" x="40" y="146.0" text-anchor="end">0%</text>
+    <text class="tick" x="40" y="86.0" text-anchor="end">+10%</text>
+    <text class="tick" x="40" y="26.0" text-anchor="end">+20%</text>
+  </svg>
+  <svg class="chart" width="100%" height="300" role="img" aria-label="Median 24-month value change, 6 windows, 6 strategies">
+    <line class="grid" x1="0%" x2="100%" y1="262.0" y2="262.0"/>
+    <line class="grid" x1="0%" x2="100%" y1="202.0" y2="202.0"/>
+    <line class="grid" x1="0%" x2="100%" y1="142.0" y2="142.0"/>
+    <line class="grid" x1="0%" x2="100%" y1="82.0" y2="82.0"/>
+    <line class="grid" x1="0%" x2="100%" y1="22.0" y2="22.0"/>
+    <line class="axis" x1="0%" x2="100%" y1="142.0" y2="142.0"/><text class="tick tick-x" x="8.333%" y="284" text-anchor="middle">2018</text><g class="col s-agent"><title>2018 window, Agent: +6.0%. Source: backtest report, window as of 2018-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="3.167%" y="106.0" width="1.412%" height="36.0" rx="3"/><rect x="3.167%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-actual-signing"><title>2018 window, Actual signing: +2.0%. Source: backtest report, window as of 2018-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="4.889%" y="130.0" width="1.412%" height="12.0" rx="3"/><rect x="4.889%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-max-mv"><title>2018 window, Highest MV: -4.0%. Source: backtest report, window as of 2018-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="6.611%" y="142.0" width="1.412%" height="24.0" rx="3"/><rect x="6.611%" y="142.0" width="1.412%" height="4"/>
+      </g><g class="col s-youngest"><title>2018 window, Youngest: +9.0%. Source: backtest report, window as of 2018-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="8.333%" y="88.0" width="1.412%" height="54.0" rx="3"/><rect x="8.333%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-most-minutes"><title>2018 window, Most minutes: -2.0%. Source: backtest report, window as of 2018-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="10.056%" y="142.0" width="1.412%" height="12.0" rx="3"/><rect x="10.056%" y="142.0" width="1.412%" height="4"/>
+      </g><g class="col s-random"><title>2018 window, Random (1,000 draws): 0.0%. Source: backtest report, window as of 2018-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="11.778%" y="142.0" width="1.412%" height="1" rx="3"/>
+      </g><text class="tick tick-x" x="25.0%" y="284" text-anchor="middle">2019</text><g class="col s-agent"><title>2019 window, Agent: +3.0%. Source: backtest report, window as of 2019-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="19.833%" y="124.0" width="1.412%" height="18.0" rx="3"/><rect x="19.833%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-actual-signing"><title>2019 window, Actual signing: -5.0%. Source: backtest report, window as of 2019-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="21.556%" y="142.0" width="1.412%" height="30.0" rx="3"/><rect x="21.556%" y="142.0" width="1.412%" height="4"/>
+      </g><g class="col s-max-mv"><title>2019 window, Highest MV: -8.0%. Source: backtest report, window as of 2019-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="23.278%" y="142.0" width="1.412%" height="48.0" rx="3"/><rect x="23.278%" y="142.0" width="1.412%" height="4"/>
+      </g><g class="col s-youngest"><title>2019 window, Youngest: +5.0%. Source: backtest report, window as of 2019-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="25.0%" y="112.0" width="1.412%" height="30.0" rx="3"/><rect x="25.0%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-most-minutes"><title>2019 window, Most minutes: -3.0%. Source: backtest report, window as of 2019-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="26.722%" y="142.0" width="1.412%" height="18.0" rx="3"/><rect x="26.722%" y="142.0" width="1.412%" height="4"/>
+      </g><g class="col s-random"><title>2019 window, Random (1,000 draws): 0.0%. Source: backtest report, window as of 2019-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="28.444%" y="142.0" width="1.412%" height="1" rx="3"/>
+      </g><text class="tick tick-x" x="41.667%" y="284" text-anchor="middle">2020</text><g class="col s-agent"><title>2020 window, Agent: +11.0%. Source: backtest report, window as of 2020-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="36.5%" y="76.0" width="1.412%" height="66.0" rx="3"/><rect x="36.5%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-actual-signing"><title>2020 window, Actual signing: +1.0%. Source: backtest report, window as of 2020-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="38.222%" y="136.0" width="1.412%" height="6.0" rx="3"/><rect x="38.222%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-max-mv"><title>2020 window, Highest MV: -6.0%. Source: backtest report, window as of 2020-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="39.944%" y="142.0" width="1.412%" height="36.0" rx="3"/><rect x="39.944%" y="142.0" width="1.412%" height="4"/>
+      </g><g class="col s-youngest"><title>2020 window, Youngest: +7.0%. Source: backtest report, window as of 2020-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="41.667%" y="100.0" width="1.412%" height="42.0" rx="3"/><rect x="41.667%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-most-minutes"><title>2020 window, Most minutes: +2.0%. Source: backtest report, window as of 2020-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="43.389%" y="130.0" width="1.412%" height="12.0" rx="3"/><rect x="43.389%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-random"><title>2020 window, Random (1,000 draws): 0.0%. Source: backtest report, window as of 2020-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="45.111%" y="142.0" width="1.412%" height="1" rx="3"/>
+      </g><text class="tick tick-x" x="58.333%" y="284" text-anchor="middle">2021</text><g class="col s-agent"><title>2021 window, Agent: +9.0%. Source: backtest report, window as of 2021-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="53.167%" y="88.0" width="1.412%" height="54.0" rx="3"/><rect x="53.167%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-actual-signing"><title>2021 window, Actual signing: +3.0%. Source: backtest report, window as of 2021-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="54.889%" y="124.0" width="1.412%" height="18.0" rx="3"/><rect x="54.889%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-max-mv"><title>2021 window, Highest MV: -2.0%. Source: backtest report, window as of 2021-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="56.611%" y="142.0" width="1.412%" height="12.0" rx="3"/><rect x="56.611%" y="142.0" width="1.412%" height="4"/>
+      </g><g class="col s-youngest"><title>2021 window, Youngest: +6.0%. Source: backtest report, window as of 2021-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="58.333%" y="106.0" width="1.412%" height="36.0" rx="3"/><rect x="58.333%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-most-minutes"><title>2021 window, Most minutes: +1.0%. Source: backtest report, window as of 2021-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="60.056%" y="136.0" width="1.412%" height="6.0" rx="3"/><rect x="60.056%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-random"><title>2021 window, Random (1,000 draws): 0.0%. Source: backtest report, window as of 2021-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="61.778%" y="142.0" width="1.412%" height="1" rx="3"/>
+      </g><text class="tick tick-x" x="75.0%" y="284" text-anchor="middle">2022</text><g class="col s-agent"><title>2022 window, Agent: +14.0%. Source: backtest report, window as of 2022-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="69.833%" y="58.0" width="1.412%" height="84.0" rx="3"/><rect x="69.833%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-actual-signing"><title>2022 window, Actual signing: +4.0%. Source: backtest report, window as of 2022-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="71.556%" y="118.0" width="1.412%" height="24.0" rx="3"/><rect x="71.556%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-max-mv"><title>2022 window, Highest MV: -5.0%. Source: backtest report, window as of 2022-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="73.278%" y="142.0" width="1.412%" height="30.0" rx="3"/><rect x="73.278%" y="142.0" width="1.412%" height="4"/>
+      </g><g class="col s-youngest"><title>2022 window, Youngest: +10.0%. Source: backtest report, window as of 2022-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="75.0%" y="82.0" width="1.412%" height="60.0" rx="3"/><rect x="75.0%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-most-minutes"><title>2022 window, Most minutes: +3.0%. Source: backtest report, window as of 2022-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="76.722%" y="124.0" width="1.412%" height="18.0" rx="3"/><rect x="76.722%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-random"><title>2022 window, Random (1,000 draws): 0.0%. Source: backtest report, window as of 2022-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="78.444%" y="142.0" width="1.412%" height="1" rx="3"/>
+      </g><text class="tick tick-x" x="91.667%" y="284" text-anchor="middle">2023</text><g class="col s-agent"><title>2023 window, Agent: -2.0%. Source: backtest report, window as of 2023-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="86.5%" y="142.0" width="1.412%" height="12.0" rx="3"/><rect x="86.5%" y="142.0" width="1.412%" height="4"/>
+      </g><g class="col s-actual-signing"><title>2023 window, Actual signing: -6.0%. Source: backtest report, window as of 2023-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="88.222%" y="142.0" width="1.412%" height="36.0" rx="3"/><rect x="88.222%" y="142.0" width="1.412%" height="4"/>
+      </g><g class="col s-max-mv"><title>2023 window, Highest MV: -11.0%. Source: backtest report, window as of 2023-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="89.944%" y="142.0" width="1.412%" height="66.0" rx="3"/><rect x="89.944%" y="142.0" width="1.412%" height="4"/>
+      </g><g class="col s-youngest"><title>2023 window, Youngest: +1.0%. Source: backtest report, window as of 2023-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="91.667%" y="136.0" width="1.412%" height="6.0" rx="3"/><rect x="91.667%" y="138.0" width="1.412%" height="4"/>
+      </g><g class="col s-most-minutes"><title>2023 window, Most minutes: -4.0%. Source: backtest report, window as of 2023-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="93.389%" y="142.0" width="1.412%" height="24.0" rx="3"/><rect x="93.389%" y="142.0" width="1.412%" height="4"/>
+      </g><g class="col s-random"><title>2023 window, Random (1,000 draws): 0.0%. Source: backtest report, window as of 2023-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="95.111%" y="142.0" width="1.412%" height="1" rx="3"/>
+      </g>
+  </svg>
+  </div>
+</figure>
+    <figure class="viz viz-cols" aria-label="Share of picks that beat the pool median">
+  <figcaption class="viz-cap"><span class="viz-title">Share of picks that beat the pool median</span><span class="viz-sub">The event the confidence number predicts.</span></figcaption>
+  <div class="chart-row"><svg class="chart chart-yaxis" width="44" height="300" aria-hidden="true">
+    <text class="tick" x="40" y="266.0" text-anchor="end">0%</text>
+    <text class="tick" x="40" y="206.0" text-anchor="end">25%</text>
+    <text class="tick" x="40" y="146.0" text-anchor="end">50%</text>
+    <text class="tick" x="40" y="86.0" text-anchor="end">75%</text>
+    <text class="tick" x="40" y="26.0" text-anchor="end">100%</text>
+  </svg>
+  <svg class="chart" width="100%" height="300" role="img" aria-label="Share of picks that beat the pool median, 6 windows, 6 strategies">
+    <line class="grid" x1="0%" x2="100%" y1="262.0" y2="262.0"/>
+    <line class="grid" x1="0%" x2="100%" y1="202.0" y2="202.0"/>
+    <line class="grid" x1="0%" x2="100%" y1="142.0" y2="142.0"/>
+    <line class="grid" x1="0%" x2="100%" y1="82.0" y2="82.0"/>
+    <line class="grid" x1="0%" x2="100%" y1="22.0" y2="22.0"/>
+    <line class="axis" x1="0%" x2="100%" y1="262.0" y2="262.0"/><text class="tick tick-x" x="8.333%" y="284" text-anchor="middle">2018</text><g class="col s-agent"><title>2018 window, Agent: 55.0%. Source: backtest report, window as of 2018-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="3.167%" y="130.0" width="1.412%" height="132.0" rx="3"/><rect x="3.167%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-actual-signing"><title>2018 window, Actual signing: 48.0%. Source: backtest report, window as of 2018-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="4.889%" y="146.8" width="1.412%" height="115.19999999999999" rx="3"/><rect x="4.889%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-max-mv"><title>2018 window, Highest MV: 41.0%. Source: backtest report, window as of 2018-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="6.611%" y="163.6" width="1.412%" height="98.4" rx="3"/><rect x="6.611%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-youngest"><title>2018 window, Youngest: 52.0%. Source: backtest report, window as of 2018-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="8.333%" y="137.2" width="1.412%" height="124.80000000000001" rx="3"/><rect x="8.333%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-most-minutes"><title>2018 window, Most minutes: 44.0%. Source: backtest report, window as of 2018-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="10.056%" y="156.4" width="1.412%" height="105.6" rx="3"/><rect x="10.056%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-random"><title>2018 window, Random (1,000 draws): 50.0%. Source: backtest report, window as of 2018-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="11.778%" y="142.0" width="1.412%" height="120.0" rx="3"/><rect x="11.778%" y="258.0" width="1.412%" height="4"/>
+      </g><text class="tick tick-x" x="25.0%" y="284" text-anchor="middle">2019</text><g class="col s-agent"><title>2019 window, Agent: 53.0%. Source: backtest report, window as of 2019-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="19.833%" y="134.8" width="1.412%" height="127.19999999999999" rx="3"/><rect x="19.833%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-actual-signing"><title>2019 window, Actual signing: 45.0%. Source: backtest report, window as of 2019-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="21.556%" y="154.0" width="1.412%" height="108.0" rx="3"/><rect x="21.556%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-max-mv"><title>2019 window, Highest MV: 38.0%. Source: backtest report, window as of 2019-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="23.278%" y="170.8" width="1.412%" height="91.19999999999999" rx="3"/><rect x="23.278%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-youngest"><title>2019 window, Youngest: 51.0%. Source: backtest report, window as of 2019-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="25.0%" y="139.6" width="1.412%" height="122.4" rx="3"/><rect x="25.0%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-most-minutes"><title>2019 window, Most minutes: 46.0%. Source: backtest report, window as of 2019-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="26.722%" y="151.6" width="1.412%" height="110.4" rx="3"/><rect x="26.722%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-random"><title>2019 window, Random (1,000 draws): 50.0%. Source: backtest report, window as of 2019-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="28.444%" y="142.0" width="1.412%" height="120.0" rx="3"/><rect x="28.444%" y="258.0" width="1.412%" height="4"/>
+      </g><text class="tick tick-x" x="41.667%" y="284" text-anchor="middle">2020</text><g class="col s-agent"><title>2020 window, Agent: 61.0%. Source: backtest report, window as of 2020-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="36.5%" y="115.6" width="1.412%" height="146.4" rx="3"/><rect x="36.5%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-actual-signing"><title>2020 window, Actual signing: 49.0%. Source: backtest report, window as of 2020-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="38.222%" y="144.4" width="1.412%" height="117.6" rx="3"/><rect x="38.222%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-max-mv"><title>2020 window, Highest MV: 40.0%. Source: backtest report, window as of 2020-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="39.944%" y="166.0" width="1.412%" height="96.0" rx="3"/><rect x="39.944%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-youngest"><title>2020 window, Youngest: 55.0%. Source: backtest report, window as of 2020-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="41.667%" y="130.0" width="1.412%" height="132.0" rx="3"/><rect x="41.667%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-most-minutes"><title>2020 window, Most minutes: 47.0%. Source: backtest report, window as of 2020-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="43.389%" y="149.2" width="1.412%" height="112.80000000000001" rx="3"/><rect x="43.389%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-random"><title>2020 window, Random (1,000 draws): 50.0%. Source: backtest report, window as of 2020-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="45.111%" y="142.0" width="1.412%" height="120.0" rx="3"/><rect x="45.111%" y="258.0" width="1.412%" height="4"/>
+      </g><text class="tick tick-x" x="58.333%" y="284" text-anchor="middle">2021</text><g class="col s-agent"><title>2021 window, Agent: 59.0%. Source: backtest report, window as of 2021-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="53.167%" y="120.4" width="1.412%" height="141.6" rx="3"/><rect x="53.167%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-actual-signing"><title>2021 window, Actual signing: 50.0%. Source: backtest report, window as of 2021-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="54.889%" y="142.0" width="1.412%" height="120.0" rx="3"/><rect x="54.889%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-max-mv"><title>2021 window, Highest MV: 43.0%. Source: backtest report, window as of 2021-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="56.611%" y="158.8" width="1.412%" height="103.19999999999999" rx="3"/><rect x="56.611%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-youngest"><title>2021 window, Youngest: 54.0%. Source: backtest report, window as of 2021-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="58.333%" y="132.4" width="1.412%" height="129.6" rx="3"/><rect x="58.333%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-most-minutes"><title>2021 window, Most minutes: 49.0%. Source: backtest report, window as of 2021-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="60.056%" y="144.4" width="1.412%" height="117.6" rx="3"/><rect x="60.056%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-random"><title>2021 window, Random (1,000 draws): 50.0%. Source: backtest report, window as of 2021-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="61.778%" y="142.0" width="1.412%" height="120.0" rx="3"/><rect x="61.778%" y="258.0" width="1.412%" height="4"/>
+      </g><text class="tick tick-x" x="75.0%" y="284" text-anchor="middle">2022</text><g class="col s-agent"><title>2022 window, Agent: 63.0%. Source: backtest report, window as of 2022-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="69.833%" y="110.8" width="1.412%" height="151.2" rx="3"/><rect x="69.833%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-actual-signing"><title>2022 window, Actual signing: 51.0%. Source: backtest report, window as of 2022-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="71.556%" y="139.6" width="1.412%" height="122.4" rx="3"/><rect x="71.556%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-max-mv"><title>2022 window, Highest MV: 42.0%. Source: backtest report, window as of 2022-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="73.278%" y="161.2" width="1.412%" height="100.80000000000001" rx="3"/><rect x="73.278%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-youngest"><title>2022 window, Youngest: 56.0%. Source: backtest report, window as of 2022-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="75.0%" y="127.6" width="1.412%" height="134.4" rx="3"/><rect x="75.0%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-most-minutes"><title>2022 window, Most minutes: 48.0%. Source: backtest report, window as of 2022-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="76.722%" y="146.8" width="1.412%" height="115.19999999999999" rx="3"/><rect x="76.722%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-random"><title>2022 window, Random (1,000 draws): 50.0%. Source: backtest report, window as of 2022-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="78.444%" y="142.0" width="1.412%" height="120.0" rx="3"/><rect x="78.444%" y="258.0" width="1.412%" height="4"/>
+      </g><text class="tick tick-x" x="91.667%" y="284" text-anchor="middle">2023</text><g class="col s-agent"><title>2023 window, Agent: 47.0%. Source: backtest report, window as of 2023-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="86.5%" y="149.2" width="1.412%" height="112.80000000000001" rx="3"/><rect x="86.5%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-actual-signing"><title>2023 window, Actual signing: 44.0%. Source: backtest report, window as of 2023-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="88.222%" y="156.4" width="1.412%" height="105.6" rx="3"/><rect x="88.222%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-max-mv"><title>2023 window, Highest MV: 36.0%. Source: backtest report, window as of 2023-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="89.944%" y="175.6" width="1.412%" height="86.4" rx="3"/><rect x="89.944%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-youngest"><title>2023 window, Youngest: 49.0%. Source: backtest report, window as of 2023-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="91.667%" y="144.4" width="1.412%" height="117.6" rx="3"/><rect x="91.667%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-most-minutes"><title>2023 window, Most minutes: 45.0%. Source: backtest report, window as of 2023-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="93.389%" y="154.0" width="1.412%" height="108.0" rx="3"/><rect x="93.389%" y="258.0" width="1.412%" height="4"/>
+      </g><g class="col s-random"><title>2023 window, Random (1,000 draws): 50.0%. Source: backtest report, window as of 2023-07-01, outcomes from player_valuations at +24 months.</title>
+        <rect x="95.111%" y="142.0" width="1.412%" height="120.0" rx="3"/><rect x="95.111%" y="258.0" width="1.412%" height="4"/>
+      </g>
+  </svg>
+  </div>
+</figure>
+    <details class="tableview">
+      <summary>Table view</summary>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Backtest table">
+      <table class="data data-compact">
+        <thead><tr><th scope="col">Window</th><th scope="col" class="r">Agent</th><th scope="col" class="r">Actual signing</th><th scope="col" class="r">Highest MV</th><th scope="col" class="r">Youngest</th><th scope="col" class="r">Most minutes</th><th scope="col" class="r">Random (1,000 draws)</th></tr></thead>
+        <tbody>
+          <tr><th scope="row" class="num">2018-07-01</th><td class="r num">+6.0% <span class="muted">/ 55%</span></td><td class="r num">+2.0% <span class="muted">/ 48%</span></td><td class="r num">-4.0% <span class="muted">/ 41%</span></td><td class="r num">+9.0% <span class="muted">/ 52%</span></td><td class="r num">-2.0% <span class="muted">/ 44%</span></td><td class="r num">+0.0% <span class="muted">/ 50%</span></td></tr>
+          <tr><th scope="row" class="num">2019-07-01</th><td class="r num">+3.0% <span class="muted">/ 53%</span></td><td class="r num">-5.0% <span class="muted">/ 45%</span></td><td class="r num">-8.0% <span class="muted">/ 38%</span></td><td class="r num">+5.0% <span class="muted">/ 51%</span></td><td class="r num">-3.0% <span class="muted">/ 46%</span></td><td class="r num">+0.0% <span class="muted">/ 50%</span></td></tr>
+          <tr><th scope="row" class="num">2020-07-01</th><td class="r num">+11.0% <span class="muted">/ 61%</span></td><td class="r num">+1.0% <span class="muted">/ 49%</span></td><td class="r num">-6.0% <span class="muted">/ 40%</span></td><td class="r num">+7.0% <span class="muted">/ 55%</span></td><td class="r num">+2.0% <span class="muted">/ 47%</span></td><td class="r num">+0.0% <span class="muted">/ 50%</span></td></tr>
+          <tr><th scope="row" class="num">2021-07-01</th><td class="r num">+9.0% <span class="muted">/ 59%</span></td><td class="r num">+3.0% <span class="muted">/ 50%</span></td><td class="r num">-2.0% <span class="muted">/ 43%</span></td><td class="r num">+6.0% <span class="muted">/ 54%</span></td><td class="r num">+1.0% <span class="muted">/ 49%</span></td><td class="r num">+0.0% <span class="muted">/ 50%</span></td></tr>
+          <tr><th scope="row" class="num">2022-07-01</th><td class="r num">+14.0% <span class="muted">/ 63%</span></td><td class="r num">+4.0% <span class="muted">/ 51%</span></td><td class="r num">-5.0% <span class="muted">/ 42%</span></td><td class="r num">+10.0% <span class="muted">/ 56%</span></td><td class="r num">+3.0% <span class="muted">/ 48%</span></td><td class="r num">+0.0% <span class="muted">/ 50%</span></td></tr>
+          <tr><th scope="row" class="num">2023-07-01</th><td class="r num">-2.0% <span class="muted">/ 47%</span></td><td class="r num">-6.0% <span class="muted">/ 44%</span></td><td class="r num">-11.0% <span class="muted">/ 36%</span></td><td class="r num">+1.0% <span class="muted">/ 49%</span></td><td class="r num">-4.0% <span class="muted">/ 45%</span></td><td class="r num">+0.0% <span class="muted">/ 50%</span></td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p class="fine">Each cell: median value change / share beating the pool median.</p>
+    </details>
+  </div>
+  <div class="bt-side">
+    <figure class="viz viz-calib" aria-labelledby="cal-cap">
+  <figcaption id="cal-cap" class="viz-cap"><span class="viz-title">Is the confidence calibrated?</span><span class="viz-sub">Predicted chance to beat the pool against how often it happened. On the diagonal is perfect. Columns underneath count picks per bin.</span></figcaption>
+  <svg class="chart" width="100%" height="390" role="img" aria-label="Reliability plot, 7 bins">
+    <line class="grid" x1="9.0%" x2="96.0%" y1="280" y2="280"/>
+    <text class="tick" x="8.0%" y="284.0" text-anchor="end">0%</text>
+    <text class="tick" x="9.0%" y="296" text-anchor="middle">0%</text>
+    <line class="grid" x1="9.0%" x2="96.0%" y1="217.5" y2="217.5"/>
+    <text class="tick" x="8.0%" y="221.5" text-anchor="end">25%</text>
+    <text class="tick" x="30.75%" y="296" text-anchor="middle">25%</text>
+    <line class="grid" x1="9.0%" x2="96.0%" y1="155.0" y2="155.0"/>
+    <text class="tick" x="8.0%" y="159.0" text-anchor="end">50%</text>
+    <text class="tick" x="52.5%" y="296" text-anchor="middle">50%</text>
+    <line class="grid" x1="9.0%" x2="96.0%" y1="92.5" y2="92.5"/>
+    <text class="tick" x="8.0%" y="96.5" text-anchor="end">75%</text>
+    <text class="tick" x="74.25%" y="296" text-anchor="middle">75%</text>
+    <line class="grid" x1="9.0%" x2="96.0%" y1="30.0" y2="30.0"/>
+    <text class="tick" x="8.0%" y="34.0" text-anchor="end">100%</text>
+    <text class="tick" x="96.0%" y="296" text-anchor="middle">100%</text>
+    <line class="ref-par" x1="9.0%" y1="280" x2="96.0%" y2="30"><title>Perfect calibration</title></line>
+    <text class="axis-label" x="96.0%" y="312" text-anchor="end">Predicted</text>
+    <text class="axis-label" x="9.0%" y="16" dx="-8">Observed</text>
+    <line class="axis" x1="9.0%" x2="96.0%" y1="360" y2="360"/>
+    <text class="tick" x="9.0%" dx="-8" y="352" text-anchor="end">n</text>
+    <g class="pt"><title>Bin 25%: predicted 27.0%, observed 22.0%, n = 41. Source: backtest calibration cohort, all windows.</title>
+      <rect class="n-bar" x="29.15%" y="355.1" width="3.2%" height="4.9" rx="2"/>
+      <text class="tick" x="30.75%" y="376" text-anchor="middle">41</text>
+      <circle class="hit" cx="32.49%" cy="225.0" r="12"/>
+      <circle class="dot dot-agent" cx="32.49%" cy="225.0" r="5"/>
+    </g>
+    <g class="pt"><title>Bin 35%: predicted 36.0%, observed 33.0%, n = 118. Source: backtest calibration cohort, all windows.</title>
+      <rect class="n-bar" x="37.85%" y="345.9" width="3.2%" height="14.1" rx="2"/>
+      <text class="tick" x="39.45%" y="376" text-anchor="middle">118</text>
+      <circle class="hit" cx="40.32%" cy="197.5" r="12"/>
+      <circle class="dot dot-agent" cx="40.32%" cy="197.5" r="5"/>
+    </g>
+    <g class="pt"><title>Bin 45%: predicted 45.0%, observed 47.0%, n = 263. Source: backtest calibration cohort, all windows.</title>
+      <rect class="n-bar" x="46.55%" y="328.5" width="3.2%" height="31.5" rx="2"/>
+      <text class="tick" x="48.15%" y="376" text-anchor="middle">263</text>
+      <circle class="hit" cx="48.15%" cy="162.5" r="12"/>
+      <circle class="dot dot-agent" cx="48.15%" cy="162.5" r="5"/>
+    </g>
+    <g class="pt"><title>Bin 55%: predicted 55.0%, observed 52.0%, n = 301. Source: backtest calibration cohort, all windows.</title>
+      <rect class="n-bar" x="55.25%" y="324.0" width="3.2%" height="36.0" rx="2"/>
+      <text class="tick" x="56.85%" y="376" text-anchor="middle">301</text>
+      <circle class="hit" cx="56.85%" cy="150.0" r="12"/>
+      <circle class="dot dot-agent" cx="56.85%" cy="150.0" r="5"/>
+    </g>
+    <g class="pt"><title>Bin 65%: predicted 64.0%, observed 66.0%, n = 187. Source: backtest calibration cohort, all windows.</title>
+      <rect class="n-bar" x="63.95%" y="337.6" width="3.2%" height="22.4" rx="2"/>
+      <text class="tick" x="65.55%" y="376" text-anchor="middle">187</text>
+      <circle class="hit" cx="64.68%" cy="115.0" r="12"/>
+      <circle class="dot dot-agent" cx="64.68%" cy="115.0" r="5"/>
+    </g>
+    <g class="pt"><title>Bin 75%: predicted 74.0%, observed 69.0%, n = 74. Source: backtest calibration cohort, all windows.</title>
+      <rect class="n-bar" x="72.65%" y="351.1" width="3.2%" height="8.9" rx="2"/>
+      <text class="tick" x="74.25%" y="376" text-anchor="middle">74</text>
+      <circle class="hit" cx="73.38%" cy="107.5" r="12"/>
+      <circle class="dot dot-agent" cx="73.38%" cy="107.5" r="5"/>
+    </g>
+    <g class="pt"><title>Bin 85%: predicted 83.0%, observed 78.0%, n = 19. Source: backtest calibration cohort, all windows.</title>
+      <rect class="n-bar" x="81.35%" y="357.7" width="3.2%" height="2.3" rx="2"/>
+      <text class="tick" x="82.95%" y="376" text-anchor="middle">19</text>
+      <circle class="hit" cx="81.21%" cy="85.0" r="12"/>
+      <circle class="dot dot-agent" cx="81.21%" cy="85.0" r="5"/>
+    </g>
+  </svg>
+  <details class="tableview">
+    <summary>Table view</summary>
+    <table class="data data-compact">
+      <thead><tr><th scope="col" class="r">Bin</th><th scope="col" class="r">Predicted</th><th scope="col" class="r">Observed</th><th scope="col" class="r">n</th></tr></thead>
+      <tbody><tr><td class="r num">25%</td><td class="r num">27.0%</td><td class="r num">22.0%</td><td class="r num">41</td></tr><tr><td class="r num">35%</td><td class="r num">36.0%</td><td class="r num">33.0%</td><td class="r num">118</td></tr><tr><td class="r num">45%</td><td class="r num">45.0%</td><td class="r num">47.0%</td><td class="r num">263</td></tr><tr><td class="r num">55%</td><td class="r num">55.0%</td><td class="r num">52.0%</td><td class="r num">301</td></tr><tr><td class="r num">65%</td><td class="r num">64.0%</td><td class="r num">66.0%</td><td class="r num">187</td></tr><tr><td class="r num">75%</td><td class="r num">74.0%</td><td class="r num">69.0%</td><td class="r num">74</td></tr><tr><td class="r num">85%</td><td class="r num">83.0%</td><td class="r num">78.0%</td><td class="r num">19</td></tr></tbody>
+    </table>
+  </details>
+</figure>
+  </div>
+</div>
+</main>
+<footer class="foot">
+  <span>Prices are proxied (as-of market value times the fitted fee/value ratio). Confidence is calibrated on cohorts whose outcomes precede the as-of date.</span>
+  <span>Data: <a href="https://github.com/dcaribou/transfermarkt-datasets">transfermarkt-datasets</a> (CC0).</span>
+</footer>
+</body>
+</html>

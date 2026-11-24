@@ -1,0 +1,17 @@
+{#- Rigor block, generated from run state: formulation, sources, disagreements,
+    assumptions and what breaks them, open questions, runner-up. -#}
+{%- import "partials/macros.html" as m -%}
+<section class="rigor" aria-labelledby="rg-h">
+  <div class="sec-head">
+    <h2 id="rg-h" class="sec-h">Rigor</h2>
+    <p class="sec-note">Generated from the run's own state, not written by the model.</p>
+  </div>
+  <div class="rigor-grid">
+    <section class="rg rg-wide"><h3 class="sub-h">Sources</h3>{{ m.rigor_value(rigor.sources) }}</section>
+    <section class="rg"><h3 class="sub-h">Where sources disagree</h3>{{ m.rigor_value(rigor.disagreements) }}</section>
+    <section class="rg"><h3 class="sub-h">Assumptions, and what breaks them</h3>{{ m.rigor_value(rigor.assumptions) }}</section>
+    <section class="rg"><h3 class="sub-h">Open questions for a human</h3>{{ m.rigor_value(rigor.open_questions) }}</section>
+    <section class="rg"><h3 class="sub-h">Runner-up</h3>{{ m.rigor_value(rigor.runner_up) }}</section>
+    <section class="rg rg-wide"><h3 class="sub-h">Formulation as solved</h3>{{ m.rigor_value(rigor.formulation) }}</section>
+  </div>
+</section>

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask · Transfer Decision Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
+<link rel="stylesheet" href="static/app.css">
+<script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+" crossorigin="anonymous" defer></script>
+</head><body class="page-ask">
+<a class="skip" href="#main">Skip to content</a>
+<header class="band">
+  <div class="band-inner">
+    <a class="brand" href="/" aria-label="Transfer Decision Agent, Ask">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2"/><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></svg>
+      <span class="brand-name">Transfer Decision Agent</span>
+    </a>
+    <nav class="tabs" aria-label="Pages">
+      <a href="/" aria-current="page">Ask</a>
+      <a href="/queue" >Queue</a>
+      <a href="/backtest" >Backtest</a>
+      <a href="/runs" >Runs</a>
+    </nav>
+    <form class="clock" hx-post="/clock" hx-target="body" hx-swap="outerHTML" action="/clock" method="post">
+      <label class="clock-field"><span class="clock-label">Clock</span>
+        <input type="date" name="date" value="2022-07-01" aria-label="Set the decision clock">
+      </label>
+      <button type="submit" class="btn-band" name="action" value="set">Set</button>
+      <button type="submit" class="btn-band" name="advance_days" value="30" title="Advance the clock 30 days and replay dated rows">+30 d</button>
+    </form>
+    <span class="dv" title="Dataset snapshot every number on this page was read from">data 2026-06-12-c629edba</span>
+  </div>
+</header>
+<div class="simclock" role="status">
+  <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4.6V8l2.4 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  <strong>SIMULATED CLOCK: 2022-07-01</strong>
+  <span class="simclock-note">Every query, model and price is as of this date. Outcomes after it stay hidden until you reveal them.</span>
+</div>
+<div class="preview-note" role="note"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 5.2v3M6 3.6v.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Preview render. Players, clubs, prices, minutes, fees and revealed outcomes are real rows from the pinned snapshot. Score fields (EV, intervals, fit, beat-pool) come from the solver test fixture&#39;s hand-written stand-in, not the trained model.</div>
+<main id="main" class="main">
+
+<section class="ask-bar" aria-label="Recruitment request">
+  <form class="ask-form" hx-post="/ask" hx-target="#result" hx-swap="outerHTML" hx-indicator="#ask-loading" hx-disabled-elt="find button" action="/ask" method="post">
+    <label class="ask-label" for="query">Describe the problem as you would to your head of recruitment</label>
+    <div class="ask-row">
+      <textarea id="query" name="query" rows="2" required placeholder="We need a left back under 3M EUR who fits LaLiga">Find me a cheap left back for Spain</textarea>
+      <button type="submit" class="btn btn-primary">
+        <span class="btn-idle">Formalise and solve</span>
+        <span class="btn-busy">Solving</span>
+      </button>
+    </div>
+    <p class="ask-hint">The agent turns this into a typed problem, scores the as-of pool, and solves a MILP. It asks if something is ambiguous.</p>
+  </form>
+  <div id="ask-loading" class="ask-loading" aria-live="polite">
+    <span class="step">Parsing request</span><span class="step">Building as-of pool</span><span class="step">Scoring</span><span class="step">Solving</span><span class="step">Explaining</span>
+  </div>
+</section>
+<div id="result" class="result">
+<div class="workspace">
+  <aside class="spec" aria-labelledby="spec-h">
+  <div class="spec-head">
+    <h2 id="spec-h" class="sec-h">Understood as</h2>
+    <span class="chip chip-warn"><svg class="chip-glyph" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 2v3.6M5 7.6v.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>needs clarification</span>
+  </div>
+  <blockquote class="spec-quote">Find me a cheap left back for Spain</blockquote>
+  <dl class="spec-rows">
+    <div><dt>Problem</dt><dd>Sign one player</dd></div>
+    <div><dt>As of</dt><dd class="num">2022-07-01</dd></div>
+    <div><dt>Budget</dt><dd class="num"><span class="muted">to be asked</span></dd></div>
+    <div><dt>Positions</dt><dd><span class="tag">Left-Back</span></dd></div>
+    <div><dt>Age</dt><dd class="num"><span class="muted">any</span></dd></div>
+    <div><dt>Foot</dt><dd><span class="muted">any</span></dd></div>
+    <div><dt>Fits league</dt><dd><span class="mono">ES1</span></dd></div>
+    <div><dt>Min. minutes, prior season</dt><dd class="num">900</dd></div>
+    <div><dt>Weights</dt><dd class="num">λ fit 1.0, κ downside 0.5</dd></div>
+  </dl>
+  <section aria-labelledby="asm-h">
+    <h3 id="asm-h" class="sub-h">Assumed</h3>
+    <ul class="plain-list"><li>“For Spain” read as fit for LaLiga (ES1).</li></ul>
+  </section>
+</aside>
+
+  <section class="answer" aria-label="Answer">
+    <section class="card card-warn" aria-labelledby="clar-h">
+      <h2 id="clar-h" class="card-h">One question before solving</h2>
+      <p class="question">What is the most you would pay? “Cheap” could mean under EUR 1M or under EUR 5M, and the pool changes a lot between them.</p>
+      <form class="reply" hx-post="/ask" hx-target="#result" hx-swap="outerHTML" action="/ask" method="post">
+        <input type="hidden" name="query" value="Find me a cheap left back for Spain">
+        <label for="clar-answer" class="field-label">Your answer</label>
+        <div class="reply-row">
+          <input id="clar-answer" name="clarification" type="text" required autocomplete="off">
+          <button type="submit" class="btn btn-primary">Answer and solve</button>
+        </div>
+      </form>
+      <p class="muted">Nothing is solved until the problem is unambiguous. The pool, prices and scores are not touched yet.</p>
+    </section>
+  </section>
+</div>
+</div>
+</main>
+<footer class="foot">
+  <span>Prices are proxied (as-of market value times the fitted fee/value ratio). Confidence is calibrated on cohorts whose outcomes precede the as-of date.</span>
+  <span>Data: <a href="https://github.com/dcaribou/transfermarkt-datasets">transfermarkt-datasets</a> (CC0).</span>
+</footer>
+</body>
+</html>

@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Queue · Transfer Decision Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
+<link rel="stylesheet" href="static/app.css">
+<script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+" crossorigin="anonymous" defer></script>
+</head><body class="page-queue">
+<a class="skip" href="#main">Skip to content</a>
+<header class="band">
+  <div class="band-inner">
+    <a class="brand" href="/" aria-label="Transfer Decision Agent, Ask">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2"/><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></svg>
+      <span class="brand-name">Transfer Decision Agent</span>
+    </a>
+    <nav class="tabs" aria-label="Pages">
+      <a href="/" >Ask</a>
+      <a href="/queue" aria-current="page">Queue <span class="tab-count">2</span></a>
+      <a href="/backtest" >Backtest</a>
+      <a href="/runs" >Runs</a>
+    </nav>
+    <form class="clock" hx-post="/clock" hx-target="body" hx-swap="outerHTML" action="/clock" method="post">
+      <label class="clock-field"><span class="clock-label">Clock</span>
+        <input type="date" name="date" value="2022-07-01" aria-label="Set the decision clock">
+      </label>
+      <button type="submit" class="btn-band" name="action" value="set">Set</button>
+      <button type="submit" class="btn-band" name="advance_days" value="30" title="Advance the clock 30 days and replay dated rows">+30 d</button>
+    </form>
+    <span class="dv" title="Dataset snapshot every number on this page was read from">data 2026-06-12-c629edba</span>
+  </div>
+</header>
+<div class="simclock" role="status">
+  <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4.6V8l2.4 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  <strong>SIMULATED CLOCK: 2022-07-01</strong>
+  <span class="simclock-note">Every query, model and price is as of this date. Outcomes after it stay hidden until you reveal them.</span>
+</div>
+<div class="preview-note" role="note"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 5.2v3M6 3.6v.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Preview render. Proposals, watches, runs and tool calls are synthetic rows in the app-state shape; player names and prices are real.</div>
+<main id="main" class="main">
+
+<div class="page-head">
+  <h1 class="page-h">Approval queue</h1>
+  <p class="page-sub"><span class="num">2</span> waiting for you, <span class="num">1</span> approved and not sent, <span class="num">1</span> stale, <span class="num">2</span> closed. Anything that would leave the club is a draft until approved here.</p>
+</div>
+<div class="queue-grid">
+  <section class="proposals" aria-label="Proposals">
+        <article class="prop prop-pending" id="prop-7" aria-labelledby="prop-7-h">
+  <div class="prop-no num">P-0007</div>
+  <div class="prop-body">
+    <h2 id="prop-7-h" class="prop-h">Send the left-back shortlist to the head coach</h2><p class="prop-why">Answer to “We need a left back under 3M EUR who fits LaLiga”. Shortlist of five with the runner-up and the deciding constraint.</p>
+    <dl class="prop-facts"><div><dt>Player</dt><dd>Rafa Soares</dd></div><div><dt>Price</dt><dd class="num">€1.80M</dd></div><div><dt>Beats pool</dt><dd class="num">63%</dd></div>
+      <div><dt>From run</dt><dd class="num"><a href="/runs/42">R-0042</a></dd></div>
+      <div><dt>Data</dt><dd class="num">2026-06-12-c629edba</dd></div>
+      <div><dt>Proposed</dt><dd class="num">2022-07-01</dd></div>
+    </dl>
+    <p class="fine">Figures from run R-0042 at data 2026-06-12-c629edba; its tool calls carry the citations.</p>
+  </div>
+  <div class="prop-side">
+    <span class="chip chip-pending"><svg class="chip-glyph" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>pending</span>
+    <div class="prop-actions">
+      <button type="button" class="btn btn-primary" hx-post="/proposals/7/approve" hx-target="#prop-7" hx-swap="outerHTML">Approve</button>
+      <details class="inline-form">
+        <summary class="btn">Edit</summary>
+        <form hx-post="/proposals/7/edit" hx-target="#prop-7" hx-swap="outerHTML" action="/proposals/7/edit" method="post">
+          <label class="field-label" for="edit-7">Note sent with the draft</label>
+          <textarea id="edit-7" name="note" rows="3"></textarea>
+          <button type="submit" class="btn">Save edit</button>
+        </form>
+      </details>
+      <details class="inline-form">
+        <summary class="btn btn-quiet">Reject</summary>
+        <form hx-post="/proposals/7/reject" hx-target="#prop-7" hx-swap="outerHTML" action="/proposals/7/reject" method="post">
+          <label class="field-label" for="rej-7">Reason (remembered for later problems)</label>
+          <input id="rej-7" name="reason" type="text" required placeholder="Too old for our model">
+          <button type="submit" class="btn btn-danger">Reject</button>
+        </form>
+      </details>
+    </div>
+  </div>
+</article>
+        <article class="prop prop-pending" id="prop-6" aria-labelledby="prop-6-h">
+  <div class="prop-no num">P-0006</div>
+  <div class="prop-body">
+    <h2 id="prop-6-h" class="prop-h">Recommend an opening bid for Guilherme Schettine</h2><p class="prop-why">Watch W-0002 re-solved after a valuation update and the pick changed.</p>
+    <dl class="prop-facts"><div><dt>Player</dt><dd>Guilherme Schettine <span class="muted">replaces Bruno Duarte</span></dd></div><div><dt>Price</dt><dd class="num">€810k</dd></div><div><dt>Beats pool</dt><dd class="num">67%</dd></div>
+      <div><dt>From run</dt><dd class="num"><a href="/runs/41">R-0041</a></dd></div>
+      <div><dt>Data</dt><dd class="num">2026-06-12-c629edba</dd></div>
+      <div><dt>Proposed</dt><dd class="num">2022-06-29</dd></div>
+    </dl>
+    <p class="fine">Figures from run R-0041 at data 2026-06-12-c629edba; its tool calls carry the citations.</p>
+  </div>
+  <div class="prop-side">
+    <span class="chip chip-pending"><svg class="chip-glyph" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>pending</span>
+    <div class="prop-actions">
+      <button type="button" class="btn btn-primary" hx-post="/proposals/6/approve" hx-target="#prop-6" hx-swap="outerHTML">Approve</button>
+      <details class="inline-form">
+        <summary class="btn">Edit</summary>
+        <form hx-post="/proposals/6/edit" hx-target="#prop-6" hx-swap="outerHTML" action="/proposals/6/edit" method="post">
+          <label class="field-label" for="edit-6">Note sent with the draft</label>
+          <textarea id="edit-6" name="note" rows="3"></textarea>
+          <button type="submit" class="btn">Save edit</button>
+        </form>
+      </details>
+      <details class="inline-form">
+        <summary class="btn btn-quiet">Reject</summary>
+        <form hx-post="/proposals/6/reject" hx-target="#prop-6" hx-swap="outerHTML" action="/proposals/6/reject" method="post">
+          <label class="field-label" for="rej-6">Reason (remembered for later problems)</label>
+          <input id="rej-6" name="reason" type="text" required placeholder="Too old for our model">
+          <button type="submit" class="btn btn-danger">Reject</button>
+        </form>
+      </details>
+    </div>
+  </div>
+</article>
+        <article class="prop prop-approved" id="prop-5" aria-labelledby="prop-5-h">
+  <div class="prop-no num">P-0005</div>
+  <div class="prop-body">
+    <h2 id="prop-5-h" class="prop-h">Send the striker shortlist to the scouting department</h2>
+    <dl class="prop-facts"><div><dt>Player</dt><dd>Bruno Duarte</dd></div><div><dt>Price</dt><dd class="num">€1.35M</dd></div><div><dt>Beats pool</dt><dd class="num">66%</dd></div>
+      <div><dt>From run</dt><dd class="num"><a href="/runs/39">R-0039</a></dd></div>
+      <div><dt>Data</dt><dd class="num">2026-06-12-c629edba</dd></div>
+      <div><dt>Proposed</dt><dd class="num">2022-06-26</dd></div>
+    </dl>
+    <p class="fine">Figures from run R-0039 at data 2026-06-12-c629edba; its tool calls carry the citations.</p>
+  </div>
+  <div class="prop-side">
+    <span class="chip chip-ok"><svg class="chip-glyph" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>approved</span>
+    <div class="prop-actions">
+      <button type="button" class="btn btn-primary" hx-post="/proposals/5/send" hx-target="#prop-5" hx-swap="outerHTML">Send to outbox</button>
+    </div>
+    <p class="prop-state-note">Approved 2022-06-27. Sending writes a file to the outbox; nothing leaves the machine.</p>
+  </div>
+</article>
+        <article class="prop prop-stale" id="prop-4" aria-labelledby="prop-4-h">
+  <div class="prop-no num">P-0004</div>
+  <div class="prop-body">
+    <h2 id="prop-4-h" class="prop-h">Draft a first contact with Francisco Moura&#39;s agent</h2><p class="prop-why">Proposed before the upstream snapshot changed; his valuation has moved since.</p>
+    <dl class="prop-facts"><div><dt>Player</dt><dd>Francisco Moura</dd></div><div><dt>Price</dt><dd class="num">€3.60M</dd></div><div><dt>Beats pool</dt><dd class="num">77%</dd></div>
+      <div><dt>From run</dt><dd class="num"><a href="/runs/35">R-0035</a></dd></div>
+      <div><dt>Data</dt><dd class="num">2026-03-02-1f0b9e44</dd></div>
+      <div><dt>Proposed</dt><dd class="num">2022-06-19</dd></div>
+    </dl>
+    <p class="fine">Figures from run R-0035 at data 2026-03-02-1f0b9e44; its tool calls carry the citations.</p>
+  </div>
+  <div class="prop-side">
+    <span class="chip chip-warn"><svg class="chip-glyph" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 2v3.6M5 7.6v.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>stale</span>
+    <p class="prop-state-note">Stale, re-solve. The data moved from 2026-03-02-1f0b9e44 to 2026-06-12-c629edba; this draft can no longer be sent.</p>
+    <details class="inline-form">
+      <summary class="btn btn-quiet">Reject</summary>
+      <form hx-post="/proposals/4/reject" hx-target="#prop-4" hx-swap="outerHTML" action="/proposals/4/reject" method="post">
+        <label class="field-label" for="rej-4">Reason</label>
+        <input id="rej-4" name="reason" type="text" value="Stale data">
+        <button type="submit" class="btn btn-danger">Reject</button>
+      </form>
+    </details>
+  </div>
+</article>
+        <article class="prop prop-sent" id="prop-2" aria-labelledby="prop-2-h">
+  <div class="prop-no num">P-0002</div>
+  <div class="prop-body">
+    <h2 id="prop-2-h" class="prop-h">Send the centre-forward long list to the board</h2>
+    <dl class="prop-facts"><div><dt>Player</dt><dd>Bruno Duarte</dd></div><div><dt>Price</dt><dd class="num">€1.35M</dd></div><div><dt>Beats pool</dt><dd class="num">66%</dd></div>
+      <div><dt>From run</dt><dd class="num"><a href="/runs/28">R-0028</a></dd></div>
+      <div><dt>Data</dt><dd class="num">2026-06-12-c629edba</dd></div>
+      <div><dt>Proposed</dt><dd class="num">2022-06-05</dd></div>
+    </dl>
+    <p class="fine">Figures from run R-0028 at data 2026-06-12-c629edba; its tool calls carry the citations.</p>
+  </div>
+  <div class="prop-side">
+    <span class="chip chip-ok"><svg class="chip-glyph" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>sent</span>
+    <p class="prop-state-note">Written to the outbox 2022-06-06.</p>
+  </div>
+</article>
+        <article class="prop prop-rejected" id="prop-3" aria-labelledby="prop-3-h">
+  <div class="prop-no num">P-0003</div>
+  <div class="prop-body">
+    <h2 id="prop-3-h" class="prop-h">Send the left-back shortlist (first draft)</h2>
+    <dl class="prop-facts"><div><dt>Player</dt><dd>Yuri Berchiche</dd></div><div><dt>Price</dt><dd class="num">€2.70M</dd></div><div><dt>Beats pool</dt><dd class="num">47%</dd></div>
+      <div><dt>From run</dt><dd class="num"><a href="/runs/31">R-0031</a></dd></div>
+      <div><dt>Data</dt><dd class="num">2026-06-12-c629edba</dd></div>
+      <div><dt>Proposed</dt><dd class="num">2022-06-11</dd></div>
+    </dl>
+    <p class="fine">Figures from run R-0031 at data 2026-06-12-c629edba; its tool calls carry the citations.</p>
+  </div>
+  <div class="prop-side">
+    <span class="chip chip-err"><svg class="chip-glyph" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.6 2.6 7.4 7.4M7.4 2.6 2.6 7.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>rejected</span>
+    <p class="prop-state-note">“No one over 30 for this squad”. Rejected 2022-06-12. The reason becomes a default constraint in later problems.</p>
+  </div>
+</article>
+  </section>
+  <aside class="watches" aria-labelledby="w-h">
+    <h2 id="w-h" class="sec-h">Watches</h2>
+    <p class="sec-note">Saved problems. Each re-solves on new dated rows and proposes only when the answer changes.</p>
+    <article class="watch ">
+      <div class="watch-slot">
+        <span class="slot-no">W-0003</span>
+        <span class="watch-pos">Left-Back · max €3.00M</span>
+      </div>
+      <p class="watch-q">We need a left back under 3M EUR who fits LaLiga</p>
+      <dl class="watch-facts">
+        <div><dt>Holder</dt><dd>Rafa Soares</dd></div>
+        <div><dt>Last re-solve</dt><dd class="num">2022-07-01</dd></div>
+        <div><dt>State</dt><dd>watching</dd></div>
+      </dl>
+    </article>
+    <article class="watch ">
+      <div class="watch-slot">
+        <span class="slot-no">W-0002</span>
+        <span class="watch-pos">Centre-Forward · max €1.00M</span>
+      </div>
+      <p class="watch-q">A striker under 1M who can play in LaLiga</p>
+      <dl class="watch-facts">
+        <div><dt>Holder</dt><dd>Guilherme Schettine</dd></div>
+        <div><dt>Last re-solve</dt><dd class="num">2022-06-29</dd></div>
+        <div><dt>State</dt><dd>watching</dd></div>
+      </dl>
+    </article>
+    <article class="watch is-paused">
+      <div class="watch-slot">
+        <span class="slot-no">W-0001</span>
+        <span class="watch-pos">Squad fill · max €8.00M</span>
+      </div>
+      <p class="watch-q">Squad fill: left back and striker, 8M total</p>
+      <dl class="watch-facts">
+        <div><dt>Holder</dt><dd>Rafa Soares, Bruno Duarte</dd></div>
+        <div><dt>Last re-solve</dt><dd class="num">2022-06-02</dd></div>
+        <div><dt>State</dt><dd>paused</dd></div>
+      </dl>
+    </article>
+  </aside>
+</div>
+</main>
+<footer class="foot">
+  <span>Prices are proxied (as-of market value times the fitted fee/value ratio). Confidence is calibrated on cohorts whose outcomes precede the as-of date.</span>
+  <span>Data: <a href="https://github.com/dcaribou/transfermarkt-datasets">transfermarkt-datasets</a> (CC0).</span>
+</footer>
+</body>
+</html>

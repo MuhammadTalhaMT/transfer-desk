@@ -1,0 +1,60 @@
+{%- extends "base.html" -%}
+{%- import "partials/macros.html" as m -%}
+{%- import "partials/charts.html" as ch -%}
+{%- set page = "backtest" -%}
+{%- block title %}Backtest · Transfer Decision Agent{% endblock -%}
+{%- block main %}
+<div class="page-head">
+  <h1 class="page-h">Backtest</h1>
+  <p class="page-sub">Walk-forward, as of 1 July each summer. For each real fee-paid signing, the agent picks from the same position and budget pool, then both are scored on 24-month value change.{% if available and headline_years %} Headline windows: {{ headline_years }}.{% endif %}</p>
+</div>
+{%- if not available %}
+<div class="empty">
+  <div class="empty-slot" aria-hidden="true"><span class="slot-no">B</span><span>2018 to 2023</span></div>
+  <div class="empty-copy">
+    <h2 class="empty-h">No backtest report yet</h2>
+    <p>Run the walk-forward backtest once. It reads the pinned snapshot, so the numbers reproduce.</p>
+    <pre class="code cmd">uv run tda backtest</pre>
+  </div>
+</div>
+{%- else %}
+{%- set ns = namespace(beat=0.0, n=0) -%}
+{%- for w in windows %}{% set ns.beat = ns.beat + w.agent_beat_rate %}{% set ns.n = ns.n + 1 %}{% endfor -%}
+<dl class="totals totals-lead">
+  <div><dt>80% interval coverage</dt><dd>{{ m.pct(coverage_80, 1) }} <span class="dd-sub">target 80%</span></dd></div>
+  <div><dt>Agent beats pool median, mean of windows</dt><dd>{{ m.pct(ns.beat / ns.n if ns.n else none) }}</dd></div>
+  <div><dt>Windows</dt><dd>{{ windows|length }}</dd></div>
+</dl>
+<p class="fine">Source: the backtest report written by <span class="mono">uv run tda backtest</span> on the pinned snapshot; outcomes are player_valuations at +24 months.</p>
+{%- if caveat %}<p class="caveat"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5 11 10.5H1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 5v2.6M6 9v.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>{{ caveat }}</p>{% endif %}
+<div class="bt-grid">
+  <div class="bt-wide">
+    {{ ch.series_legend() }}
+    {{ ch.grouped_columns(windows, "growth", "Median 24-month value change", "Deflated by the season median. Agent against five baselines at the same price or lower.") }}
+    {{ ch.grouped_columns(windows, "beat_rate", "Share of picks that beat the pool median", "The event the confidence number predicts.") }}
+    <details class="tableview">
+      <summary>Table view</summary>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Backtest table">
+      <table class="data data-compact">
+        <thead><tr><th scope="col">Window</th>{% for k, label in ch.SERIES %}<th scope="col" class="r">{{ label }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {%- for w in windows %}
+          <tr><th scope="row" class="num">{{ m.date(w.as_of) }}</th>
+          {%- for k, label in ch.SERIES %}
+            {%- set g = w.agent_growth if k == "agent" else (w.baselines[k].growth if k in w.baselines else none) -%}
+            {%- set b = w.agent_beat_rate if k == "agent" else (w.baselines[k].beat_rate if k in w.baselines else none) -%}
+            <td class="r num">{% if g is not none %}{{ "%+.1f"|format(g * 100) }}% <span class="muted">/ {{ m.pct(b) }}</span>{% else %}n/a{% endif %}</td>
+          {%- endfor %}</tr>
+        {%- endfor %}
+        </tbody>
+      </table>
+      </div>
+      <p class="fine">Each cell: median value change / share beating the pool median.</p>
+    </details>
+  </div>
+  <div class="bt-side">
+    {{ ch.calibration(calibration) }}
+  </div>
+</div>
+{%- endif %}
+{%- endblock %}

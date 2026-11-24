@@ -1,0 +1,97 @@
+{#- The slot: one position the formal problem must fill, drawn as a numbered frame.
+    Filled, it carries the pick with its full apparatus; empty, it names what blocked it. -#}
+{%- import "partials/macros.html" as m -%}
+{%- import "partials/reveal.html" as rv -%}
+{%- import "partials/charts.html" as ch -%}
+
+{%- macro slot(n, position, pick, spec, solution, reveal=none, run_id=none, sim_clock=none) -%}
+{%- set c = spec.constraints -%}
+<article class="slot {{ 'slot-filled' if pick else 'slot-empty' }}" aria-labelledby="slot-{{ n }}-h">
+  <header class="slot-tab">
+    <span class="slot-no" aria-label="Slot {{ n }}">{{ n }}</span>
+    <span class="slot-pos">{{ position }}</span>
+    <span class="slot-cap">{% if spec.problem_type == "sign_one" %}max {{ m.eur(c.budget_eur) }}{% else %}shared {{ m.eur(c.budget_eur) }}{% endif %}</span>
+  </header>
+  {%- if pick %}
+  {%- set cits = pick.citations -%}
+  <div class="sticker">
+    <div class="sticker-head">
+      <h2 id="slot-{{ n }}-h" class="pick-name">{{ pick.name }}</h2>
+      <p class="pick-meta">
+        {%- if pick.club_name is defined and pick.club_name %}<span>{{ pick.club_name }}</span>{% endif %}
+        {%- if pick.age is defined and pick.age %}<span>age {{ pick.age }}</span>{% endif %}
+        {%- if pick.foot is defined and pick.foot %}<span>{{ pick.foot }} foot</span>{% endif %}
+        <span class="mono">id {{ pick.player_id }}</span>
+      </p>
+    </div>
+    <dl class="figs">
+      <div class="fig fig-conf">
+        <dt>Beats pool median <span class="dt-sub">calibrated</span></dt>
+        <dd class="conf-dd"><span class="num-xl">{{ m.pct(pick.p_beat_pool) }}</span>{{ m.cite(cits, ("model", "beat", "calib"), "Confidence: P(24-month growth beats the pool median), isotonic-calibrated") }}
+          {{ ch.confidence(pick.p_beat_pool) }}</dd>
+      </div>
+      <div class="fig">
+        <dt>Proxied price</dt>
+        <dd><span class="num">{{ m.eur(pick.price_eur) }}</span>{{ m.cite(cits, ("player_valuations", "price", "valuation"), "Price: as-of market value times fee/value ratio") }}</dd>
+      </div>
+      <div class="fig">
+        <dt>Expected value, +24 months</dt>
+        <dd><span class="num">{{ m.eur(pick.ev_eur) }}</span>{{ m.cite(cits, ("model", "value"), "Expected value from the quantile model") }}</dd>
+      </div>
+      <div class="fig">
+        <dt>Fit <span class="dt-sub">P(900+ league min)</span></dt>
+        <dd><span class="num">{{ m.pct(pick.p_fit) }}</span>{{ m.cite(cits, ("appearances", "model", "fit", "adapt"), "Fit: minutes classifier with league adaptation rate") }}</dd>
+      </div>
+      <div class="fig">
+        <dt>Objective contribution</dt>
+        <dd><span class="num">{{ m.eur(pick.objective_contrib) }}</span>{{ m.cite(cits, ("model", "value", "player_valuations"), "Objective: EV minus price, plus fit and downside terms at the stated weights") }}</dd>
+      </div>
+      <div class="fig fig-wide">
+        {%- set base = pick.mv_eur if (pick.mv_eur is defined and pick.mv_eur) else pick.price_eur %}
+        <dt>Value at +24 months, 80% interval</dt>
+        <dd class="fig-interval">
+          <span class="num">{{ m.eur(base * (m.expf(pick.growth_q10)|float)) }} to {{ m.eur(base * (m.expf(pick.growth_q90)|float)) }}</span>
+          <span class="median">median {{ m.eur(base * (m.expf(pick.growth_q50)|float)) }}, {{ m.growth(pick.growth_q50) }}</span>
+          {{ m.cite(cits, ("model", "value", "conformal"), "Interval: CQR on the 10th and 90th quantiles") }}
+        </dd>
+      </div>
+    </dl>
+    {%- if reveal %}{{ rv.reveal_block(pick, reveal) }}{% endif %}
+    <div class="sticker-actions">
+      {%- if run_id is not none and not reveal and sim_clock %}
+      <button type="button" class="btn" hx-post="/reveal/{{ run_id }}" hx-target="#result" hx-swap="outerHTML">Reveal what happened by {{ (m.date(spec.as_of)[:4]|int + 2) ~ m.date(spec.as_of)[4:] }}</button>
+      {%- endif %}
+      <a class="btn btn-primary" href="/queue">Review the proposal in Queue</a>
+    </div>
+  </div>
+  {%- else %}
+  <div class="vacant">
+    <h2 id="slot-{{ n }}-h" class="vacant-h">Unfilled</h2>
+    {%- if solution.binding_constraints %}
+    <p>Blocked by {% for b in solution.binding_constraints %}<span class="tag">{{ b|replace("_", " ") }}</span>{% endfor %}</p>
+    {%- else %}
+    <p>No candidate in the as-of pool meets every constraint for this position.</p>
+    {%- endif %}
+  </div>
+  {%- endif %}
+</article>
+{%- endmacro %}
+
+{#- The runner-up, filed as a swap beside the slot: less apparatus, the reason it lost. -#}
+{%- macro swap(r, deciding, pick) -%}
+<aside class="swap" aria-labelledby="swap-h">
+  <div class="swap-head"><h3 id="swap-h" class="swap-name">{{ r.name }}</h3><span class="swap-tag">Runner-up</span></div>
+  <dl class="swap-figs">
+    <div><dt>Price</dt><dd class="num">{{ m.eur(r.price_eur) }}{{ m.cite(r.citations, ("player_valuations", "price"), "Price") }}</dd></div>
+    <div><dt>Beats pool</dt><dd class="num">{{ m.pct(r.p_beat_pool) }}{{ m.cite(r.citations, ("model", "beat"), "Confidence") }}</dd></div>
+    {%- set rbase = r.mv_eur if (r.mv_eur is defined and r.mv_eur) else r.price_eur %}
+    <div><dt>Value at +24m, 80%</dt><dd class="num">{{ m.eur(rbase * (m.expf(r.growth_q10)|float)) }} to {{ m.eur(rbase * (m.expf(r.growth_q90)|float)) }}</dd></div>
+    {%- if pick %}
+    <div><dt>Objective gap</dt><dd class="num">{{ m.eur(r.objective_contrib - pick.objective_contrib) }}</dd></div>
+    {%- endif %}
+  </dl>
+  {%- if deciding %}
+  <p class="swap-why"><span class="swap-why-k">Deciding constraint</span> {{ deciding }}</p>
+  {%- endif %}
+</aside>
+{%- endmacro %}

@@ -1,0 +1,69 @@
+{#- One proposal. Returned on its own by POST /proposals/{id}/{action} (HTMX swaps this article).
+    p: {id, run_id, kind, payload (parsed payload_json), data_version, status, created_at, decided_at,
+        reason (optional, last decision's reason)}. Context: data_version (current). -#}
+{%- import "partials/macros.html" as m -%}
+{%- set pl = p.payload if (p.payload is defined and p.payload) else {} -%}
+{%- set st = p.status -%}
+<article class="prop prop-{{ st }}" id="prop-{{ p.id }}" aria-labelledby="prop-{{ p.id }}-h">
+  <div class="prop-no num">{{ m.catno("P", p.id) }}</div>
+  <div class="prop-body">
+    <h2 id="prop-{{ p.id }}-h" class="prop-h">{{ pl.title if pl.title is defined else p.kind|replace("_", " ")|capitalize }}</h2>
+    {%- if pl.reason is defined and pl.reason %}<p class="prop-why">{{ pl.reason }}</p>{% endif %}
+    <dl class="prop-facts">
+      {%- if pl.player_name is defined %}<div><dt>Player</dt><dd>{{ pl.player_name }}{% if pl.previous_pick is defined and pl.previous_pick %} <span class="muted">replaces {{ pl.previous_pick }}</span>{% endif %}</dd></div>{% endif %}
+      {%- if pl.price_eur is defined %}<div><dt>Price</dt><dd class="num">{{ m.eur(pl.price_eur) }}</dd></div>{% endif %}
+      {%- if pl.p_beat_pool is defined %}<div><dt>Beats pool</dt><dd class="num">{{ m.pct(pl.p_beat_pool) }}</dd></div>{% endif %}
+      <div><dt>From run</dt><dd class="num">{% if p.run_id %}<a href="/runs/{{ p.run_id }}">{{ m.catno("R", p.run_id) }}</a>{% else %}n/a{% endif %}</dd></div>
+      <div><dt>Data</dt><dd class="num">{{ p.data_version }}</dd></div>
+      <div><dt>Proposed</dt><dd class="num">{{ m.date(p.created_at) }}</dd></div>
+    </dl>
+    <p class="fine">Figures from run {{ m.catno("R", p.run_id) if p.run_id else "n/a" }} at data {{ p.data_version }}; its tool calls carry the citations.</p>
+  </div>
+  <div class="prop-side">
+    {%- if st == "stale" %}
+    {{ m.status_chip("stale") }}
+    <p class="prop-state-note">Stale, re-solve. The data moved from {{ p.data_version }}{% if data_version is defined and data_version %} to {{ data_version }}{% endif %}; this draft can no longer be sent.</p>
+    <details class="inline-form">
+      <summary class="btn btn-quiet">Reject</summary>
+      <form hx-post="/proposals/{{ p.id }}/reject" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML" action="/proposals/{{ p.id }}/reject" method="post">
+        <label class="field-label" for="rej-{{ p.id }}">Reason</label>
+        <input id="rej-{{ p.id }}" name="reason" type="text" value="Stale data">
+        <button type="submit" class="btn btn-danger">Reject</button>
+      </form>
+    </details>
+    {%- elif st == "pending" %}
+    {{ m.status_chip("pending") }}
+    <div class="prop-actions">
+      <button type="button" class="btn btn-primary" hx-post="/proposals/{{ p.id }}/approve" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML">Approve</button>
+      <details class="inline-form">
+        <summary class="btn">Edit</summary>
+        <form hx-post="/proposals/{{ p.id }}/edit" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML" action="/proposals/{{ p.id }}/edit" method="post">
+          <label class="field-label" for="edit-{{ p.id }}">Note sent with the draft</label>
+          <textarea id="edit-{{ p.id }}" name="note" rows="3">{{ pl.note if pl.note is defined else "" }}</textarea>
+          <button type="submit" class="btn">Save edit</button>
+        </form>
+      </details>
+      <details class="inline-form">
+        <summary class="btn btn-quiet">Reject</summary>
+        <form hx-post="/proposals/{{ p.id }}/reject" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML" action="/proposals/{{ p.id }}/reject" method="post">
+          <label class="field-label" for="rej-{{ p.id }}">Reason (remembered for later problems)</label>
+          <input id="rej-{{ p.id }}" name="reason" type="text" required placeholder="Too old for our model">
+          <button type="submit" class="btn btn-danger">Reject</button>
+        </form>
+      </details>
+    </div>
+    {%- elif st == "approved" %}
+    {{ m.status_chip("approved") }}
+    <div class="prop-actions">
+      <button type="button" class="btn btn-primary" hx-post="/proposals/{{ p.id }}/send" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML">Send to outbox</button>
+    </div>
+    <p class="prop-state-note">Approved {{ m.date(p.decided_at) }}. Sending writes a file to the outbox; nothing leaves the machine.</p>
+    {%- elif st == "sent" %}
+    {{ m.status_chip("sent") }}
+    <p class="prop-state-note">Written to the outbox {{ m.date(p.decided_at) }}.</p>
+    {%- else %}
+    {{ m.status_chip(st) }}
+    <p class="prop-state-note">{% if p.reason is defined and p.reason %}“{{ p.reason }}”. {% endif %}Rejected {{ m.date(p.decided_at) }}. The reason becomes a default constraint in later problems.</p>
+    {%- endif %}
+  </div>
+</article>

@@ -1,0 +1,52 @@
+{%- extends "base.html" -%}
+{%- import "partials/macros.html" as m -%}
+{%- set page = "queue" -%}
+{%- block title %}Queue · Transfer Decision Agent{% endblock -%}
+{%- block main %}
+{%- set ns = namespace(pending=0, stale=0, approved=0, done=0) -%}
+{%- for p in proposals -%}
+  {%- if p.status == "pending" %}{% set ns.pending = ns.pending + 1 %}{% elif p.status == "stale" %}{% set ns.stale = ns.stale + 1 %}{% elif p.status == "approved" %}{% set ns.approved = ns.approved + 1 %}{% else %}{% set ns.done = ns.done + 1 %}{% endif -%}
+{%- endfor %}
+<div class="page-head">
+  <h1 class="page-h">Approval queue</h1>
+  <p class="page-sub"><span class="num">{{ ns.pending }}</span> waiting for you, <span class="num">{{ ns.approved }}</span> approved and not sent, <span class="num">{{ ns.stale }}</span> stale, <span class="num">{{ ns.done }}</span> closed. Anything that would leave the club is a draft until approved here.</p>
+</div>
+<div class="queue-grid">
+  <section class="proposals" aria-label="Proposals">
+    {%- for group in ["pending", "approved", "stale", "sent", "rejected"] %}
+      {%- for p in proposals|sort(attribute="id", reverse=true) if p.status == group %}
+        {% include "partials/proposal_row.html" %}
+      {%- endfor %}
+    {%- endfor %}
+    {%- if not proposals %}
+    <div class="empty empty-compact">
+      <div class="empty-slot" aria-hidden="true"><span class="slot-no">P</span><span>No drafts</span></div>
+      <div class="empty-copy">
+        <h2 class="empty-h">No proposals yet</h2>
+        <p>Proposals appear when you ask a question, or when a watch re-solves and its answer changes. Advance the clock to replay dated rows against your watches.</p>
+      </div>
+    </div>
+    {%- endif %}
+  </section>
+  <aside class="watches" aria-labelledby="w-h">
+    <h2 id="w-h" class="sec-h">Watches</h2>
+    <p class="sec-note">Saved problems. Each re-solves on new dated rows and proposes only when the answer changes.</p>
+    {%- for w in watches %}
+    <article class="watch {{ '' if w.active else 'is-paused' }}">
+      <div class="watch-slot">
+        <span class="slot-no">{{ m.catno("W", w.id) }}</span>
+        <span class="watch-pos">{{ w.position if w.position is defined and w.position else "Problem" }}{% if w.budget_eur is defined and w.budget_eur %} · max {{ m.eur(w.budget_eur) }}{% endif %}</span>
+      </div>
+      <p class="watch-q">{{ w.query if w.query is defined and w.query else "Spec " ~ w.spec_id }}</p>
+      <dl class="watch-facts">
+        <div><dt>Holder</dt><dd>{{ w.current_pick if w.current_pick is defined and w.current_pick else "not solved yet" }}</dd></div>
+        <div><dt>Last re-solve</dt><dd class="num">{{ m.date(w.last_solved_at if w.last_solved_at is defined and w.last_solved_at else w.created_at) }}</dd></div>
+        <div><dt>State</dt><dd>{{ "watching" if w.active else "paused" }}</dd></div>
+      </dl>
+    </article>
+    {%- else %}
+    <p class="muted">No watches. Ask a question, then save it as a watch from the Ask page.</p>
+    {%- endfor %}
+  </aside>
+</div>
+{%- endblock %}

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Queue · Transfer Decision Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
+<link rel="stylesheet" href="static/app.css">
+<script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+" crossorigin="anonymous" defer></script>
+</head><body class="page-queue">
+<a class="skip" href="#main">Skip to content</a>
+<header class="band">
+  <div class="band-inner">
+    <a class="brand" href="/" aria-label="Transfer Decision Agent, Ask">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2"/><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></svg>
+      <span class="brand-name">Transfer Decision Agent</span>
+    </a>
+    <nav class="tabs" aria-label="Pages">
+      <a href="/" >Ask</a>
+      <a href="/queue" aria-current="page">Queue</a>
+      <a href="/backtest" >Backtest</a>
+      <a href="/runs" >Runs</a>
+    </nav>
+    <form class="clock" hx-post="/clock" hx-target="body" hx-swap="outerHTML" action="/clock" method="post">
+      <label class="clock-field"><span class="clock-label">Clock</span>
+        <input type="date" name="date" value="2022-07-01" aria-label="Set the decision clock">
+      </label>
+      <button type="submit" class="btn-band" name="action" value="set">Set</button>
+      <button type="submit" class="btn-band" name="advance_days" value="30" title="Advance the clock 30 days and replay dated rows">+30 d</button>
+    </form>
+    <span class="dv" title="Dataset snapshot every number on this page was read from">data 2026-06-12-c629edba</span>
+  </div>
+</header>
+<div class="simclock" role="status">
+  <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4.6V8l2.4 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  <strong>SIMULATED CLOCK: 2022-07-01</strong>
+  <span class="simclock-note">Every query, model and price is as of this date. Outcomes after it stay hidden until you reveal them.</span>
+</div>
+<div class="preview-note" role="note"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 5.2v3M6 3.6v.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Preview render. Proposals, watches, runs and tool calls are synthetic rows in the app-state shape; player names and prices are real.</div>
+<main id="main" class="main">
+
+<div class="page-head">
+  <h1 class="page-h">Approval queue</h1>
+  <p class="page-sub"><span class="num">0</span> waiting for you, <span class="num">0</span> approved and not sent, <span class="num">0</span> stale, <span class="num">0</span> closed. Anything that would leave the club is a draft until approved here.</p>
+</div>
+<div class="queue-grid">
+  <section class="proposals" aria-label="Proposals">
+    <div class="empty empty-compact">
+      <div class="empty-slot" aria-hidden="true"><span class="slot-no">P</span><span>No drafts</span></div>
+      <div class="empty-copy">
+        <h2 class="empty-h">No proposals yet</h2>
+        <p>Proposals appear when you ask a question, or when a watch re-solves and its answer changes. Advance the clock to replay dated rows against your watches.</p>
+      </div>
+    </div>
+  </section>
+  <aside class="watches" aria-labelledby="w-h">
+    <h2 id="w-h" class="sec-h">Watches</h2>
+    <p class="sec-note">Saved problems. Each re-solves on new dated rows and proposes only when the answer changes.</p>
+    <p class="muted">No watches. Ask a question, then save it as a watch from the Ask page.</p>
+  </aside>
+</div>
+</main>
+<footer class="foot">
+  <span>Prices are proxied (as-of market value times the fitted fee/value ratio). Confidence is calibrated on cohorts whose outcomes precede the as-of date.</span>
+  <span>Data: <a href="https://github.com/dcaribou/transfermarkt-datasets">transfermarkt-datasets</a> (CC0).</span>
+</footer>
+</body>
+</html>

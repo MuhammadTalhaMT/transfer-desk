@@ -1,0 +1,74 @@
+{%- extends "base.html" -%}
+{%- import "partials/macros.html" as m -%}
+{%- set page = "runs" -%}
+{%- block title %}Runs · Transfer Decision Agent{% endblock -%}
+{%- block main %}
+{%- set ns = namespace(cost=0.0, tin=0, tout=0, tcache=0, n=0, errs=0, user=0, ucost=0.0) -%}
+{%- for r in runs -%}
+  {%- set ns.n = ns.n + 1 -%}
+  {%- set ns.cost = ns.cost + (r.cost_usd or 0) -%}
+  {%- set ns.tin = ns.tin + (r.input_tokens or 0) -%}{%- set ns.tout = ns.tout + (r.output_tokens or 0) -%}
+  {%- set ns.tcache = ns.tcache + (r.cache_read_tokens or 0) -%}
+  {%- if r.error %}{% set ns.errs = ns.errs + 1 %}{% endif -%}
+  {%- if r.trigger == "user" %}{% set ns.user = ns.user + 1 %}{% set ns.ucost = ns.ucost + (r.cost_usd or 0) %}{% endif -%}
+{%- endfor %}
+<div class="page-head">
+  <h1 class="page-h">Runs</h1>
+  <p class="page-sub">Every request, scheduled re-solve and upstream trigger, with tokens, estimated cost and the data version it read.</p>
+</div>
+<dl class="totals">
+  <div><dt>Runs</dt><dd>{{ ns.n }}</dd></div>
+  <div><dt>Estimated cost, all runs</dt><dd>{{ m.usd(ns.cost) }}</dd></div>
+  <div><dt>Mean cost per question</dt><dd>{{ m.usd(ns.ucost / ns.user) if ns.user else "n/a" }}</dd></div>
+  <div><dt>Tokens in / out</dt><dd>{{ m.int(ns.tin) }} / {{ m.int(ns.tout) }}</dd></div>
+  <div><dt>Cache reads</dt><dd>{{ m.int(ns.tcache) }}</dd></div>
+  <div><dt>Errors</dt><dd>{{ ns.errs }}</dd></div>
+</dl>
+<p class="fine">Source: the runs table in the app's SQLite state. Cost is an estimate from the list-price table in backend/config.py.</p>
+{%- if runs %}
+<div class="table-wrap" tabindex="0" role="region" aria-label="Runs table">
+<table class="data runs-table">
+  <thead>
+    <tr>
+      <th scope="col">Run</th>
+      <th scope="col">Started</th>
+      <th scope="col">Trigger</th>
+      <th scope="col">Status</th>
+      <th scope="col">Model</th>
+      <th scope="col" class="r">Tokens in</th>
+      <th scope="col" class="r">Out</th>
+      <th scope="col" class="r">Cache read</th>
+      <th scope="col" class="r">Cost</th>
+      <th scope="col" class="r">Latency</th>
+      <th scope="col">Data</th>
+    </tr>
+  </thead>
+  <tbody>
+  {%- for r in runs %}
+    <tr class="{{ 'has-error' if r.error else '' }}">
+      <th scope="row"><a class="num" href="/runs/{{ r.id }}">{{ m.catno("R", r.id) }}</a></th>
+      <td class="num nowrap">{{ r.created_at|string|replace("T", " ") if r.created_at else "n/a" }}</td>
+      <td><span class="trig trig-{{ r.trigger }}">{{ r.trigger }}</span></td>
+      <td>{{ m.status_chip(r.status) }}{% if r.error %}<span class="row-err">{{ r.error }}</span>{% endif %}</td>
+      <td class="small">{% if r.model %}<span class="mono">{{ r.model }}</span>{% else %}<span class="muted">no model call</span>{% endif %}</td>
+      <td class="r num">{{ m.int(r.input_tokens) }}</td>
+      <td class="r num">{{ m.int(r.output_tokens) }}</td>
+      <td class="r num">{{ m.int(r.cache_read_tokens) }}</td>
+      <td class="r num">{{ m.usd(r.cost_usd) }}</td>
+      <td class="r num">{{ "%.1f s"|format(r.latency_ms / 1000) if r.latency_ms is not none else "n/a" }}</td>
+      <td class="num">{{ r.data_version or "n/a" }}</td>
+    </tr>
+  {%- endfor %}
+  </tbody>
+</table>
+</div>
+{%- else %}
+<div class="empty empty-compact">
+  <div class="empty-slot" aria-hidden="true"><span class="slot-no">R</span><span>No runs</span></div>
+  <div class="empty-copy">
+    <h2 class="empty-h">No runs logged yet</h2>
+    <p>Each question on the Ask page, each scheduled re-solve and each upstream data change writes one run here with its tool calls.</p>
+  </div>
+</div>
+{%- endif %}
+{%- endblock %}

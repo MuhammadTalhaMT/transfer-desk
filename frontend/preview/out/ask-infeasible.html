@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask · Transfer Decision Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
+<link rel="stylesheet" href="static/app.css">
+<script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js" integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+" crossorigin="anonymous" defer></script>
+</head><body class="page-ask">
+<a class="skip" href="#main">Skip to content</a>
+<header class="band">
+  <div class="band-inner">
+    <a class="brand" href="/" aria-label="Transfer Decision Agent, Ask">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2"/><rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor"/></svg>
+      <span class="brand-name">Transfer Decision Agent</span>
+    </a>
+    <nav class="tabs" aria-label="Pages">
+      <a href="/" aria-current="page">Ask</a>
+      <a href="/queue" >Queue</a>
+      <a href="/backtest" >Backtest</a>
+      <a href="/runs" >Runs</a>
+    </nav>
+    <form class="clock" hx-post="/clock" hx-target="body" hx-swap="outerHTML" action="/clock" method="post">
+      <label class="clock-field"><span class="clock-label">Clock</span>
+        <input type="date" name="date" value="2022-07-01" aria-label="Set the decision clock">
+      </label>
+      <button type="submit" class="btn-band" name="action" value="set">Set</button>
+      <button type="submit" class="btn-band" name="advance_days" value="30" title="Advance the clock 30 days and replay dated rows">+30 d</button>
+    </form>
+    <span class="dv" title="Dataset snapshot every number on this page was read from">data 2026-06-12-c629edba</span>
+  </div>
+</header>
+<div class="simclock" role="status">
+  <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4.6V8l2.4 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  <strong>SIMULATED CLOCK: 2022-07-01</strong>
+  <span class="simclock-note">Every query, model and price is as of this date. Outcomes after it stay hidden until you reveal them.</span>
+</div>
+<div class="preview-note" role="note"><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 5.2v3M6 3.6v.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Preview render. Players, clubs, prices, minutes, fees and revealed outcomes are real rows from the pinned snapshot. Score fields (EV, intervals, fit, beat-pool) come from the solver test fixture&#39;s hand-written stand-in, not the trained model.</div>
+<main id="main" class="main">
+
+<section class="ask-bar" aria-label="Recruitment request">
+  <form class="ask-form" hx-post="/ask" hx-target="#result" hx-swap="outerHTML" hx-indicator="#ask-loading" hx-disabled-elt="find button" action="/ask" method="post">
+    <label class="ask-label" for="query">Describe the problem as you would to your head of recruitment</label>
+    <div class="ask-row">
+      <textarea id="query" name="query" rows="2" required placeholder="We need a left back under 3M EUR who fits LaLiga">A left back under 24 for less than 250k who fits LaLiga</textarea>
+      <button type="submit" class="btn btn-primary">
+        <span class="btn-idle">Formalise and solve</span>
+        <span class="btn-busy">Solving</span>
+      </button>
+    </div>
+    <p class="ask-hint">The agent turns this into a typed problem, scores the as-of pool, and solves a MILP. It asks if something is ambiguous.</p>
+  </form>
+  <div id="ask-loading" class="ask-loading" aria-live="polite">
+    <span class="step">Parsing request</span><span class="step">Building as-of pool</span><span class="step">Scoring</span><span class="step">Solving</span><span class="step">Explaining</span>
+  </div>
+</section>
+<div id="result" class="result">
+<div class="workspace">
+  <aside class="spec" aria-labelledby="spec-h">
+  <div class="spec-head">
+    <h2 id="spec-h" class="sec-h">Understood as</h2>
+    <span class="chip chip-ok"><svg class="chip-glyph" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>ok</span>
+  </div>
+  <blockquote class="spec-quote">A left back under 24 for less than 250k who fits LaLiga</blockquote>
+  <dl class="spec-rows">
+    <div><dt>Problem</dt><dd>Sign one player</dd></div>
+    <div><dt>As of</dt><dd class="num">2022-07-01</dd></div>
+    <div><dt>Budget</dt><dd class="num">€250k</dd></div>
+    <div><dt>Positions</dt><dd><span class="tag">Left-Back</span></dd></div>
+    <div><dt>Age</dt><dd class="num">24 or younger</dd></div>
+    <div><dt>Foot</dt><dd><span class="muted">any</span></dd></div>
+    <div><dt>Fits league</dt><dd><span class="mono">ES1</span></dd></div>
+    <div><dt>Min. minutes, prior season</dt><dd class="num">900</dd></div>
+    <div><dt>Weights</dt><dd class="num">λ fit 1.0, κ downside 0.5</dd></div>
+  </dl>
+  <section aria-labelledby="asm-h">
+    <h3 id="asm-h" class="sub-h">Assumed</h3>
+    <ul class="plain-list"><li>“Under 24” read as age 24 or younger on the as-of date.</li><li>“Fits LaLiga” read as P(900+ LaLiga minutes next season), not playing style.</li></ul>
+  </section>
+</aside>
+
+  <section class="answer" aria-label="Answer">
+
+    <div class="hero ">
+    <div class="slots ">
+          <article class="slot slot-empty" aria-labelledby="slot-1-h">
+  <header class="slot-tab">
+    <span class="slot-no" aria-label="Slot 1">1</span>
+    <span class="slot-pos">Left-Back</span>
+    <span class="slot-cap">max €250k</span>
+  </header>
+  <div class="vacant">
+    <h2 id="slot-1-h" class="vacant-h">Unfilled</h2>
+    <p>Blocked by <span class="tag">budget</span></p>
+  </div>
+</article>
+      </div>
+      <figure class="viz viz-scatter" aria-labelledby="sc-cap">
+  <figcaption id="sc-cap" class="viz-cap">
+    <span class="viz-title">The pool against the budget</span>
+    <span class="viz-sub">5 eligible players as of 2022-07-01. Proxied price against expected value at +24 months, both on a log scale.</span>
+  </figcaption>
+  <ul class="legend" aria-label="Legend">
+    <li><span class="key key-dot key-pool"></span>Rest of pool</li>
+    <li><span class="key key-line key-budget"></span>Budget €250k</li>
+    <li><span class="key key-line key-par"></span>EV equals price</li>
+  </ul>
+  <svg class="chart" width="100%" height="520" role="img" aria-label="Scatter of 5 candidates, price against expected value. ">
+    <rect class="zone-over" x="11.361%" y="34" width="85.639%" height="440"><title>Over budget: priced above €250k</title></rect>
+    <text class="zone-label" x="97.0%" y="464" dx="-8" text-anchor="end">Over budget</text>
+    <line class="grid" x1="7.0%" x2="97.0%" y1="474.0" y2="474.0"/>
+    <line class="grid" x1="7.0%" x2="7.0%" y1="34" y2="474"/>
+    <text class="tick" x="7.0%" dx="-8" y="478.0" text-anchor="end">€200k</text>
+    <text class="tick tick-minor" x="7.0%" y="492" text-anchor="middle">€200k</text>
+    <line class="grid" x1="7.0%" x2="97.0%" y1="386.45" y2="386.45"/>
+    <line class="grid" x1="24.907%" x2="24.907%" y1="34" y2="474"/>
+    <text class="tick" x="7.0%" dx="-8" y="390.45" text-anchor="end">€500k</text>
+    <text class="tick" x="24.907%" y="492" text-anchor="middle">€500k</text>
+    <line class="grid" x1="7.0%" x2="97.0%" y1="320.23" y2="320.23"/>
+    <line class="grid" x1="38.454%" x2="38.454%" y1="34" y2="474"/>
+    <text class="tick" x="7.0%" dx="-8" y="324.23" text-anchor="end">€1M</text>
+    <text class="tick" x="38.454%" y="492" text-anchor="middle">€1M</text>
+    <line class="grid" x1="7.0%" x2="97.0%" y1="254.0" y2="254.0"/>
+    <line class="grid" x1="52.0%" x2="52.0%" y1="34" y2="474"/>
+    <text class="tick" x="7.0%" dx="-8" y="258.0" text-anchor="end">€2M</text>
+    <text class="tick tick-minor" x="52.0%" y="492" text-anchor="middle">€2M</text>
+    <line class="grid" x1="7.0%" x2="97.0%" y1="166.45" y2="166.45"/>
+    <line class="grid" x1="69.907%" x2="69.907%" y1="34" y2="474"/>
+    <text class="tick" x="7.0%" dx="-8" y="170.45" text-anchor="end">€5M</text>
+    <text class="tick" x="69.907%" y="492" text-anchor="middle">€5M</text>
+    <line class="grid" x1="7.0%" x2="97.0%" y1="100.23" y2="100.23"/>
+    <line class="grid" x1="83.454%" x2="83.454%" y1="34" y2="474"/>
+    <text class="tick" x="7.0%" dx="-8" y="104.23" text-anchor="end">€10M</text>
+    <text class="tick" x="83.454%" y="492" text-anchor="middle">€10M</text>
+    <line class="grid" x1="7.0%" x2="97.0%" y1="34.0" y2="34.0"/>
+    <line class="grid" x1="97.0%" x2="97.0%" y1="34" y2="474"/>
+    <text class="tick" x="7.0%" dx="-8" y="38.0" text-anchor="end">€20M</text>
+    <text class="tick tick-minor" x="97.0%" y="492" text-anchor="middle">€20M</text>
+    <line class="axis" x1="7.0%" x2="97.0%" y1="474" y2="474"/>
+    <text class="axis-label" x="97.0%" y="512" text-anchor="end">Proxied price</text>
+    <text class="axis-label" x="7.0%" dx="-8" y="18">EV at +24 months</text>
+    <line class="ref-par" x1="7.0%" y1="474.0" x2="97.0%" y2="34.0"><title>EV equals price: above this line a player is expected to be worth more than he costs.</title></line>
+    <line class="ref-budget" x1="11.361%" x2="11.361%" y1="34" y2="474"><title>Budget €250k from the Spec</title></line>
+    <text class="ref-label" x="11.361%" y="48" dx="7">Budget €250k</text>
+    <g class="pt"><title>Pedro Amador: price €450k, EV €636k, beats pool 77%. Source: player_valuations + value model, player_id=564544, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="22.848%" cy="363.46" r="12"/>
+      <circle class="dot dot-pool" cx="22.848%" cy="363.46" r="4.5"/>
+    </g>
+    <g class="pt"><title>Francisco Moura: price €3.60M, EV €5.06M, beats pool 77%. Source: player_valuations + value model, player_id=478365, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="63.487%" cy="165.24" r="12"/>
+      <circle class="dot dot-pool" cx="63.487%" cy="165.24" r="4.5"/>
+    </g>
+    <g class="pt"><title>Jesús Vázquez: price €4.50M, EV €6.76M, beats pool 85%. Source: player_valuations + value model, player_id=623024, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="67.848%" cy="137.64" r="12"/>
+      <circle class="dot dot-pool" cx="67.848%" cy="137.64" r="4.5"/>
+    </g>
+    <g class="pt"><title>Fran García: price €6.75M, EV €9.41M, beats pool 75%. Source: player_valuations + value model, player_id=341264, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="75.772%" cy="106.01" r="12"/>
+      <circle class="dot dot-pool" cx="75.772%" cy="106.01" r="4.5"/>
+    </g>
+    <g class="pt"><title>Mathías Olivera: price €13.50M, EV €17.74M, beats pool 68%. Source: player_valuations + value model, player_id=376514, as of 2022-07-01, data 2026-06-12-c629edba</title>
+      <circle class="hit" cx="89.319%" cy="45.43" r="12"/>
+      <circle class="dot dot-pool" cx="89.319%" cy="45.43" r="4.5"/>
+    </g>
+  </svg>
+  <details class="tableview">
+    <summary>Table view</summary>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Pool table">
+    <table class="data data-compact">
+      <thead><tr><th scope="col">Player</th><th scope="col" class="r">Price</th><th scope="col" class="r">EV +24m</th><th scope="col" class="r">Beats pool</th></tr></thead>
+      <tbody>
+        <tr class=""><th scope="row">Mathías Olivera</th><td class="r num">€13.50M</td><td class="r num">€17.74M</td><td class="r num">68%</td></tr>
+        <tr class=""><th scope="row">Fran García</th><td class="r num">€6.75M</td><td class="r num">€9.41M</td><td class="r num">75%</td></tr>
+        <tr class=""><th scope="row">Jesús Vázquez</th><td class="r num">€4.50M</td><td class="r num">€6.76M</td><td class="r num">85%</td></tr>
+        <tr class=""><th scope="row">Francisco Moura</th><td class="r num">€3.60M</td><td class="r num">€5.06M</td><td class="r num">77%</td></tr>
+        <tr class=""><th scope="row">Pedro Amador</th><td class="r num">€450k</td><td class="r num">€636k</td><td class="r num">77%</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="fine">Source: player_valuations (price), value model (EV, beat-pool), player_id per row, as of 2022-07-01, data 2026-06-12-c629edba.</p>
+  </details>
+</figure>
+    </div>
+    <section class="card card-err" aria-labelledby="inf-h">
+      <h2 id="inf-h" class="card-h">No player satisfies every constraint</h2>
+      <p>Binding: <span class="tag">budget</span></p>
+      <p><b>Suggested relaxation:</b> budget: the cheapest selection meeting the other constraints costs EUR 450,000; raise budget_eur from EUR 250,000 to at least EUR 450,000</p>
+    </section>
+
+    <section class="formal" aria-labelledby="fp-h">
+  <div class="sec-head">
+    <h2 id="fp-h" class="sec-h">Formal problem</h2>
+    <p class="sec-note"><span class="chip chip-err"><svg class="chip-glyph" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.6 2.6 7.4 7.4M7.4 2.6 2.6 7.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>infeasible</span> <span>Proved infeasible with PuLP and HiGHS.</span></p>
+  </div>
+  <div class="formal-grid">
+    <div class="model">
+      <p class="model-line"><span class="model-k">choose</span> x<sub>i</sub> ∈ {0, 1} for each player i in the as-of pool</p>
+      <p class="model-line"><span class="model-k">maximise</span> Σ<sub>i</sub> x<sub>i</sub> (EV<sub>i</sub> − price<sub>i</sub> + λ · P(fit<sub>i</sub>) · price<sub>i</sub> − κ · downside<sub>i</sub>)</p>
+      <p class="model-line"><span class="model-k">subject to</span></p>
+      <ul class="model-cons">
+        <li class="is-binding">Σ price<sub>i</sub> x<sub>i</sub> ≤ <span class="num">€250k</span><span class="bind">binding</span></li>
+        <li>Σ<sub>i ∈ Left-Back</sub> x<sub>i</sub> = 1</li><li class="">age<sub>i</sub> ≤ 24 for chosen i</li>
+        <li class="">prior-season minutes<sub>i</sub> ≥ <span class="num">900</span> (pool filter)</li>
+      </ul>
+      <p class="model-line muted">λ = 1.0, κ = 0.5 are stated assumptions.</p>
+      <details class="lp">
+        <summary>LP file as sent to the solver</summary>
+        <pre class="lp-text" tabindex="0">\* transfer_decision *\
+Maximize
+value_created: 1800783.70091 x_198006 + 3978040.74772 x_228433
+ + 16017003.6073 x_240692 + 425513.480364 x_292365 + 7564648.44459 x_341264
+ + 15537534.9654 x_356197 + 13882656.267 x_376514 + 320905.49937 x_407577
+ + 144870.680476 x_44699 + 4127299.60295 x_478365 + 9170000 x_544784
+ + 548293.774816 x_564544 + 1700706.80476 x_61812 + 5297937.74816 x_623024
+ + 579223.162998 x_85258 + 1062353.49654 x_93935
+Subject To
+age: x_198006 + x_228433 + x_240692 + x_292365 + x_356197 + x_407577 + x_44699
+ + x_544784 + x_61812 + x_85258 + x_93935 = 0
+budget: 1800000 x_198006 + 4500000 x_228433 + 19800000 x_240692
+ + 360000 x_292365 + 6750000 x_341264 + 16200000 x_356197 + 13500000 x_376514
+ + 315000 x_407577 + 270000 x_44699 + 3600000 x_478365 + 9000000 x_544784
+ + 450000 x_564544 + 2700000 x_61812 + 4500000 x_623024 + 1080000 x_85258
+ + 1620000 x_93935 &lt;= 250000
+slot_Left_Back: x_198006 + x_228433 + x_240692 + x_292365 + x_341264
+ + x_356197 + x_376514 + x_407577 + x_44699 + x_478365 + x_544784 + x_564544
+ + x_61812 + x_623024 + x_85258 + x_93935 = 1
+Binaries
+x_44699
+x_61812
+x_85258
+x_93935
+x_198006
+x_228433
+x_240692
+x_292365
+x_341264
+x_356197
+x_376514
+x_407577
+x_478365
+x_544784
+x_564544
+x_623024
+End
+</pre>
+      </details>
+    </div>
+  </div>
+</section>
+  </section>
+</div>
+</div>
+</main>
+<footer class="foot">
+  <span>Prices are proxied (as-of market value times the fitted fee/value ratio). Confidence is calibrated on cohorts whose outcomes precede the as-of date.</span>
+  <span>Data: <a href="https://github.com/dcaribou/transfermarkt-datasets">transfermarkt-datasets</a> (CC0).</span>
+</footer>
+</body>
+</html>

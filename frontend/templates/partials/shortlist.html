@@ -1,0 +1,40 @@
+{#- Shortlist: the picks and the next alternatives on one shared interval axis. -#}
+{%- import "partials/macros.html" as m -%}
+{%- set rows = (solution.picks or []) + (solution.top_alternatives or []) -%}
+{%- set npicks = (solution.picks or [])|length -%}
+<section class="shortlist" aria-labelledby="sl-h">
+  <div class="sec-head">
+    <h2 id="sl-h" class="sec-h">Shortlist</h2>
+    <p class="sec-note">Ranked by objective contribution. Value change is the CQR 80% interval on 24-month market value.</p>
+  </div>
+  <div class="table-wrap" tabindex="0" role="region" aria-labelledby="sl-h">
+  <table class="data">
+    <thead>
+      <tr>
+        <th scope="col" class="c-rank">#</th>
+        <th scope="col">Player</th>
+        <th scope="col" class="r">Price</th>
+        <th scope="col" class="r">EV +24m</th>
+        <th scope="col" class="r">Value change, 80% (median)</th>
+        <th scope="col" class="r">Fit</th>
+        <th scope="col" class="r">Beats pool</th>
+        <th scope="col" class="r">Objective</th>
+      </tr>
+    </thead>
+    <tbody>
+    {%- for p in rows %}
+      <tr class="{{ 'is-pick' if loop.index <= npicks else '' }}">
+        <td class="c-rank num">{% if loop.index <= npicks %}<span class="rank-pick" title="Selected by the solver">{{ loop.index }}</span>{% else %}{{ loop.index }}{% endif %}</td>
+        <th scope="row" class="c-name">{{ p.name }}<span class="sub">{{ p.sub_position }}{% if p.club_name is defined and p.club_name %}, {{ p.club_name }}{% endif %}</span></th>
+        <td class="r num">{{ m.eur(p.price_eur) }}{{ m.cite(p.citations, ("player_valuations", "price"), "Price") }}</td>
+        <td class="r num">{{ m.eur(p.ev_eur) }}{{ m.cite(p.citations, ("model", "value"), "Expected value") }}</td>
+        <td class="r num">{{ m.growth(p.growth_q10) }} to {{ m.growth(p.growth_q90) }} <span class="muted">({{ m.growth(p.growth_q50) }})</span></td>
+        <td class="r num">{{ m.pct(p.p_fit) }}</td>
+        <td class="r num">{{ m.pct(p.p_beat_pool) }}{{ m.cite(p.citations, ("model", "beat", "calib"), "Confidence") }}</td>
+        <td class="r num">{{ m.eur(p.objective_contrib) }}</td>
+      </tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
