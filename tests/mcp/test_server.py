@@ -287,3 +287,18 @@ async def test_solve_spec_real_slice(served):
     assert out["data"]["status"] == "optimal" and len(out["data"]["picks"]) == 1
     db = connect(path)
     assert [c.tool for c in repo.list_tool_calls(db, repo.list_runs(db)[0].id)] == ["solve_spec"]
+
+
+# ---- review B-I2: dates are checked against the active snapshot, as the panel does
+
+def test_mcp_checks_dates_against_the_active_snapshot(monkeypatch):
+    import dataclasses
+
+    from backend.agent.validator import load_vocab
+    from backend.mcp_server import server
+    from backend.tools import registry
+
+    pinned = load_vocab()
+    later = pinned.data_end.replace(year=pinned.data_end.year + 1)
+    monkeypatch.setattr(registry, "vocab", lambda: dataclasses.replace(pinned, data_end=later))
+    assert server._check_range(later) == later

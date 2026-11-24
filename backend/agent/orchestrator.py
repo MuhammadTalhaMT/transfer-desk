@@ -264,6 +264,7 @@ def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: 
         "decision_date": spec.as_of.isoformat(),
         "outcome_date": outcome.isoformat(),
         "horizon_months": rigor.GROWTH_HORIZON_MONTHS,
+        "horizon_years": rigor.GROWTH_HORIZON_MONTHS // 12,  # so "two years" is grounded, not a conversion
         "interval_level_pct": int(100 * rigor.INTERVAL_LEVEL),
         "quantiles_pct": [10, 50, 90],
         "seasons": season_labels(spec.as_of),
@@ -630,6 +631,7 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         try:
             wanted = explain_when(sol)
         except Exception as exc:
+            wanted = False  # fail closed: a broken hook never turns into a billed call
             _degrade(res, "explain_when", exc)
     if payload is None and wanted:
         res.explanation_check, res.explanation_issue = "unavailable", NO_PAYLOAD

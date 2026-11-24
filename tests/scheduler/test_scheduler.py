@@ -131,8 +131,8 @@ def test_replay_creates_proposal_on_change(watched):
         assert pl["watch_id"] == wid
         assert pl["interval"] == [start.isoformat(), end.isoformat()]
         assert pl["events_total"] >= len(pl["events"]) >= 1
-        for ev in pl["events"]:  # every replayed event is a real dated row inside (start, end]
-            assert start < date.fromisoformat(ev["date"]) <= end, ev
+        for ev in pl["events"]:  # every replayed event is a real dated row inside [start, end)
+            assert start <= date.fromisoformat(ev["date"]) < end, ev
             assert ev["table"] in {"player_valuations", "transfers"}
         assert pl["previous_pick"] == first.solution.picks[0].name
         assert pl["player_name"] and pl["player_id"] and "title" in pl and "reason" in pl
@@ -158,6 +158,21 @@ def test_newer_answer_stales_older_draft(watched, tmp_path):
             approvals.decide(pid, "approve", db=con, outbox_dir=tmp_path / "outbox")
     assert repo.get_proposal(con, newer[0]).status == "pending"
     assert not (tmp_path / "outbox").exists()
+
+
+def test_event_interval_matches_what_a_solve_can_see():
+    """M-1: a solve as of `end` reads date < end, so the interval is [start, end): a row dated exactly `end`
+    belongs to the next advance (when it becomes visible), and a row dated exactly `start` (invisible to the
+    solve at `start`) belongs to this one. Player 594227 has a valuation dated 2022-09-07."""
+    d = date(2022, 9, 7)
+    cur = registry.duck()
+    try:
+        ending = replay.find_events(cur, [594227], d - timedelta(days=10), d)
+        starting = replay.find_events(cur, [594227], d, d + timedelta(days=10))
+    finally:
+        cur.close()
+    assert [e["date"] for e in ending if e["table"] == "player_valuations"] == []
+    assert [e["date"] for e in starting if e["table"] == "player_valuations"] == [d.isoformat()]
 
 
 def test_solution_hash_ignores_explanation_and_dates():
@@ -225,6 +240,47 @@ def test_edit_then_approve_uses_edit(db, tmp_path):
     e2 = approvals.decide(pid, "edit", edit={"note": "Call his agent first."}, db=db, outbox_dir=out)
     assert e1.id == e2.id and repo.get_proposal(db, pid).status == "pending"
     approvals.decide(pid, "approve", db=db, outbox_dir=out)
+    assert "Call his agent first." in (out / f"{pid}.md").read_text()
+
+
+def test_orphan_outbox_file_is_not_reused(db, tmp_path):
+    """B-I1: a file left at outbox/<id>.md by an earlier state database (ids restart at 1) is replaced by
+    this proposal's own text, never linked as its send."""
+    out = tmp_path / "outbox"
+    out.mkdir()
+    pid = _proposal(db, registry.data_version())
+    (out / f"{pid}.md").write_text("# Old send\n\n- Player: Old Player\n")
+    d = approvals.decide(pid, "approve", db=db, outbox_dir=out)
+    assert d.status == "sent" and d.outbox_path == out / f"{pid}.md"
+    text = (out / f"{pid}.md").read_text()
+    assert "Old Player" not in text and f"Proposal P-{pid}" in text and "Meijer" in text
+    assert not [f for f in out.iterdir() if f.name.startswith(".")]  # no temporary files left
+    # once sent, the file is the record: a repeat approve or send leaves it as written
+    (out / f"{pid}.md").write_text(text + "kept\n")
+    assert approvals.decide(pid, "approve", db=db, outbox_dir=out).repeated
+    assert approvals.send(pid, db=db, outbox_dir=out) == out / f"{pid}.md"
+    assert (out / f"{pid}.md").read_text().endswith("kept\n")
+
+
+def test_approve_retried_after_edit_carries_the_edit(db, tmp_path, monkeypatch):
+    """d-1: an approve that wrote the file and then failed to claim, retried after an edit, sends the edit."""
+    out = tmp_path / "outbox"
+    pid = _proposal(db, registry.data_version())
+    real_claim = repo.claim_proposal
+    calls = {"n": 0}
+
+    def flaky_claim(*a, **k):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("database is locked")
+        return real_claim(*a, **k)
+
+    monkeypatch.setattr(repo, "claim_proposal", flaky_claim)
+    with pytest.raises(RuntimeError):
+        approvals.decide(pid, "approve", db=db, outbox_dir=out)
+    assert repo.get_proposal(db, pid).status == "pending"
+    approvals.decide(pid, "edit", edit={"note": "Call his agent first."}, db=db, outbox_dir=out)
+    assert approvals.decide(pid, "approve", db=db, outbox_dir=out).status == "sent"
     assert "Call his agent first." in (out / f"{pid}.md").read_text()
 
 
@@ -519,10 +575,12 @@ def test_upstream_new_version_switches_and_resolves(manifest_copy, monkeypatch, 
     assert repo.get_proposal(con, old).status == "stale" and repo.get_proposal(con, draft).status == "stale"
 
     # the watch was re-solved on the new snapshot; identical tables give the same pick, but its draft went
-    # stale with the version change, so it gets a fresh proposal (explained once) to re-confirm
+    # stale with the version change, so it gets a fresh proposal (no model call) to re-confirm
     runs = [r for r in repo.list_runs(con, 100) if r.trigger == "schedule"]
     assert [(r.status, r.data_version) for r in runs] == [("ok", new)]
-    assert counting.calls == 1
+    assert counting.calls == 0  # B-I6: same picks, re-confirmed on new data, no model call from the job
+    stored = repo.latest_solution_for_spec(con, runs[0].spec_id)
+    assert stored.payload["explanation_check"] == "skipped"
     renewed = [p for p in repo.list_proposals(con, "pending") if p.payload.get("watch_id") == wid]
     assert len(renewed) == 1 and renewed[0].data_version == new and renewed[0].run_id == runs[0].id
     assert renewed[0].payload["renews"] == draft and renewed[0].payload["player_ids"] == [int(top.player_id)]
@@ -532,12 +590,33 @@ def test_upstream_new_version_switches_and_resolves(manifest_copy, monkeypatch, 
     assert replay.watch_state(wid, db=con)["run_id"] == runs[0].id
 
     # within the same data_version, an unchanged answer still proposes nothing and explains nothing
-    assert replay.resolve_all("schedule", db=con, explain=counting) == [] and counting.calls == 1
+    assert replay.resolve_all("schedule", db=con, explain=counting) == [] and counting.calls == 0
     assert approvals.decide(renewed[0].id, "approve", db=con, outbox_dir=tmp_path / "outbox").status == "sent"
 
     seen = _mock_transport(monkeypatch, moved, get_body=body)
     assert upstream.check(db=con, manifest_path=manifest_copy, explain=counting) is False
     assert {m for m, _ in seen} == {"HEAD"}  # the active version's headers are on record: no re-download
+    con.close()
+
+
+def test_schedule_resolve_never_calls_the_model(tmp_path):
+    """B-I6: a background re-solve whose pick changed stores the answer with its explanation pending and
+    makes no model call; the explanation is made once, when someone opens the run (explain_run)."""
+    from backend.agent import orchestrator
+
+    con = connect(tmp_path / "app.db")
+    res = run_request(QUERY, AS_OF, parse=fake_parse, explain=fake_explain, db=con)
+    wid = replay.add_watch(repo.get_run(con, res.run_id).spec_id, db=con)
+    clock.set(AS_OF + timedelta(days=365), db=con)  # the left-back pick changes within this year (see above)
+    counting = CountingExplain()
+    ids = replay.resolve_all("schedule", db=con, explain=counting, why="as a check")
+    assert len(ids) == 1 and counting.calls == 0
+    p = repo.get_proposal(con, ids[0])
+    assert p.payload["watch_id"] == wid and repo.get_run(con, p.run_id).trigger == "schedule"
+    run = repo.get_run(con, p.run_id)
+    assert repo.latest_solution_for_spec(con, run.spec_id).payload["explanation_check"] == "pending"
+    out = orchestrator.explain_run(p.run_id, explain=counting, db=con)  # the run page's first view
+    assert counting.calls == 1 and out.explanation_check == "passed"
     con.close()
 
 

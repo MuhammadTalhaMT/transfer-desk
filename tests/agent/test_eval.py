@@ -112,7 +112,7 @@ def test_run_survives_a_failing_case(monkeypatch, tmp_path):
     ]
     cases.write_text("\n".join(json.dumps(r) for r in rows))
 
-    def fake_parse(text, as_of, memory):
+    def fake_parse(text, as_of, memory, vocab=None):
         if text == "b":
             raise anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
         spec = _spec(problem_type="sign_one", budget_eur=3_000_000, slots=[PositionSlot(position="Left-Back")])
@@ -156,7 +156,7 @@ def test_run_counts_usage_from_failed_billed_calls(monkeypatch, tmp_path):
     cases = tmp_path / "cases.jsonl"
     cases.write_text(json.dumps({"tag": "pdf", "text": "a", "expected": {"status": "ok"}}))
 
-    def fake_parse(text, as_of, memory):
+    def fake_parse(text, as_of, memory, vocab=None):
         raise ParseTruncated("hit max_tokens", usage=Usage(settings.parse_model, 1000, 100, 0, 0))
 
     monkeypatch.setattr(run_eval, "_client", lambda: None)
@@ -193,7 +193,7 @@ def test_report_names_the_actual_cases_file(monkeypatch, tmp_path):
     cases.write_text(json.dumps({"tag": "pdf", "text": "a", "expected": {"status": "ok"}}))
     monkeypatch.setattr(run_eval, "_client", lambda: None)
     monkeypatch.setattr(run_eval, "parse_request",
-                        lambda t, a, m: (_spec(), Usage(settings.parse_model, 1, 1, 0, 0)))
+                        lambda t, a, m, vocab=None: (_spec(), Usage(settings.parse_model, 1, 1, 0, 0)))
     report = run_eval.run(cases, tmp_path / "eval.md").read_text()
     assert "other_cases.jsonl" in report
     assert "nl_to_spec.jsonl" not in report
@@ -229,13 +229,15 @@ def test_runner_passes_case_memory_through(monkeypatch, tmp_path):
     ]))
     seen = {}
 
-    def fake_parse(text, as_of, memory):
+    def fake_parse(text, as_of, memory, vocab=None):
         seen[text] = memory
+        seen["vocab"] = vocab
         return _spec(), Usage(settings.parse_model, 1, 1, 0, 0)
 
     monkeypatch.setattr(run_eval, "_client", lambda: None)
     monkeypatch.setattr(run_eval, "parse_request", fake_parse)
     run_eval.run(cases, tmp_path / "eval.md")
+    assert seen.pop("vocab") == load_vocab()  # the pinned snapshot, whatever the app's active one is
     assert seen == {"a": ["Our club plays in LaLiga (ES1)"], "b": []}
 
 

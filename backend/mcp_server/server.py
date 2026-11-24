@@ -33,7 +33,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, ValidationError
 
 from backend.agent.spec import Spec
-from backend.agent.validator import load_vocab, validate
+from backend.agent.validator import validate
 from backend.approvals.payload import shortlist_payload
 from backend.store import repo
 from backend.store.db import connect
@@ -96,7 +96,7 @@ def _parse_date(text: str, field: str = "as_of") -> date:
 
 def _check_range(d: date, *, earliest: date | None = None) -> date:
     """Refuse a date outside the snapshot (validator range) or before `earliest`, before any work is done."""
-    vocab = load_vocab()
+    vocab = registry.vocab()  # the active snapshot, as the panel uses (review B-I2)
     lo = max(vocab.data_start, earliest) if earliest else vocab.data_start
     if not lo <= d <= vocab.data_end:
         raise ToolError(
@@ -115,7 +115,7 @@ def _parse_spec(raw: dict) -> Spec:
             f"{'.'.join(str(p) for p in e['loc']) or 'spec'}: {e['msg']}" for e in exc.errors()
         )
         raise ToolError(f"The Spec is not valid: {problems}") from exc
-    checked = validate(spec, load_vocab())
+    checked = validate(spec, registry.vocab())
     if checked.status == "unsupported":
         raise ToolError(f"The Spec is not supported: {checked.unsupported_reason or 'no reason given'}")
     if checked.status == "needs_clarification":

@@ -1,0 +1,402 @@
+{
+ "age_max": null,
+ "age_min": null,
+ "alternatives": [
+  {
+   "adaptation_rate": 0.495,
+   "adaptation_sample_n": 63,
+   "age_years": 20,
+   "club": "Stade Reims",
+   "days_since_valuation": 32,
+   "expected_value_24m_eur": 3903374,
+   "foot": "left",
+   "growth_log_q10_q50_q90": [
+    -0.441,
+    0.669,
+    1.979
+   ],
+   "league_id": "FR1",
+   "market_value_eur": 2000000,
+   "name": "Bradley Locko",
+   "objective_contribution_eur": 1730845,
+   "p_beat_pool": 0.821,
+   "p_fit": 0.568,
+   "position": "Left-Back",
+   "prev_season_minutes": 1006,
+   "price_eur": 2000000,
+   "value_change_pct_q10_q50_q90": [
+    -35.7,
+    95.2,
+    623.2
+   ],
+   "value_created_eur": 1903374,
+   "value_range_24m_eur_80pct": [
+    1286968,
+    14463784
+   ]
+  },
+  {
+   "adaptation_rate": 0.608,
+   "adaptation_sample_n": 115,
+   "age_years": 21,
+   "club": "Everton FC",
+   "days_since_valuation": 80,
+   "expected_value_24m_eur": 3029235,
+   "foot": "left",
+   "growth_log_q10_q50_q90": [
+    -0.695,
+    0.32,
+    1.618
+   ],
+   "league_id": "GB1",
+   "market_value_eur": 2200000,
+   "name": "Niels Nkounkou",
+   "objective_contribution_eur": 1664135,
+   "p_beat_pool": 0.745,
+   "p_fit": 0.818,
+   "position": "Left-Back",
+   "prev_season_minutes": 1565,
+   "price_eur": 2200000,
+   "value_change_pct_q10_q50_q90": [
+    -50.1,
+    37.7,
+    404.4
+   ],
+   "value_created_eur": 829235,
+   "value_range_24m_eur_80pct": [
+    1097834,
+    11096794
+   ]
+  },
+  {
+   "adaptation_rate": 0.495,
+   "adaptation_sample_n": 63,
+   "age_years": 24,
+   "club": "ESTAC Troyes",
+   "days_since_valuation": 32,
+   "expected_value_24m_eur": 3535618,
+   "foot": "left",
+   "growth_log_q10_q50_q90": [
+    -0.97,
+    0.164,
+    1.066
+   ],
+   "league_id": "FR1",
+   "market_value_eur": 3000000,
+   "name": "Abdu Cont\u00e9",
+   "objective_contribution_eur": 1586477,
+   "p_beat_pool": 0.745,
+   "p_fit": 0.75,
+   "position": "Left-Back",
+   "prev_season_minutes": 2826,
+   "price_eur": 3000000,
+   "value_change_pct_q10_q50_q90": [
+    -62.1,
+    17.9,
+    190.4
+   ],
+   "value_created_eur": 535618,
+   "value_range_24m_eur_80pct": [
+    1136948,
+    8713043
+   ]
+  },
+  {
+   "adaptation_rate": 0.454,
+   "adaptation_sample_n": 0,
+   "age_years": 20,
+   "club": "Hibernian FC",
+   "days_since_valuation": 4,
+   "expected_value_24m_eur": 2644827,
+   "foot": "left",
+   "growth_log_q10_q50_q90": [
+    -0.719,
+    -0.126,
+    1.229
+   ],
+   "league_id": "SC1",
+   "market_value_eur": 3000000,
+   "name": "Josh Doig",
+   "objective_contribution_eur": 1339200,
+   "p_beat_pool": 0.745,
+   "p_fit": 0.762,
+   "position": "Left-Back",
+   "prev_season_minutes": 2701,
+   "price_eur": 3000000,
+   "value_change_pct_q10_q50_q90": [
+    -51.3,
+    -11.8,
+    241.7
+   ],
+   "value_created_eur": -355173,
+   "value_range_24m_eur_80pct": [
+    1461909,
+    10251692
+   ]
+  }
+ ],
+ "backtest": {
+  "outcomes_through": "2021-09-29",
+  "positions": {
+   "Left-Back": {
+    "actual_beat_rate": 0.81,
+    "agent_beat_rate": 0.8020833333333334,
+    "questions": 103
+   }
+  },
+  "windows": [
+   {
+    "actual": {
+     "beat_rate": 0.7904624277456648,
+     "growth": 0.9489528793980935,
+     "hit_rate": null,
+     "left_share": 0.008595988538681949,
+     "n": 698
+    },
+    "agent": {
+     "beat_rate": 0.8597285067873304,
+     "growth": 1.2857142857142863,
+     "hit_rate": 0.5483383685800605,
+     "left_share": 0.050143266475644696,
+     "n": 698
+    },
+    "as_of": "2018-07-01",
+    "outcome_date": "2020-09-29"
+   },
+   {
+    "actual": {
+     "beat_rate": 0.772264631043257,
+     "growth": 0.8560606060606061,
+     "hit_rate": null,
+     "left_share": 0.05301204819277108,
+     "n": 830
+    },
+    "agent": {
+     "beat_rate": 0.80946123521682,
+     "growth": 1.3863636363636365,
+     "hit_rate": 0.5227586206896552,
+     "left_share": 0.08313253012048193,
+     "n": 830
+    },
+    "as_of": "2019-07-01",
+    "outcome_date": "2021-09-29"
+   }
+  ]
+ },
+ "binding_constraints": [
+  "budget"
+ ],
+ "budget_eur": 3000000,
+ "candidates_in_pool": 303,
+ "deciding_constraint": "budget: Oleg Reabciuk scores EUR 2,279,577 against EUR 1,927,317 for Bjorn Meijer but costs EUR 4,000,000, EUR 1,000,000 over the EUR 3,000,000 available. Higher-scoring candidates kept out by one constraint: budget 74.",
+ "decision_date": "2022-07-01",
+ "fit_threshold_minutes": 900,
+ "foot": null,
+ "horizon_months": 24,
+ "horizon_years": 2,
+ "interval_level_pct": 80,
+ "max_over_29": null,
+ "min_prev_minutes": 900,
+ "objective_value_eur": 1927317,
+ "outcome_date": "2024-07-01",
+ "picks": [
+  {
+   "adaptation_rate": 0.515,
+   "adaptation_sample_n": 19,
+   "age_years": 19,
+   "club": "FC Groningen",
+   "days_since_valuation": 23,
+   "expected_value_24m_eur": 4137722,
+   "foot": "left",
+   "growth_log_q10_q50_q90": [
+    -0.598,
+    0.322,
+    1.855
+   ],
+   "league_id": "NL1",
+   "market_value_eur": 3000000,
+   "name": "Bjorn Meijer",
+   "objective_contribution_eur": 1927317,
+   "p_beat_pool": 0.821,
+   "p_fit": 0.678,
+   "position": "Left-Back",
+   "prev_season_minutes": 1778,
+   "price_eur": 3000000,
+   "value_change_pct_q10_q50_q90": [
+    -45.0,
+    37.9,
+    539.4
+   ],
+   "value_created_eur": 1137722,
+   "value_range_24m_eur_80pct": [
+    1650545,
+    19182738
+   ]
+  }
+ ],
+ "positions": [
+  {
+   "count": 1,
+   "position": "Left-Back"
+  }
+ ],
+ "problem_type": "sign_one",
+ "quantiles_pct": [
+  10,
+  50,
+  90
+ ],
+ "runner_up": {
+  "adaptation_rate": 0.495,
+  "adaptation_sample_n": 63,
+  "age_years": 20,
+  "club": "Stade Reims",
+  "days_since_valuation": 32,
+  "expected_value_24m_eur": 3903374,
+  "foot": "left",
+  "growth_log_q10_q50_q90": [
+   -0.441,
+   0.669,
+   1.979
+  ],
+  "league_id": "FR1",
+  "market_value_eur": 2000000,
+  "name": "Bradley Locko",
+  "objective_contribution_eur": 1730845,
+  "p_beat_pool": 0.821,
+  "p_fit": 0.568,
+  "position": "Left-Back",
+  "prev_season_minutes": 1006,
+  "price_eur": 2000000,
+  "value_change_pct_q10_q50_q90": [
+   -35.7,
+   95.2,
+   623.2
+  ],
+  "value_created_eur": 1903374,
+  "value_range_24m_eur_80pct": [
+   1286968,
+   14463784
+  ]
+ },
+ "seasons": {
+  "evidence": "2021/22",
+  "fit": "2022/23",
+  "outcome": "2023/24"
+ },
+ "sensitivity": {
+  "changes": [
+   {
+    "kappa": 0.0,
+    "lam": 0.0,
+    "top_pick": "Bradley Locko"
+   },
+   {
+    "kappa": 0.5,
+    "lam": 0.0,
+    "top_pick": "Bradley Locko"
+   },
+   {
+    "kappa": 1.0,
+    "lam": 0.0,
+    "top_pick": "Oleksandr Drambayev"
+   },
+   {
+    "kappa": 0.0,
+    "lam": 0.5,
+    "top_pick": "Bradley Locko"
+   },
+   {
+    "kappa": 0.5,
+    "lam": 0.5,
+    "top_pick": "Bradley Locko"
+   },
+   {
+    "kappa": 1.0,
+    "lam": 0.5,
+    "top_pick": "Adam Montgomery"
+   },
+   {
+    "kappa": 1.0,
+    "lam": 1.0,
+    "top_pick": "Josh Doig"
+   },
+   {
+    "kappa": 1.0,
+    "lam": 2.0,
+    "top_pick": "Josh Doig"
+   }
+  ],
+  "settings_where_pick_changes": 8,
+  "weight_settings_tested": 12
+ },
+ "source_leagues": [],
+ "sources": [
+  {
+   "as_of": "2022-07-01",
+   "label": "S1",
+   "table": "players"
+  },
+  {
+   "as_of": "2022-07-01",
+   "label": "S2",
+   "table": "player_valuations"
+  },
+  {
+   "as_of": "2022-07-01",
+   "label": "S3",
+   "table": "appearances"
+  },
+  {
+   "as_of": "2022-07-01",
+   "label": "S4",
+   "table": "transfers"
+  },
+  {
+   "as_of": "2022-07-01",
+   "label": "S5",
+   "table": "games"
+  },
+  {
+   "as_of": "2022-07-01",
+   "label": "S6",
+   "table": "transfers"
+  },
+  {
+   "as_of": "2022-07-01",
+   "label": "S7",
+   "table": "model"
+  },
+  {
+   "as_of": "2022-07-01",
+   "label": "S8",
+   "table": "reports/backtest.json"
+  },
+  {
+   "as_of": "2022-07-01",
+   "label": "S9",
+   "table": "players"
+  },
+  {
+   "as_of": "2022-07-01",
+   "label": "S10",
+   "table": "player_valuations"
+  },
+  {
+   "as_of": "2022-07-01",
+   "label": "S11",
+   "table": "players"
+  },
+  {
+   "as_of": "2022-07-01",
+   "label": "S12",
+   "table": "player_valuations"
+  }
+ ],
+ "status": "optimal",
+ "target_league": "ES1",
+ "weights": {
+  "kappa": 0.5,
+  "lam": 1.0
+ }
+}

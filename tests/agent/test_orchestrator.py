@@ -474,16 +474,18 @@ def test_backtest_uses_only_windows_resolved_before_as_of(tmp_path):
     res = registry.backtest_spec(pdf_spec(AS_OF), path=path)
     out = res.data
     assert out["available"] is True
-    assert [w["as_of"] for w in out["windows"]] == ["2018-07-01", "2019-07-01", "2020-07-01"]
+    # A window counts once its whole outcome window has closed (as_of + 821 days, `growth_window`), so the
+    # 2020-07-01 window (closes 2022-09-30) is not yet known at 2022-07-01.
+    assert [w["as_of"] for w in out["windows"]] == ["2018-07-01", "2019-07-01"]
     assert all(w["outcome_date"] <= AS_OF.isoformat() for w in out["windows"])
-    assert out["outcomes_through"] == "2022-07-01" and "headline" not in out
-    assert out["positions"]["Left-Back"] == {"questions": 6, "agent_beat_rate": 1.0, "actual_beat_rate": pytest.approx(2 / 3)}
+    assert out["outcomes_through"] == "2021-09-29" and "headline" not in out
+    assert out["positions"]["Left-Back"] == {"questions": 4, "agent_beat_rate": 1.0, "actual_beat_rate": pytest.approx(1 / 2)}
     assert out["positions"]["Left-Back"]["actual_beat_rate"] is not None
     assert all(w["agent"]["beat_rate"] == 0.6 and w["actual"]["beat_rate"] == 0.5 for w in out["windows"])
-    assert res.citations[0].data_version == dv and "2022-07-01" in res.citations[0].key
+    assert res.citations[0].data_version == dv and "2021-09-29" in res.citations[0].key
 
     early = registry.backtest_spec(pdf_spec(date(2019, 7, 1)), path=path).data
-    assert early["available"] is False and "2020-07-01" in early["reason"]
+    assert early["available"] is False and "2020-09-29" in early["reason"]
 
     stale = tmp_path / "stale.json"
     stale.write_text(json.dumps(_report("1999-01-01-deadbeef")))
@@ -690,6 +692,16 @@ def test_explain_run_never_explains_a_skipped_watch_run(db):
     out = explain_run(res.run_id, explain=_never_called, db=db)
     assert not out.called and out.explanation_check == "skipped"
     assert _stored_payload(db, res.run_id)["explanation_check"] == "skipped"
+
+
+def test_a_failing_explain_when_hook_fails_closed(db):
+    """B Minor 5: a hook that raises never turns into a billed explain call."""
+    def broken(sol):
+        raise RuntimeError("hook bug")
+
+    res = run_request(PDF_QUERY, AS_OF, parse=fake_parse, explain=_never_called, db=db, explain_when=broken)
+    assert res.status == "ok" and res.explanation_check == "skipped"
+    assert any("explain_when failed" in i for i in res.issues)
 
 
 def test_explain_run_unknown_run_raises_keyerror(db):

@@ -18,15 +18,20 @@ on every run and the `watches` row only holds the base spec id and the last hash
 "status", "last_error", "last_run_id"}. `base_spec` is the Spec as parsed, before memory, so each
 re-solve applies the memory active at that moment: removing a preference reaches the watch.
 
-A re-solve explains only when the pick set changed (`run_request(explain_when=...)`), so an unchanged
-watch costs no LLM call. A new proposal for a watch marks that watch's older pending proposals
+A re-solve never calls the model when the pick set is unchanged, including the re-confirm proposal
+after a data_version change (`run_request(explain_when=...)` returns False). When the picks changed, a
+replay step (trigger "event", started by a click on the panel) explains inline; the background job
+(trigger "schedule") stores the explanation as pending (`DEFER`), and it is made once, when someone
+opens the run (`orchestrator.explain_run`). So the six-hour job never spends the API key on its own
+(review B-I6). A new proposal for a watch marks that watch's older pending proposals
 `stale`, so two contradictory answers can never both be approved.
 
 `advance(days)` moves the clock from `start` to `end` (capped at the snapshot's last valuation date)
-and reads only real dated rows with start < date <= end: `player_valuations` and `transfers` rows of
+and reads only real dated rows with start <= date < end: `player_valuations` and `transfers` rows of
 players in each watch's current picks or its candidate pool at `start`. A watch with no such row is
-not re-solved. A watch with rows is re-solved as of `end`; since the data layer reads `date < as_of`,
-a row dated exactly `end` is counted as an event but only becomes visible to a later decision.
+not re-solved. A watch with rows is re-solved as of `end`. The interval matches what the data layer
+can see (`date < as_of`): a row dated exactly `start` was invisible to the solve at `start` and is
+counted now, and a row dated exactly `end` is left to the next advance, whose re-solve can see it.
 """
 
 from __future__ import annotations
@@ -38,7 +43,7 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 from typing import Collection, Iterator, Literal
 
-from backend.agent.orchestrator import ExplainFn, run_request
+from backend.agent.orchestrator import DEFER, ExplainFn, run_request
 from backend.agent.spec import Spec
 from backend.approvals.payload import positions as _positions
 from backend.approvals.payload import shortlist_payload
@@ -132,19 +137,20 @@ _EVENTS_SQL = """
 select 'player_valuations' as tbl, v.player_id, p.name, cast(v.date as date) as d,
        cast(v.market_value_in_eur as double) as amount_eur, null as from_club, null as to_club
 from player_valuations v join players p using (player_id)
-where cast(v.date as date) > $start and cast(v.date as date) <= $end and list_contains($ids, v.player_id)
+where cast(v.date as date) >= $start and cast(v.date as date) < $end and list_contains($ids, v.player_id)
 union all
 select 'transfers' as tbl, t.player_id, p.name, cast(t.transfer_date as date) as d,
        cast(t.transfer_fee as double) as amount_eur, t.from_club_name, t.to_club_name
 from transfers t join players p using (player_id)
-where cast(t.transfer_date as date) > $start and cast(t.transfer_date as date) <= $end
+where cast(t.transfer_date as date) >= $start and cast(t.transfer_date as date) < $end
   and list_contains($ids, t.player_id)
 order by d, player_id, tbl
 """
 
 
 def find_events(cur, player_ids: list[int], start: date, end: date) -> list[dict]:
-    """Real dated rows for these players with start < date <= end, oldest first."""
+    """Real dated rows for these players with start <= date < end, oldest first (what a solve as of `end`
+    can see that a solve as of `start` could not)."""
     ids = sorted({int(i) for i in player_ids})
     if not ids or end <= start:
         return []
@@ -204,10 +210,16 @@ def resolve_watch(
     def same_spec(text: str, a: date, mem: list[str]):
         return base.model_copy(update={"as_of": a}, deep=True), None  # memory is applied by run_request
 
-    def changed(sol: Solution) -> bool:  # also decides whether the run is explained
+    def changed(sol: Solution) -> bool:  # decides whether a proposal is queued
         return renew or solution_hash(sol) != w.last_solution_hash
 
-    res = run_request(base.source_text, as_of, trigger, parse=same_spec, explain=explain, db=db, explain_when=changed)
+    def explain_when(sol: Solution):
+        if solution_hash(sol) == w.last_solution_hash:
+            return False  # same picks (a re-confirm included): no model call
+        return DEFER if trigger == "schedule" else True  # nobody is at the keyboard for the six-hour job
+
+    res = run_request(base.source_text, as_of, trigger, parse=same_spec, explain=explain, db=db,
+                      explain_when=explain_when)  # fmt: skip
     if res.status != "ok" or res.solution is None:
         state |= {"last_error": res.error or res.status, "last_run_id": res.run_id}
         _save_state(db, w.id, state)

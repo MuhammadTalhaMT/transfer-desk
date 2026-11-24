@@ -87,7 +87,7 @@ def run(cases_path: Path = CASES_PATH, out_path: Path | None = None) -> Path:
     for i, case in enumerate(cases, 1):
         print(f"[{i}/{len(cases)}] {case['text']}", file=sys.stderr)
         try:
-            spec, usage = parse_request(case["text"], EVAL_AS_OF, list(case.get("memory", [])))
+            spec, usage = parse_request(case["text"], EVAL_AS_OF, list(case.get("memory", [])), vocab=vocab)
         except anthropic.AuthenticationError:
             raise  # a bad key fails every case; stop instead of billing nothing and reporting zeros
         except (LLMError, anthropic.APIError) as exc:  # scored as a miss on every expected field, run continues

@@ -491,3 +491,197 @@ def test_bold_figures_cost_no_rewrite(monkeypatch):
     monkeypatch.setattr(llm, "_client", lambda: FakeClient(fake))
     text, _ = llm.explain(_spec(), {"ev_eur": 41_000_000})
     assert len(fake.calls) == 1 and "**41**" in text
+
+
+# ---- review B-I2: the parser validates against the active snapshot, not the pinned one
+
+def test_parse_validates_against_the_active_snapshot_after_a_switch(monkeypatch):
+    """After the upstream trigger switches to a snapshot with later valuations, a live-clock ask dated after
+    the pinned end parses ok (it went through the real parse_request, with only the client faked)."""
+    import dataclasses
+
+    from backend.tools import registry
+
+    pinned = llm.load_vocab()
+    switched = dataclasses.replace(pinned, data_end=pinned.data_end.replace(year=pinned.data_end.year + 1))
+    monkeypatch.setattr(registry, "vocab", lambda: switched)
+    as_of = switched.data_end  # what _default_as_of gives on the live clock after the switch
+    parsed = ParsedRequest(problem_type="sign_one", slots=[{"position": "Left-Back"}], budget_eur=3_000_000,
+                           target_league="ES1", status="ok")
+    fake = FakeMessages([_json_resp(parsed.model_dump_json())])
+    monkeypatch.setattr(llm, "_client", lambda: NS(messages=fake))
+    spec, _ = parse_request("a left back under 3M who fits LaLiga", as_of, [])
+    assert spec.status == "ok", spec.clarification_question
+    assert switched.data_end.isoformat() in fake.calls[0]["system"][0]["text"]
+
+
+# ---- review B-I4: parse-side text and the parsed budget are checked against the request
+
+def _parse_with(monkeypatch, text, memory=(), **fields):
+    base = dict(problem_type="sign_one", slots=[{"position": "Left-Back"}], budget_eur=3_000_000,
+                target_league="ES1", status="ok")
+    parsed = ParsedRequest(**(base | fields))
+    monkeypatch.setattr(llm, "_client", lambda: NS(messages=FakeMessages([_json_resp(parsed.model_dump_json())])))
+    spec, _ = parse_request(text, date(2022, 7, 1), list(memory))
+    return spec
+
+
+def test_parse_assumption_with_invented_figures_is_dropped(monkeypatch):
+    spec = _parse_with(monkeypatch, "a left back under 3M who fits LaLiga under 23", age_max=22, assumptions=[
+        "Typical LaLiga left backs in this range cost 2 to 4M.",
+        "Budget read as 3,000,000 EUR.",
+        "'under 23' read as age 22 or younger.",
+        "Previous-season minutes default to 900.",
+        "Decision date 2022-07-01.",
+    ])
+    assert spec.status == "ok"
+    assert "Typical LaLiga left backs in this range cost 2 to 4M." not in spec.assumptions
+    assert spec.assumptions[:4] == ["Budget read as 3,000,000 EUR.", "'under 23' read as age 22 or younger.",
+                                    "Previous-season minutes default to 900.", "Decision date 2022-07-01."]
+    assert any("dropped" in a for a in spec.assumptions)
+
+
+def test_parse_assumptions_from_the_live_run_and_prompt_conventions_pass(monkeypatch):
+    """The six assumptions of the live run (frontend/preview/shots/live-fresh-first-answer.png) and the
+    prompt's over-29 convention are kept as written."""
+    live = ["Request is for exactly one player, so problem type is sign_one.", "'Left back' mapped to Left-Back.",
+            "'Under 3M EUR' interpreted as a total fee budget of 3,000,000 euros.",
+            "'Fits LaLiga' interpreted as the club's own league being LaLiga (ES1).",
+            "No restriction on where candidates currently play, so source_leagues is empty.",
+            "No age or foot constraints stated."]
+    spec = _parse_with(monkeypatch, "we need a left back under 3M EUR who fits LaLiga", assumptions=live)
+    assert spec.assumptions == live
+    veteran = ["'No veterans' read as no players aged 30 or more (max_over_29 = 0)."]
+    spec = _parse_with(monkeypatch, "a left back under 3M for LaLiga, no veterans", max_over_29=0, assumptions=veteran)
+    assert spec.assumptions == veteran
+
+
+def test_parse_memory_lines_must_be_in_memory(monkeypatch):
+    line = "Our club plays in LaLiga (ES1)"
+    spec = _parse_with(monkeypatch, "a left back under 3M", [line],
+                       applied_from_memory=[line, "Never sign players over 30"])
+    assert spec.applied_from_memory == [line]
+    assert any("not in memory" in a for a in spec.assumptions)
+
+
+def test_parse_budget_not_in_the_request_asks_back(monkeypatch):
+    spec = _parse_with(monkeypatch, "a left back under 3M who fits LaLiga", budget_eur=30_000_000)
+    assert spec.status == "needs_clarification"
+    assert "30,000,000" in spec.clarification_question and "euros" in spec.clarification_question
+    # the answer is appended to the request text (routes.ask), and a stated figure then passes
+    again = _parse_with(monkeypatch, "a left back under 3M who fits LaLiga\n\nAnswer to your question: 30M",
+                        budget_eur=30_000_000)
+    assert again.status == "ok"
+
+
+@pytest.mark.parametrize("text, budget", [
+    ("I need a left back under 3M€ who fits LaLiga", 3_000_000),
+    ("budget 2.5 million euros", 2_500_000),
+    ("max fee €750k", 750_000),
+    ("up to three million euros", 3_000_000),
+    ("EUR 12,000,000 for a striker", 12_000_000),
+])
+def test_parse_budget_written_any_way_passes(monkeypatch, text, budget):
+    spec = _parse_with(monkeypatch, text, budget_eur=budget)
+    assert "budget I read" not in (spec.clarification_question or "")
+
+
+def test_parse_question_and_reason_with_invented_figures_fall_back(monkeypatch):
+    spec = _parse_with(monkeypatch, "a left back who plays like Jordi Alba under 3M", status="unsupported",
+                       unsupported_reason="Players like him cost 40M and press 12 times a game.")
+    assert spec.status == "unsupported" and "40M" not in spec.unsupported_reason and spec.unsupported_reason
+    spec = _parse_with(monkeypatch, "a left back under 3M", status="needs_clarification", target_league=None,
+                       clarification_question="Most clubs in your range play in a league with 18 teams; which one?")
+    assert spec.status == "needs_clarification" and "18" not in spec.clarification_question
+    assert spec.clarification_question
+
+
+def test_eval_case_budgets_all_pass_the_request_check():
+    """Every eval case that expects a budget states it in its text in a form the check reads."""
+    from pathlib import Path
+
+    for path in sorted(Path(settings.root, "evals").glob("*.jsonl")):
+        for line in path.read_text().splitlines():
+            case = json.loads(line)
+            budget = case["expected"].get("budget_eur")
+            if budget:
+                assert llm.budget_in_request(budget, case["text"], case.get("memory", [])), (path.name, case["text"])
+
+
+# ---- review B-I3: unit-aware grounding, checked against a real payload and real explanation phrasing
+
+FIXTURES = __import__("pathlib").Path(__file__).with_name("fixtures")
+
+
+def _real_payload() -> dict:
+    """`solution_payload` for the left-back ask at 2022-07-01 (pinned snapshot 2026-06-12-c629edba), captured
+    offline from `run_request` with a fake parse; no model call."""
+    return json.loads((FIXTURES / "explain_payload_left_back_2022-07-01.json").read_text())
+
+
+def test_real_explanation_phrasing_still_passes():
+    """The text of the one live explanation (frontend/preview/shots/live-fresh-first-answer.png, 2026-11-25),
+    with its figures moved to the current payload, plus a horizon and season sentence. Every phrasing the
+    model used there must still pass the tighter check."""
+    text = (FIXTURES / "explain_text_left_back_2022-07-01.md").read_text()
+    assert llm.ungrounded_in_shown(text, _real_payload()) == []
+
+
+@pytest.mark.parametrize("text", [
+    "He scored 7 goals and has 3 years left on his contract.",  # fact nouns: no tool produced these
+    "There is a 9 in 10 chance he plays.",                       # invented odds
+    "One-in-three moves into LaLiga fail.",
+    "Locko costs a third of the budget.",                        # computed ratios
+    "Meijer is twice as valuable as Doig.",
+    "Meijer has a 19% chance of failing.",                       # age 19 is not a percentage
+    "Roughly 10% of his value is at risk.",                      # a quantile label outside a quantile sentence
+    "He is 90% likely to succeed.",                              # a quantile label used as a probability
+    "A gain of 303M.",                                           # a pool count is not money
+    "He costs €19.",                                        # currency marks money, not an age
+    "Valued 2022% higher.",                                      # a year from a date string is not a percentage
+])
+def test_hostile_figures_are_flagged(text):
+    assert ungrounded_numbers(text, _real_payload()), text
+
+
+@pytest.mark.parametrize("text", [
+    "The 90th percentile is +539%.",
+    "An 80% interval runs from 1.65M to 19.2M.",
+    "The median outcome is a 38% gain.",
+    "Doig was valued 4 days before the decision.",
+    "Over the next two years the value could fall 45%.",
+    "Two options, ranked 1 and 2.",
+    "Oleg Reabciuk costs EUR 4,000,000, EUR 1,000,000 over the limit.",
+    "The evidence season is 2021/22.",
+    "8 of 12 weight settings change the pick.",
+    "The pick has 0.82 odds of beating the pool, or 82%.",
+    "There is a 10% chance he is worth less than 1.65M.",     # a quantile read as a probability of a value
+    "About half of comparable moves reach 900 minutes.",      # adaptation_rate 0.515
+    "He ranks 1 in 303 candidates.",
+])
+def test_grounded_phrasings_pass(text):
+    assert ungrounded_numbers(text, _real_payload()) == [], text
+
+
+def test_odds_that_restate_a_probability_pass():
+    assert ungrounded_numbers("Roughly 82 in 100 picks like him beat the pool.", {"p_beat_pool": 0.821}) == []
+    assert ungrounded_numbers("Roughly 8 in 10 picks like him beat the pool.", {"p_beat_pool": 0.821}) == []
+    assert ungrounded_numbers("Roughly 9 in 10 picks like him beat the pool.", {"p_beat_pool": 0.821}) == ["9 in 10"]
+    assert ungrounded_numbers("About half of such moves work.", {"adaptation_rate": 0.515}) == []
+    assert ungrounded_numbers("He costs half the price.", {"adaptation_rate": 0.7}) == ["half"]
+
+
+def test_every_payload_number_has_a_unit_class():
+    """Every numeric leaf of the real payload is in `_KEY_CLASS`, so no figure is matched in a unit by accident."""
+    def leaves(obj, key=None):
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                yield from leaves(v, k)
+        elif isinstance(obj, list):
+            for v in obj:
+                yield from leaves(v, key)
+        elif isinstance(obj, (int, float)) and not isinstance(obj, bool):
+            yield key
+
+    missing = sorted({k for k in leaves(_real_payload()) if k not in llm._KEY_CLASS})
+    assert missing == []

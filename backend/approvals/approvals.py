@@ -17,8 +17,10 @@ Idempotent and race safe: the status change and the decision row are one conditi
 (`repo.claim_proposal`), so of two simultaneous calls exactly one wins. Repeating the action a
 proposal already has (a double click) returns the existing decision row with `repeated=True` and
 writes nothing. A different action on a closed proposal raises `ProposalClosed`. The outbox file is
-written before the status claim and only created if absent, so a failed write leaves the proposal
-pending and approvable, and a retry never duplicates the file.
+written before the status claim, so a failed write leaves the proposal pending and approvable. Until the
+proposal is `sent`, every write renders this proposal's text and replaces whatever sits at
+`outbox/<id>.md` (a file left by an earlier state database whose ids restarted, or one written before an
+edit by an approve that then failed); once it is `sent`, the file is the record and is never rewritten.
 
 Stale: a proposal is stale when its `data_version` differs from the current snapshot's, whatever its
 status says. A watch's newer answer also marks its older pending proposals `stale` (`replay`).
@@ -177,26 +179,41 @@ def outbox_markdown(p: repo.ProposalRow, payload: dict) -> str:
 
 
 def _write_outbox(con: sqlite3.Connection, p: repo.ProposalRow, outbox_dir: Path | None) -> tuple[Path, bool]:
-    """Create outbox/<id>.md once. Returns (path, created).
+    """Write outbox/<id>.md for `p`. Returns (path, written).
 
-    The text goes to a unique temporary file, then `os.link` creates the final name only if it does not
-    exist yet, so concurrent writers never truncate each other and a repeat writes nothing.
+    A `sent` proposal's file is the record of the send: it is created only if missing (`os.link`, so a
+    repeat writes nothing). Before the send, the text is rendered from this proposal and its latest edit
+    and replaces any file at that name whose content differs (review B-I1: a file from an earlier state
+    database, or one written before an edit). Either way the text goes to a unique temporary file first,
+    so concurrent writers never truncate each other.
     """
     path = _outbox_path(outbox_dir, p.id)
-    if path.exists():
+    sent = p.status == "sent"
+    if sent and path.exists():
         return path, False
+    text = outbox_markdown(p, effective_payload(con, p))
+    if not sent and path.exists():
+        try:
+            if path.read_text() == text:
+                return path, False
+        except (OSError, UnicodeDecodeError):
+            pass  # unreadable: replace it
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{p.id}.md.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w") as f:
-            f.write(outbox_markdown(p, effective_payload(con, p)))
+            f.write(text)
+        if not sent:
+            os.replace(tmp, path)
+            return path, True
         try:
             os.link(tmp, path)
             return path, True
         except FileExistsError:
             return path, False
     finally:
-        os.unlink(tmp)
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def _refuse_if_stale(con: sqlite3.Connection, p: repo.ProposalRow, verb: str) -> None:
@@ -270,10 +287,10 @@ def decide(
         # approve: write the outbox file first (idempotent), then claim the status change atomically
         _refuse_if_stale(con, p, "approved")
         if p.kind in OUTBOX_KINDS:
-            path, created = _write_outbox(con, p, outbox_dir)
+            path, _ = _write_outbox(con, p, outbox_dir)
             did = repo.claim_proposal(con, p.id, "approve", "sent", reason=reason)
             if did is None:
-                if created and repo.get_proposal(con, p.id).status != "sent":
+                if repo.get_proposal(con, p.id).status != "sent":
                     path.unlink(missing_ok=True)  # lost the race to a reject: this file was never sent
                 return _existing(con, p, action, outbox_dir)
             return _decision(_row(con, p.id, did), "sent", path)

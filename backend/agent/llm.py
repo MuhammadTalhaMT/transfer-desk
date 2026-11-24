@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from backend.agent import prose
 from backend.agent.cost import Usage
 from backend.agent.spec import Constraints, PositionSlot, ProblemType, Spec, SpecStatus
-from backend.agent.validator import Vocab, load_vocab, validate
+from backend.agent.validator import Vocab, load_vocab, validate  # noqa: F401 (load_vocab: tests, eval)
 from backend.config import settings
 
 PARSE_EFFORT = "medium"
@@ -253,10 +253,19 @@ def to_spec(parsed: ParsedRequest, text: str, as_of: date) -> Spec:
     )
 
 
-def parse_request(text: str, as_of: date, memory: list[str]) -> tuple[Spec, Usage]:
-    """Parse `text` into a validated Spec. Raises MissingAPIKey before any client is built."""
+def parse_request(text: str, as_of: date, memory: list[str], vocab: Vocab | None = None) -> tuple[Spec, Usage]:
+    """Parse `text` into a validated Spec. Raises MissingAPIKey before any client is built.
+
+    `vocab` defaults to the active snapshot's (`registry.vocab()`, the one the orchestrator validates
+    against), so a request dated after the pinned snapshot's last valuation parses once the upstream
+    trigger has switched to a later snapshot (review B-I2). The model's free text and budget are then
+    checked against the request (`check_parsed`, review B-I4) before the deterministic validator runs.
+    """
     client = _client()
-    vocab = load_vocab()
+    if vocab is None:
+        from backend.tools import registry  # lazy: registry imports the data and model layers
+
+        vocab = registry.vocab()
     model = settings.parse_model
     resp = client.messages.create(
         model=model,
@@ -275,8 +284,112 @@ def parse_request(text: str, as_of: date, memory: list[str]) -> tuple[Spec, Usag
         parsed = ParsedRequest.model_validate_json(payload)
     except ValidationError as exc:  # constraints the schema cannot carry (ge=1) are enforced here
         raise ParseInvalid(f"structured output failed validation: {exc.error_count()} error(s)", usage=usage) from exc
-    spec = validate(to_spec(parsed, text, as_of), vocab)
+    spec = validate(check_parsed(to_spec(parsed, text, as_of), memory, vocab), vocab)
     return spec, usage
+
+
+# ---------------------------------------------------------------- parse-side checks (review B-I4)
+
+DROPPED_NOTE = "A parser note was dropped because it quoted figures that are not in the request."
+NOT_IN_MEMORY_NOTE = "A memory line the parser cited is not in memory and is not shown as applied."
+FALLBACK_QUESTION = "Could you restate the request with the position, the fee budget in euros and your club's league?"
+FALLBACK_UNSUPPORTED = (
+    "This request depends on something the public data cannot measure. The system covers fees, market value, "
+    "minutes, age, position and league fit."
+)
+
+
+_DECIMAL_COMMA = re.compile(r"(?<![\d,])(\d+),(\d{1,2})(?![\d,])")  # "7,5 M" is 7.5 M; "7,500" stays 7500
+
+
+def _values_in_text(*texts: str) -> list[float]:
+    """Every value a number written in these strings can stand for, digits and English spelled-out numbers.
+
+    A number with a unit the grounding regex reads is scaled by it ("3M" gives 3 and 3,000,000; "30%"
+    gives 30 and 0.3). A number without one may also stand for thousands or millions, because requests
+    write the unit in words the regex does not read ("4 mil euros", "15 millones", "2.5 milion").
+    """
+    out: list[float] = []
+    for t in texts:
+        t = _DECIMAL_COMMA.sub(r"\1.\2", t or "")
+        toks = [_token(m)[::2] for m in _NUM.finditer(t)] + [_word_token(m)[::2] for m in _WORD_NUM.finditer(t)]
+        for x, unit in toks:
+            x = abs(x)
+            out += [x, *(x * sc for sc in (_SCALES[unit] if unit is not None else (1e3, 1e6)))]
+    return out
+
+
+def budget_in_request(budget_eur: int, text: str, memory: list[str] = ()) -> bool:
+    """True when `budget_eur` is a figure stated in the request (or a memory line) after unit scaling."""
+    return any(abs(v - budget_eur) < 0.5 for v in _values_in_text(text, *memory))
+
+
+def _unsourced(line: str, allowed: list[float]) -> list[str]:
+    """Numbers in a parser string that are not in `allowed`; bare unsigned integers 0 to 10 pass as counts."""
+    bad = []
+    toks = [(m, *_token(m)[:3]) for m in _NUM.finditer(line)] + [(m, *_word_token(m)) for m in _WORD_NUM.finditer(line)]
+    for m, x, decimals, unit in toks:
+        before = line[max(0, m.start() - 12):m.start()]
+        if unit is None and decimals == 0 and 0 <= x <= 10 and not _CURRENCY_BEFORE.search(before):
+            continue
+        if not any(_matches(abs(x), decimals, _SCALES[unit], abs(v)) for v in allowed):
+            bad.append(m.group(0).strip())
+    return bad
+
+
+def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
+    """Deterministic checks on what the model wrote, against the request (`spec.source_text`) and memory.
+
+    - `budget_eur` must be a figure in the request after unit scaling, else the Spec needs clarification
+      and asks for the euro figure (the answer is appended to the request text, so a stated figure passes).
+    - `applied_from_memory` keeps only lines that are verbatim in `memory`.
+    - Each assumption, the clarification question and the unsupported reason may quote only numbers from
+      the request, memory, the decision date, the snapshot dates and the Spec's own fields (bounds such as
+      "under 23" read as 22, the 900-minute default). An assumption that fails is dropped with a note; a
+      failing question or reason is replaced by a fixed sentence built here.
+    Membership, not attribution: a number from the request quoted in the wrong place still passes.
+    """
+    c = spec.constraints
+    text = spec.source_text or ""
+    notes: list[str] = []
+    budget_ok = c.budget_eur <= 0 or budget_in_request(c.budget_eur, text, memory)
+
+    allowed = _values_in_text(text, *memory, *vocab.league_labels.values(), ADAPTATION_PROXY)
+    for d in (spec.as_of, vocab.data_start, vocab.data_end):
+        allowed += [d.year, d.month, d.day]
+    allowed += [v for v in (c.age_min, c.age_max, c.max_over_29, c.min_prev_minutes) if v is not None]
+    allowed += [s.count for s in c.slots]
+    if c.max_over_29 is not None:
+        allowed += [29, 30]  # the prompt's own convention: players aged 30 or more count as over 29
+    if budget_ok and c.budget_eur > 0:
+        allowed.append(c.budget_eur)
+
+    assumptions = [a for a in spec.assumptions if not _unsourced(a, allowed)]
+    if len(assumptions) < len(spec.assumptions):
+        notes.append(DROPPED_NOTE)
+    applied = [m for m in spec.applied_from_memory if m.strip() in {x.strip() for x in memory}]
+    if len(applied) < len(spec.applied_from_memory):
+        notes.append(NOT_IN_MEMORY_NOTE)
+
+    status = spec.status
+    question = spec.clarification_question
+    if question and _unsourced(question, allowed):
+        question = None
+    reason = spec.unsupported_reason
+    if reason and _unsourced(reason, allowed):
+        reason = FALLBACK_UNSUPPORTED
+    if status == "unsupported" and not reason:
+        reason = FALLBACK_UNSUPPORTED
+    if not budget_ok and status != "unsupported":
+        ask = (f"The budget I read, EUR {c.budget_eur:,}, is not a figure in the request. "
+               "What is the fee budget in euros?")  # fmt: skip
+        status, question = "needs_clarification", " ".join(q for q in (question, ask) if q)
+    if status == "needs_clarification" and not question:
+        question = FALLBACK_QUESTION
+    return spec.model_copy(deep=True, update={
+        "assumptions": assumptions + notes, "applied_from_memory": applied, "status": status,
+        "clarification_question": question, "unsupported_reason": reason,
+    })  # fmt: skip
 
 
 # ---------------------------------------------------------------- explanation
@@ -368,25 +481,103 @@ def _word_token(m: re.Match) -> tuple[float, int, str | None]:
     return value, 0, None
 
 
-def _numbers_in(obj: Any) -> list[float]:
-    out: list[float] = []
+# Every numeric field of `orchestrator.solution_payload` (and its backtest block) with the unit it is in, so a
+# figure is matched only in that unit (review B-I3): a probability or share is quoted raw (0.68) or as a
+# percentage (68%); a percentage field as itself (38%, the 10th); money raw or scaled (2,750,000, 2.75M,
+# EUR 2.75M); a count raw or scaled, never as a percentage or with a currency marker. `meta_pct` fields are
+# the interval level and the quantile labels: they count only in a sentence about an interval or quantile, so
+# "80% likely" cannot borrow the 80 of "80% interval". Keys not listed fall back on their suffix
+# (`_key_class`); the test `test_every_payload_number_has_a_unit_class` keeps this table complete.
+_KEY_CLASS = {
+    **dict.fromkeys(("p_fit", "p_beat_pool", "adaptation_rate", "agent_beat_rate", "actual_beat_rate", "beat_rate",
+                     "hit_rate", "left_share", "growth"), "frac"),
+    **dict.fromkeys(("value_change_pct_q10_q50_q90",), "pct"),
+    **dict.fromkeys(("interval_level_pct", "quantiles_pct"), "meta_pct"),
+    **dict.fromkeys(("budget_eur", "objective_value_eur", "price_eur", "expected_value_24m_eur", "value_created_eur",
+                     "objective_contribution_eur", "market_value_eur", "value_range_24m_eur_80pct"), "eur"),
+    **dict.fromkeys(("age_min", "age_max", "max_over_29", "min_prev_minutes", "fit_threshold_minutes",
+                     "horizon_months", "horizon_years", "candidates_in_pool", "count", "age_years",
+                     "prev_season_minutes", "adaptation_sample_n", "days_since_valuation", "growth_log_q10_q50_q90",
+                     "weight_settings_tested", "settings_where_pick_changes", "lam", "kappa", "questions", "n"),
+                    "count"),
+}
+_META_CONTEXT = re.compile(r"\b(interval|range|band|quantiles?|percentiles?|q10|q50|q90|median|confidence|central)\b",
+                           re.IGNORECASE)
+_MONEY_UNITS = {"m", "mn", "million", "k", "thousand", "bn", "billion"}
+
+
+def _key_class(key: str | None) -> str:
+    if key in _KEY_CLASS:
+        return _KEY_CLASS[key]
+    k = (key or "").lower()
+    if k.endswith("_eur") or "_eur_" in k:
+        return "eur"
+    if k.startswith("p_") or k.endswith(("_rate", "_share")):
+        return "frac"
+    if k.endswith("_pct") or "_pct_" in k:
+        return "pct"
+    return "count"
+
+
+def _typed_values(obj: Any, key: str | None = None) -> list[tuple[float, str]]:
+    """(value, unit class) for every number in the payload. Numbers inside strings (dates, season labels, club
+    names such as "Schalke 04", the deciding-constraint sentence) are typed by how the string writes them:
+    after a currency marker or with a money unit they are money, with % a percentage, otherwise a "label"
+    that can only be quoted as the bare number it is."""
+    out: list[tuple[float, str]] = []
     if isinstance(obj, bool) or obj is None:
         return out
     if isinstance(obj, (int, float)):
-        out.append(float(obj))
+        out.append((float(obj), _key_class(key)))
     elif isinstance(obj, str):
         for m in _NUM.finditer(obj):
             x, _, unit, _ = _token(m)
-            out.extend(x * s for s in _SCALES[unit])
-            if unit is not None:
-                out.append(x)
+            if unit == "%":
+                out.append((x, "pct"))
+            elif unit in _MONEY_UNITS:
+                out.append((x * _SCALES[unit][0], "eur"))
+            elif _CURRENCY_BEFORE.search(obj[max(0, m.start() - 12):m.start()]):
+                out.append((x, "eur"))
+            else:
+                out.append((x, "label"))
     elif isinstance(obj, dict):
-        for v in obj.values():
-            out.extend(_numbers_in(v))
+        for k, v in obj.items():
+            out.extend(_typed_values(v, str(k)))
     elif isinstance(obj, (list, tuple)):
         for v in obj:
-            out.extend(_numbers_in(v))
+            out.extend(_typed_values(v, key))
     return out
+
+
+# Which payload classes a figure may match, by how it is written: (class, scale applied to the payload value).
+_PERCENT_MATCH = (("frac", 0.01), ("pct", 1.0), ("meta_pct", 1.0))
+_SCALED_MATCH = (("eur", None), ("count", None))
+_CURRENCY_MATCH = (("eur", 1.0),)
+_BARE_MATCH = (("count", 1.0), ("eur", 1.0), ("frac", 1.0), ("pct", 1.0), ("meta_pct", 1.0), ("label", 1.0))
+
+# A bare 0 to 10 is taken as a count or an ordinal ("two options", "ranked 1") when no payload value matches
+# it, except next to a noun that makes it a football fact no tool produced ("7 goals", "3 years left").
+_FACT_NOUN_AFTER = re.compile(
+    r"^[\s-]*(?:more\s+|fewer\s+|other\s+)?(goals?|assists?|caps?|appearances?|apps|games?|matches|starts|"
+    r"injur(?:y|ies)|trophies|titles?|years?|months?|weeks?|clean\s+sheets?|red\s+cards?|yellow\s+cards?)\b",
+    re.IGNORECASE,
+)
+_SMALL_WORD = r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|\d+)"
+# "9 in 10", "one in three", "two out of five": odds no tool produced unless they restate a probability.
+_ODDS = re.compile(rf"\b({_SMALL_WORD})[\s-]+(?:in|out[\s-]+of)[\s-]+({_SMALL_WORD})\b", re.IGNORECASE)
+# Ratios the payload never states: "twice as valuable", "half the price", "double his value", "a third of".
+_RATIO_WORDS = re.compile(
+    r"\b(?:twice|thrice|(?<!first\s)(?<!second\s)half(?=\s+(?:the|as|of|his|her|its|their|a)\b)|"
+    r"(?:double|triple|treble)(?=\s+(?:the|his|her|its|their)\b)|(?:a|one)[\s-]+(?:third|quarter)\s+of)\b",
+    re.IGNORECASE,
+)
+
+
+_RANK_BEFORE = re.compile(r"\b(rank|ranks|ranked|number|no\.)\s*$", re.IGNORECASE)
+
+
+def _small(word: str) -> float:
+    return float(word) if word.isdigit() else float(_ONES[word.lower()])
 
 
 def _matches(x: float, decimals: int, scales: tuple[float, ...], v: float) -> bool:
@@ -394,32 +585,87 @@ def _matches(x: float, decimals: int, scales: tuple[float, ...], v: float) -> bo
 
 
 def ungrounded_numbers(text: str, solution_json: dict) -> list[str]:
-    """Numeric tokens in `text` that no value in `solution_json` supports, allowing unit scaling and rounding.
+    """Numeric tokens in `text` that no value in `solution_json` supports, in the unit that value is in.
 
     Units: %, percent, per cent, pct, k, thousand, m, mn, million, bn, billion (any case). Spelled-out numbers
-    ("forty-one million", "eighty percent") are checked the same way as digits. Signs are compared: "-1.2M" needs a negative
-    value. An unsigned figure may match a negative value only when a direction word ("loss", "negative",
-    "below", ...) sits in the same sentence. Bare unsigned integers 0 to 10 with no unit and no currency marker
-    in front are allowed as counts and ordinals; a scaled or currency figure is always checked.
+    ("forty-one million", "eighty percent") are checked the same way as digits. Each payload number has a unit
+    class (`_KEY_CLASS`): "24%" cannot borrow an age of 24 and "3M" cannot borrow a count of 3. Signs are
+    compared: "-1.2M" needs a negative value. An unsigned figure may match a negative value only when a
+    direction word ("loss", "negative", "below", ...) sits in the same sentence. A bare unsigned 0 to 10 with
+    no match is allowed as a count or ordinal, except before a fact noun ("7 goals", "3 years"). Odds ("9 in
+    10") are flagged unless they restate a payload probability or share within 2.5 points ("8 in 10" for
+    0.82); ratio words ("twice", "double his", "a third of") are flagged, "half" only when no probability or
+    share in the payload is within 0.03 of 0.5. The interval level and quantile labels count only in a sentence about an
+    interval or quantile, or one that quotes a money figure ("a 10% chance he is worth under 1.65M").
+
+    This is membership, not attribution: a figure that is in the payload in the right unit passes even when
+    the sentence pins it on the wrong player or the wrong field.
     """
-    allowed = _numbers_in(solution_json)
+    allowed = _typed_values(solution_json)
+    by_class: dict[str, list[float]] = {}
+    for v, cls in allowed:
+        by_class.setdefault(cls, []).append(v)
     tokens = [(m, *_token(m)) for m in _NUM.finditer(text)]
     tokens += [(m, *_word_token(m), False) for m in _WORD_NUM.finditer(text)]
     tokens.sort(key=lambda t: t[0].start())
     ends = [b.end() for b in _SENTENCE_END.finditer(text)]
+
+    def sentence(m: re.Match) -> str:
+        s_start = max((e for e in ends if e <= m.start()), default=0)
+        s_end = min((e for e in ends if e >= m.end()), default=len(text))
+        return text[s_start:s_end]
+
+    def supported(x: float, decimals: int, unit: str | None, currency: bool, m: re.Match) -> bool:
+        if unit == "%":
+            plan = _PERCENT_MATCH
+        elif unit is not None:
+            plan = tuple((cls, _SCALES[unit][0]) for cls, _ in _SCALED_MATCH)
+        elif currency:
+            plan = _CURRENCY_MATCH
+        else:
+            plan = _BARE_MATCH
+        meta_ok = None
+        for cls, scale in plan:
+            if cls == "meta_pct":
+                if meta_ok is None:
+                    sent = sentence(m)
+                    meta_ok = bool(_META_CONTEXT.search(sent)) or any(  # "a 10% chance he is worth under 1.65M"
+                        _token(n)[2] in _MONEY_UNITS or _CURRENCY_BEFORE.search(sent[max(0, n.start() - 12):n.start()])
+                        for n in _NUM.finditer(sent))  # fmt: skip
+                if not meta_ok:
+                    continue
+            if any(_matches(x, decimals, (scale,), v) for v in by_class.get(cls, ())):
+                return True
+        return False
+
     bad: list[str] = []
+    fracs = by_class.get("frac", [])
+    odds_spans = []
+    for m in _ODDS.finditer(text):
+        n, d = _small(m.group(1)), _small(m.group(2))
+        if not 0 < d <= 1000 or n > d:
+            continue  # "19 in 2021" is a date, not odds
+        odds_spans.append(m.span())
+        if _RANK_BEFORE.search(text[max(0, m.start() - 16):m.start()]):
+            continue  # "ranks 1 in 303": checked as two numbers below
+        if not any(abs(n / d - v) <= 0.025 for v in fracs):  # "8 in 10" restates 0.82; "9 in 10" does not
+            bad.append(m.group(0).strip())
+    odds_spans = [s for s in odds_spans if not _RANK_BEFORE.search(text[max(0, s[0] - 16):s[0]])]
     for m, x, decimals, unit, signed in tokens:
-        before = text[max(0, m.start() - 12):m.start()]
-        if unit is None and decimals == 0 and not signed and 0 <= x <= 10 and not _CURRENCY_BEFORE.search(before):
+        if any(a <= m.start() < b for a, b in odds_spans):
+            continue  # judged as odds above
+        currency = bool(_CURRENCY_BEFORE.search(text[max(0, m.start() - 12):m.start()]))
+        if supported(x, decimals, unit, currency, m):
             continue
-        scales = _SCALES[unit]
-        if any(_matches(x, decimals, scales, v) for v in allowed):
+        if not signed and _NEGATIVE_WORDS.search(sentence(m)) and supported(-x, decimals, unit, currency, m):
             continue
-        if not signed:
-            s_start = max((e for e in ends if e <= m.start()), default=0)
-            s_end = min((e for e in ends if e >= m.end()), default=len(text))
-            if _NEGATIVE_WORDS.search(text[s_start:s_end]) and any(_matches(-x, decimals, scales, v) for v in allowed):
-                continue
+        if (unit is None and decimals == 0 and not signed and 0 <= x <= 10 and not currency
+                and not _FACT_NOUN_AFTER.match(text[m.end():m.end() + 24])):  # fmt: skip
+            continue
+        bad.append(m.group(0).strip())
+    for m in _RATIO_WORDS.finditer(text):
+        if m.group(0).lower().startswith("half") and any(abs(v - 0.5) <= 0.03 for v in fracs):
+            continue  # "about half" restates a probability or share between 0.47 and 0.53
         bad.append(m.group(0).strip())
     return bad
 
