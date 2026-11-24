@@ -1,0 +1,327 @@
+"""Control panel routes. The LLM is faked by injecting parse/explain (as in tests/agent/test_orchestrator.py);
+data, models, solver, queue and clock are real. No test calls the Anthropic API: ANTHROPIC_API_KEY is
+removed from the environment for every test, and the no-key test uses the real parser, which raises
+before any client is built.
+
+The clock is set to 2022-07-01 in a temporary state database, so the cached 2022-07-01 model bundle is
+reused (a cold cache trains it once, about 90 s).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import date
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.agent import memory
+from backend.agent.cost import Usage
+from backend.agent.spec import Constraints, PositionSlot, Spec
+from backend.api.app import create_app
+from backend.approvals import approvals
+from backend.config import settings
+from backend.store import repo
+from backend.store.db import connect
+
+PDF_QUERY = "We need a left back under 3M EUR who fits LaLiga"
+AS_OF = date(2022, 7, 1)
+MODEL = "claude-opus-5-5"
+HX = {"HX-Request": "true"}
+REPORT = settings.reports_dir / "backtest.json"
+
+
+def pdf_spec(as_of: date) -> Spec:
+    return Spec(
+        problem_type="sign_one",
+        as_of=as_of,
+        constraints=Constraints(budget_eur=3_000_000, slots=[PositionSlot(position="Left-Back")], target_league="ES1"),
+        assumptions=["'fits LaLiga' read as the buying club playing in LaLiga (ES1)."],
+        source_text=PDF_QUERY,
+    )
+
+
+def fake_parse(text, as_of, mem):
+    return pdf_spec(as_of), Usage(MODEL, input_tokens=1200, output_tokens=300)
+
+
+def grounded_explain(spec, payload):
+    p = payload["picks"][0]
+    text = (
+        f"{p['name']} is the pick at a proxied price of EUR {p['price_eur']:,} against a budget of "
+        f"EUR {payload['budget_eur']:,}, decided as of {payload['decision_date']}."
+    )
+    return text, Usage(MODEL, input_tokens=2500, output_tokens=450)
+
+
+@pytest.fixture(autouse=True)
+def no_key(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("TDA_NO_SCHEDULER", "1")
+
+
+@pytest.fixture(scope="module")
+def env(tmp_path_factory):
+    """One app on a temporary store, clock at 2022-07-01, with the PDF question asked once."""
+    tmp = tmp_path_factory.mktemp("api")
+    db_path = tmp / "app.db"
+    app = create_app(db_path, parse=fake_parse, explain=grounded_explain, outbox_dir=tmp / "outbox",
+                     backtest_path=REPORT, warm=False, scheduler=False)  # fmt: skip
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv("ANTHROPIC_API_KEY", raising=False)
+        with TestClient(app) as client:
+            r = client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
+            assert r.status_code == 200 and r.headers.get("HX-Refresh") == "true"
+            ask = client.post("/ask", data={"query": PDF_QUERY}, headers=HX)
+            con = connect(db_path)
+            run = repo.list_runs(con)[0]
+            yield {"client": client, "db_path": db_path, "con": con, "ask": ask, "run": run, "tmp": tmp}
+            con.close()
+
+
+def pick_name(con, run) -> str:
+    return repo.latest_solution_for_spec(con, run.spec_id).solution.picks[0].name
+
+
+# ---------------------------------------------------------------- the brief's three
+
+
+def test_ask_renders_shortlist(env):
+    r, con, run = env["ask"], env["con"], env["run"]
+    assert r.status_code == 200, r.text[:500]
+    assert run.status == "ok" and run.trigger == "user"
+    name = pick_name(con, run)
+    html = r.text
+    assert name in html
+    assert "Source" in html
+    assert 'id="result"' in html and "<html" not in html  # the HTMX partial, not the page
+    assert "Shortlist" in html and "Formal problem" in html
+    assert "Watch this problem" in html
+    # the scatter got the eligible pool, and the model bundle is named in derivations
+    assert "test_as_of=2022-07-01" in html
+    # the answer was queued as a draft, logged as the run's propose_action call
+    props = repo.list_proposals(con)
+    assert [p.kind for p in props] == ["shortlist_to_club"] and props[0].run_id == run.id
+    assert props[0].payload["player_name"] == name
+    assert "propose_action" in [t.tool for t in repo.list_tool_calls(con, run.id)]
+    assert "{&#39;" not in html and "[&#39;" not in html  # typed rigor goes through rigor_view too
+
+
+def test_reveal_blocked_live(env):
+    client, run = env["client"], env["run"]
+    assert client.post("/clock", data={"date": date.today().isoformat(), "action": "set"}, headers=HX).status_code == 200
+    try:
+        r = client.post(f"/reveal/{run.id}", headers=HX)
+        assert r.status_code == 400
+        assert "clock in the past" in r.json()["detail"]
+        page = client.get("/runs")
+        assert "SIMULATED CLOCK" not in page.text
+    finally:
+        client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
+
+
+def test_runs_page_without_key(tmp_path):
+    app = create_app(tmp_path / "app.db", outbox_dir=tmp_path / "outbox", backtest_path=REPORT, warm=False, scheduler=False)
+    with TestClient(app) as client:
+        for path in ("/runs", "/queue", "/backtest", "/"):
+            r = client.get(path)
+            assert r.status_code == 200, (path, r.text[:300])
+            assert "Traceback" not in r.text
+        r = client.post("/ask", data={"query": PDF_QUERY}, headers=HX)
+        assert r.status_code == 200
+        assert "could not finish this request" in r.text
+        assert "export ANTHROPIC_API_KEY" in r.text
+        runs = client.get("/runs")
+        assert runs.status_code == 200 and "error" in runs.text
+
+
+# ---------------------------------------------------------------- reveal
+
+
+def test_reveal_in_past_shows_real_outcome(env):
+    client, run = env["client"], env["run"]
+    r = client.post(f"/reveal/{run.id}", headers=HX)
+    assert r.status_code == 200, r.text[:500]
+    assert "Actual market value" in r.text
+    assert ("Beat the pool median" in r.text) or ("Did not beat the pool median" in r.text)
+    assert "2024-" in r.text  # the outcome valuation is dated about 24 months later
+    assert "Reveal what happened" not in r.text  # the button is gone once revealed
+
+
+def test_reveal_unknown_run_is_400(env):
+    r = env["client"].post("/reveal/9999", headers=HX)
+    assert r.status_code == 400 and "R-9999" in r.json()["detail"]
+
+
+# ---------------------------------------------------------------- base keys on every page
+
+
+def test_base_keys_and_banner_on_every_page(env):
+    client, run = env["client"], env["run"]
+    dv = approvals.current_data_version(db=env["con"])
+    for path in ("/", f"/?run_id={run.id}", "/runs", f"/runs/{run.id}", "/queue", "/backtest"):
+        r = client.get(path)
+        assert r.status_code == 200, (path, r.text[:300])
+        assert "SIMULATED CLOCK: 2022-07-01" in r.text, path
+        assert "CLOCK UNKNOWN" not in r.text, path
+        assert f"data {dv}" in r.text, path
+        assert 'value="2022-07-01"' in r.text, path  # the clock form
+
+
+def test_ask_page_rerenders_a_stored_run(env):
+    r = env["client"].get(f"/?run_id={env['run'].id}")
+    assert r.status_code == 200
+    assert pick_name(env["con"], env["run"]) in r.text
+    assert "Reveal what happened" in r.text  # clock in the past, run stored, not revealed yet
+
+
+def test_rigor_shows_text_not_python_reprs(env):
+    """The runner-up Pick and the binding-constraint list are nested in rigor; they must render as text."""
+    r = env["client"].get(f"/?run_id={env['run'].id}")
+    rigor = r.text[r.text.index('id="rg-h"'):]
+    assert "{&#39;" not in rigor and "[&#39;" not in rigor
+    assert "price EUR" in rigor  # the runner-up line
+    assert "LP file as sent to the solver" in rigor  # the LP text is pointed to, not printed twice
+    assert rigor.count("x_") < 50
+
+
+def test_run_detail_lists_tool_calls(env):
+    r = env["client"].get(f"/runs/{env['run'].id}")
+    assert r.status_code == 200
+    for tool in ("query_players", "estimate_value", "solve_spec", "propose_action"):
+        assert tool in r.text
+    assert "{&#39;" not in r.text and "[&#39;" not in r.text  # arguments print as JSON, not Python reprs
+    assert env["client"].get("/runs/9999").status_code == 404
+
+
+# ---------------------------------------------------------------- backtest
+
+
+def test_backtest_shows_real_numbers(env):
+    r = env["client"].get("/backtest")
+    assert r.status_code == 200
+    html = r.text
+    assert "No backtest report yet" not in html
+    assert "no data" not in html
+    panel = json.loads(REPORT.read_text())["panel"]
+    head = [w["agent_beat_rate"] for w in panel["windows"] if 2020 <= int(w["as_of"][:4]) <= 2023]
+    assert f"{100 * sum(head) / len(head):.1f}%" in html
+    assert f"{100 * panel['coverage_80']:.1f}%" in html
+    assert "2020 to 2023" in html
+
+
+def test_backtest_missing_report_is_empty_state(tmp_path):
+    app = create_app(tmp_path / "app.db", backtest_path=tmp_path / "none.json", warm=False, scheduler=False)
+    with TestClient(app) as client:
+        r = client.get("/backtest")
+    assert r.status_code == 200 and "uv run tda backtest" in r.text
+
+
+# ---------------------------------------------------------------- queue
+
+
+def test_approve_ask_proposal_writes_outbox(env):
+    client, con = env["client"], env["con"]
+    p = repo.list_proposals(con, "pending")[0]
+    r = client.post(f"/proposals/{p.id}/approve", headers=HX)
+    assert r.status_code == 200, r.text[:300]
+    assert f'id="prop-{p.id}"' in r.text and "sent" in r.text
+    assert (env["tmp"] / "outbox" / f"{p.id}.md").exists()
+    again = client.post(f"/proposals/{p.id}/approve", headers=HX)
+    assert again.status_code == 200  # a repeated approval is a no-op, not an error
+    assert len([d for d in repo.list_decisions(con, p.id) if d.action == "approve"]) == 1
+
+
+def test_stale_proposal_never_500(env):
+    client, con = env["client"], env["con"]
+    pid = repo.insert_proposal(con, env["run"].id, "shortlist_to_club", {"title": "Old draft", "player_id": 1}, "2020-01-01-oldsnap")
+    r = client.post(f"/proposals/{pid}/approve", headers=HX)
+    assert r.status_code == 200
+    assert "Stale, re-solve" in r.text
+    assert repo.get_proposal(con, pid).status == "stale"
+    r = client.post(f"/proposals/{pid}/send", headers=HX)
+    assert r.status_code == 409 and "stale" in r.json()["detail"]
+    assert client.post("/proposals/9999/approve", headers=HX).status_code == 404
+
+
+def test_reject_remembers_player_and_note_removes_it(env):
+    client, con = env["client"], env["con"]
+    run = env["run"]
+    sol = repo.latest_solution_for_spec(con, run.spec_id).solution
+    ru = sol.runner_up or sol.top_alternatives[0]
+    pid = repo.insert_proposal(con, run.id, "shortlist_to_club", {"title": "Runner-up draft", "player_id": ru.player_id,
+                               "player_name": ru.name}, approvals.current_data_version(db=con))  # fmt: skip
+    r = client.post(f"/proposals/{pid}/reject", data={"reason": "Too old for our model"}, headers=HX)
+    assert r.status_code == 200 and "Too old for our model" in r.text
+    q = client.get("/queue")
+    assert "Remembered" in q.text and ru.name in q.text
+    note = next(n for n in memory.apply(pdf_spec(AS_OF), db=con).applied_from_memory if f"(player {ru.player_id})" in n)
+    r = client.post("/preferences/remove", data={"note": note}, headers=HX)
+    assert r.status_code == 200 and r.text == ""
+    assert not [p for p in repo.list_preferences(con, "exclude_player") if p.value["player_id"] == ru.player_id]
+    assert client.post("/preferences/remove", data={"note": note}, headers=HX).status_code == 404
+
+
+def test_club_profile_form_sets_parser_line(env):
+    client, con = env["client"], env["con"]
+    r = client.post("/preferences", data={"kind": "club_league", "value": "ES1"}, follow_redirects=False)
+    assert r.status_code == 303
+    line = repo.club_profile_line(con)
+    assert line and line.startswith("Our club plays in") and line.endswith("(ES1)")
+    q = client.get("/queue")
+    assert "Club profile" in q.text and "(ES1)" in q.text
+    bad = client.post("/preferences", data={"kind": "club_league", "value": "XX9"}, follow_redirects=False)
+    assert bad.status_code == 400
+
+
+def test_watch_this_problem(env):
+    client, run = env["client"], env["run"]
+    r = client.post("/watches", data={"run_id": run.id}, headers=HX)
+    assert r.status_code == 200 and re.search(r"W-\d{4}", r.text)
+    q = client.get("/queue")
+    assert PDF_QUERY in q.text and pick_name(env["con"], run) in q.text
+
+
+# ---------------------------------------------------------------- clock and warm-up
+
+
+def test_clock_rejects_out_of_range_dates(env):
+    r = env["client"].post("/clock", data={"date": "2099-01-01", "action": "set"}, headers=HX)
+    assert r.status_code == 400 and "clock" in r.json()["detail"]
+    assert "SIMULATED CLOCK: 2022-07-01" in env["client"].get("/runs").text
+
+
+def test_ask_while_models_warm_is_503(tmp_path):
+    class Busy:
+        def pending(self, as_of):
+            return {"month": as_of.replace(day=1), "started": 0.0, "status": "warming"}
+
+        def start(self, as_of):
+            pass
+
+        def snapshot(self):
+            return []
+
+    app = create_app(tmp_path / "app.db", parse=fake_parse, explain=grounded_explain, warm=False, scheduler=False)
+    with TestClient(app) as client:
+        app.state.warmer = Busy()
+        r = client.post("/ask", data={"query": PDF_QUERY}, headers=HX)
+    assert r.status_code == 503
+    assert "still training" in r.json()["detail"]
+    con = connect(tmp_path / "app.db")
+    assert repo.list_runs(con) == []  # nothing ran
+    con.close()
+
+
+def test_no_dotenv_loading():
+    src = "".join(p.read_text() for p in Path(settings.root / "backend" / "api").glob("*.py"))
+    assert "dotenv" not in src and "load_dotenv" not in src
+
+
+def test_lifespan_with_scheduler_starts_and_stops(tmp_path, monkeypatch):
+    monkeypatch.delenv("TDA_NO_SCHEDULER", raising=False)
+    app = create_app(tmp_path / "app.db", parse=fake_parse, explain=grounded_explain, warm=False, scheduler=True)
+    with TestClient(app) as client:
+        assert client.get("/status").json()["scheduler"] is True

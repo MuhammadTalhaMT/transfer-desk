@@ -63,3 +63,24 @@ def backtest(
     report = run_backtest(range(start, end + 1), resume=not fresh, log=typer.echo)
     md, js = write_report(report, settings.reports_dir / "backtest.md")
     typer.echo(f"wrote {md.relative_to(settings.root)} and {js.relative_to(settings.root)} ({report.seconds / 60:.1f} min)")
+
+
+@app.command()
+def serve(
+    host: str = typer.Option("127.0.0.1", help="interface to bind"),
+    port: int = typer.Option(8000, help="port to listen on"),
+    reload: bool = typer.Option(False, help="reload on code changes (development)"),
+) -> None:
+    """Run the control panel (FastAPI + uvicorn) at http://localhost:8000. Reads ANTHROPIC_API_KEY from the
+    environment only; .env files are never loaded."""
+    import uvicorn
+
+    uvicorn.run("backend.api.app:app", host=host, port=port, reload=reload, env_file=None)
+
+
+@app.command()
+def mcp() -> None:
+    """Run the MCP server on stdio (decision tools only; it cannot approve anything)."""
+    from backend.mcp_server.server import main
+
+    main()

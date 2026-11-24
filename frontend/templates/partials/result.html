@@ -116,6 +116,15 @@
       {%- endif %}
     </div>
 
+    {%- if run_id is not none and solution.status == "optimal" and picks %}
+    <div class="reveal-bar">
+      <form hx-post="/watches" hx-swap="outerHTML" action="/watches" method="post">
+        <input type="hidden" name="run_id" value="{{ run_id }}">
+        <button type="submit" class="btn btn-quiet" title="Re-solve this problem when the clock advances over new dated rows; propose only when the answer changes">Watch this problem</button>
+      </form>
+    </div>
+    {%- endif %}
+
     {%- set ru = solution.runner_up -%}
     {%- set rr = namespace(rows=picks + ([ru] if ru and spec.problem_type == "sign_one" else [])) -%}
     {%- for a in alts %}{% if not ru or spec.problem_type != "sign_one" or a.player_id != ru.player_id %}{% set rr.rows = rr.rows + [a] %}{% endif %}{% endfor %}

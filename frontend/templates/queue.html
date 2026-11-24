@@ -47,6 +47,37 @@
     {%- else %}
     <p class="muted">No watches. Ask a question, then save it as a watch from the Ask page.</p>
     {%- endfor %}
+    {#- Club profile and remembered preferences. Optional key `club`: {line, league_id, leagues: [(id, label)],
+        preferences: [{id, kind, text}]}. The parser reads the club line with every question. -#}
+    {%- if club is defined and club %}
+    <h2 id="club-h" class="sec-h">Club profile</h2>
+    <p class="sec-note">{% if club.line %}Every question is read with: “{{ club.line }}”.{% else %}Not set. Questions that name no league are solved without a target league.{% endif %}</p>
+    <form class="club-form" action="/preferences" method="post">
+      <input type="hidden" name="kind" value="club_league">
+      <label class="field-label" for="club-league">League your club plays in</label>
+      <div class="reply-row">
+        <select id="club-league" name="value">
+          {%- for lid, label in club.leagues %}
+          <option value="{{ lid }}" {% if lid == club.league_id %}selected{% endif %}>{{ label }}</option>
+          {%- endfor %}
+        </select>
+        <button type="submit" class="btn">Save</button>
+      </div>
+    </form>
+    {%- if club.preferences %}
+    <h3 class="sub-h">Remembered</h3>
+    <ul class="memory-list">
+      {%- for pr in club.preferences %}
+      <li>
+        <span>{{ pr.text }}</span>
+        <form action="/preferences/{{ pr.id }}/remove" method="post">
+          <button type="submit" class="btn-x" aria-label="Forget: {{ pr.text }}"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+        </form>
+      </li>
+      {%- endfor %}
+    </ul>
+    {%- endif %}
+    {%- endif %}
   </aside>
 </div>
 {%- endblock %}

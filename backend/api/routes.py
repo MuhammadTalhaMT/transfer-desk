@@ -1,0 +1,341 @@
+"""Routes for the control panel. Each passes the context frontend/CONTEXT.md documents and holds no business logic.
+
+Routes are plain `def`, so FastAPI runs them in its thread pool: a solve or a replay that takes
+seconds (or a first-of-month model training) never blocks the other pages. Each request opens its own
+SQLite connection.
+
+Errors are short human sentences in FastAPI's `{"detail": ...}`; `base.html` shows them in the flash
+alert because HTMX does not swap 4xx and 5xx responses.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from datetime import date
+from typing import Any, Iterator
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+
+from backend.api import context as cx
+from backend.store import repo
+from backend.store.db import connect
+
+log = logging.getLogger(__name__)
+router = APIRouter()
+
+
+# ---------------------------------------------------------------- plumbing
+
+
+def get_db(request: Request) -> Iterator[Any]:
+    con = connect(request.app.state.cfg.db_path)
+    try:
+        yield con
+    finally:
+        con.close()
+
+
+def _is_htmx(request: Request) -> bool:
+    return request.headers.get("HX-Request", "").lower() == "true"
+
+
+def _render(request: Request, template: str, ctx: dict, status_code: int = 200) -> HTMLResponse:
+    html = request.app.state.templates.get_template(template).render(**ctx)
+    return HTMLResponse(html, status_code=status_code)
+
+
+def _current_dv(con) -> str | None:
+    try:
+        from backend.approvals import approvals
+
+        return approvals.current_data_version(db=con)
+    except Exception:
+        log.exception("cannot read the current data_version")
+        return None
+
+
+def base_ctx(con, page: str | None = None) -> dict:
+    """Base keys for every page: page, today, sim_clock, data_version, pending_count, static_url, preview_note."""
+    from backend.scheduler import clock
+
+    today = date.today()
+    return {
+        "page": page or "ask",
+        "today": today,
+        "sim_clock": clock.get(db=con),
+        "data_version": _current_dv(con) or "unknown",
+        "pending_count": len(repo.list_proposals(con, "pending")),
+        "static_url": "/static",
+        "preview_note": None,
+    }
+
+
+def decision_date(con) -> date:
+    """The as_of an ask uses: the simulated clock when set, else min(today, the snapshot's last valuation)."""
+    from backend.scheduler import clock
+    from backend.tools import registry
+
+    if clock.is_simulated(db=con):
+        return clock.get(db=con)
+    return min(date.today(), registry.vocab().data_end)
+
+
+def _ask_page(request: Request, con, ctx: dict) -> HTMLResponse:
+    """The Ask partial for HTMX, or the full Ask page for a plain form post."""
+    full = base_ctx(con, "ask") | ctx
+    return _render(request, "partials/result.html" if _is_htmx(request) else "ask.html", full)
+
+
+EMPTY_ASK = {"spec": None, "solution": None, "explanation": None, "rigor": None, "reveal": None, "error": None}
+
+
+# ---------------------------------------------------------------- Ask
+
+
+@router.get("/", response_class=HTMLResponse)
+def ask_page(request: Request, run_id: int | None = None, con=Depends(get_db)):
+    ctx = dict(EMPTY_ASK)
+    if run_id is not None:
+        try:
+            ctx = cx.ask_context(con, run_id)
+        except KeyError:
+            raise HTTPException(404, f"There is no run R-{run_id:04d}.") from None
+    return _render(request, "ask.html", base_ctx(con, "ask") | ctx)
+
+
+@router.post("/ask", response_class=HTMLResponse)
+def ask(request: Request, query: str = Form(""), clarification: str = Form(""), con=Depends(get_db)):
+    from backend.agent.orchestrator import run_request
+
+    cfg = request.app.state.cfg
+    text = query.strip()
+    if not text:
+        raise HTTPException(400, "Type a recruitment problem first, for example a position and a budget.")
+    if clarification.strip():
+        text = f"{text}\n\nAnswer to your question: {clarification.strip()}"
+    as_of = decision_date(con)
+    warming = request.app.state.warmer.pending(as_of)
+    if warming:
+        secs = round(time.time() - warming["started"])
+        raise HTTPException(
+            503,
+            f"The value models for decisions dated {warming['month'].isoformat()[:7]} are still training "
+            f"(started {secs} s ago; a new month takes 40 to 100 s). Nothing was run. Ask again in a minute.",
+            headers={"Retry-After": "30"},
+        )
+    res = run_request(text, as_of, "user", parse=cfg.parse, explain=cfg.explain, db=con)
+    if res.run_id is None:
+        return _ask_page(request, con, dict(EMPTY_ASK) | {"error": res.error})
+    if res.status == "ok" and res.spec is not None and res.solution is not None:
+        try:
+            cx.queue_shortlist(con, res.run_id, res.spec, res.solution, query)
+        except Exception:
+            log.exception("run %s: queueing the shortlist proposal failed", res.run_id)
+    ctx = cx.ask_context(con, res.run_id)
+    # The fresh result carries what the store keeps as JSON in typed form (citations as objects).
+    if res.rigor is not None:
+        ctx["rigor"] = cx.rigor_view(res.rigor)
+    if res.error:
+        ctx["error"] = res.error
+    return _ask_page(request, con, ctx)
+
+
+@router.post("/reveal/{run_id}", response_class=HTMLResponse)
+def reveal(request: Request, run_id: int, con=Depends(get_db)):
+    from backend.scheduler import clock
+
+    sim = clock.get(db=con)
+    try:
+        spec, sol = cx.check_reveal(con, run_id, sim, date.today(), simulated=clock.is_simulated(db=con))
+        scored, _ = cx.scored_pool(spec, key=("run", run_id))
+        outcome = cx.reveal_for(spec, sol, scored)
+    except cx.RevealRefused as exc:
+        raise HTTPException(400, str(exc)) from None
+    return _ask_page(request, con, cx.ask_context(con, run_id, reveal=outcome))
+
+
+# ---------------------------------------------------------------- watches and memory
+
+
+@router.post("/watches")
+def add_watch(request: Request, run_id: int = Form(...), con=Depends(get_db)):
+    from backend.scheduler import replay
+
+    try:
+        wid = replay.watch_run(run_id, db=con)
+    except KeyError:
+        raise HTTPException(404, f"Run R-{run_id:04d} has no problem to watch.") from None
+    if _is_htmx(request):
+        return HTMLResponse(
+            f'<p class="watch-note">Watching as W-{wid:04d}. It re-solves when the clock advances over new '
+            'dated rows and proposes only when the answer changes. <a href="/queue">See it in Queue</a>.</p>'
+        )
+    return RedirectResponse("/queue", status_code=303)
+
+
+@router.post("/preferences")
+def add_preference(request: Request, kind: str = Form(...), value: str = Form(...), con=Depends(get_db)):
+    from backend.agent import memory
+
+    try:
+        memory.add_preference(kind, value, db=con)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(400, f"Not saved: {exc}.") from None
+    if _is_htmx(request):
+        return Response(status_code=200, headers={"HX-Refresh": "true"})
+    return RedirectResponse(request.headers.get("referer") or "/queue", status_code=303)
+
+
+@router.post("/preferences/remove")
+def remove_preference_by_note(note: str = Form(...), con=Depends(get_db)):
+    from backend.agent import memory
+
+    ids = cx.match_memory_note(con, note)
+    if not ids:
+        raise HTTPException(404, "That preference is no longer active.")
+    for pid in ids:
+        memory.remove_preference(pid, db=con)
+    return HTMLResponse("")
+
+
+@router.post("/preferences/{pref_id}/remove")
+def remove_preference(request: Request, pref_id: int, con=Depends(get_db)):
+    from backend.agent import memory
+
+    memory.remove_preference(pref_id, db=con)
+    if _is_htmx(request):
+        return HTMLResponse("")
+    return RedirectResponse(request.headers.get("referer") or "/queue", status_code=303)
+
+
+# ---------------------------------------------------------------- Queue
+
+
+@router.get("/queue", response_class=HTMLResponse)
+def queue(request: Request, con=Depends(get_db)):
+    proposals = [cx.proposal_view(con, p) for p in repo.list_proposals(con)]
+    return _render(request, "queue.html", base_ctx(con, "queue") | {
+        "proposals": proposals, "watches": cx.watch_views(con), "club": cx.club_view(con),
+    })  # fmt: skip
+
+
+@router.post("/proposals/{proposal_id}/{action}", response_class=HTMLResponse)
+def proposal_action(
+    request: Request,
+    proposal_id: int,
+    action: str,
+    note: str = Form(""),
+    reason: str = Form(""),
+    con=Depends(get_db),
+):
+    from backend.approvals import approvals
+
+    cfg = request.app.state.cfg
+    if action not in ("approve", "edit", "reject", "send"):
+        raise HTTPException(404, f"Unknown action {action!r}.")
+    before = repo.get_proposal(con, proposal_id)
+    if before is None:
+        raise HTTPException(404, f"There is no proposal P-{proposal_id:04d}.")
+    message = None
+    try:
+        if action == "send":
+            approvals.send(proposal_id, db=con, outbox_dir=cfg.outbox_dir)
+        elif action == "edit":
+            approvals.decide(proposal_id, "edit", edit={"note": note}, db=con, outbox_dir=cfg.outbox_dir)
+        elif action == "reject":
+            approvals.decide(proposal_id, "reject", reason=reason.strip() or None, db=con, outbox_dir=cfg.outbox_dir)
+        else:
+            approvals.decide(proposal_id, "approve", db=con, outbox_dir=cfg.outbox_dir)
+    except approvals.UnknownProposal:
+        raise HTTPException(404, f"There is no proposal P-{proposal_id:04d}.") from None
+    except (approvals.StaleProposal, approvals.ProposalClosed) as exc:
+        message = str(exc)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    after = repo.get_proposal(con, proposal_id)
+    if message and after.status == before.status:
+        # Nothing changed on the row, so re-rendering it would hide the reason; the flash shows it.
+        raise HTTPException(409, message)
+    return _render(request, "partials/proposal_row.html", {"p": cx.proposal_view(con, after), "data_version": _current_dv(con)})
+
+
+# ---------------------------------------------------------------- clock
+
+
+@router.post("/clock")
+def set_clock(
+    request: Request,
+    date_: str = Form("", alias="date"),
+    action: str = Form(""),
+    advance_days: str = Form(""),
+    con=Depends(get_db),
+):
+    from backend.scheduler import clock, replay
+
+    cfg = request.app.state.cfg
+    try:
+        if advance_days.strip():
+            days = int(advance_days)
+            replay.advance(days, db=con, explain=cfg.explain)
+        else:
+            raw = date_.strip()
+            d = date.fromisoformat(raw) if raw else date.today()
+            if d == date.today():
+                clock.clear(db=con)
+            else:
+                clock.set(d, db=con)
+    except ValueError as exc:
+        raise HTTPException(400, f"The clock did not move: {exc}.") from None
+    try:
+        request.app.state.warmer.start(decision_date(con))
+    except Exception:
+        log.exception("could not start the model warm-up after a clock change")
+    if _is_htmx(request):
+        return Response(status_code=200, headers={"HX-Refresh": "true"})
+    return RedirectResponse(request.headers.get("referer") or "/", status_code=303)
+
+
+# ---------------------------------------------------------------- Runs
+
+
+@router.get("/runs", response_class=HTMLResponse)
+def runs(request: Request, con=Depends(get_db)):
+    return _render(request, "runs.html", base_ctx(con, "runs") | {"runs": [cx.run_view(r) for r in repo.list_runs(con, 200)]})
+
+
+@router.get("/runs/{run_id}", response_class=HTMLResponse)
+def run_detail(request: Request, run_id: int, con=Depends(get_db)):
+    run = repo.get_run(con, run_id)
+    if run is None:
+        raise HTTPException(404, f"There is no run R-{run_id:04d}.")
+    calls = [cx.tool_call_view(t) for t in repo.list_tool_calls(con, run_id)]
+    return _render(request, "run_detail.html", base_ctx(con, "run") | {"run": cx.run_view(run), "tool_calls": calls})
+
+
+# ---------------------------------------------------------------- Backtest
+
+
+@router.get("/backtest", response_class=HTMLResponse)
+def backtest(request: Request, con=Depends(get_db)):
+    base = base_ctx(con, "backtest")
+    ctx = cx.backtest_context(request.app.state.cfg.backtest_path, base["data_version"])
+    return _render(request, "backtest.html", base | ctx)
+
+
+# ---------------------------------------------------------------- status
+
+
+@router.get("/status")
+def status(request: Request, con=Depends(get_db)):
+    """Warm-up state per model month and the clock, for a quick check that the panel is ready."""
+    from backend.scheduler import clock
+
+    return JSONResponse({
+        "sim_clock": clock.get(db=con).isoformat(),
+        "simulated": clock.is_simulated(db=con),
+        "data_version": _current_dv(con),
+        "models": request.app.state.warmer.snapshot(),
+        "scheduler": request.app.state.scheduler is not None if hasattr(request.app.state, "scheduler") else None,
+    })  # fmt: skip
