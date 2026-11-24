@@ -10,6 +10,7 @@ Run: `uv run tda eval` (needs ANTHROPIC_API_KEY; every run is billed).
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
@@ -23,7 +24,9 @@ from backend.agent.spec import Spec
 from backend.agent.validator import load_vocab
 from backend.config import settings
 
-FIELDS = ("problem_type", "slots", "budget_eur", "age_min", "age_max", "foot", "target_league", "status")
+FIELDS = ("problem_type", "slots", "budget_eur", "age_min", "age_max", "foot", "target_league", "status", "proxy_offered")
+# Style asks must offer the adaptation proxy: P(900+ league minutes next season). Scored on style cases only.
+_PROXY = re.compile(r"\bminutes?\b|\b900\b", re.IGNORECASE)
 EVAL_AS_OF = date(2022, 7, 1)  # a summer window inside the snapshot, so as_of checks never fire
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,6 +50,8 @@ def _actual(spec: Spec, field: str):
         return getattr(spec, field)
     if field == "slots":
         return spec.constraints.slots
+    if field == "proxy_offered":
+        return bool(spec.unsupported_reason and _PROXY.search(spec.unsupported_reason))
     return getattr(spec.constraints, field)
 
 
@@ -81,6 +86,9 @@ def run(cases_path: Path = CASES_PATH, out_path: Path | None = None) -> Path:
         except anthropic.AuthenticationError:
             raise  # a bad key fails every case; stop instead of billing nothing and reporting zeros
         except (LLMError, anthropic.APIError) as exc:  # scored as a miss on every expected field, run continues
+            billed = getattr(exc, "usage", None)  # a call that ran and then failed is still billed
+            if billed is not None:
+                usage_by_model[billed.model] = usage_by_model[billed.model] + billed if billed.model in usage_by_model else billed
             for f in case["expected"]:
                 field_hits[f].append(False)
             rows.append((case["tag"], case["text"], list(case["expected"]), f"error: {exc}"))

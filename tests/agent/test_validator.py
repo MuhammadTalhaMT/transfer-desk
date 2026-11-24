@@ -35,13 +35,13 @@ def test_unknown_league():
 def test_asof_before_data():
     out = validate(pdf_spec(as_of=date(2010, 7, 1)), VOCAB)
     assert out.status == "needs_clarification"
-    assert "2013" in out.clarification_question
+    assert "2013-07-01 to 2026-06-12" in out.clarification_question
 
 
 def test_asof_after_data():
     out = validate(pdf_spec(as_of=date(2027, 7, 1)), VOCAB)
     assert out.status == "needs_clarification"
-    assert "2026-06-12" in out.clarification_question
+    assert "2013-07-01 to 2026-06-12" in out.clarification_question
 
 
 def test_budget_nonpositive():

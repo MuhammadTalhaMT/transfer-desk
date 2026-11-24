@@ -119,3 +119,41 @@ def test_run_survives_a_failing_case(monkeypatch, tmp_path):
     assert "Cases fully correct: 2/3" in report
     assert "error: Connection error." in report
     assert "Total estimated cost: $0.0120" in report  # 2 x (1000 x $4 + 100 x $20) / 1e6
+
+
+# ---- fix round 1: style reason scoring, billed failures counted
+
+def test_style_cases_score_the_proxy_offer():
+    for c in load_cases(CASES):
+        wants = c["tag"] == "style" and c["expected"]["status"] == "unsupported"
+        assert ("proxy_offered" in c["expected"]) == wants, c["text"]
+        if wants:
+            assert c["expected"]["proxy_offered"] is True
+
+
+def test_score_case_proxy_offered():
+    expected = {"status": "unsupported", "proxy_offered": True}
+    good = _spec(status="unsupported").model_copy(update={
+        "unsupported_reason": "No event-level style stats. I can rank by P(900+ league minutes next season) instead."})
+    vague = _spec(status="unsupported").model_copy(update={"unsupported_reason": "Style is not in the data."})
+    assert score_case(expected, good) == {"status": True, "proxy_offered": True}
+    assert score_case(expected, vague) == {"status": True, "proxy_offered": False}
+    assert score_case(expected, _spec(status="unsupported")) == {"status": True, "proxy_offered": False}
+
+
+def test_run_counts_usage_from_failed_billed_calls(monkeypatch, tmp_path):
+    from backend.agent.cost import Usage
+    from backend.agent.llm import ParseTruncated
+    from evals import run_eval
+
+    cases = tmp_path / "cases.jsonl"
+    cases.write_text(json.dumps({"tag": "pdf", "text": "a", "expected": {"status": "ok"}}))
+
+    def fake_parse(text, as_of, memory):
+        raise ParseTruncated("hit max_tokens", usage=Usage(settings.parse_model, 1000, 100, 0, 0))
+
+    monkeypatch.setattr(run_eval, "_client", lambda: None)
+    monkeypatch.setattr(run_eval, "parse_request", fake_parse)
+    report = run_eval.run(cases, tmp_path / "eval.md").read_text()
+    assert "**Field accuracy: 0/1 (0.0%).**" in report
+    assert "Total estimated cost: $0.0060" in report  # (1000 x $4 + 100 x $20) / 1e6

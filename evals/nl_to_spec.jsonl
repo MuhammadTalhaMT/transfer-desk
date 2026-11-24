@@ -13,8 +13,8 @@
 {"tag": "ambiguous", "text": "I need a left back who fits LaLiga.", "expected": {"problem_type": "sign_one", "slots": [{"position": "Left-Back", "count": 1}], "target_league": "ES1", "status": "needs_clarification"}}
 {"tag": "ambiguous", "text": "Get me a defender for the Premier League, budget 10M€.", "expected": {"budget_eur": 10000000, "target_league": "GB1", "status": "needs_clarification"}}
 {"tag": "ambiguous", "text": "We want a winger for the Bundesliga with £12m to spend.", "expected": {"target_league": "L1", "status": "needs_clarification"}}
-{"tag": "style", "text": "Find a left back who plays like Jordi Alba for LaLiga, under 10M€.", "expected": {"target_league": "ES1", "status": "unsupported"}}
-{"tag": "style", "text": "We need a striker who is good at pressing, budget 20M euros, Premier League.", "expected": {"target_league": "GB1", "status": "unsupported"}}
-{"tag": "style", "text": "A progressive passer in central midfield for Serie A, up to 15M€.", "expected": {"target_league": "IT1", "status": "unsupported"}}
+{"tag": "style", "text": "Find a left back who plays like Jordi Alba for LaLiga, under 10M€.", "expected": {"target_league": "ES1", "status": "unsupported", "proxy_offered": true}}
+{"tag": "style", "text": "We need a striker who is good at pressing, budget 20M euros, Premier League.", "expected": {"target_league": "GB1", "status": "unsupported", "proxy_offered": true}}
+{"tag": "style", "text": "A progressive passer in central midfield for Serie A, up to 15M€.", "expected": {"target_league": "IT1", "status": "unsupported", "proxy_offered": true}}
 {"tag": "out_of_scope", "text": "Find a centre-back for Ligue 1 under 6M€ whose wages stay below 40k a week.", "expected": {"target_league": "FR1", "status": "unsupported"}}
 {"tag": "out_of_scope", "text": "We need a right winger for the Eredivisie, budget 5M€, with no serious injury history.", "expected": {"target_league": "NL1", "status": "unsupported"}}

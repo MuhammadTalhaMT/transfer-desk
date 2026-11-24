@@ -128,15 +128,22 @@ def _usage():
     return NS(input_tokens=100, output_tokens=50, cache_read_input_tokens=900, cache_creation_input_tokens=None)
 
 
+def _json_resp(payload: str, stop_reason="end_turn"):
+    return NS(stop_reason=stop_reason, content=[NS(type="thinking", thinking=""), NS(type="text", text=payload)],
+              usage=_usage())
+
+
 def test_parse_request_call_shape_and_validation(monkeypatch):
     parsed = ParsedRequest(problem_type="sign_one", slots=[{"position": "Left-Back"}], budget_eur=3_000_000,
                            target_league="XX9", status="ok")
-    fake = FakeMessages([NS(stop_reason="end_turn", parsed_output=parsed, usage=_usage())])
+    fake = FakeMessages([_json_resp(parsed.model_dump_json())])
     monkeypatch.setattr(llm, "_client", lambda: NS(messages=fake))
     spec, usage = parse_request("left back for XX9 under 3M", date(2022, 7, 1), ["prefer under 27"])
     kw = fake.calls[0]
     assert kw["model"] == settings.parse_model
-    assert kw["output_format"] is ParsedRequest
+    assert kw["output_config"]["effort"] == llm.PARSE_EFFORT
+    assert kw["output_config"]["format"] == {
+        "type": "json_schema", "schema": transform_schema(TypeAdapter(ParsedRequest).json_schema())}
     assert kw["thinking"] == {"type": "adaptive"}
     assert kw["system"][0]["cache_control"] == {"type": "ephemeral"}
     assert "2022-07-01" in kw["messages"][0]["content"] and "prefer under 27" in kw["messages"][0]["content"]
@@ -145,11 +152,28 @@ def test_parse_request_call_shape_and_validation(monkeypatch):
     assert usage == Usage(settings.parse_model, 100, 50, 900, 0)
 
 
-def test_parse_request_refusal_raises(monkeypatch):
-    fake = FakeMessages([NS(stop_reason="refusal", stop_details=NS(category="other"), parsed_output=None, usage=_usage())])
-    monkeypatch.setattr(llm, "_client", lambda: NS(messages=fake))
-    with pytest.raises(llm.ParseRefused):
+def test_parse_request_refusal_raises_with_usage(monkeypatch):
+    resp = NS(stop_reason="refusal", stop_details=NS(category="other"), content=[], usage=_usage())
+    monkeypatch.setattr(llm, "_client", lambda: NS(messages=FakeMessages([resp])))
+    with pytest.raises(llm.ParseRefused) as ei:
         parse_request("x", date(2022, 7, 1), [])
+    assert ei.value.usage == Usage(settings.parse_model, 100, 50, 900, 0)
+
+
+def test_parse_request_truncation_is_classified_and_billed(monkeypatch):
+    fake = FakeMessages([_json_resp('{"problem_type": "sign_one", "slots": [{"posi', stop_reason="max_tokens")])
+    monkeypatch.setattr(llm, "_client", lambda: NS(messages=fake))
+    with pytest.raises(llm.ParseTruncated) as ei:
+        parse_request("x", date(2022, 7, 1), [])
+    assert ei.value.usage == Usage(settings.parse_model, 100, 50, 900, 0)
+
+
+def test_parse_request_invalid_output_is_billed(monkeypatch):
+    bad = '{"problem_type": "sign_one", "slots": [{"position": "Left-Back", "count": 0}], "budget_eur": 1, "status": "ok"}'
+    monkeypatch.setattr(llm, "_client", lambda: NS(messages=FakeMessages([_json_resp(bad)])))
+    with pytest.raises(llm.ParseInvalid) as ei:
+        parse_request("x", date(2022, 7, 1), [])
+    assert ei.value.usage == Usage(settings.parse_model, 100, 50, 900, 0)
 
 
 def _text_resp(text):
@@ -173,5 +197,33 @@ def test_explain_gives_up_on_repeated_invention(monkeypatch):
                                  status="ok"), "x", date(2022, 7, 1))
     fake = FakeMessages([_text_resp("Value 9.9M."), _text_resp("Value 8.8M.")])
     monkeypatch.setattr(llm, "_client", lambda: NS(messages=fake))
-    with pytest.raises(llm.ExplanationNotGrounded):
+    with pytest.raises(llm.ExplanationNotGrounded) as ei:
         llm.explain(spec, {"fee_eur": 2_750_000})
+    assert ei.value.usage == Usage(settings.explain_model, 200, 100, 1800, 0)
+
+
+# ---- grounding: signs and written-out units (fix round 1)
+
+def test_negative_values_need_matching_sign_or_direction_word():
+    sol = {"value_created_eur": -1_200_000}
+    assert ungrounded_numbers("Value created -1.2M.", sol) == []
+    assert ungrounded_numbers("Value created \u22121.2M.", sol) == []
+    assert ungrounded_numbers("This is a loss of 1.2M on the deal.", sol) == []
+    assert ungrounded_numbers("Expected value is negative at 1.2 million.", sol) == []
+    # an unsigned figure with no direction word misstates the sign, so it stays flagged
+    assert ungrounded_numbers("Value created 1.2M.", sol) == ["1.2M"]
+    assert ungrounded_numbers("Fee -2.75M.", {"fee_eur": 2_750_000}) == ["-2.75M"]
+
+
+def test_written_out_units_are_scaled():
+    sol = {"fee_eur": 2_750_000, "other_eur": 3_500_000, "pool": 1_500_000_000, "wage": 40_000}
+    text = "Fee 2.75 million euros, a 3.5 million fee, 3.5mn, a 1.5 billion pool, 40 thousand a week."
+    assert ungrounded_numbers(text, sol) == []
+
+
+def test_scaled_or_currency_numbers_never_count_as_small_counts():
+    sol = {"fee_eur": 2_750_000}
+    assert ungrounded_numbers("Fee EUR 9 million.", sol) == ["9 million"]
+    assert ungrounded_numbers("Fee 9M.", sol) == ["9M"]
+    assert ungrounded_numbers("Fee \u20ac9.", sol) == ["9"]
+    assert ungrounded_numbers("Two of 3 shortlisted.", sol) == []

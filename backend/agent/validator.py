@@ -55,15 +55,16 @@ def _issues(spec: Spec, vocab: Vocab) -> list[str]:
     c = spec.constraints
     out: list[str] = []
 
+    supported = f"{vocab.data_start.isoformat()} to {vocab.data_end.isoformat()}"
     if spec.as_of < vocab.data_start:
         out.append(
-            f"The data starts on {vocab.data_start.isoformat()}, so a decision dated {spec.as_of.isoformat()} "
-            f"cannot be evaluated. Which window from {vocab.data_start.isoformat()} onward should I use?"
+            f"Decisions can be dated {supported}, the span of the data snapshot. "
+            f"{spec.as_of.isoformat()} is before it. Which date in that range should I use?"
         )
     elif spec.as_of > vocab.data_end:
         out.append(
-            f"The snapshot ends on {vocab.data_end.isoformat()}, after which there are no market values. "
-            f"Should I decide as of {vocab.data_end.isoformat()} instead of {spec.as_of.isoformat()}?"
+            f"Decisions can be dated {supported}, the span of the data snapshot; there are no market values after "
+            f"{vocab.data_end.isoformat()}. Should I decide as of {vocab.data_end.isoformat()} instead of {spec.as_of.isoformat()}?"
         )
 
     if c.budget_eur <= 0:

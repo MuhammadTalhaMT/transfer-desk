@@ -4,8 +4,11 @@ The model parses, asks for clarification and explains. It never ranks players an
 numbers: every figure in a Spec comes from the request text (with unit conversion only), and every
 figure in an explanation must already be in the solution JSON (checked by `ungrounded_numbers`).
 
-Calls use `messages.parse` with a Pydantic output model (anthropic 2.13, see spikes/NOTES.md), adaptive
-thinking with an explicit effort, and a cached, byte-stable system prompt. Volatile input (decision
+The parse call sends exactly what `messages.parse(output_format=ParsedRequest)` sends (anthropic 2.13, see
+spikes/NOTES.md): `output_config.format` built with the SDK's own `transform_schema`. It goes through
+`messages.create` and validates the text here, because `parse` validates inside the call: a truncated or invalid
+output would raise before the response (and its billed usage) reached us. Adaptive thinking with an explicit
+effort, and a cached, byte-stable system prompt. Volatile input (decision
 date, memory, request text) goes in the user turn so the cached prefix survives across requests.
 """
 
@@ -17,8 +20,8 @@ import re
 from datetime import date
 from typing import Any, Literal
 
-from anthropic import Anthropic
-from pydantic import BaseModel, Field, ValidationError
+from anthropic import Anthropic, transform_schema
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from backend.agent.cost import Usage
 from backend.agent.spec import Constraints, PositionSlot, ProblemType, Spec, SpecStatus
@@ -42,7 +45,14 @@ ADAPTATION_PROXY = (
 
 
 class LLMError(RuntimeError):
-    """Base class for LLM-layer failures the caller should surface, not retry blindly."""
+    """Base class for LLM-layer failures the caller should surface, not retry blindly.
+
+    `usage` carries the tokens of any billed call made before the failure, so run cost stays complete.
+    """
+
+    def __init__(self, message: str, usage: Usage | None = None):
+        super().__init__(message)
+        self.usage = usage
 
 
 class MissingAPIKey(LLMError):
@@ -162,12 +172,15 @@ def _user_turn(text: str, as_of: date, memory: list[str]) -> str:
     return f"Decision date (as_of): {as_of.isoformat()}\n\nClub preferences from memory:\n{mem}\n\n<request>\n{text}\n</request>"
 
 
-def _check_stop(resp) -> None:
+def _check_stop(resp, usage: Usage) -> None:
     if resp.stop_reason == "refusal":
         details = getattr(resp, "stop_details", None)
-        raise ParseRefused(f"model declined the request: {getattr(details, 'category', None)}")
+        raise ParseRefused(f"model declined the request: {getattr(details, 'category', None)}", usage=usage)
     if resp.stop_reason == "max_tokens":
-        raise ParseTruncated(f"output hit max_tokens={MAX_TOKENS}")
+        raise ParseTruncated(f"output hit max_tokens={MAX_TOKENS}", usage=usage)
+
+
+_PARSED_SCHEMA = {"type": "json_schema", "schema": transform_schema(TypeAdapter(ParsedRequest).json_schema())}
 
 
 def to_spec(parsed: ParsedRequest, text: str, as_of: date) -> Spec:
@@ -198,24 +211,25 @@ def parse_request(text: str, as_of: date, memory: list[str]) -> tuple[Spec, Usag
     client = _client()
     vocab = load_vocab()
     model = settings.parse_model
+    resp = client.messages.create(
+        model=model,
+        max_tokens=MAX_TOKENS,
+        system=[{"type": "text", "text": build_system_prompt(vocab), "cache_control": {"type": "ephemeral"}}],
+        messages=[{"role": "user", "content": _user_turn(text, as_of, memory)}],
+        thinking={"type": "adaptive"},
+        output_config={"effort": PARSE_EFFORT, "format": _PARSED_SCHEMA},
+    )
+    usage = Usage.from_response(model, resp.usage)
+    _check_stop(resp, usage)  # before validation, so a cut-off output is classified as truncation
+    payload = "".join(b.text for b in resp.content if b.type == "text")
+    if not payload.strip():
+        raise ParseInvalid("structured output missing from parse response", usage=usage)
     try:
-        resp = client.messages.parse(
-            model=model,
-            max_tokens=MAX_TOKENS,
-            system=[{"type": "text", "text": build_system_prompt(vocab), "cache_control": {"type": "ephemeral"}}],
-            messages=[{"role": "user", "content": _user_turn(text, as_of, memory)}],
-            thinking={"type": "adaptive"},
-            output_config={"effort": PARSE_EFFORT},
-            output_format=ParsedRequest,
-        )
-    except ValidationError as exc:  # the SDK enforces stripped constraints (ge=1) client-side
-        raise ParseInvalid(f"structured output failed validation: {exc.error_count()} error(s)") from exc
-    _check_stop(resp)
-    parsed = resp.parsed_output
-    if parsed is None:
-        raise LLMError("structured output missing from parse response")
+        parsed = ParsedRequest.model_validate_json(payload)
+    except ValidationError as exc:  # constraints the schema cannot carry (ge=1) are enforced here
+        raise ParseInvalid(f"structured output failed validation: {exc.error_count()} error(s)", usage=usage) from exc
     spec = validate(to_spec(parsed, text, as_of), vocab)
-    return spec, Usage.from_response(model, resp.usage)
+    return spec, usage
 
 
 # ---------------------------------------------------------------- explanation
@@ -232,8 +246,33 @@ Rules:
 - State the main risk and what would change the decision.
 - Plain prose, 120 to 220 words, practitioner voice, no hype, no em dashes."""
 
-_NUM = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s*(%|bn|[mMkK])(?![A-Za-z]))?")
-_SCALES = {None: (1.0,), "%": (0.01, 1.0), "m": (1e6,), "k": (1e3,), "bn": (1e9,)}
+_NUM = re.compile(
+    r"(?<![\w.])([-\u2212])?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?"
+    r"(?:\s*(%|million|thousand|billion|mn|bn|[mk])(?![a-z]))?",
+    re.IGNORECASE,
+)
+_SCALES = {
+    None: (1.0,), "%": (0.01, 1.0),
+    "m": (1e6,), "mn": (1e6,), "million": (1e6,),
+    "k": (1e3,), "thousand": (1e3,),
+    "bn": (1e9,), "billion": (1e9,),
+}
+# A figure written without a minus sign may match a negative value only when the sentence states the
+# direction in words ("a loss of 1.2M"). "Value created 1.2M" against -1.2M misstates the sign and is flagged.
+_NEGATIVE_WORDS = re.compile(
+    r"\b(loss|losses|lose|loses|losing|lost|negative|minus|deficit|shortfall|below|destroy\w*|"
+    r"drop\w*|declin\w*|fall\w*|fell|down|in the red|less than)\b",
+    re.IGNORECASE,
+)
+_SENTENCE_END = re.compile(r"[.;!?](?=\s|$)")  # a decimal point is not a sentence end
+_CURRENCY_BEFORE = re.compile(r"(\u20ac|\u00a3|\$|\beur\b|\beuros?\b|\busd\b|\bgbp\b)\s*$", re.IGNORECASE)
+
+
+def _token(m: re.Match) -> tuple[float, int, str | None, bool]:
+    """(value, decimals shown, normalised unit, explicitly signed) for a regex match."""
+    sign, whole, frac, unit = m.group(1), m.group(2), m.group(3), m.group(4)
+    x = float(whole.replace(",", "") + (f".{frac}" if frac else ""))
+    return (-x if sign else x), (len(frac) if frac else 0), (unit.lower() if unit else None), bool(sign)
 
 
 def _numbers_in(obj: Any) -> list[float]:
@@ -244,7 +283,10 @@ def _numbers_in(obj: Any) -> list[float]:
         out.append(float(obj))
     elif isinstance(obj, str):
         for m in _NUM.finditer(obj):
-            out.append(float(m.group(1).replace(",", "") + (f".{m.group(2)}" if m.group(2) else "")))
+            x, _, unit, _ = _token(m)
+            out.extend(x * s for s in _SCALES[unit])
+            if unit is not None:
+                out.append(x)
     elif isinstance(obj, dict):
         for v in obj.values():
             out.extend(_numbers_in(v))
@@ -254,25 +296,35 @@ def _numbers_in(obj: Any) -> list[float]:
     return out
 
 
+def _matches(x: float, decimals: int, scales: tuple[float, ...], v: float) -> bool:
+    return any(abs(round(v / s, decimals) - x) <= 1e-9 * max(1.0, abs(x)) for s in scales)
+
+
 def ungrounded_numbers(text: str, solution_json: dict) -> list[str]:
     """Numeric tokens in `text` that no value in `solution_json` supports, allowing unit scaling and rounding.
 
-    Bare integers 0 to 10 are allowed as counts and ordinals.
+    Units: %, k, thousand, m, mn, million, bn, billion (any case). Signs are compared: "-1.2M" needs a negative
+    value. An unsigned figure may match a negative value only when a direction word ("loss", "negative",
+    "below", ...) sits in the same sentence. Bare unsigned integers 0 to 10 with no unit and no currency marker
+    in front are allowed as counts and ordinals; a scaled or currency figure is always checked.
     """
     allowed = _numbers_in(solution_json)
     bad: list[str] = []
     for m in _NUM.finditer(text):
-        whole, frac, suffix = m.group(1), m.group(2), m.group(3)
-        x = float(whole.replace(",", "") + (f".{frac}" if frac else ""))
-        decimals = len(frac) if frac else 0
-        if suffix is None and decimals == 0 and x <= 10:
+        x, decimals, unit, signed = _token(m)
+        before = text[max(0, m.start() - 12):m.start()]
+        if unit is None and decimals == 0 and not signed and 0 <= x <= 10 and not _CURRENCY_BEFORE.search(before):
             continue
-        scales = _SCALES[suffix.lower() if suffix and suffix != "%" else suffix]
-        ok = any(
-            abs(round(v / s, decimals) - x) <= 1e-9 * max(1.0, abs(x)) for v in allowed for s in scales
-        )
-        if not ok:
-            bad.append(m.group(0).strip())
+        scales = _SCALES[unit]
+        if any(_matches(x, decimals, scales, v) for v in allowed):
+            continue
+        if not signed:
+            ends = [b.end() for b in _SENTENCE_END.finditer(text)]
+            s_start = max((e for e in ends if e <= m.start()), default=0)
+            s_end = min((e for e in ends if e >= m.end()), default=len(text))
+            if _NEGATIVE_WORDS.search(text[s_start:s_end]) and any(_matches(-x, decimals, scales, v) for v in allowed):
+                continue
+        bad.append(m.group(0).strip())
     return bad
 
 
@@ -295,8 +347,8 @@ def explain(spec: Spec, solution_json: dict) -> tuple[str, Usage]:
             thinking={"type": "adaptive"},
             output_config={"effort": EXPLAIN_EFFORT},
         )
-        _check_stop(resp)
         total = total + Usage.from_response(model, resp.usage)
+        _check_stop(resp, total)
         text = re.sub(r"\s*\u2014\s*", ", ", "".join(b.text for b in resp.content if b.type == "text").strip())
         bad = ungrounded_numbers(text, solution_json)
         if not bad:
@@ -306,4 +358,4 @@ def explain(spec: Spec, solution_json: dict) -> tuple[str, Usage]:
             {"role": "user", "content": f"These numbers are not in the solution JSON: {', '.join(bad)}. "
                                         "Rewrite the explanation without them."},
         ]
-    raise ExplanationNotGrounded(f"explanation still quotes ungrounded numbers: {bad}")
+    raise ExplanationNotGrounded(f"explanation still quotes ungrounded numbers: {bad}", usage=total)
