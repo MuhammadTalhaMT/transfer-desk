@@ -1,0 +1,64 @@
+"""Typed problem specification produced by the parse step and consumed by every tool."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+SubPosition = Literal[
+    "Goalkeeper",
+    "Centre-Back",
+    "Left-Back",
+    "Right-Back",
+    "Defensive Midfield",
+    "Central Midfield",
+    "Attacking Midfield",
+    "Left Midfield",
+    "Right Midfield",
+    "Left Winger",
+    "Right Winger",
+    "Second Striker",
+    "Centre-Forward",
+]
+
+ProblemType = Literal["sign_one", "squad_fill"]
+SpecStatus = Literal["ok", "needs_clarification", "unsupported"]
+
+
+class PositionSlot(BaseModel):
+    position: SubPosition
+    count: int = Field(default=1, ge=1)
+
+
+class Constraints(BaseModel):
+    budget_eur: int
+    slots: list[PositionSlot]
+    age_min: int | None = None
+    age_max: int | None = None
+    foot: Literal["left", "right", "both"] | None = None
+    target_league: str | None = Field(default=None, description="Transfermarkt competition_id, e.g. ES1")
+    min_prev_minutes: int = 900
+    max_over_29: int | None = None
+    exclude_player_ids: list[int] = Field(default_factory=list)
+
+
+class Weights(BaseModel):
+    """Objective weights. Stated assumptions, swept for sensitivity by the solver."""
+
+    lam: float = 1.0
+    kappa: float = 0.5
+
+
+class Spec(BaseModel):
+    problem_type: ProblemType
+    as_of: date
+    constraints: Constraints
+    weights: Weights = Field(default_factory=Weights)
+    assumptions: list[str] = Field(default_factory=list)
+    status: SpecStatus = "ok"
+    clarification_question: str | None = None
+    unsupported_reason: str | None = None
+    source_text: str = ""
+    applied_from_memory: list[str] = Field(default_factory=list)
