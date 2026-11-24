@@ -157,6 +157,24 @@ def explain(request: Request, run_id: int, con=Depends(get_db)):
         ctx = cx.explain_context(con, run_id)
     except KeyError:
         raise HTTPException(404, f"There is no run R-{run_id:04d} with a stored solution.") from None
+    except Exception as exc:  # a 500 would leave the spinner up (HTMX does not swap errors)
+        log.exception("run %s: the explanation request failed", run_id)
+        ctx = cx.explain_failed_context(run_id, exc)
+    return _render(request, "partials/explain.html", ctx)
+
+
+@router.post("/explain/{run_id}/retry", response_class=HTMLResponse)
+def explain_retry(request: Request, run_id: int, con=Depends(get_db)):
+    """Retry the explanation only: a failed or unavailable explanation goes back to pending, and the returned
+    partial asks POST /explain/{run_id} on load. The ask (parse, solve, figures) is not re-run; a passed or
+    running explanation is returned as it stands."""
+    from backend.agent.orchestrator import reopen_explanation
+
+    try:
+        reopen_explanation(run_id, db=con)
+        ctx = cx.explain_context(con, run_id)
+    except KeyError:
+        raise HTTPException(404, f"There is no run R-{run_id:04d} with a stored solution.") from None
     return _render(request, "partials/explain.html", ctx)
 
 

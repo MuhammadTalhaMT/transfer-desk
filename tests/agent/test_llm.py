@@ -302,7 +302,7 @@ def _rate_limited():
 def test_explain_retry_api_error_keeps_first_attempt_usage(monkeypatch):
     spec = to_spec(ParsedRequest(problem_type="sign_one", slots=[{"position": "Left-Back"}], budget_eur=1,
                                  status="ok"), "x", date(2022, 7, 1))
-    fake = RaisingMessages([_text_resp("Value 9.9M."), _rate_limited()])
+    fake = RaisingMessages([_text_resp("Value 9.9M.")] + [_rate_limited()] * (llm.EXPLAIN_TRANSIENT_RETRIES + 1))
     monkeypatch.setattr(llm, "_client", lambda: FakeClient(fake))
     with pytest.raises(llm.ExplanationAPIError) as ei:
         llm.explain(spec, {"fee_eur": 2_750_000})
@@ -315,7 +315,7 @@ def test_explain_first_attempt_api_error_is_raw(monkeypatch):
 
     spec = to_spec(ParsedRequest(problem_type="sign_one", slots=[{"position": "Left-Back"}], budget_eur=1,
                                  status="ok"), "x", date(2022, 7, 1))
-    monkeypatch.setattr(llm, "_client", lambda: FakeClient(RaisingMessages([_rate_limited()])))
+    monkeypatch.setattr(llm, "_client", lambda: FakeClient(RaisingMessages([_rate_limited()] * (llm.EXPLAIN_TRANSIENT_RETRIES + 1))))
     with pytest.raises(anthropic.RateLimitError):
         llm.explain(spec, {"fee_eur": 2_750_000})
 
@@ -353,7 +353,8 @@ def test_explain_sets_an_explicit_timeout_and_no_sdk_retries(monkeypatch):
     monkeypatch.setattr(llm, "_client", lambda: client)
     llm.explain(_spec(), {"fee_eur": 2_750_000})
     assert client.options == [{"max_retries": 0}]
-    assert 0 < fake.calls[0]["timeout"] <= llm.EXPLAIN_TIMEOUT_S
+    t = fake.calls[0]["timeout"]
+    assert 0 < t.read <= llm.EXPLAIN_TIMEOUT_S and t.connect <= 5.0  # connect bounded on its own (review M4)
 
 
 def test_explain_timeout_on_first_attempt_is_raw(monkeypatch):
@@ -371,7 +372,7 @@ def test_explain_timeout_on_retry_keeps_first_attempt_usage(monkeypatch):
         llm.explain(_spec(), {"fee_eur": 2_750_000})
     assert ei.value.usage == Usage(settings.explain_model, 100, 50, 900, 0)
     assert type(ei.value.__cause__).__name__ == "APITimeoutError"
-    assert fake.calls[1]["timeout"] <= llm.EXPLAIN_TIMEOUT_S
+    assert fake.calls[1]["timeout"].read <= llm.EXPLAIN_TIMEOUT_S
 
 
 def test_explain_retry_gets_only_the_time_left(monkeypatch):
@@ -380,7 +381,7 @@ def test_explain_retry_gets_only_the_time_left(monkeypatch):
     fake = FakeMessages([_text_resp("Value 9.9M."), _text_resp("Fee 2.75M.")])
     monkeypatch.setattr(llm, "_client", lambda: FakeClient(fake))
     llm.explain(_spec(), {"fee_eur": 2_750_000})
-    assert fake.calls[1]["timeout"] == pytest.approx(llm.EXPLAIN_TIMEOUT_S - 100.0)
+    assert fake.calls[1]["timeout"].read == pytest.approx(llm.EXPLAIN_TIMEOUT_S - 100.0)
 
 
 def test_explain_skips_the_retry_when_the_deadline_is_spent(monkeypatch):
@@ -398,3 +399,95 @@ def test_explain_checks_the_text_the_page_shows(monkeypatch):
     monkeypatch.setattr(llm, "_client", lambda: FakeClient(fake))
     text, _ = llm.explain(_spec(), {"fee_eur": 2_750_000})
     assert text == "Fee 2.75M." and "12" in fake.calls[1]["messages"][-1]["content"]
+
+
+# ---- fix round 1 (review I2, I3): transient errors retry inside the deadline; bold figures are grounded
+
+
+@pytest.fixture(autouse=True)
+def _no_backoff_sleep(monkeypatch):
+    slept = []
+    monkeypatch.setattr(llm, "_sleep", slept.append, raising=False)
+    return slept
+
+
+def _status_error(code):
+    import anthropic
+    import httpx
+
+    resp = httpx.Response(code, request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+    cls = {429: anthropic.RateLimitError, 529: anthropic.OverloadedError, 500: anthropic.InternalServerError,
+           400: anthropic.BadRequestError}[code]  # fmt: skip
+    return cls(f"HTTP {code}", response=resp, body=None)
+
+
+def _connection_error():
+    import anthropic
+    import httpx2
+
+    return anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+
+
+def test_explain_total_limit_is_240_s():
+    assert llm.EXPLAIN_TIMEOUT_S == 240.0
+
+
+@pytest.mark.parametrize("err", [lambda: _status_error(429), lambda: _status_error(529), lambda: _status_error(500),
+                                 _connection_error])  # fmt: skip
+def test_explain_retries_a_transient_error_and_bills_only_the_answer(monkeypatch, _no_backoff_sleep, err):
+    fake = RaisingMessages([err(), _text_resp("Fee 2.75M.")])
+    monkeypatch.setattr(llm, "_client", lambda: FakeClient(fake))
+    text, usage = llm.explain(_spec(), {"fee_eur": 2_750_000})
+    assert text == "Fee 2.75M." and len(fake.calls) == 2
+    assert usage == Usage(settings.explain_model, 100, 50, 900, 0)  # the failed attempt returned no usage
+    assert len(_no_backoff_sleep) == 1 and _no_backoff_sleep[0] > 0
+
+
+def test_explain_transient_retries_are_bounded(monkeypatch):
+    import anthropic
+
+    fake = RaisingMessages([_status_error(529)] * 10)
+    monkeypatch.setattr(llm, "_client", lambda: FakeClient(fake))
+    with pytest.raises(anthropic.OverloadedError):
+        llm.explain(_spec(), {"fee_eur": 2_750_000})
+    assert len(fake.calls) == llm.EXPLAIN_TRANSIENT_RETRIES + 1
+
+
+def test_explain_does_not_retry_a_client_error(monkeypatch):
+    import anthropic
+
+    fake = RaisingMessages([_status_error(400), _text_resp("Fee 2.75M.")])
+    monkeypatch.setattr(llm, "_client", lambda: FakeClient(fake))
+    with pytest.raises(anthropic.BadRequestError):
+        llm.explain(_spec(), {"fee_eur": 2_750_000})
+    assert len(fake.calls) == 1
+
+
+def test_explain_transient_retry_stays_inside_the_deadline(monkeypatch):
+    import anthropic
+
+    t = {"now": 0.0}
+    monkeypatch.setattr(llm.time, "monotonic", lambda: t["now"])
+
+    class Slow(RaisingMessages):
+        def create(self, **kw):
+            t["now"] += llm.EXPLAIN_TIMEOUT_S - 5.0  # the failed attempt used nearly all the time
+            return super().create(**kw)
+
+    fake = Slow([_status_error(529), _text_resp("Fee 2.75M.")])
+    monkeypatch.setattr(llm, "_client", lambda: FakeClient(fake))
+    with pytest.raises(anthropic.OverloadedError):
+        llm.explain(_spec(), {"fee_eur": 2_750_000})
+    assert len(fake.calls) == 1
+
+
+@pytest.mark.parametrize("text", ["Expected value is **41** million.", "Expected value is €**41**m."])
+def test_bold_figures_are_grounded(text):
+    assert llm.ungrounded_in_shown(text, {"ev_eur": 41_000_000}) == []
+
+
+def test_bold_figures_cost_no_rewrite(monkeypatch):
+    fake = FakeMessages([_text_resp("He is worth **41** million and €**41**m by our model.")])
+    monkeypatch.setattr(llm, "_client", lambda: FakeClient(fake))
+    text, _ = llm.explain(_spec(), {"ev_eur": 41_000_000})
+    assert len(fake.calls) == 1 and "**41**" in text

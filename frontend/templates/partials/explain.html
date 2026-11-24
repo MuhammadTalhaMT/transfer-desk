@@ -4,7 +4,8 @@
     - written: the explanation, printed from `explanation_blocks` (backend/agent/prose.py) through autoescaping;
     - pending or running: a status line that asks POST /explain/{run_id} on load (again after 3 s while
       another request holds the call);
-    - failed or unavailable: the warn card with `explanation_issue`;
+    - failed or unavailable: the warn card with `explanation_issue` and a Retry button (POST
+      /explain/{run_id}/retry, which re-runs the explain step only);
     - skipped or nothing stored: no section. -#}
 {%- import "partials/macros.html" as m -%}
 {%- set _text = explanation if explanation is defined else none -%}
@@ -24,7 +25,7 @@
   {%- if _blocks is not none %}
     {%- for b in _blocks %}
       {%- if b.kind == "p" %}<p>{{ runs(b.runs) }}</p>
-      {%- else %}<{{ b.kind }}>{% for item in b["items"] %}<li>{{ runs(item) }}</li>{% endfor %}</{{ b.kind }}>
+      {%- else %}<{{ "ol" if b.kind == "ol" else "ul" }}{% if b.kind == "ol" and b.start is defined and b.start != 1 %} start="{{ b.start|int }}"{% endif %}>{% for item in b["items"] %}<li>{{ runs(item) }}</li>{% endfor %}</{{ "ol" if b.kind == "ol" else "ul" }}>
       {%- endif %}
     {%- endfor %}
   {%- else %}
@@ -38,12 +39,16 @@
          hx-post="/explain/{{ _run }}" hx-trigger="load{{ ' delay:3s' if _check == 'running' else '' }}" hx-swap="outerHTML">
   <h2 id="exp-h" class="sec-h">Why this pick</h2>
   <p class="explain-status" role="status">{{ m.status_chip("running") }} <span>Writing the explanation from the solver output above.</span></p>
-  <p class="fine">The pick, shortlist, formal problem and sources are final. The explanation adds no figures of its own; if the model has not answered within two minutes, this section says so.</p>
+  <p class="fine">The pick, shortlist, formal problem and sources are final. The explanation adds no figures of its own; if the model has not answered within about four minutes, this section says so.</p>
 </section>
 {%- elif _check in ("failed", "unavailable") and _issue %}
 <section id="explain" class="card card-warn explain-failed" aria-labelledby="exp-h">
   <h2 id="exp-h" class="card-h">No written explanation for this run</h2>
   <p>{{ _issue }}</p>
   <p class="muted">The decision does not depend on it: the pick, runner-up, shortlist, formal problem and sources come from the solver and the data, and stay as shown.</p>
+  {%- if _run is not none %}
+  <p class="explain-retry"><button type="button" class="btn" hx-post="/explain/{{ _run }}/retry" hx-target="#explain" hx-swap="outerHTML">Retry the explanation</button>
+    <span class="muted">Runs the explanation step again for this run only; the ask is not re-run.</span></p>
+  {%- endif %}
 </section>
 {%- endif %}

@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 
 _BULLET = re.compile(r"^\s*[-*+•]\s+(.*)$")
-_NUMBERED = re.compile(r"^\s*\d{1,2}[.)]\s+(.*)$")
+_NUMBERED = re.compile(r"^\s*(\d{1,2})[.)]\s+(.*)$")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$")
 _INLINE = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*|__(?=\S)(.+?)(?<=\S)__|`([^`\n]+)`")
 
@@ -50,7 +50,8 @@ def runs(line: str) -> list[dict]:
 
 
 def blocks(text: str | None) -> list[dict]:
-    """Paragraphs and lists: {"kind": "p", "runs": [...]} or {"kind": "ul" | "ol", "items": [[...], ...]}."""
+    """Paragraphs and lists: {"kind": "p", "runs": [...]}, {"kind": "ul", "items": [[...], ...]} or
+    {"kind": "ol", "start": int, "items": [...]} (start is the first item's number as written)."""
     out: list[dict] = []
     para: list[str] = []
 
@@ -70,7 +71,7 @@ def blocks(text: str | None) -> list[dict]:
         if (m := _BULLET.match(raw)) is not None:
             kind, item = "ul", m.group(1)
         elif (m := _NUMBERED.match(raw)) is not None:
-            kind, item = "ol", m.group(1)
+            kind, item, start = "ol", m.group(2), int(m.group(1))
         if heading is not None:
             flush()
             out.append({"kind": "p", "runs": [{"text": heading.group(1), "style": "b"}]})
@@ -78,6 +79,8 @@ def blocks(text: str | None) -> list[dict]:
             flush()
             if out and out[-1]["kind"] == kind:
                 out[-1]["items"].append(runs(item.strip()))
+            elif kind == "ol":  # keep the model's first number; the browser would restart at 1
+                out.append({"kind": kind, "start": start, "items": [runs(item.strip())]})
             else:
                 out.append({"kind": kind, "items": [runs(item.strip())]})
         else:

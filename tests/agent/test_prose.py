@@ -56,3 +56,11 @@ def test_grounding_runs_on_the_shown_text():
     assert llm.ungrounded_numbers(text, payload) == []
     assert llm.ungrounded_in_shown(text, payload) == ["12"]
     assert llm.ungrounded_in_shown("**Price 1** stays.", payload) == []
+
+
+def test_numbered_list_keeps_the_models_first_number():
+    """Review M6: "3. a / 4. b" must not be renumbered 1, 2 by the browser."""
+    (b,) = prose.blocks("3. Third\n4. Fourth")
+    assert b["kind"] == "ol" and b["start"] == 3
+    (u,) = prose.blocks("- a\n- b")
+    assert "start" not in u

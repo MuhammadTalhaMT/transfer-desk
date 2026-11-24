@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import sqlite3
+
 import anthropic
 import httpx
 import pytest
@@ -662,22 +664,24 @@ def test_explain_run_is_once_only(db):
 def test_explain_run_respects_a_claim_held_by_another_request(db):
     res = _deferred(db)
     sid = repo.latest_solution_for_spec(db, repo.get_run(db, res.run_id).spec_id).id
-    assert repo.claim_explanation(db, sid, stale_after_s=600)
-    assert not repo.claim_explanation(db, sid, stale_after_s=600)  # atomic: a second claim fails
+    assert repo.claim_explanation(db, sid)
+    assert repo.claim_explanation(db, sid) is None  # atomic: a second claim fails
     explain = _counting(grounded_explain)
     out = explain_run(res.run_id, explain=explain, db=db)
     assert explain.calls["n"] == 0 and not out.called and out.explanation_check == "running"
 
 
-def test_a_stale_claim_is_taken_over(db):
+def test_a_stale_claim_ends_unavailable_without_a_new_call(db):
+    """Fix round 1 (review I1): a claim left by a dead request is never retaken and billed again."""
     res = _deferred(db)
     sid = repo.latest_solution_for_spec(db, repo.get_run(db, res.run_id).spec_id).id
-    assert repo.claim_explanation(db, sid, stale_after_s=600)
+    assert repo.claim_explanation(db, sid)
     db.execute("update solutions set json = json_set(json, '$.explanation_claimed_at', '2000-01-01 00:00:00') "
                "where id = ?", (sid,))
     db.commit()
-    out = explain_run(res.run_id, explain=grounded_explain, db=db)
-    assert out.called and out.explanation_check == "passed"
+    out = explain_run(res.run_id, explain=_never_called, db=db)
+    assert not out.called and out.explanation_check == "unavailable" and "interrupted" in out.explanation_issue
+    assert _stored_payload(db, res.run_id)["explanation_check"] == "unavailable"
 
 
 def test_explain_run_never_explains_a_skipped_watch_run(db):
@@ -784,7 +788,7 @@ def test_the_claim_is_committed_before_the_model_call(db):
             row = other.execute("select json_extract(json, '$.explanation_check') c from solutions where id = ?",
                                 (sid,)).fetchone()  # fmt: skip
             seen["check"] = row["c"]
-            seen["second_claim"] = repo.claim_explanation(other, sid, stale_after_s=600)
+            seen["second_claim"] = bool(repo.claim_explanation(other, sid))
             other.execute("begin immediate")  # raises "database is locked" if the first request holds the lock
             other.rollback()
             seen["write_free"] = True
@@ -796,3 +800,120 @@ def test_the_claim_is_committed_before_the_model_call(db):
     assert seen == {"in_tx": False, "check": "running", "second_claim": False, "write_free": True}
     assert out.called and out.explanation_check == "passed"
     assert not db.in_transaction
+
+
+
+# ---- fix round 1 (review I1, I2): every exit is terminal and billed once; a slow holder cannot overwrite
+
+
+def _sid(db, run_id):
+    return repo.latest_solution_for_spec(db, repo.get_run(db, run_id).spec_id).id
+
+
+def test_a_failed_save_is_retried_and_the_run_never_stays_running(db, monkeypatch):
+    res = _deferred(db)
+    real = repo.finish_explanation
+    fails = {"n": 0}
+
+    def flaky(con, sid, token, fields):
+        if fields.get("explanation_check") == "passed":  # every attempt to store the text fails
+            fails["n"] += 1
+            raise sqlite3.OperationalError("database is locked")
+        return real(con, sid, token, fields)
+
+    monkeypatch.setattr(repo, "finish_explanation", flaky)
+    explain = _counting(grounded_explain)
+    out = explain_run(res.run_id, explain=explain, db=db)
+    assert fails["n"] == 2  # tried twice, then a terminal state
+    stored = _stored_payload(db, res.run_id)
+    assert stored["explanation_check"] == "unavailable" and "could not be saved" in stored["explanation_issue"]
+    assert out.called and out.explanation_check == "unavailable"
+    run = repo.get_run(db, res.run_id)
+    assert run.cost_usd == pytest.approx(cost_usd(PARSE_USAGE) + cost_usd(EXPLAIN_USAGE))  # billed usage kept
+    again = explain_run(res.run_id, explain=explain, db=db)
+    assert explain.calls["n"] == 1 and not again.called
+    assert repo.get_run(db, res.run_id).cost_usd == pytest.approx(run.cost_usd)
+
+
+def test_a_save_that_fails_entirely_never_bills_again(db, monkeypatch):
+    res = _deferred(db)
+
+    def broken(con, sid, token, fields):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(repo, "finish_explanation", broken)
+    explain = _counting(grounded_explain)
+    explain_run(res.run_id, explain=explain, db=db)
+    monkeypatch.undo()
+    # the row still reads running; once stale it ends unavailable, with no second model call
+    db.execute("update solutions set json = json_set(json, '$.explanation_claimed_at', '2000-01-01 00:00:00') "
+               "where id = ?", (_sid(db, res.run_id),))
+    db.commit()
+    out = explain_run(res.run_id, explain=explain, db=db)
+    assert explain.calls["n"] == 1 and not out.called and out.explanation_check == "unavailable"
+
+
+def test_an_exception_after_the_claim_ends_terminal(db, monkeypatch):
+    res = _deferred(db)
+    monkeypatch.setattr(repo, "get_spec", lambda con, spec_id: (_ for _ in ()).throw(RuntimeError("boom")))
+    out = explain_run(res.run_id, explain=_never_called, db=db)
+    assert out.explanation_check == "unavailable" and _stored_payload(db, res.run_id)["explanation_check"] == "unavailable"
+
+
+def test_a_slow_holder_cannot_overwrite_a_later_explanation(db):
+    res = _deferred(db)
+    sid = _sid(db, res.run_id)
+
+    def slow_first(spec, payload):
+        # while this call is in flight its claim goes stale, the user retries, and a second request explains
+        db.execute("update solutions set json = json_set(json, '$.explanation_claimed_at', '2000-01-01 00:00:00') "
+                   "where id = ?", (sid,))
+        db.commit()
+        assert explain_run(res.run_id, explain=_never_called, db=db).explanation_check == "unavailable"
+        assert orchestrator.reopen_explanation(res.run_id, db=db)
+        second = explain_run(res.run_id, explain=lambda s, p: ("Second text.", EXPLAIN_USAGE), db=db)
+        assert second.explanation == "Second text."
+        return "First text.", EXPLAIN_USAGE
+
+    out = explain_run(res.run_id, explain=slow_first, db=db)
+    stored = _stored_payload(db, res.run_id)
+    assert stored["explanation"] == "Second text." and stored["explanation_check"] == "passed"
+    assert out.called and out.explanation == "Second text."
+    run = repo.get_run(db, res.run_id)  # both calls were billed, so both are on the run
+    assert run.cost_usd == pytest.approx(cost_usd(PARSE_USAGE) + 2 * cost_usd(EXPLAIN_USAGE))
+
+
+def test_retry_reopens_only_a_failed_or_unavailable_explanation(db):
+    res = _deferred(db)
+    assert not orchestrator.reopen_explanation(res.run_id, db=db)  # pending: nothing to reopen
+    explain_run(res.run_id, explain=lambda s, p: (_ for _ in ()).throw(_rate_limited_explain()), db=db)
+    assert _stored_payload(db, res.run_id)["explanation_check"] == "unavailable"
+    assert orchestrator.reopen_explanation(res.run_id, db=db)
+    stored = _stored_payload(db, res.run_id)
+    assert stored["explanation_check"] == "pending" and stored["explanation_issue"] is None
+    explain = _counting(grounded_explain)
+    assert explain_run(res.run_id, explain=explain, db=db).explanation_check == "passed"
+    assert not orchestrator.reopen_explanation(res.run_id, db=db)  # passed: never billed again
+    assert explain_run(res.run_id, explain=explain, db=db).called is False and explain.calls["n"] == 1
+
+
+def test_retry_refuses_a_running_explanation(db):
+    res = _deferred(db)
+    assert repo.claim_explanation(db, _sid(db, res.run_id))
+    assert not orchestrator.reopen_explanation(res.run_id, db=db)
+
+
+def test_reopen_unknown_run_is_keyerror(db):
+    with pytest.raises(KeyError):
+        orchestrator.reopen_explanation(999_999, db=db)
+
+
+def test_api_failure_copy_offers_the_explanation_retry_not_a_new_ask(db):
+    res = _deferred(db)
+    out = explain_run(res.run_id, explain=lambda s, p: (_ for _ in ()).throw(_rate_limited_explain()), db=db)
+    assert "Retry the explanation" in out.explanation_issue and "Ask again" not in out.explanation_issue
+
+
+def _rate_limited_explain():
+    resp = httpx.Response(429, request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+    return anthropic.RateLimitError("rate limited", response=resp, body=None)

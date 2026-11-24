@@ -7,8 +7,9 @@ Shapes stored in JSON columns:
 - `specs.json`: `Spec.model_dump(mode="json")`.
 - `solutions.json`: `Solution.model_dump(mode="json")` plus run-level keys written by the orchestrator:
   `explanation` (str or null), `explanation_check` ("pending", "running", "passed", "failed",
-  "unavailable", "skipped"), `explanation_issue`, `explanation_claimed_at` (set by `claim_explanation`), `solution_json` (what the explainer saw), `backtest`, `rigor` (the
-  rigor block, JSON-safe) and `issues` (steps after the solver that degraded, as plain sentences).
+  "unavailable", "skipped"), `explanation_issue`, `explanation_claim` and `explanation_claimed_at` (set
+  by `claim_explanation`, removed when the claim ends), `solution_json` (what the explainer saw),
+  `backtest`, `rigor` (the rigor block, JSON-safe) and `issues` (steps after the solver that degraded, as plain sentences).
   The solution is stored as soon as the solver returns and updated once the later steps finish.
   `Solution.model_validate` ignores the extra keys; hash the Solution fields, not the whole payload.
 - `preferences.value_json` for kind `club_profile`: {"league_id": "ES1", "league_name": "LaLiga"}.
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import uuid
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -236,30 +238,65 @@ def update_solution(con: sqlite3.Connection, solution_id: int, solution: Solutio
     con.commit()
 
 
-def update_solution_payload(con: sqlite3.Connection, solution_id: int, fields: dict) -> None:
-    """Set top-level keys of a stored solution's JSON in one statement, leaving every other key as stored."""
-    if not fields:
-        return
-    expr, params = "json", []
+def claim_explanation(con: sqlite3.Connection, solution_id: int) -> str | None:
+    """Atomically move a solution's explanation from "pending" to "running". Returns this claim's token, or None.
+
+    The token is stored with the claim, and `finish_explanation` writes only while it is still there, so a
+    slow holder can never overwrite a later result (review I1). Only "pending" can be claimed: a "running"
+    claim is never taken over (that would bill the model again); once stale it is ended by
+    `expire_explanation_claim`, and the user can reopen it with `reopen_explanation`."""
+    token = uuid.uuid4().hex
+    cur = con.execute(
+        "update solutions set json = json_set(json, '$.explanation_check', 'running', "
+        "'$.explanation_claim', ?, '$.explanation_claimed_at', datetime('now')) "
+        "where id = ? and json_extract(json, '$.explanation_check') = 'pending'",
+        (token, solution_id),
+    )
+    con.commit()
+    return token if cur.rowcount == 1 else None
+
+
+def finish_explanation(con: sqlite3.Connection, solution_id: int, token: str, fields: dict) -> bool:
+    """Store an explanation's result if `token` still holds the claim (compare-and-set); True when written.
+
+    `fields` are top-level keys of the solution JSON (explanation, explanation_check, explanation_issue);
+    the claim keys are removed in the same statement."""
+    expr, params = "json_remove(json, '$.explanation_claim', '$.explanation_claimed_at')", []
     for k, v in fields.items():
         expr = f"json_set({expr}, ?, json(?))"
         params += [f"$.{k}", _dumps(v)]
-    con.execute(f"update solutions set json = {expr} where id = ?", (*params, solution_id))
-    con.commit()
-
-
-def claim_explanation(con: sqlite3.Connection, solution_id: int, stale_after_s: int) -> bool:
-    """Atomically move a solution's explanation from "pending" to "running"; True when this caller holds it.
-
-    A "running" claim older than `stale_after_s` seconds (its process died, or the call outlived every
-    bound) can be taken over, so an explanation never stays pending for good."""
     cur = con.execute(
-        "update solutions set json = json_set(json, '$.explanation_check', 'running', "
-        "'$.explanation_claimed_at', datetime('now')) "
-        "where id = ? and (json_extract(json, '$.explanation_check') = 'pending' "
-        "or (json_extract(json, '$.explanation_check') = 'running' "
-        "and coalesce(json_extract(json, '$.explanation_claimed_at'), '') < datetime('now', ?)))",
-        (solution_id, f"-{int(stale_after_s)} seconds"),
+        f"update solutions set json = {expr} where id = ? "
+        "and json_extract(json, '$.explanation_check') = 'running' and json_extract(json, '$.explanation_claim') = ?",
+        (*params, solution_id, token),
+    )
+    con.commit()
+    return cur.rowcount == 1
+
+
+def expire_explanation_claim(con: sqlite3.Connection, solution_id: int, stale_after_s: int, issue: str) -> bool:
+    """End a "running" claim older than `stale_after_s` as "unavailable" with `issue`, without a model call."""
+    cur = con.execute(
+        "update solutions set json = json_set(json_remove(json, '$.explanation_claim', '$.explanation_claimed_at'), "
+        "'$.explanation_check', 'unavailable', '$.explanation_issue', ?) "
+        "where id = ? and json_extract(json, '$.explanation_check') = 'running' "
+        "and coalesce(json_extract(json, '$.explanation_claimed_at'), '') < datetime('now', ?)",
+        (issue, solution_id, f"-{int(stale_after_s)} seconds"),
+    )
+    con.commit()
+    return cur.rowcount == 1
+
+
+def reopen_explanation(con: sqlite3.Connection, solution_id: int) -> bool:
+    """Move a "failed" or "unavailable" explanation back to "pending" (the user's Retry); True when reopened.
+
+    "passed", "running", "pending" and "skipped" are left alone, so a retry never bills an explanation that
+    exists or is being written."""
+    cur = con.execute(
+        "update solutions set json = json_set(json, '$.explanation_check', 'pending', "
+        "'$.explanation', json('null'), '$.explanation_issue', json('null')) "
+        "where id = ? and json_extract(json, '$.explanation_check') in ('failed', 'unavailable')",
+        (solution_id,),
     )
     con.commit()
     return cur.rowcount == 1

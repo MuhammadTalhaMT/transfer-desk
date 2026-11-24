@@ -526,6 +526,8 @@ svg.chart { display: block; overflow: visible; font-family: var(--font); }
 .explain .prose code { font-family: var(--mono); font-size: 0.86em; background: var(--sheet-2); padding: 1px 4px; border-radius: 4px; }
 .explain-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 15px; color: var(--ink-2); }
 .explain-pending .chip-glyph { animation: explain-turn 1.8s linear infinite; }
+.explain-retry { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; }
+.explain-retry .muted { font-size: 13px; }
 @keyframes explain-turn { to { rotate: 360deg; } }
 
 /* Tables */

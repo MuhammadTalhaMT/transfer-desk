@@ -21,7 +21,7 @@ import time
 from datetime import date
 from typing import Any, Literal
 
-from anthropic import Anthropic, APIError, transform_schema
+from anthropic import Anthropic, APIConnectionError, APIError, APIStatusError, APITimeoutError, Timeout, transform_schema
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from backend.agent import prose
@@ -33,10 +33,16 @@ from backend.config import settings
 PARSE_EFFORT = "medium"
 EXPLAIN_EFFORT = "medium"
 MAX_TOKENS = 16000
-# One deadline over both explain attempts. The one live run measured so far (2026-11-24, the left-back
-# question at 2022-07-01) spent about 108 s in explain, so 90 s would have failed it; 120 s still bounds it.
-EXPLAIN_TIMEOUT_S = 120.0
-EXPLAIN_MIN_RETRY_S = 15.0  # below this, a grounding rewrite is not attempted
+# One deadline over every explain request (grounding rewrite and transient retries included). The one live
+# run measured so far (2026-11-24, the left-back question at 2022-07-01) spent about 108 s in explain;
+# 240 s leaves room for a rewrite or a retry after a call that slow (review I2).
+EXPLAIN_TIMEOUT_S = 240.0
+EXPLAIN_MIN_RETRY_S = 15.0  # below this much time left, no further request (rewrite or retry) is sent
+EXPLAIN_CONNECT_TIMEOUT_S = 5.0
+# Our own retries for 408, 409, 429, 5xx (529 overloaded included) and connection errors other than a
+# timeout, the statuses the SDK itself retries. The SDK's retries stay off so the deadline holds; these back off 1 s, then 2 s.
+EXPLAIN_TRANSIENT_RETRIES = 2
+_sleep = time.sleep
 
 SUB_POSITIONS = [
     "Goalkeeper", "Centre-Back", "Left-Back", "Right-Back", "Defensive Midfield", "Central Midfield",
@@ -419,26 +425,44 @@ def ungrounded_numbers(text: str, solution_json: dict) -> list[str]:
 
 
 def ungrounded_in_shown(text: str, solution_json: dict) -> list[str]:
-    """`ungrounded_numbers` over the raw text and over the text the page shows (`prose.shown_text`), deduplicated.
+    """`ungrounded_numbers` over the text exactly as the page shows it (`prose.shown_text`, markers stripped).
 
-    The page strips markdown markers, which can join digits ("1**2**" shows as "12"); checking both strings
-    means every number a reader sees was checked."""
-    out: list[str] = []
-    for tok in ungrounded_numbers(text, solution_json) + ungrounded_numbers(prose.shown_text(text), solution_json):
-        if tok not in out:
-            out.append(tok)
-    return out
+    That is the only rendering of an explanation, so it is the text to check: "**41** million" shows as
+    "41 million" and is grounded, while "1**2**" shows as "12" and is checked as 12. Formatting alone can
+    never trigger a billed rewrite (review I3)."""
+    return ungrounded_numbers(prose.shown_text(text), solution_json)
+
+
+def _transient(exc: APIError) -> bool:
+    """True for the errors worth one more request: connection failures and 408, 409, 429, 5xx (529 included).
+
+    A timeout is not retried: the request already waited for the time left on the deadline."""
+    if isinstance(exc, APITimeoutError):
+        return False
+    if isinstance(exc, APIConnectionError):
+        return True
+    if isinstance(exc, APIStatusError):
+        if exc.response is not None and exc.response.headers.get("x-should-retry") == "false":
+            return False
+        return exc.status_code in (408, 409, 429) or exc.status_code >= 500
+    return False
 
 
 def explain(spec: Spec, solution_json: dict) -> tuple[str, Usage]:
     """Explain a solved decision. Retries once with feedback if the text quotes an ungrounded number.
 
-    Bounded: both attempts share one deadline of `EXPLAIN_TIMEOUT_S`; each request gets the time left as
-    its timeout, and the SDK's own retries are off (it would retry a timeout, multiplying the wait). A
-    timeout raises `anthropic.APITimeoutError` on the first attempt and `ExplanationAPIError` (with the first
-    attempt's usage) on the retry. When too little time is left for the retry, the ungrounded first text
-    raises `ExplanationNotGrounded`. Non-streaming is kept: MAX_TOKENS 16000 is the SDK's non-streaming
-    default range, and the caller only needs the final text.
+    Bounded: every request (the first, a grounding rewrite, a transient retry) shares one deadline of
+    `EXPLAIN_TIMEOUT_S`. Each request gets the time left as its read, write and pool timeout and
+    `EXPLAIN_CONNECT_TIMEOUT_S` to connect, so the bound is approximate (connect plus read in the worst case),
+    not exact. The SDK's own retries are off (they would retry a timeout and multiply the wait); transient
+    errors are retried here up to `EXPLAIN_TRANSIENT_RETRIES` times while at least `EXPLAIN_MIN_RETRY_S`
+    remains. A request error raises the raw `anthropic.APIError` when nothing was billed yet, and
+    `ExplanationAPIError` (with the billed usage) after a billed first attempt. When too little time is left
+    for a rewrite, the ungrounded first text raises `ExplanationNotGrounded`. Non-streaming is kept:
+    MAX_TOKENS 16000 is in the SDK's non-streaming range, and the caller only needs the final text.
+
+    Usage is counted only from requests that returned a response. A request that timed out or lost its
+    connection returns none, so whether the API billed it is unknown and it is recorded as zero.
     """
     client = _client().with_options(max_retries=0)
     model = settings.explain_model
@@ -448,31 +472,42 @@ def explain(spec: Spec, solution_json: dict) -> tuple[str, Usage]:
     )
     messages: list[dict] = [{"role": "user", "content": content}]
     total = Usage(model)
+    billed = False
     deadline = time.monotonic() + EXPLAIN_TIMEOUT_S
     bad: list[str] = []
     for attempt in range(2):
-        left = deadline - time.monotonic()
-        if attempt and left < EXPLAIN_MIN_RETRY_S:
-            raise ExplanationNotGrounded(
-                f"explanation quotes ungrounded numbers {bad} and no time is left for a rewrite", usage=total
-            )
-        try:
-            resp = client.messages.create(
-                model=model,
-                max_tokens=MAX_TOKENS,
-                system=[{"type": "text", "text": EXPLAIN_SYSTEM, "cache_control": {"type": "ephemeral"}}],
-                messages=messages,
-                thinking={"type": "adaptive"},
-                output_config={"effort": EXPLAIN_EFFORT},
-                timeout=left,
-            )
-        except APIError as exc:
-            if attempt == 0:
-                raise  # nothing billed yet
-            raise ExplanationAPIError(
-                f"the explain retry failed ({type(exc).__name__}) after a billed first attempt", usage=total
-            ) from exc
+        retries = 0
+        while True:
+            left = deadline - time.monotonic()
+            if attempt and not retries and left < EXPLAIN_MIN_RETRY_S:
+                raise ExplanationNotGrounded(
+                    f"explanation quotes ungrounded numbers {bad} and no time is left for a rewrite", usage=total
+                )
+            try:
+                resp = client.messages.create(
+                    model=model,
+                    max_tokens=MAX_TOKENS,
+                    system=[{"type": "text", "text": EXPLAIN_SYSTEM, "cache_control": {"type": "ephemeral"}}],
+                    messages=messages,
+                    thinking={"type": "adaptive"},
+                    output_config={"effort": EXPLAIN_EFFORT},
+                    timeout=Timeout(max(left, 0.001), connect=min(EXPLAIN_CONNECT_TIMEOUT_S, max(left, 0.001))),
+                )
+                break
+            except APIError as exc:
+                wait = float(2**retries)
+                if (_transient(exc) and retries < EXPLAIN_TRANSIENT_RETRIES
+                        and deadline - time.monotonic() - wait >= EXPLAIN_MIN_RETRY_S):  # fmt: skip
+                    retries += 1
+                    _sleep(wait)
+                    continue
+                if not billed:
+                    raise  # nothing billed yet
+                raise ExplanationAPIError(
+                    f"the explain retry failed ({type(exc).__name__}) after a billed first attempt", usage=total
+                ) from exc
         total = total + Usage.from_response(model, resp.usage)
+        billed = True
         _check_stop(resp, total)
         text = re.sub(r"\s*\u2014\s*", ", ", "".join(b.text for b in resp.content if b.type == "text").strip())
         bad = ungrounded_in_shown(text, solution_json)

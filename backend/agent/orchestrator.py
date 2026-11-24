@@ -58,8 +58,13 @@ ExplainFn = Callable[[Spec, dict], tuple[str, Usage]]
 ExplanationCheck = Literal["pending", "running", "passed", "failed", "unavailable", "skipped"]
 DEFER: Literal["defer"] = "defer"
 ExplainWhen = Callable[[Solution], "bool | Literal['defer']"]
-# A claimed explanation older than this is taken over (two full explain deadlines).
+# A claimed explanation older than this (two full explain deadlines) ended without storing its result: its
+# request died or its writes failed. It is marked "unavailable" without a model call, never retaken.
 CLAIM_STALE_S = int(2 * llm.EXPLAIN_TIMEOUT_S)
+STALE_ISSUE = ("No explanation: the explanation call was interrupted before its result was stored. "
+               "The decision above stands; Retry the explanation to try once more.")  # fmt: skip
+UNSAVED_ISSUE = ("No explanation: the explanation was written but could not be saved. "
+                 "The decision above stands; Retry the explanation to try once more.")  # fmt: skip
 
 
 def defer_explain(sol: Solution) -> Literal["defer"]:
@@ -137,6 +142,15 @@ def _api_message(exc: anthropic.APIError) -> str:
     if isinstance(exc, anthropic.APIStatusError):
         return f"The Anthropic API returned an error (HTTP {exc.status_code}). Ask again in a moment."
     return f"The Anthropic API call failed ({type(exc).__name__})."
+
+
+def _api_reason(exc: anthropic.APIError) -> str:
+    """What went wrong, without the advice to ask again (the explanation has its own Retry). A rejected key
+    keeps its fix-the-key help, since retrying cannot help until the key changes."""
+    msg = _api_message(exc)
+    if isinstance(exc, anthropic.AuthenticationError):
+        return msg
+    return msg.split(". ")[0].rstrip(".") + "."
 
 
 def _llm_message(exc: llm.LLMError) -> str:
@@ -395,7 +409,8 @@ def _explain(explain: ExplainFn, spec: Spec, payload: dict, meter: _Meter, db=No
         out = (None, "unavailable", _explain_message(exc))
     except anthropic.APIError as exc:
         error = f"{type(exc).__name__}: {exc}"
-        out = (None, "unavailable", f"No explanation: {_api_message(exc)} The solver table below is the answer.")
+        out = (None, "unavailable", f"No explanation: {_api_reason(exc)} The decision above stands; Retry the "
+                                    "explanation to try once more.")  # fmt: skip
     except Exception as exc:
         log.exception("explain failed")
         error = f"{type(exc).__name__}: {exc}"
@@ -659,19 +674,45 @@ def _outcome(run_id: int, payload: dict, called: bool = False, cost: float = 0.0
                           payload.get("explanation_issue"), called, cost)  # fmt: skip
 
 
+def _store_terminal(db, sid: int, token: str, fields: dict, run_id: int) -> bool | None:
+    """Write the result under the claim, retrying once. True: written. False: the claim is no longer ours
+    (a later request owns the row), so nothing is written. None: both writes failed."""
+    for attempt in (1, 2):
+        try:
+            return repo.finish_explanation(db, sid, token, fields)
+        except Exception:
+            log.exception("run %s: storing the explanation failed (attempt %s)", run_id, attempt)
+    return None
+
+
+def _bill(db, run_id: int, row: dict, ms: int) -> None:
+    """Add the explain call's usage and duration to the run row, retrying once (the UPDATE is atomic)."""
+    for attempt in (1, 2):
+        try:
+            repo.add_run_usage(db, run_id, models=(row["model"] or "").split(","), input_tokens=row["input_tokens"],
+                               output_tokens=row["output_tokens"], cache_read_tokens=row["cache_read_tokens"],
+                               cache_write_tokens=row["cache_write_tokens"], cost_usd=row["cost_usd"], latency_ms=ms)  # fmt: skip
+            return
+        except Exception:
+            log.exception("run %s: adding the explanation's cost to the run failed (attempt %s)", run_id, attempt)
+
+
 def explain_run(run_id: int, *, explain: ExplainFn | None = None, db=None) -> ExplainOutcome:
     """Explain a stored run whose explanation is pending (a run made with `explain_when=defer_explain`).
 
-    Runs at most once per run: the stored solution is claimed atomically (`repo.claim_explanation`), so
-    a second request, tab or re-render gets the stored state back without calling the model. A claim
-    older than `CLAIM_STALE_S` is taken over. Only "pending" (or a stale "running") is explained;
-    "passed", "failed", "unavailable" and "skipped" are returned as stored.
+    At most one model call per pending state: the stored solution is claimed atomically
+    (`repo.claim_explanation`), so a second request, tab or re-render gets the stored state back without
+    calling the model. A "running" claim is never taken over; once older than `CLAIM_STALE_S` it ends as
+    "unavailable" (`STALE_ISSUE`) with no call. "passed", "failed", "unavailable" and "skipped" are
+    returned as stored; the user's Retry (`reopen_explanation`) moves failed or unavailable back to pending.
 
-    The call goes through `_explain`, so its numbers are checked against the stored `solution_json`
-    (raw and as shown), it is logged as an `explain` tool call, and its tokens, cost and duration are
-    added to the run row (`repo.add_run_usage`). Failures, including a timeout, become
-    `explanation_check` "failed" or "unavailable" with the user-facing `explanation_issue`; nothing
-    raises except KeyError for an unknown run or a run without a stored solution.
+    The call goes through `_explain`, so its numbers are checked against the stored `solution_json` (as
+    shown), it is logged as an `explain` tool call, and its tokens, cost and duration are added to the run
+    row (`repo.add_run_usage`) before the result is stored. Every exit after the claim ends in a terminal
+    state: the result is written under the claim (compare-and-set, so a slow holder never overwrites a
+    later result), retried once, and if that fails "unavailable" (`UNSAVED_ISSUE`) is written instead. If
+    even that fails, the claim goes stale and ends as above, never billed again. Nothing raises except
+    KeyError for an unknown run or a run without a stored solution.
     """
     explain = explain or llm.explain
     own_db = db is None
@@ -681,34 +722,69 @@ def explain_run(run_id: int, *, explain: ExplainFn | None = None, db=None) -> Ex
         srow = repo.latest_solution_for_spec(db, run.spec_id) if run is not None and run.spec_id else None
         if srow is None:
             raise KeyError(run_id)
-        if srow.payload.get("explanation_check") not in ("pending", "running") or not repo.claim_explanation(
-            db, srow.id, CLAIM_STALE_S
-        ):
+        check0 = srow.payload.get("explanation_check")
+        token = None
+        if check0 == "running":
+            repo.expire_explanation_claim(db, srow.id, CLAIM_STALE_S, STALE_ISSUE)
+        elif check0 == "pending":
+            token = repo.claim_explanation(db, srow.id)
+        if token is None:
             fresh = repo.get_solution(db, srow.id)
             return _outcome(run_id, fresh.payload if fresh else srow.payload)
 
         meter = _Meter()
+        called = False
         t0 = time.perf_counter()
-        spec = repo.get_spec(db, run.spec_id)
-        payload = srow.payload.get("solution_json")
-        if spec is None or payload is None:
-            text, check, issue = None, "unavailable", NO_PAYLOAD
-        else:
-            text, check, issue = _explain(explain, spec, payload, meter, db, run_id)
+        text, check, issue = None, "unavailable", NO_PAYLOAD
+        try:
+            srow = repo.get_solution(db, srow.id) or srow  # re-read under the claim (review M1)
+            spec = repo.get_spec(db, run.spec_id)
+            payload = srow.payload.get("solution_json")
+            if spec is not None and payload is not None:
+                called = True
+                text, check, issue = _explain(explain, spec, payload, meter, db, run_id)
+        except Exception as exc:
+            log.exception("run %s: the explanation step failed", run_id)
+            text, check = None, "unavailable"
+            issue = (f"No explanation: the explanation step failed on the server ({type(exc).__name__}). "
+                     "The decision above stands; Retry the explanation to try once more.")  # fmt: skip
         ms = round((time.perf_counter() - t0) * 1000)
-        fields = {"explanation": text, "explanation_check": check, "explanation_issue": issue}
-        try:
-            repo.update_solution_payload(db, srow.id, fields)
-        except Exception:
-            log.exception("run %s: storing the explanation failed", run_id)
         row = meter.row()
+        if called:
+            _bill(db, run_id, row, ms)
+        fields = {"explanation": text, "explanation_check": check, "explanation_issue": issue}
+        written = _store_terminal(db, srow.id, token, fields, run_id)
+        if written is None:
+            written = _store_terminal(db, srow.id, token, {"explanation": None, "explanation_check": "unavailable",
+                                                           "explanation_issue": UNSAVED_ISSUE}, run_id)  # fmt: skip
         try:
-            repo.add_run_usage(db, run_id, models=(row["model"] or "").split(","), input_tokens=row["input_tokens"],
-                               output_tokens=row["output_tokens"], cache_read_tokens=row["cache_read_tokens"],
-                               cache_write_tokens=row["cache_write_tokens"], cost_usd=row["cost_usd"], latency_ms=ms)  # fmt: skip
+            fresh = repo.get_solution(db, srow.id)
         except Exception:
-            log.exception("run %s: adding the explanation's cost to the run failed", run_id)
-        return ExplainOutcome(run_id, text, check, issue, called=True, cost_usd=row["cost_usd"])
+            fresh = None
+        if fresh is not None and fresh.payload.get("explanation_check") != "running":
+            return _outcome(run_id, fresh.payload, called, row["cost_usd"])
+        return ExplainOutcome(run_id, None, "unavailable", UNSAVED_ISSUE, called, row["cost_usd"])
+    finally:
+        if own_db:
+            try:
+                db.close()
+            except Exception:
+                pass
+
+
+def reopen_explanation(run_id: int, *, db=None) -> bool:
+    """The user's Retry: move a failed or unavailable explanation back to pending. KeyError for an unknown run.
+
+    Only the explain step runs again (`explain_run`, still claimed once at a time); the parse, the solve and
+    the run's other figures are untouched. A passed, running or pending explanation is left alone."""
+    own_db = db is None
+    db = db if db is not None else connect()
+    try:
+        run = repo.get_run(db, run_id)
+        srow = repo.latest_solution_for_spec(db, run.spec_id) if run is not None and run.spec_id else None
+        if srow is None:
+            raise KeyError(run_id)
+        return repo.reopen_explanation(db, srow.id)
     finally:
         if own_db:
             try:

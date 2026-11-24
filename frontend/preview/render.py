@@ -348,7 +348,7 @@ pages["ask-explain-markdown.html"] = ("ask.html", ask_ctx(spec_dict(SPEC_LB), so
                                                           explanation_blocks=prose.blocks(_EXPLANATION_MD)))
 pages["ask-explain-failed.html"] = ("ask.html", ask_ctx(spec_dict(SPEC_LB), sol_lb, None, rigor_lb, None, run_id=42, pool_points=pts_lb,
                                                         explanation_check="unavailable", explanation_blocks=None,
-                                                        explanation_issue="No explanation: The Anthropic API did not answer in time. Ask again in a moment. The solver table below is the answer."))
+                                                        explanation_issue="No explanation: The Anthropic API did not answer in time. The decision above stands; Retry the explanation to try once more."))
 
 # Objects path: the same main page from Pydantic Spec and Solution objects.
 pages["ask-objects.html"] = ("ask.html", ask_ctx(SPEC_LB, solution_obj, EXPLANATION_LB, rigor_lb, None, run_id=42, pool_points=pts_lb))

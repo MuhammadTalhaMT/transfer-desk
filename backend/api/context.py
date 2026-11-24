@@ -7,7 +7,8 @@ Writes go through the registry (`propose_action`), never straight to the store.
   all render through it. The pool scatter, the model bundle line and the pick details (club, age, foot)
   come from the `view` the orchestrator stored with the solution, so a re-render never rescores the
   pool with another bundle or snapshot.
-- `explain_context(con, run_id)`: the "Why this pick" keys alone, for POST /explain/{run_id}.
+- `explain_context(con, run_id)`: the "Why this pick" keys alone, for POST /explain/{run_id} and its retry;
+  `explain_failed_context(run_id, exc)` when that request itself fails.
 - `reveal_for(...)`: maps the `realised_outcome` tool (backend/tools/reveal.py) to the reveal contract.
 - `queue_shortlist(...)`: the ask's draft, built from the stored solution row and queued through
   `registry.propose_action`.
@@ -118,6 +119,14 @@ def explain_context(con, run_id: int) -> dict:
         return ctx | {"explanation": None, "explanation_blocks": None, "explanation_check": "skipped",
                       "explanation_issue": None}  # fmt: skip
     return ctx | explanation_view(srow.payload)
+
+
+def explain_failed_context(run_id: int, exc: Exception) -> dict:
+    """The failure card for POST /explain/{run_id} when the request itself failed (the run keeps its stored state)."""
+    issue = (f"No explanation: the explanation request failed on the server ({type(exc).__name__}). "
+             "The decision above stands; Retry the explanation to try once more.")  # fmt: skip
+    return {"run_id": run_id, "explanation": None, "explanation_blocks": None, "explanation_check": "unavailable",
+            "explanation_issue": issue}  # fmt: skip
 
 
 def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None) -> dict:

@@ -723,6 +723,39 @@ def test_explain_timeout_shows_the_failure_card(deferred):
         explain.mode = "markdown"
 
 
+def test_failure_card_retries_only_the_explanation(deferred):
+    """Fix round 1 (review I2): the failure card re-runs the explain step for this run, never the ask."""
+    client, con, explain = deferred["client"], deferred["con"], deferred["explain"]
+    explain.mode = "timeout"
+    try:
+        assert client.post("/ask", data={"query": PDF_QUERY}, headers=HX).status_code == 200
+        run = repo.list_runs(con)[0]
+        card = client.post(f"/explain/{run.id}", headers=HX)
+        assert f'hx-post="/explain/{run.id}/retry"' in card.text and "Retry the explanation" in card.text
+        assert "Ask again" not in card.text
+    finally:
+        explain.mode = "markdown"
+    runs_before, parse_tokens = len(repo.list_runs(con)), repo.get_run(con, run.id).input_tokens
+    calls = explain.calls
+    r = client.post(f"/explain/{run.id}/retry", headers=HX)
+    assert r.status_code == 200 and explain.calls == calls  # the retry itself calls nothing
+    assert f'hx-post="/explain/{run.id}"' in r.text and 'hx-trigger="load' in r.text  # the pending state
+    filled = client.post(f"/explain/{run.id}", headers=HX)
+    assert explain.calls == calls + 1 and "<strong>" in filled.text
+    assert len(repo.list_runs(con)) == runs_before  # no new run: the ask was not re-run
+    assert repo.get_run(con, run.id).input_tokens == parse_tokens + 2500  # only the explain was added
+    # a passed explanation is never reopened or billed again
+    again = client.post(f"/explain/{run.id}/retry", headers=HX)
+    assert again.status_code == 200 and "hx-trigger" not in again.text and explain.calls == calls + 1
+
+
+def test_explain_retry_unknown_run_is_404_and_guarded(deferred):
+    client = deferred["client"]
+    assert client.post("/explain/999999/retry", headers=HX).status_code == 404
+    bare = TestClient(client.app, base_url=ORIGIN)  # no Origin header
+    assert bare.post(f"/explain/{deferred['run'].id}/retry", headers=HX).status_code == 403
+
+
 def test_explain_unknown_run_is_404(deferred):
     assert deferred["client"].post("/explain/99999", headers=HX).status_code == 404
 
@@ -769,3 +802,27 @@ def test_scatter_labels_fit_a_phone_width_plot(env):
             w = 12 + 7.6 * len(text)  # 13 px bold Archivo, about 7.6 px a character
             left = x / 100 * 290
             assert (left + w <= 290) if anchor == "start" else (left - w >= 0), (x, anchor, text)
+
+
+def test_explain_request_failure_is_a_card_not_a_500(deferred, monkeypatch):
+    """Review M7: an unexpected error must still swap in (HTMX does not swap a 500), with the Retry."""
+    from backend.agent import orchestrator
+
+    def boom(run_id, **kw):
+        raise RuntimeError("database disk image is malformed")
+
+    monkeypatch.setattr(orchestrator, "explain_run", boom)
+    run = deferred["run"]
+    r = deferred["client"].post(f"/explain/{run.id}", headers=HX)
+    assert r.status_code == 200 and "card-warn" in r.text and "RuntimeError" in r.text
+    assert f'hx-post="/explain/{run.id}/retry"' in r.text and "hx-trigger" not in r.text
+
+
+def test_ordered_list_renders_with_its_start_number(env):
+    tpl = env["client"].app.state.templates.get_template("partials/explain.html")
+    from backend.agent import prose
+
+    text = "3. Third\n4. Fourth"
+    html = tpl.render(explanation=text, explanation_blocks=prose.blocks(text), explanation_check="passed",
+                      explanation_issue=None, run_id=1)  # fmt: skip
+    assert '<ol start="3">' in html
