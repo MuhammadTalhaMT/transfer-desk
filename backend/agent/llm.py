@@ -302,20 +302,37 @@ FALLBACK_UNSUPPORTED = (
 _DECIMAL_COMMA = re.compile(r"(?<![\d,])(\d+),(\d{1,2})(?![\d,])")  # "7,5 M" is 7.5 M; "7,500" stays 7500
 
 
+# Money words the grounding regex does not read, in the languages the eval requests use ("4 mil euros",
+# "15 millones", "2.5 milion", "8 milioni", "5 milhões", "3 mio"), and a currency word or mark after the number.
+_MONEY_WORD_AFTER = re.compile(  # an explicit list: a prefix such as "mil" would read "under 23 Milan" as money
+    r"^\s*(?:(?:mil|mill|millions?|mill[o\u00f3]n(?:es)?|milion[eiy]?|milh[a\u00e3]o|milh[o\u00f5]es|mio|mln|eur|euros?)\b"
+    r"|\u20ac)",
+    re.IGNORECASE,
+)
+
+
 def _values_in_text(*texts: str) -> list[float]:
     """Every value a number written in these strings can stand for, digits and English spelled-out numbers.
 
     A number with a unit the grounding regex reads is scaled by it ("3M" gives 3 and 3,000,000; "30%"
-    gives 30 and 0.3). A number without one may also stand for thousands or millions, because requests
-    write the unit in words the regex does not read ("4 mil euros", "15 millones", "2.5 milion").
+    gives 30 and 0.3). A number without one may also stand for thousands or millions only when a money
+    word or currency mark sits next to it ("4 mil euros", "15 millones", "EUR 4"), so an age or a count
+    ("under 23", "900 minutes", "two centre backs") never licenses 23M, 900k or 2M.
     """
     out: list[float] = []
     for t in texts:
         t = _DECIMAL_COMMA.sub(r"\1.\2", t or "")
-        toks = [_token(m)[::2] for m in _NUM.finditer(t)] + [_word_token(m)[::2] for m in _WORD_NUM.finditer(t)]
-        for x, unit in toks:
+        toks = [(m, *_token(m)[::2]) for m in _NUM.finditer(t)]
+        toks += [(m, *_word_token(m)[::2]) for m in _WORD_NUM.finditer(t)]
+        for m, x, unit in toks:
             x = abs(x)
-            out += [x, *(x * sc for sc in (_SCALES[unit] if unit is not None else (1e3, 1e6)))]
+            if unit is not None:
+                scales = _SCALES[unit]
+            elif _MONEY_WORD_AFTER.match(t[m.end():]) or _CURRENCY_BEFORE.search(t[max(0, m.start() - 12):m.start()]):
+                scales = (1e3, 1e6)
+            else:
+                scales = ()
+            out += [x, *(x * sc for sc in scales)]
     return out
 
 
@@ -343,9 +360,10 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
     - `budget_eur` must be a figure in the request after unit scaling, else the Spec needs clarification
       and asks for the euro figure (the answer is appended to the request text, so a stated figure passes).
     - `applied_from_memory` keeps only lines that are verbatim in `memory`.
+      On a squad request it may also be the slot count times a request figure ("5M each" for two players).
     - Each assumption, the clarification question and the unsupported reason may quote only numbers from
-      the request, memory, the decision date, the snapshot dates and the Spec's own fields (bounds such as
-      "under 23" read as 22, the 900-minute default). An assumption that fails is dropped with a note; a
+      the request, memory, the decision date, its season labels ("2022/23"), the pool's 365-day window, the
+      snapshot dates and the Spec's own fields (bounds such as "under 23" read as 22, the 900-minute default). An assumption that fails is dropped with a note; a
       failing question or reason is replaced by a fixed sentence built here.
     Membership, not attribution: a number from the request quoted in the wrong place still passes.
     """
@@ -353,8 +371,15 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
     text = spec.source_text or ""
     notes: list[str] = []
     budget_ok = c.budget_eur <= 0 or budget_in_request(c.budget_eur, text, memory)
+    n_players = sum(s.count for s in c.slots)
+    if not budget_ok and n_players > 1:  # "two centre backs at up to 5M each": the prompt makes the budget the total
+        budget_ok = any(v >= 1e3 and abs(n_players * v - c.budget_eur) < 0.5 for v in _values_in_text(text, *memory))
 
-    allowed = _values_in_text(text, *memory, *vocab.league_labels.values(), ADAPTATION_PROXY)
+    from backend.agent.orchestrator import season_labels  # here, not at the top: orchestrator imports this module
+
+    allowed = _values_in_text(text, *memory, *vocab.league_labels.values(), ADAPTATION_PROXY,
+                              *season_labels(spec.as_of).values())
+    allowed.append(365)  # the candidate pool's window: minutes in the 365 days before the decision date
     for d in (spec.as_of, vocab.data_start, vocab.data_end):
         allowed += [d.year, d.month, d.day]
     allowed += [v for v in (c.age_min, c.age_max, c.max_over_29, c.min_prev_minutes) if v is not None]
@@ -594,7 +619,9 @@ def ungrounded_numbers(text: str, solution_json: dict) -> list[str]:
     direction word ("loss", "negative", "below", ...) sits in the same sentence. A bare unsigned 0 to 10 with
     no match is allowed as a count or ordinal, except before a fact noun ("7 goals", "3 years"). Odds ("9 in
     10") are flagged unless they restate a payload probability or share within 2.5 points ("8 in 10" for
-    0.82); ratio words ("twice", "double his", "a third of") are flagged, "half" only when no probability or
+    0.82), quote two payload counts with a denominator above 10 ("5 out of 12 weight settings"), or restate a
+    quantile label or its complement in a sentence about an interval or a money figure ("a 1 in 10 chance he
+    ends up below 1.65M"); ratio words ("twice", "double his", "a third of") are flagged, "half" only when no probability or
     share in the payload is within 0.03 of 0.5. The interval level and quantile labels count only in a sentence about an
     interval or quantile, or one that quotes a money figure ("a 10% chance he is worth under 1.65M").
 
@@ -615,6 +642,14 @@ def ungrounded_numbers(text: str, solution_json: dict) -> list[str]:
         s_end = min((e for e in ends if e >= m.end()), default=len(text))
         return text[s_start:s_end]
 
+    def meta_context(m: re.Match) -> bool:
+        """True in a sentence about an interval or quantile, or one that quotes a money figure ("a 10% chance he
+        is worth under 1.65M"): only there may the interval level and quantile labels be quoted."""
+        sent = sentence(m)
+        return bool(_META_CONTEXT.search(sent)) or any(
+            _token(n)[2] in _MONEY_UNITS or _CURRENCY_BEFORE.search(sent[max(0, n.start() - 12):n.start()])
+            for n in _NUM.finditer(sent))  # fmt: skip
+
     def supported(x: float, decimals: int, unit: str | None, currency: bool, m: re.Match) -> bool:
         if unit == "%":
             plan = _PERCENT_MATCH
@@ -628,10 +663,7 @@ def ungrounded_numbers(text: str, solution_json: dict) -> list[str]:
         for cls, scale in plan:
             if cls == "meta_pct":
                 if meta_ok is None:
-                    sent = sentence(m)
-                    meta_ok = bool(_META_CONTEXT.search(sent)) or any(  # "a 10% chance he is worth under 1.65M"
-                        _token(n)[2] in _MONEY_UNITS or _CURRENCY_BEFORE.search(sent[max(0, n.start() - 12):n.start()])
-                        for n in _NUM.finditer(sent))  # fmt: skip
+                    meta_ok = meta_context(m)
                 if not meta_ok:
                     continue
             if any(_matches(x, decimals, (scale,), v) for v in by_class.get(cls, ())):
@@ -640,6 +672,8 @@ def ungrounded_numbers(text: str, solution_json: dict) -> list[str]:
 
     bad: list[str] = []
     fracs = by_class.get("frac", [])
+    counts = set(by_class.get("count", []))
+    metas = by_class.get("meta_pct", [])
     odds_spans = []
     for m in _ODDS.finditer(text):
         n, d = _small(m.group(1)), _small(m.group(2))
@@ -648,8 +682,16 @@ def ungrounded_numbers(text: str, solution_json: dict) -> list[str]:
         odds_spans.append(m.span())
         if _RANK_BEFORE.search(text[max(0, m.start() - 16):m.start()]):
             continue  # "ranks 1 in 303": checked as two numbers below
-        if not any(abs(n / d - v) <= 0.025 for v in fracs):  # "8 in 10" restates 0.82; "9 in 10" does not
-            bad.append(m.group(0).strip())
+        if any(abs(n / d - v) <= 0.025 for v in fracs):
+            continue  # "8 in 10" restates 0.82; "9 in 10" does not
+        if d > 10 and n in counts and d in counts:
+            # "5 out of 12 weight settings" quotes two payload counts. A denominator of 10 or less is not taken
+            # this way: small integers fill the count class (days, years, slots), so "one in four" would pass.
+            continue
+        share = 100 * n / d
+        if any(abs(share - q) < 1e-6 or abs(100 - share - q) < 1e-6 for q in metas) and meta_context(m):
+            continue  # "a 1 in 10 chance he ends up below 1.65M" restates q10 (or its complement)
+        bad.append(m.group(0).strip())
     odds_spans = [s for s in odds_spans if not _RANK_BEFORE.search(text[max(0, s[0] - 16):s[0]])]
     for m, x, decimals, unit, signed in tokens:
         if any(a <= m.start() < b for a, b in odds_spans):

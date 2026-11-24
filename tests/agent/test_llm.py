@@ -685,3 +685,72 @@ def test_every_payload_number_has_a_unit_class():
 
     missing = sorted({k for k in leaves(_real_payload()) if k not in llm._KEY_CLASS})
     assert missing == []
+
+
+# ---- re-review of the fix wave, items 1 to 4
+
+def test_odds_that_quote_two_payload_counts_pass():
+    payload = {"settings_where_pick_changes": 5, "weight_settings_tested": 12, "p_fit": 0.2, "p_beat_pool": 0.9}
+    assert ungrounded_numbers("The pick changes in 5 out of 12 weight settings.", payload) == []
+    assert ungrounded_numbers("The pick changes in 7 out of 12 weight settings.", payload) == ["7 out of 12"]
+
+
+def test_odds_that_restate_a_quantile_pass_only_about_a_value():
+    """Before 2020-09-29 the payload has no backtest block, so no share is near 0.1 by coincidence."""
+    payload = {k: v for k, v in _real_payload().items() if k != "backtest"}
+    assert ungrounded_numbers("There is a 1 in 10 chance he ends up below 1.65M.", payload) == []
+    assert ungrounded_numbers("Nine out of ten outcomes stay below 19.2M.", payload) == []
+    assert ungrounded_numbers("There is a 1 in 5 chance his value lands outside the 80% interval.", payload) == []
+    assert ungrounded_numbers("There is a 9 in 10 chance he plays.", payload) == ["9 in 10"]
+    assert ungrounded_numbers("One in three moves into LaLiga fail.", payload) == ["One in three"]
+    # 1 and 4 are both in the payload's count class; a denominator of 10 or less is never read as a count pair
+    assert ungrounded_numbers("One in four moves into LaLiga fail.", payload) == ["One in four"]
+
+
+@pytest.mark.parametrize("text, budget", [
+    ("two centre backs for LaLiga", 2_000_000),
+    ("a left back under 23 for LaLiga", 23_000_000),
+    ("a left back with 900 minutes for LaLiga", 900_000),
+    ("one left back for LaLiga", 1_000_000),
+    ("a left back under 23 Milan cannot outbid", 23_000_000),
+])
+def test_budget_check_does_not_scale_counts_or_ages(text, budget):
+    assert not llm.budget_in_request(budget, text)
+
+
+@pytest.mark.parametrize("text, budget", [
+    ("un lateral izquierdo, 4 mil euros", 4_000_000),
+    ("lateral izquierdo hasta 15 millones", 15_000_000),
+    ("budget 7,5 M€", 7_500_000),
+    ("max 2.5 milion", 2_500_000),
+    ("massimo 8 milioni", 8_000_000),
+    ("até 5 milhões", 5_000_000),
+    ("budget 900 k", 900_000),
+    ("up to 3 mio", 3_000_000),
+    ("budget of 6 euros million", 6_000_000),
+    ("budget: EUR 4", 4_000_000),
+])
+def test_budget_check_scales_a_number_next_to_a_money_word(text, budget):
+    assert llm.budget_in_request(budget, text), text
+
+
+def test_squad_budget_per_player_times_slots_passes(monkeypatch):
+    spec = _parse_with(monkeypatch, "two centre backs at up to 5M each for our LaLiga side",
+                       problem_type="squad_fill", slots=[{"position": "Centre-Back", "count": 2}],
+                       budget_eur=10_000_000)
+    assert spec.status == "ok" and "budget I read" not in (spec.clarification_question or "")
+    spec = _parse_with(monkeypatch, "two centre backs at up to 5M each for our LaLiga side",
+                       problem_type="squad_fill", slots=[{"position": "Centre-Back", "count": 2}],
+                       budget_eur=15_000_000)
+    assert spec.status == "needs_clarification"
+
+
+def test_parse_assumptions_may_name_the_seasons_and_the_pool_window(monkeypatch):
+    kept = ["Fit is judged on the 2022/23 season.",
+            "Candidates need 900+ minutes in the 365 days before the decision date.",
+            "Evidence comes from the 2021/22 season."]
+    spec = _parse_with(monkeypatch, "a left back under 3M who fits LaLiga", assumptions=kept)
+    assert spec.assumptions == kept
+    spec = _parse_with(monkeypatch, "a left back under 3M who fits LaLiga",
+                       assumptions=["Fit is judged on the 2025/26 season."])
+    assert spec.assumptions[0] != "Fit is judged on the 2025/26 season."
