@@ -1,0 +1,363 @@
+"""Typed CRUD over the SQLite app state (`schema.sql`). Every write commits before returning.
+
+Functions take an open `sqlite3.Connection` from `backend.store.db.connect`, so tests can point them
+at a temporary file. Rows come back as frozen dataclasses with JSON columns already decoded.
+
+Shapes stored in JSON columns:
+- `specs.json`: `Spec.model_dump(mode="json")`.
+- `solutions.json`: `Solution.model_dump(mode="json")` plus three run-level keys written by the
+  orchestrator: `explanation` (str or null), `explanation_check` ("passed", "failed", "unavailable",
+  "skipped") and `rigor` (the rigor block, JSON-safe). `Solution.model_validate` ignores the extra keys.
+- `preferences.value_json` for kind `club_profile`: {"league_id": "ES1", "league_name": "LaLiga"}.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from backend.agent.spec import Spec
+from backend.data.citation import Citation
+from backend.solver.solution import Solution
+
+Trigger = Literal["user", "schedule", "event"]
+ProposalStatus = Literal["pending", "approved", "rejected", "stale", "sent"]
+DecisionAction = Literal["approve", "edit", "reject"]
+
+CLUB_PROFILE = "club_profile"
+
+
+def _dumps(obj: Any) -> str:
+    return json.dumps(obj, sort_keys=True, default=str)
+
+
+def _loads(text: str | None) -> Any:
+    return None if text is None else json.loads(text)
+
+
+def _now(con: sqlite3.Connection) -> str:
+    return con.execute("select datetime('now')").fetchone()[0]
+
+
+# ---------------------------------------------------------------- runs
+
+RUN_UPDATABLE = {
+    "spec_id", "model", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
+    "cost_usd", "latency_ms", "status", "data_version", "error",
+}  # fmt: skip
+
+
+@dataclass(frozen=True)
+class RunRow:
+    id: int
+    trigger: str
+    spec_id: int | None
+    model: str | None
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    cost_usd: float
+    latency_ms: int | None
+    status: str
+    data_version: str | None
+    error: str | None
+    created_at: str
+
+
+def insert_run(con: sqlite3.Connection, trigger: Trigger, data_version: str | None = None) -> int:
+    cur = con.execute("insert into runs(trigger, data_version) values (?, ?)", (trigger, data_version))
+    con.commit()
+    return int(cur.lastrowid)
+
+
+def update_run(con: sqlite3.Connection, run_id: int, **fields: Any) -> None:
+    bad = set(fields) - RUN_UPDATABLE
+    if bad:
+        raise ValueError(f"runs has no updatable column(s) {sorted(bad)}")
+    if not fields:
+        return
+    cols = ", ".join(f"{k} = ?" for k in fields)
+    con.execute(f"update runs set {cols} where id = ?", (*fields.values(), run_id))
+    con.commit()
+
+
+def get_run(con: sqlite3.Connection, run_id: int) -> RunRow | None:
+    r = con.execute("select * from runs where id = ?", (run_id,)).fetchone()
+    return RunRow(**dict(r)) if r else None
+
+
+def list_runs(con: sqlite3.Connection, limit: int = 50) -> list[RunRow]:
+    rows = con.execute("select * from runs order by id desc limit ?", (limit,)).fetchall()
+    return [RunRow(**dict(r)) for r in rows]
+
+
+# ---------------------------------------------------------------- tool calls
+
+
+@dataclass(frozen=True)
+class ToolCallRow:
+    id: int
+    run_id: int
+    tool: str
+    args: Any
+    result_hash: str | None
+    row_count: int | None
+    citations: list[Citation]
+    duration_ms: int | None
+    created_at: str
+
+
+def insert_tool_call(
+    con: sqlite3.Connection,
+    run_id: int,
+    tool: str,
+    args: Any,
+    result_hash: str | None,
+    row_count: int | None,
+    citations: list[Citation],
+    duration_ms: int,
+) -> int:
+    cur = con.execute(
+        "insert into tool_calls(run_id, tool, args_json, result_hash, row_count, citation_json, duration_ms) "
+        "values (?, ?, ?, ?, ?, ?, ?)",
+        (
+            run_id, tool, _dumps(args), result_hash, row_count,
+            _dumps([c.model_dump(mode="json") for c in citations]), int(duration_ms),
+        ),
+    )  # fmt: skip
+    con.commit()
+    return int(cur.lastrowid)
+
+
+def list_tool_calls(con: sqlite3.Connection, run_id: int) -> list[ToolCallRow]:
+    rows = con.execute("select * from tool_calls where run_id = ? order by id", (run_id,)).fetchall()
+    return [
+        ToolCallRow(
+            id=r["id"], run_id=r["run_id"], tool=r["tool"], args=_loads(r["args_json"]),
+            result_hash=r["result_hash"], row_count=r["row_count"],
+            citations=[Citation(**c) for c in (_loads(r["citation_json"]) or [])],
+            duration_ms=r["duration_ms"], created_at=r["created_at"],
+        )  # fmt: skip
+        for r in rows
+    ]
+
+
+# ---------------------------------------------------------------- specs and solutions
+
+
+def insert_spec(con: sqlite3.Connection, spec: Spec, version: int = 1) -> int:
+    cur = con.execute("insert into specs(version, json) values (?, ?)", (version, spec.model_dump_json()))
+    con.commit()
+    return int(cur.lastrowid)
+
+
+def get_spec(con: sqlite3.Connection, spec_id: int) -> Spec | None:
+    r = con.execute("select json from specs where id = ?", (spec_id,)).fetchone()
+    return Spec.model_validate_json(r["json"]) if r else None
+
+
+@dataclass(frozen=True)
+class SolutionRow:
+    id: int
+    spec_id: int
+    solution: Solution
+    payload: dict  # the stored JSON, including explanation, explanation_check and rigor
+    created_at: str
+
+
+def insert_solution(con: sqlite3.Connection, spec_id: int, solution: Solution, extra: dict | None = None) -> int:
+    payload = solution.model_dump(mode="json") | (extra or {})
+    cur = con.execute("insert into solutions(spec_id, json) values (?, ?)", (spec_id, _dumps(payload)))
+    con.commit()
+    return int(cur.lastrowid)
+
+
+def _solution_row(r: sqlite3.Row) -> SolutionRow:
+    payload = json.loads(r["json"])
+    return SolutionRow(r["id"], r["spec_id"], Solution.model_validate(payload), payload, r["created_at"])
+
+
+def get_solution(con: sqlite3.Connection, solution_id: int) -> SolutionRow | None:
+    r = con.execute("select * from solutions where id = ?", (solution_id,)).fetchone()
+    return _solution_row(r) if r else None
+
+
+def latest_solution_for_spec(con: sqlite3.Connection, spec_id: int) -> SolutionRow | None:
+    r = con.execute("select * from solutions where spec_id = ? order by id desc limit 1", (spec_id,)).fetchone()
+    return _solution_row(r) if r else None
+
+
+# ---------------------------------------------------------------- proposals and decisions
+
+
+@dataclass(frozen=True)
+class ProposalRow:
+    id: int
+    run_id: int | None
+    kind: str
+    payload: Any
+    data_version: str | None
+    status: str
+    created_at: str
+    decided_at: str | None
+
+
+def _proposal(r: sqlite3.Row) -> ProposalRow:
+    return ProposalRow(
+        r["id"], r["run_id"], r["kind"], _loads(r["payload_json"]), r["data_version"], r["status"],
+        r["created_at"], r["decided_at"],
+    )  # fmt: skip
+
+
+def insert_proposal(
+    con: sqlite3.Connection, run_id: int | None, kind: str, payload: Any, data_version: str | None
+) -> int:
+    cur = con.execute(
+        "insert into proposals(run_id, kind, payload_json, data_version) values (?, ?, ?, ?)",
+        (run_id, kind, _dumps(payload), data_version),
+    )
+    con.commit()
+    return int(cur.lastrowid)
+
+
+def get_proposal(con: sqlite3.Connection, proposal_id: int) -> ProposalRow | None:
+    r = con.execute("select * from proposals where id = ?", (proposal_id,)).fetchone()
+    return _proposal(r) if r else None
+
+
+def list_proposals(con: sqlite3.Connection, status: ProposalStatus | None = None) -> list[ProposalRow]:
+    if status is None:
+        rows = con.execute("select * from proposals order by id desc").fetchall()
+    else:
+        rows = con.execute("select * from proposals where status = ? order by id desc", (status,)).fetchall()
+    return [_proposal(r) for r in rows]
+
+
+def set_proposal_status(con: sqlite3.Connection, proposal_id: int, status: ProposalStatus) -> None:
+    decided = None if status == "pending" else _now(con)
+    con.execute("update proposals set status = ?, decided_at = ? where id = ?", (status, decided, proposal_id))
+    con.commit()
+
+
+@dataclass(frozen=True)
+class DecisionRow:
+    id: int
+    proposal_id: int
+    action: str
+    edit: Any
+    reason: str | None
+    created_at: str
+
+
+def insert_decision(
+    con: sqlite3.Connection, proposal_id: int, action: DecisionAction, edit: Any = None, reason: str | None = None
+) -> int:
+    cur = con.execute(
+        "insert into decisions(proposal_id, action, edit_json, reason) values (?, ?, ?, ?)",
+        (proposal_id, action, None if edit is None else _dumps(edit), reason),
+    )
+    con.commit()
+    return int(cur.lastrowid)
+
+
+def list_decisions(con: sqlite3.Connection, proposal_id: int) -> list[DecisionRow]:
+    rows = con.execute("select * from decisions where proposal_id = ? order by id", (proposal_id,)).fetchall()
+    return [DecisionRow(r["id"], r["proposal_id"], r["action"], _loads(r["edit_json"]), r["reason"], r["created_at"]) for r in rows]
+
+
+# ---------------------------------------------------------------- preferences (memory)
+
+
+@dataclass(frozen=True)
+class PreferenceRow:
+    id: int
+    kind: str
+    value: Any
+    active: bool
+    created_at: str
+
+
+def add_preference(con: sqlite3.Connection, kind: str, value: Any) -> int:
+    cur = con.execute("insert into preferences(kind, value_json) values (?, ?)", (kind, _dumps(value)))
+    con.commit()
+    return int(cur.lastrowid)
+
+
+def list_preferences(con: sqlite3.Connection, kind: str | None = None, active_only: bool = True) -> list[PreferenceRow]:
+    sql, params = "select * from preferences where 1 = 1", []
+    if kind is not None:
+        sql += " and kind = ?"
+        params.append(kind)
+    if active_only:
+        sql += " and active = 1"
+    rows = con.execute(sql + " order by id", params).fetchall()
+    return [PreferenceRow(r["id"], r["kind"], _loads(r["value_json"]), bool(r["active"]), r["created_at"]) for r in rows]
+
+
+def deactivate_preference(con: sqlite3.Connection, preference_id: int) -> None:
+    con.execute("update preferences set active = 0 where id = ?", (preference_id,))
+    con.commit()
+
+
+def set_club_profile(con: sqlite3.Connection, league_id: str, league_name: str) -> int:
+    """Replace the active club profile (one at a time). league_name is the display name, e.g. "LaLiga"."""
+    con.execute("update preferences set active = 0 where kind = ? and active = 1", (CLUB_PROFILE,))
+    return add_preference(con, CLUB_PROFILE, {"league_id": league_id, "league_name": league_name})
+
+
+def club_profile_line(con: sqlite3.Connection) -> str | None:
+    """The parse memory line for the active club profile, "Our club plays in LaLiga (ES1)", or None."""
+    prefs = list_preferences(con, CLUB_PROFILE)
+    if not prefs:
+        return None
+    v = prefs[-1].value
+    return f"Our club plays in {v.get('league_name') or v['league_id']} ({v['league_id']})"
+
+
+# ---------------------------------------------------------------- watches
+
+
+@dataclass(frozen=True)
+class WatchRow:
+    id: int
+    spec_id: int
+    last_solution_hash: str | None
+    active: bool
+    created_at: str
+
+
+def insert_watch(con: sqlite3.Connection, spec_id: int, last_solution_hash: str | None = None) -> int:
+    cur = con.execute("insert into watches(spec_id, last_solution_hash) values (?, ?)", (spec_id, last_solution_hash))
+    con.commit()
+    return int(cur.lastrowid)
+
+
+def list_watches(con: sqlite3.Connection, active_only: bool = True) -> list[WatchRow]:
+    sql = "select * from watches" + (" where active = 1" if active_only else "") + " order by id"
+    return [WatchRow(r["id"], r["spec_id"], r["last_solution_hash"], bool(r["active"]), r["created_at"]) for r in con.execute(sql)]
+
+
+def set_watch_hash(con: sqlite3.Connection, watch_id: int, solution_hash: str) -> None:
+    con.execute("update watches set last_solution_hash = ? where id = ?", (solution_hash, watch_id))
+    con.commit()
+
+
+def deactivate_watch(con: sqlite3.Connection, watch_id: int) -> None:
+    con.execute("update watches set active = 0 where id = ?", (watch_id,))
+    con.commit()
+
+
+# ---------------------------------------------------------------- meta
+
+
+def get_meta(con: sqlite3.Connection, key: str, default: str | None = None) -> str | None:
+    r = con.execute("select value from meta where key = ?", (key,)).fetchone()
+    return r["value"] if r else default
+
+
+def set_meta(con: sqlite3.Connection, key: str, value: str) -> None:
+    con.execute("insert into meta(key, value) values (?, ?) on conflict(key) do update set value = excluded.value", (key, value))
+    con.commit()
