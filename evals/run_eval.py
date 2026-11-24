@@ -1,0 +1,155 @@
+"""NL-to-Spec eval: parse each request with the live model, validate it, and score field by field.
+
+Scoring is partial: only the keys present in a case's `expected` are scored. Slots compare as a multiset of
+(position, count), with repeated positions merged. The Spec is scored after `validate`, as the app sees it.
+Writes reports/eval.md with per-field accuracy, per-case misses, tokens and estimated cost.
+
+Run: `uv run tda eval` (needs ANTHROPIC_API_KEY; every run is billed).
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections import Counter, defaultdict
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import anthropic
+
+from backend.agent.cost import Usage, cost_usd
+from backend.agent.llm import LLMError, _client, parse_request
+from backend.agent.spec import Spec
+from backend.agent.validator import load_vocab
+from backend.config import settings
+
+FIELDS = ("problem_type", "slots", "budget_eur", "age_min", "age_max", "foot", "target_league", "status")
+EVAL_AS_OF = date(2022, 7, 1)  # a summer window inside the snapshot, so as_of checks never fire
+
+ROOT = Path(__file__).resolve().parents[1]
+CASES_PATH = ROOT / "evals" / "nl_to_spec.jsonl"
+
+
+def load_cases(path: Path = CASES_PATH) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _slots_key(slots) -> Counter:
+    c: Counter = Counter()
+    for s in slots:
+        pos, n = (s["position"], s.get("count", 1)) if isinstance(s, dict) else (s.position, s.count)
+        c[pos] += n
+    return c
+
+
+def _actual(spec: Spec, field: str):
+    if field in ("problem_type", "status"):
+        return getattr(spec, field)
+    if field == "slots":
+        return spec.constraints.slots
+    return getattr(spec.constraints, field)
+
+
+def score_case(expected: dict, spec: Spec) -> dict[str, bool]:
+    """Field -> correct, for the fields present in `expected`."""
+    out: dict[str, bool] = {}
+    for field in FIELDS:
+        if field not in expected:
+            continue
+        got = _actual(spec, field)
+        if field == "slots":
+            out[field] = _slots_key(got) == _slots_key(expected[field])
+        else:
+            out[field] = got == expected[field]
+    return out
+
+
+def run(cases_path: Path = CASES_PATH, out_path: Path | None = None) -> Path:
+    """Run the eval live and write the markdown report. Raises MissingAPIKey before any call if no key is set."""
+    _client()  # fail fast on a missing key, before reading data or spending anything
+    out_path = out_path or settings.reports_dir / "eval.md"
+    cases = load_cases(cases_path)
+    vocab = load_vocab()
+
+    field_hits: dict[str, list[bool]] = defaultdict(list)
+    rows: list[tuple[str, str, list[str], str]] = []
+    usage_by_model: dict[str, Usage] = {}
+    for i, case in enumerate(cases, 1):
+        print(f"[{i}/{len(cases)}] {case['text']}", file=sys.stderr)
+        try:
+            spec, usage = parse_request(case["text"], EVAL_AS_OF, [])
+        except anthropic.AuthenticationError:
+            raise  # a bad key fails every case; stop instead of billing nothing and reporting zeros
+        except (LLMError, anthropic.APIError) as exc:  # scored as a miss on every expected field, run continues
+            for f in case["expected"]:
+                field_hits[f].append(False)
+            rows.append((case["tag"], case["text"], list(case["expected"]), f"error: {exc}"))
+            continue
+        usage_by_model[usage.model] = usage_by_model[usage.model] + usage if usage.model in usage_by_model else usage
+        scores = score_case(case["expected"], spec)
+        for f, ok in scores.items():
+            field_hits[f].append(ok)
+        misses = [f for f, ok in scores.items() if not ok]
+        detail = "; ".join(f"{f}={_fmt(_actual(spec, f))}" for f in misses)
+        rows.append((case["tag"], case["text"], misses, detail))
+
+    total_cost = sum(cost_usd(u) for u in usage_by_model.values())
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(_report(field_hits, rows, usage_by_model, total_cost, vocab.data_end), encoding="utf-8")
+    print(f"field accuracy {_acc(sum(field_hits.values(), []))}, cost ${total_cost:.4f}; wrote {out_path}")
+    return out_path
+
+
+def _fmt(v) -> str:
+    if isinstance(v, list):
+        return "[" + ", ".join(f"{s.position} x{s.count}" for s in v) + "]"
+    return repr(v)
+
+
+def _acc(hits: list[bool]) -> str:
+    return f"{sum(hits)}/{len(hits)} ({100 * sum(hits) / len(hits):.1f}%)" if hits else "n/a"
+
+
+def _report(field_hits, rows, usage_by_model, total_cost, data_end) -> str:
+    all_hits = sum(field_hits.values(), [])
+    exact = sum(1 for _, _, misses, _ in rows if not misses)
+    when = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    lines = [
+        "# NL-to-Spec eval",
+        "",
+        f"Run {when}. Cases: `evals/nl_to_spec.jsonl` ({len(rows)} requests), decision date {EVAL_AS_OF.isoformat()}, "
+        f"Transfermarkt snapshot ending {data_end.isoformat()}. Specs are scored after the validator.",
+        "",
+        f"**Field accuracy: {_acc(all_hits)}.** Cases fully correct: {exact}/{len(rows)}.",
+        "",
+        "| Field | Correct | Accuracy |",
+        "|---|---|---|",
+    ]
+    for f in FIELDS:
+        h = field_hits.get(f, [])
+        if h:
+            lines.append(f"| {f} | {sum(h)}/{len(h)} | {100 * sum(h) / len(h):.1f}% |")
+    lines += ["", "## Misses", ""]
+    missed = [r for r in rows if r[2]]
+    if not missed:
+        lines.append("None.")
+    else:
+        lines += ["| Tag | Request | Wrong fields (got) |", "|---|---|---|"]
+        for tag, text, _, detail in missed:
+            lines.append(f"| {tag} | {text.replace('|', '/')} | {detail.replace('|', '/')} |")
+    lines += ["", "## Tokens and cost", "", "| Model | Input | Output | Cache read | Cache write | Cost (USD) |",
+              "|---|---|---|---|---|---|"]
+    for m, u in sorted(usage_by_model.items()):
+        lines.append(f"| {m} | {u.input_tokens} | {u.output_tokens} | {u.cache_read_tokens} | "
+                     f"{u.cache_write_tokens} | {cost_usd(u):.4f} |")
+    lines += [
+        "",
+        f"**Total estimated cost: ${total_cost:.4f}**, at list prices in `backend/config.py` "
+        "(Anthropic pricing, Nov 2026). Actual billing may differ.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    run()

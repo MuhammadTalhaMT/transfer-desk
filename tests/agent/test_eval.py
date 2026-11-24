@@ -1,0 +1,121 @@
+"""Eval set shape, field scoring and the `tda eval` no-key path. No network."""
+
+import json
+import os
+import subprocess
+import sys
+from collections import Counter
+from datetime import date
+
+from backend.agent.spec import Constraints, PositionSlot, Spec
+from backend.agent.validator import load_vocab
+from backend.config import settings
+from evals.run_eval import FIELDS, load_cases, score_case
+
+CASES = settings.root / "evals" / "nl_to_spec.jsonl"
+
+
+def test_eval_set_shape():
+    cases = load_cases(CASES)
+    assert len(cases) == 20
+    tags = Counter(c["tag"] for c in cases)
+    assert tags == {"pdf": 1, "sign_one": 6, "squad_fill": 5, "ambiguous": 3, "style": 3, "out_of_scope": 2}
+    vocab = load_vocab()
+    for c in cases:
+        exp = c["expected"]
+        assert set(exp) <= set(FIELDS), c["text"]
+        assert "status" in exp
+        if exp.get("target_league"):
+            assert exp["target_league"] in vocab.competitions, c["text"]
+        for s in exp.get("slots", []):
+            PositionSlot(**s)
+    statuses = Counter(c["expected"]["status"] for c in cases)
+    assert statuses == {"ok": 12, "needs_clarification": 3, "unsupported": 5}
+    assert "\u2014" not in CASES.read_text()
+
+
+def test_pdf_case_expected_values():
+    pdf = next(c for c in load_cases(CASES) if c["tag"] == "pdf")
+    assert pdf["text"] == "I need a left back under 3M€ who fits LaLiga"
+    assert pdf["expected"] == {
+        "problem_type": "sign_one",
+        "slots": [{"position": "Left-Back", "count": 1}],
+        "budget_eur": 3_000_000,
+        "age_min": None,
+        "age_max": None,
+        "foot": None,
+        "target_league": "ES1",
+        "status": "ok",
+    }
+
+
+def _spec(**kw) -> Spec:
+    return Spec(
+        problem_type=kw.get("problem_type", "squad_fill"),
+        as_of=date(2022, 7, 1),
+        constraints=Constraints(
+            budget_eur=kw.get("budget_eur", 20_000_000),
+            slots=kw.get("slots", [PositionSlot(position="Centre-Back"), PositionSlot(position="Left Winger")]),
+            age_max=kw.get("age_max"),
+        ),
+        status=kw.get("status", "ok"),
+    )
+
+
+def test_score_case_partial_and_slot_order():
+    expected = {
+        "problem_type": "squad_fill",
+        "slots": [{"position": "Left Winger", "count": 1}, {"position": "Centre-Back", "count": 1}],
+        "budget_eur": 20_000_000,
+        "age_max": 25,
+        "status": "ok",
+    }
+    got = score_case(expected, _spec(age_max=26))
+    assert got == {"problem_type": True, "slots": True, "budget_eur": True, "age_max": False, "status": True}
+
+
+def test_score_case_merges_duplicate_slots():
+    expected = {"slots": [{"position": "Centre-Back", "count": 2}]}
+    spec = _spec(slots=[PositionSlot(position="Centre-Back"), PositionSlot(position="Centre-Back")])
+    assert score_case(expected, spec) == {"slots": True}
+
+
+def test_tda_eval_without_key_exits_nonzero(tmp_path):
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    proc = subprocess.run(
+        [sys.executable, "-c", "from backend.cli import app; app(['eval'])"],
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120,
+    )
+    assert proc.returncode != 0
+    assert "ANTHROPIC_API_KEY" in proc.stdout + proc.stderr
+
+
+def test_run_survives_a_failing_case(monkeypatch, tmp_path):
+    import anthropic
+    import httpx2
+
+    from backend.agent.cost import Usage
+    from evals import run_eval
+
+    cases = tmp_path / "cases.jsonl"
+    rows = [
+        {"tag": "pdf", "text": "a", "expected": {"budget_eur": 3_000_000, "status": "ok"}},
+        {"tag": "sign_one", "text": "b", "expected": {"budget_eur": 1, "status": "ok"}},
+        {"tag": "sign_one", "text": "c", "expected": {"status": "ok"}},
+    ]
+    cases.write_text("\n".join(json.dumps(r) for r in rows))
+
+    def fake_parse(text, as_of, memory):
+        if text == "b":
+            raise anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"))
+        spec = _spec(problem_type="sign_one", budget_eur=3_000_000, slots=[PositionSlot(position="Left-Back")])
+        return spec, Usage(settings.parse_model, 1000, 100, 0, 0)
+
+    monkeypatch.setattr(run_eval, "_client", lambda: None)
+    monkeypatch.setattr(run_eval, "parse_request", fake_parse)
+    out = run_eval.run(cases, tmp_path / "eval.md")
+    report = out.read_text()
+    assert "**Field accuracy: 3/5 (60.0%).**" in report
+    assert "Cases fully correct: 2/3" in report
+    assert "error: Connection error." in report
+    assert "Total estimated cost: $0.0120" in report  # 2 x (1000 x $4 + 100 x $20) / 1e6

@@ -1,0 +1,177 @@
+"""Offline tests for the LLM layer: cost, key handling, output schema, grounding check. No network."""
+
+import json
+from datetime import date
+
+import pytest
+from anthropic import transform_schema
+from pydantic import TypeAdapter
+
+from backend.agent import llm
+from backend.agent.cost import Usage, cost_usd
+from backend.agent.llm import (
+    MissingAPIKey,
+    ParsedRequest,
+    build_system_prompt,
+    parse_request,
+    to_spec,
+    ungrounded_numbers,
+)
+from backend.agent.validator import Vocab
+from backend.config import settings
+
+VOCAB = Vocab(
+    competitions={"ES1", "GB1", "L1", "A1"},
+    data_start=date(2013, 7, 1),
+    data_end=date(2026, 6, 12),
+    league_labels={"ES1": "ES1 (Spain, laliga)", "GB1": "GB1 (England, premier-league)",
+                   "L1": "L1 (Germany, bundesliga)", "A1": "A1 (Austria, bundesliga)"},
+)
+
+
+def test_cost_usd_matches_price_table():
+    u = Usage("claude-opus-5-5", input_tokens=1_000_000, output_tokens=100_000,
+              cache_read_tokens=2_000_000, cache_write_tokens=400_000)
+    p = settings.prices["claude-opus-5-5"]
+    expected = p["input"] + 0.1 * p["output"] + 2 * p["cache_read"] + 0.4 * p["cache_write"]
+    assert cost_usd(u) == pytest.approx(expected)
+    assert cost_usd(u) == pytest.approx(4.00 + 2.00 + 0.40 + 2.00)
+
+
+def test_cost_usd_unknown_model_raises():
+    with pytest.raises(KeyError, match="no-such-model"):
+        cost_usd(Usage("no-such-model", 1, 1, 0, 0))
+
+
+def test_usage_adds():
+    a = Usage("claude-opus-5-5", 10, 5, 1, 2)
+    b = Usage("claude-opus-5-5", 1, 1, 1, 1)
+    assert a + b == Usage("claude-opus-5-5", 11, 6, 2, 3)
+
+
+def test_parse_request_without_key_raises_before_client(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    def boom(*a, **k):
+        raise AssertionError("client must not be built without a key")
+
+    monkeypatch.setattr(llm, "Anthropic", boom)
+    with pytest.raises(MissingAPIKey, match="ANTHROPIC_API_KEY"):
+        parse_request("I need a left back under 3M€ who fits LaLiga", date(2022, 7, 1), [])
+
+
+def test_output_schema_transforms_offline():
+    schema = transform_schema(TypeAdapter(ParsedRequest).json_schema())
+    text = json.dumps(schema)
+    assert "Left-Back" in text and "needs_clarification" in text
+
+
+def test_system_prompt_is_stable_and_complete():
+    a = build_system_prompt(VOCAB)
+    b = build_system_prompt(VOCAB)
+    assert a == b
+    for needle in ["sign_one", "squad_fill", "Left-Back", "Centre-Forward", "ES1 (Spain, laliga)",
+                   "A1 (Austria, bundesliga)", "unsupported", "900", "2013-07-01"]:
+        assert needle in a
+    assert "\u2014" not in a
+
+
+def test_to_spec_overwrites_code_owned_fields():
+    parsed = ParsedRequest(
+        problem_type="sign_one",
+        slots=[{"position": "Left-Back", "count": 1}],
+        budget_eur=None,
+        target_league="ES1",
+        status="ok",
+    )
+    spec = to_spec(parsed, "left back for LaLiga", date(2022, 7, 1))
+    assert spec.constraints.budget_eur == 0
+    assert spec.as_of == date(2022, 7, 1)
+    assert spec.source_text == "left back for LaLiga"
+    assert spec.constraints.min_prev_minutes == 900
+
+
+def test_ungrounded_numbers_accepts_formatted_values():
+    sol = {"player": {"fee_eur": 2_750_000, "p_adapt": 0.7234, "age": 24, "minutes": 2512}}
+    text = "Fee about €2.75M (2,750,000 EUR), age 24, 2512 minutes, adaptation 72%, or 0.72."
+    assert ungrounded_numbers(text, sol) == []
+
+
+def test_ungrounded_numbers_flags_invented_values():
+    sol = {"player": {"fee_eur": 2_750_000, "p_adapt": 0.7234}}
+    text = "Fee €2.75M, adaptation 81%, value 4.1M."
+    assert set(ungrounded_numbers(text, sol)) == {"81%", "4.1M"}
+
+
+def test_ungrounded_numbers_allows_small_counts():
+    assert ungrounded_numbers("Two options, ranked 1 and 2.", {"x": 5}) == []
+
+
+# ---- call shape and control flow with a stand-in client (no network; verifies what we send and how we react)
+
+from types import SimpleNamespace as NS
+
+
+class FakeMessages:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def parse(self, **kw):
+        self.calls.append(kw)
+        return self.responses.pop(0)
+
+    create = parse
+
+
+def _usage():
+    return NS(input_tokens=100, output_tokens=50, cache_read_input_tokens=900, cache_creation_input_tokens=None)
+
+
+def test_parse_request_call_shape_and_validation(monkeypatch):
+    parsed = ParsedRequest(problem_type="sign_one", slots=[{"position": "Left-Back"}], budget_eur=3_000_000,
+                           target_league="XX9", status="ok")
+    fake = FakeMessages([NS(stop_reason="end_turn", parsed_output=parsed, usage=_usage())])
+    monkeypatch.setattr(llm, "_client", lambda: NS(messages=fake))
+    spec, usage = parse_request("left back for XX9 under 3M", date(2022, 7, 1), ["prefer under 27"])
+    kw = fake.calls[0]
+    assert kw["model"] == settings.parse_model
+    assert kw["output_format"] is ParsedRequest
+    assert kw["thinking"] == {"type": "adaptive"}
+    assert kw["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert "2022-07-01" in kw["messages"][0]["content"] and "prefer under 27" in kw["messages"][0]["content"]
+    assert "2022-07-01" not in kw["system"][0]["text"]
+    assert spec.status == "needs_clarification" and "XX9" in spec.clarification_question
+    assert usage == Usage(settings.parse_model, 100, 50, 900, 0)
+
+
+def test_parse_request_refusal_raises(monkeypatch):
+    fake = FakeMessages([NS(stop_reason="refusal", stop_details=NS(category="other"), parsed_output=None, usage=_usage())])
+    monkeypatch.setattr(llm, "_client", lambda: NS(messages=fake))
+    with pytest.raises(llm.ParseRefused):
+        parse_request("x", date(2022, 7, 1), [])
+
+
+def _text_resp(text):
+    return NS(stop_reason="end_turn", content=[NS(type="text", text=text)], usage=_usage())
+
+
+def test_explain_retries_once_then_accepts_grounded_text(monkeypatch):
+    spec = to_spec(ParsedRequest(problem_type="sign_one", slots=[{"position": "Left-Back"}], budget_eur=3_000_000,
+                                 status="ok"), "x", date(2022, 7, 1))
+    sol = {"fee_eur": 2_750_000, "p_adapt": 0.72}
+    fake = FakeMessages([_text_resp("Fee 2.75M, value 9.9M."), _text_resp("Fee 2.75M, adaptation 72%.")])
+    monkeypatch.setattr(llm, "_client", lambda: NS(messages=fake))
+    text, usage = llm.explain(spec, sol)
+    assert text == "Fee 2.75M, adaptation 72%."
+    assert len(fake.calls) == 2 and "9.9M" in fake.calls[1]["messages"][-1]["content"]
+    assert usage.output_tokens == 100
+
+
+def test_explain_gives_up_on_repeated_invention(monkeypatch):
+    spec = to_spec(ParsedRequest(problem_type="sign_one", slots=[{"position": "Left-Back"}], budget_eur=1,
+                                 status="ok"), "x", date(2022, 7, 1))
+    fake = FakeMessages([_text_resp("Value 9.9M."), _text_resp("Value 8.8M.")])
+    monkeypatch.setattr(llm, "_client", lambda: NS(messages=fake))
+    with pytest.raises(llm.ExplanationNotGrounded):
+        llm.explain(spec, {"fee_eur": 2_750_000})
