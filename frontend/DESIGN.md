@@ -26,11 +26,11 @@ colors:
   err-soft: "#fbe5e0"
   chart-pick: "#a3294f"
   chart-runner-up: "#2a78d6"
-  chart-s3: "#1baf7a"
-  chart-s4: "#eda100"
+  chart-s3: "#16936a"
+  chart-s4: "#a87200"
   chart-s5: "#6250d6"
-  chart-s6: "#eb6834"
-  chart-pool: "#a5acb7"
+  chart-s6: "#d4571f"
+  chart-pool: "#848c99"
   chart-grid: "#e7eaee"
 typography:
   body:
@@ -188,7 +188,7 @@ This is an Operate surface for one expert reader. Brand lives in the claret shel
 - **Ok / warn / err** `#1c7347` / `#875200` / `#b0301c`, each with a soft fill. Always paired with a glyph and a word in a chip.
 
 ### Chart roles
-Validated with the dataviz palette checker against white (light) and `#171a20` (dark): pick / agent `#a3294f` (dark `#e0668c`), runner-up / actual signing `#2a78d6` (`#3987e5`), then `#1baf7a`, `#eda100`, `#6250d6`, `#eb6834` in that fixed order. Pool dots `#a5acb7` (`#5d6674`), grid `#e7eaee` (`#252a32`). The aqua and yellow slots carry a light-mode contrast warning, which every chart answers with a table view.
+Validated with the dataviz palette checker against white (light) and `#171a20` (dark), all checks passing: pick / agent `#a3294f` (dark `#e0668c`), runner-up / actual signing `#2a78d6` (`#3987e5`), then `#16936a` (`#199e70`), `#a87200` (`#c98500`), `#6250d6` (`#9085e9`), `#d4571f` (`#d95926`) in that fixed order. Worst adjacent CVD separation is dE 9.5 light, 8.4 dark. Every mark clears 3:1 against its surface (WCAG 1.4.11): the lowest light series is `#16936a` at 3.88:1 on white, pool dots `#848c99` 3.39:1 (dark `#67707e`, 3.48:1), alternative bands `#7d8592` 3.72:1. Grid `#e7eaee` (`#252a32`) is decoration and stays below 3:1 on purpose. Every chart also has a table view, and backtest gaps are drawn, never dropped.
 
 ### Named Rules
 **The One Claret Rule.** Claret means the album: band, slot tab, primary action. Band claret is never a chart fill or a state; the pick series uses its brighter relative #a3294f so the pick reads as the album's own.
@@ -250,7 +250,7 @@ The claret band: brand mark and name, tabs (Ask, Queue with a pending count, Bac
 `article.slot` is a dashed frame. Filled: a claret tab (number, position, budget cap), then the sticker: name, club, age, foot, id; confidence as a figure plus a 20-cell icon array ("about k in 20"); a 2x2 grid of price, EV, fit and objective; the value interval in EUR; the reveal block when revealed; actions. Empty: the tab is dashed and the body prints "Unfilled" with the binding constraints.
 
 ### Citation mark
-A 12px page glyph after each figure. Hover or focus opens a popover with table, key, as-of date and data version; on phones the popover is a fixed bottom sheet.
+A 12px page glyph after each figure, built as a button. Hover, focus or click opens a popover with the matching rows (table, key, as-of date, data version); Esc closes it. A figure no dataset row produces directly (model output, solver output, the price proxy, backtest figures) shows its derivation instead, never another figure's rows. The popover text stays in the DOM, visually hidden when closed, so screen readers read it after the button. On phones it opens as a fixed bottom sheet.
 
 ### Charts
 Pool scatter (log-log price against EV, budget line, over-budget zone, EV = price diagonal, pick and runner-up labelled), value-range rows (q10 to q90 band, median tick, price diamond, actual ring after reveal), confidence icon array, sensitivity grid (lambda by kappa, changed cells marked), grouped columns with a fixed y-axis column, reliability plot with bin counts, tool-call timeline. Every mark has a `<title>` source; every chart has a table view.

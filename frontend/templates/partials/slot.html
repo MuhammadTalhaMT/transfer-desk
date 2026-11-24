@@ -4,7 +4,10 @@
 {%- import "partials/reveal.html" as rv -%}
 {%- import "partials/charts.html" as ch -%}
 
-{%- macro slot(n, position, pick, spec, solution, reveal=none, run_id=none, sim_clock=none) -%}
+{#- reveal: this pick's outcome or None. reveal_open: the route may reveal (clock in the past, run_id set).
+    show_reveal_btn: False for squad_fill, where one button above the slots reveals every pick.
+    prov: {as_of, data_version, model_bundle, solver} for derived-figure sources. -#}
+{%- macro slot(n, position, pick, spec, solution, reveal=none, run_id=none, reveal_open=false, prov=none, show_reveal_btn=true) -%}
 {%- set c = spec.constraints -%}
 <article class="slot {{ 'slot-filled' if pick else 'slot-empty' }}" aria-labelledby="slot-{{ n }}-h">
   <header class="slot-tab">
@@ -27,38 +30,39 @@
     <dl class="figs">
       <div class="fig fig-conf">
         <dt>Beats pool median <span class="dt-sub">calibrated</span></dt>
-        <dd class="conf-dd"><span class="num-xl">{{ m.pct(pick.p_beat_pool) }}</span>{{ m.cite(cits, ("model", "beat", "calib"), "Confidence: P(24-month growth beats the pool median), isotonic-calibrated") }}
+        <dd class="conf-dd"><span class="num-xl">{{ m.pct(pick.p_beat_pool) }}</span>{{ m.cite(cits, ("model:beat", "beat_model", "calib"), "Confidence", ("model", "Beat-pool classifier: P(24-month value growth beats the median of the eligible pool), isotonic-calibrated"), prov) }}
           {{ ch.confidence(pick.p_beat_pool) }}</dd>
       </div>
       <div class="fig">
         <dt>Proxied price</dt>
-        <dd><span class="num">{{ m.eur(pick.price_eur) }}</span>{{ m.cite(cits, ("player_valuations", "price", "valuation"), "Price: as-of market value times fee/value ratio") }}</dd>
+        <dd><span class="num">{{ m.eur(pick.price_eur) }}</span>{{ m.cite(cits, ("player_valuations",), "Proxied price", ("proxy", "Latest market value before the as-of date (row below) times the fee/value ratio fitted on fee-paid transfers before that date"), prov) }}</dd>
       </div>
       <div class="fig">
         <dt>Expected value, +24 months</dt>
-        <dd><span class="num">{{ m.eur(pick.ev_eur) }}</span>{{ m.cite(cits, ("model", "value"), "Expected value from the quantile model") }}</dd>
+        <dd><span class="num">{{ m.eur(pick.ev_eur) }}</span>{{ m.cite(cits, ("model:value", "value_model"), "Expected value", ("model", "Quantile value model: as-of market value times exp(q50 of 24-month log growth)"), prov) }}</dd>
       </div>
       <div class="fig">
         <dt>Fit <span class="dt-sub">P(900+ league min)</span></dt>
-        <dd><span class="num">{{ m.pct(pick.p_fit) }}</span>{{ m.cite(cits, ("appearances", "model", "fit", "adapt"), "Fit: minutes classifier with league adaptation rate") }}</dd>
+        <dd><span class="num">{{ m.pct(pick.p_fit) }}</span>{{ m.cite(cits, ("model:fit", "fit_model"), "Fit", ("model", "Minutes classifier: P(900+ league minutes next season), with the target-league adaptation rate"), prov) }}</dd>
       </div>
       <div class="fig">
         <dt>Objective contribution</dt>
-        <dd><span class="num">{{ m.eur(pick.objective_contrib) }}</span>{{ m.cite(cits, ("model", "value", "player_valuations"), "Objective: EV minus price, plus fit and downside terms at the stated weights") }}</dd>
+        <dd><span class="num">{{ m.eur(pick.objective_contrib) }}</span>{{ m.cite(none, (), "Objective contribution", ("solver", "EV minus price, plus λ × P(fit) × price, minus κ × downside, at the Spec's weights"), prov) }}</dd>
       </div>
       <div class="fig fig-wide">
-        {%- set base = pick.mv_eur if (pick.mv_eur is defined and pick.mv_eur) else pick.price_eur %}
+        {#- Base is the as-of market value implied by the model: EV = base x exp(q50), so the median equals EV. -#}
+        {%- set base = pick.ev_eur / (m.expf(pick.growth_q50)|float) %}
         <dt>Value at +24 months, 80% interval</dt>
         <dd class="fig-interval">
           <span class="num">{{ m.eur(base * (m.expf(pick.growth_q10)|float)) }} to {{ m.eur(base * (m.expf(pick.growth_q90)|float)) }}</span>
           <span class="median">median {{ m.eur(base * (m.expf(pick.growth_q50)|float)) }}, {{ m.growth(pick.growth_q50) }}</span>
-          {{ m.cite(cits, ("model", "value", "conformal"), "Interval: CQR on the 10th and 90th quantiles") }}
+          {{ m.cite(cits, ("model:value", "value_model"), "80% interval", ("model", "Quantile value model, q10 and q90 widened by conformal (CQR) calibration; value = as-of market value times exp(q)"), prov) }}
         </dd>
       </div>
     </dl>
-    {%- if reveal %}{{ rv.reveal_block(pick, reveal) }}{% endif %}
+    {%- if reveal %}{{ rv.reveal_block(pick, reveal, n) }}{% endif %}
     <div class="sticker-actions">
-      {%- if run_id is not none and not reveal and sim_clock %}
+      {%- if show_reveal_btn and reveal_open and run_id is not none and not reveal %}
       <button type="button" class="btn" hx-post="/reveal/{{ run_id }}" hx-target="#result" hx-swap="outerHTML">Reveal what happened by {{ (m.date(spec.as_of)[:4]|int + 2) ~ m.date(spec.as_of)[4:] }}</button>
       {%- endif %}
       <a class="btn btn-primary" href="/queue">Review the proposal in Queue</a>
@@ -68,7 +72,7 @@
   <div class="vacant">
     <h2 id="slot-{{ n }}-h" class="vacant-h">Unfilled</h2>
     {%- if solution.binding_constraints %}
-    <p>Blocked by {% for b in solution.binding_constraints %}<span class="tag">{{ b|replace("_", " ") }}</span>{% endfor %}</p>
+    <p>Blocked by {% for b in solution.binding_constraints %}<span class="tag">{{ m.bind_label(b) }}</span>{% endfor %}</p>
     {%- else %}
     <p>No candidate in the as-of pool meets every constraint for this position.</p>
     {%- endif %}
@@ -78,16 +82,16 @@
 {%- endmacro %}
 
 {#- The runner-up, filed as a swap beside the slot: less apparatus, the reason it lost. -#}
-{%- macro swap(r, deciding, pick) -%}
+{%- macro swap(r, deciding, pick, prov=none) -%}
 <aside class="swap" aria-labelledby="swap-h">
   <div class="swap-head"><h3 id="swap-h" class="swap-name">{{ r.name }}</h3><span class="swap-tag">Runner-up</span></div>
   <dl class="swap-figs">
-    <div><dt>Price</dt><dd class="num">{{ m.eur(r.price_eur) }}{{ m.cite(r.citations, ("player_valuations", "price"), "Price") }}</dd></div>
-    <div><dt>Beats pool</dt><dd class="num">{{ m.pct(r.p_beat_pool) }}{{ m.cite(r.citations, ("model", "beat"), "Confidence") }}</dd></div>
-    {%- set rbase = r.mv_eur if (r.mv_eur is defined and r.mv_eur) else r.price_eur %}
-    <div><dt>Value at +24m, 80%</dt><dd class="num">{{ m.eur(rbase * (m.expf(r.growth_q10)|float)) }} to {{ m.eur(rbase * (m.expf(r.growth_q90)|float)) }}</dd></div>
+    <div><dt>Price</dt><dd class="num">{{ m.eur(r.price_eur) }}{{ m.cite(r.citations, ("player_valuations",), "Runner-up price", ("proxy", "Latest market value before the as-of date times the fitted fee/value ratio"), prov) }}</dd></div>
+    <div><dt>Beats pool</dt><dd class="num">{{ m.pct(r.p_beat_pool) }}{{ m.cite(r.citations, ("model:beat", "beat_model"), "Runner-up confidence", ("model", "Beat-pool classifier, isotonic-calibrated"), prov) }}</dd></div>
+    {%- set rbase = r.ev_eur / (m.expf(r.growth_q50)|float) %}
+    <div><dt>Value at +24m, 80%</dt><dd class="num">{{ m.eur(rbase * (m.expf(r.growth_q10)|float)) }} to {{ m.eur(rbase * (m.expf(r.growth_q90)|float)) }}{{ m.cite(r.citations, ("model:value", "value_model"), "Runner-up 80% interval", ("model", "Quantile value model q10 and q90 with CQR; value = as-of market value times exp(q)"), prov) }}</dd></div>
     {%- if pick %}
-    <div><dt>Objective gap</dt><dd class="num">{{ m.eur(r.objective_contrib - pick.objective_contrib) }}</dd></div>
+    <div><dt>Objective gap</dt><dd class="num">{{ m.eur(r.objective_contrib - pick.objective_contrib) }}{{ m.cite(none, (), "Objective gap", ("solver", "Runner-up objective contribution minus the pick's, at the Spec's weights"), prov) }}</dd></div>
     {%- endif %}
   </dl>
   {%- if deciding %}

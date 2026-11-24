@@ -1,13 +1,20 @@
-{#- SIMULATED CLOCK banner. Shown whenever sim_clock differs from today.
-    `today` may be a date or a callable (register datetime.date.today as a Jinja global). -#}
+{#- SIMULATED CLOCK banner. Base contract: every route passes sim_clock and today (frontend/CONTEXT.md).
+    Shown whenever sim_clock differs from today. Fails closed: a missing sim_clock or today shows a
+    "CLOCK UNKNOWN" banner instead of nothing, so a past clock is never hidden by a route omission.
+    `today` may be a date or a callable (datetime.date.today registered as a Jinja global). -#}
 {%- import "partials/macros.html" as m -%}
-{%- if sim_clock is defined and sim_clock -%}
-{%- set _today = (today() if today is callable else today) if today is defined else none -%}
-{%- if _today is none or m.date(sim_clock) != m.date(_today) -%}
+{%- set _sim = sim_clock if sim_clock is defined else none -%}
+{%- set _today = ((today() if today is callable else today) if today is defined else none) -%}
+{%- if _sim is none or _today is none -%}
+<div class="simclock simclock-unknown" role="status">
+  <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4.6v4M8 11v.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  <strong>CLOCK UNKNOWN{% if _sim is not none %}: {{ m.date(_sim) }}{% endif %}</strong>
+  <span class="simclock-note">This page was rendered without {{ "the simulated clock" if _sim is none else "today's date" }}. Treat every figure as possibly not as of today.</span>
+</div>
+{%- elif m.date(_sim) != m.date(_today) -%}
 <div class="simclock" role="status">
   <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4.6V8l2.4 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-  <strong>SIMULATED CLOCK: {{ m.date(sim_clock) }}</strong>
+  <strong>SIMULATED CLOCK: {{ m.date(_sim) }}</strong>
   <span class="simclock-note">Every query, model and price is as of this date. Outcomes after it stay hidden until you reveal them.</span>
 </div>
-{%- endif -%}
 {%- endif -%}

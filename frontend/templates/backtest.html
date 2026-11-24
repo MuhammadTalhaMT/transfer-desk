@@ -6,7 +6,7 @@
 {%- block main %}
 <div class="page-head">
   <h1 class="page-h">Backtest</h1>
-  <p class="page-sub">Walk-forward, as of 1 July each summer. For each real fee-paid signing, the agent picks from the same position and budget pool, then both are scored on 24-month value change.{% if available and headline_years %} Headline windows: {{ headline_years }}.{% endif %}</p>
+  <p class="page-sub">Walk-forward, as of 1 July each summer. For each real fee-paid signing, the agent picks from the same position and budget pool, then both are scored on 24-month value change.{% if available and headline_years %} Headline windows: {{ headline_years if headline_years is string else (headline_years|list|join(" to ")) }}.{% endif %}</p>
 </div>
 {%- if not available %}
 <div class="empty">
@@ -18,20 +18,28 @@
   </div>
 </div>
 {%- else %}
-{%- set ns = namespace(beat=0.0, n=0) -%}
-{%- for w in windows %}{% set ns.beat = ns.beat + w.agent_beat_rate %}{% set ns.n = ns.n + 1 %}{% endfor -%}
+{%- set generated = generated if generated is defined else none -%}
+{%- set bprov = {"as_of": generated, "data_version": data_version if data_version is defined else none, "model_bundle": none, "solver": none} -%}
+{%- set hy = headline_years -%}
+{%- set hy_text = hy if hy is string else (hy|list|join(" to ")) -%}
+{%- set src = "reports/backtest.json" ~ (", written " ~ m.date(generated) if generated else "") ~ (", data " ~ data_version if data_version is defined and data_version else "") -%}
+{%- set ns = namespace(beat=0.0, n=0, act=0.0, an=0) -%}
+{%- for w in windows if ch.year_in(w, hy)|trim -%}
+  {%- set b = ch.sval(w, "agent", "beat_rate")|trim -%}{% if b %}{% set ns.beat = ns.beat + b|float %}{% set ns.n = ns.n + 1 %}{% endif -%}
+  {%- set a = ch.sval(w, "actual", "beat_rate")|trim -%}{% if a %}{% set ns.act = ns.act + a|float %}{% set ns.an = ns.an + 1 %}{% endif -%}
+{%- endfor -%}
 <dl class="totals totals-lead">
-  <div><dt>80% interval coverage</dt><dd>{{ m.pct(coverage_80, 1) }} <span class="dd-sub">target 80%</span></dd></div>
-  <div><dt>Agent beats pool median, mean of windows</dt><dd>{{ m.pct(ns.beat / ns.n if ns.n else none) }}</dd></div>
-  <div><dt>Windows</dt><dd>{{ windows|length }}</dd></div>
+  <div><dt>80% interval coverage</dt><dd>{{ m.pct(coverage_80, 1) }}{{ m.cite(none, (), "80% interval coverage", ("backtest", "Share of agent picks whose realised 24-month log growth fell inside [q10, q90], all windows"), bprov) }} <span class="dd-sub">target 80%</span></dd></div>
+  <div><dt>Agent beats pool median, {{ hy_text }}</dt><dd>{{ m.pct(ns.beat / ns.n if ns.n else none, 1) }}{{ m.cite(none, (), "Agent beat rate, headline", ("backtest", "Mean over the " ~ ns.n ~ " headline windows (" ~ hy_text ~ ") of the share of valued agent picks beating their position pool median"), bprov) }} <span class="dd-sub">actual signings {{ m.pct(ns.act / ns.an if ns.an else none, 1) }}</span></dd></div>
+  <div><dt>Windows</dt><dd>{{ ns.n }} <span class="dd-sub">headline, of {{ windows|length }} run</span></dd></div>
 </dl>
-<p class="fine">Source: the backtest report written by <span class="mono">uv run tda backtest</span> on the pinned snapshot; outcomes are player_valuations at +24 months.</p>
+<p class="fine">Source: {{ src }}, written by <span class="mono">uv run tda backtest</span> on the pinned snapshot. Outcomes are player_valuations at +24 months. Headline figures use {{ hy_text }} only.</p>
 {%- if caveat %}<p class="caveat"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5 11 10.5H1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 5v2.6M6 9v.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>{{ caveat }}</p>{% endif %}
 <div class="bt-grid">
   <div class="bt-wide">
     {{ ch.series_legend() }}
-    {{ ch.grouped_columns(windows, "growth", "Median 24-month value change", "Deflated by the season median. Agent against five baselines at the same price or lower.") }}
-    {{ ch.grouped_columns(windows, "beat_rate", "Share of picks that beat the pool median", "The event the confidence number predicts.") }}
+    {{ ch.grouped_columns(windows, "growth", "Median 24-month value change", "Deflated by the season median. Agent against five baselines at the same price or lower.", src) }}
+    {{ ch.grouped_columns(windows, "beat_rate", "Share of picks that beat the pool median", "The event the confidence number predicts.", src) }}
     <details class="tableview">
       <summary>Table view</summary>
       <div class="table-wrap" tabindex="0" role="region" aria-label="Backtest table">
@@ -41,19 +49,19 @@
         {%- for w in windows %}
           <tr><th scope="row" class="num">{{ m.date(w.as_of) }}</th>
           {%- for k, label in ch.SERIES %}
-            {%- set g = w.agent_growth if k == "agent" else (w.baselines[k].growth if k in w.baselines else none) -%}
-            {%- set b = w.agent_beat_rate if k == "agent" else (w.baselines[k].beat_rate if k in w.baselines else none) -%}
-            <td class="r num">{% if g is not none %}{{ "%+.1f"|format(g * 100) }}% <span class="muted">/ {{ m.pct(b) }}</span>{% else %}n/a{% endif %}</td>
+            {%- set g = ch.sval(w, k, "growth")|trim -%}
+            {%- set b = ch.sval(w, k, "beat_rate")|trim -%}
+            <td class="r num">{% if g %}{{ "%+.1f"|format(g|float * 100) }}%{% else %}<span class="muted">no data</span>{% endif %} <span class="muted">/ {% if b %}{{ m.pct(b|float) }}{% else %}no data{% endif %}</span></td>
           {%- endfor %}</tr>
         {%- endfor %}
         </tbody>
       </table>
       </div>
-      <p class="fine">Each cell: median value change / share beating the pool median.</p>
+      <p class="fine">Each cell: median value change / share beating the pool median. Source: {{ src }}.</p>
     </details>
   </div>
   <div class="bt-side">
-    {{ ch.calibration(calibration) }}
+    {{ ch.calibration(calibration, src) }}
   </div>
 </div>
 {%- endif %}

@@ -52,8 +52,7 @@
 
 {%- macro date(d) -%}{%- if d is none -%}n/a{%- elif d is string -%}{{ d[:10] }}{%- else -%}{{ d.isoformat()[:10] }}{%- endif -%}{%- endmacro %}
 
-{#- One citation, as a focusable mark with its source on hover and focus.
-    The visible text inside .cite-pop is also read by screen readers. -#}
+{#- One citation row set: table, key, as-of date, data version. -#}
 {%- macro cite_body(c) -%}
 <span class="cite-row"><span class="cite-k">Table</span> <span class="cite-v">{{ c.table }}</span></span>
 <span class="cite-row"><span class="cite-k">Key</span> <span class="cite-v">{{ c.key }}</span></span>
@@ -61,22 +60,52 @@
 <span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">{{ c.data_version }}</span></span>
 {%- endmacro %}
 
-{#- Citations matching any table prefix; all of them when none match, so nothing is ever unsourced. -#}
-{%- macro cite(citations, prefixes=(), label="Source") -%}
+{#- Derivation for a figure that no dataset row produces directly.
+    derive: (kind, how), kind one of "model", "solver", "proxy", "backtest".
+    prov: {as_of, data_version, model_bundle, solver}; every key present, values may be None. -#}
+{%- macro derived_body(derive, prov) -%}
+{%- set kind = derive[0] -%}{%- set how = derive[1] -%}
+{%- set src_from = {"model": "Model output", "solver": "Solver output", "proxy": "Price proxy", "backtest": "reports/backtest.json"}.get(kind, kind) -%}
+<span class="cite-row"><span class="cite-k">From</span> <span class="cite-v">{{ src_from }}</span></span>
+<span class="cite-row"><span class="cite-k">How</span> <span class="cite-v cite-prose">{{ how }}</span></span>
+{%- if kind == "model" %}
+<span class="cite-row"><span class="cite-k">Bundle</span> <span class="cite-v">{% if prov and prov.model_bundle %}{{ prov.model_bundle }}{% elif prov and prov.as_of %}trained on outcomes realised before {{ date(prov.as_of) }}{% else %}not passed{% endif %}</span></span>
+{%- endif %}
+{%- if kind == "solver" and prov and prov.solver %}
+<span class="cite-row"><span class="cite-k">Solver</span> <span class="cite-v">{{ prov.solver }}</span></span>
+{%- endif %}
+{%- if prov and prov.as_of %}
+<span class="cite-row"><span class="cite-k">{{ "Written" if kind == "backtest" else "As of" }}</span> <span class="cite-v">{{ date(prov.as_of) }}</span></span>
+{%- endif %}
+<span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">{{ prov.data_version if prov and prov.data_version else "not passed" }}</span></span>
+{%- endmacro %}
+
+{#- A source mark for one figure. Shows only the citations whose table matches a prefix; a figure
+    with no matching row shows its derivation (derive) instead, never another figure's rows.
+    With neither, it prints "no source" so the gap is visible.
+    The popover text stays in the DOM (visually hidden when closed), so screen readers read it
+    after the button; the button opens it on click, hover or focus, and Esc closes it. -#}
+{%- macro cite(citations, prefixes=(), label="Source", derive=none, prov=none) -%}
 {%- set ns = namespace(found=[]) -%}
 {%- for c in (citations or []) -%}
 {%- for p in prefixes -%}{%- if c.table.startswith(p) and c not in ns.found -%}{%- set ns.found = ns.found + [c] -%}{%- endif -%}{%- endfor -%}
 {%- endfor -%}
-{%- set shown = ns.found if ns.found else (citations or []) -%}
-{%- if shown -%}
-<span class="cite" tabindex="0" aria-label="{{ label }}"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg><span class="cite-pop" role="note"><span class="cite-title">{{ label }}</span>
-{%- for c in shown %}<span class="cite-one">{{ cite_body(c) }}</span>{% endfor -%}
+{%- if ns.found or derive -%}
+<span class="cite"><button type="button" class="cite-btn" aria-expanded="false" aria-label="Source for {{ label }}"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg></button><span class="cite-pop" role="note"><span class="cite-title">Source: {{ label }}</span>
+{%- if derive %}<span class="cite-one cite-derived">{{ derived_body(derive, prov) }}</span>{% endif -%}
+{%- for c in ns.found %}<span class="cite-one">{{ cite_body(c) }}</span>{% endfor -%}
 </span></span>
-{%- else -%}<span class="uncited" title="No citation attached">no source</span>{%- endif -%}
+{%- else -%}<span class="uncited">no source</span>{%- endif -%}
 {%- endmacro %}
 
-{#- Inline source line for derived figures that come from app state, not the dataset. -#}
-{%- macro note_source(text) -%}<span class="src-inline">{{ text }}</span>{%- endmacro %}
+{#- Solver constraint names to reader labels: "slot:Left-Back" reads "Left-Back slot". -#}
+{%- macro bind_label(b) -%}
+{%- set parts = [] -%}
+{%- for x in (b|string).split("+") -%}
+{%- if x.startswith("slot:") %}{% set _ = parts.append(x[5:] ~ " slot") %}{% else %}{% set _ = parts.append({"max_over_29": "max over 29", "exclusions": "excluded players"}.get(x, x|replace("_", " "))) %}{% endif -%}
+{%- endfor -%}
+{{ parts|join(" with ") }}
+{%- endmacro %}
 
 {%- macro status_chip(status) -%}
 {%- set s = (status or "unknown")|string|lower -%}
@@ -90,25 +119,6 @@
 {%- elif cls == "run" -%}<circle cx="5" cy="5" r="3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="4 2"/>
 {%- else -%}<circle cx="5" cy="5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.5"/>{%- endif -%}
 </svg>{{ s|replace("_", " ") }}</span>
-{%- endmacro %}
-
-{#- Growth interval on a shared axis (percent change in value, -60% to +160%).
-    q10 to q90 is the band, q50 the tick, the dot (optional) a realised outcome. -#}
-{%- macro interval_bar(q10, q50, q90, realised=none, lo=-0.6, hi=1.6) -%}
-{%- set span = hi - lo -%}
-{%- set a = ((growth_value(q10)|float - lo) / span * 100)|round(2) -%}
-{%- set m = ((growth_value(q50)|float - lo) / span * 100)|round(2) -%}
-{%- set b = ((growth_value(q90)|float - lo) / span * 100)|round(2) -%}
-{%- set z = ((0 - lo) / span * 100)|round(2) -%}
-<span class="ibar" role="img" aria-label="80% interval {{ growth(q10) }} to {{ growth(q90) }}, median {{ growth(q50) }}{% if realised is not none %}, realised {{ growth(realised) }}{% endif %}">
-<span class="ibar-zero" style="left: {{ z }}%"></span>
-<span class="ibar-band" style="left: {{ [a, 0]|max }}%; width: {{ ([b, 100]|min) - ([a, 0]|max) }}%"></span>
-<span class="ibar-mid" style="left: {{ [[m, 0]|max, 100]|min }}%"></span>
-{%- if realised is not none -%}
-{%- set r = ((growth_value(realised)|float - lo) / span * 100)|round(2) -%}
-<span class="ibar-real" style="left: {{ [[r, 0]|max, 100]|min }}%"></span>
-{%- endif -%}
-</span>
 {%- endmacro %}
 
 {#- Rigor values come as strings, lists, mappings or Citation objects. -#}

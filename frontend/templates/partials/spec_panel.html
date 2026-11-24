@@ -17,6 +17,7 @@
     <div><dt>Age</dt><dd class="num">{% if c.age_min is not none or c.age_max is not none %}{% if c.age_min is not none and c.age_max is not none %}{{ c.age_min }} to {{ c.age_max }}{% elif c.age_max is not none %}{{ c.age_max }} or younger{% else %}{{ c.age_min }} or older{% endif %}{% else %}<span class="muted">any</span>{% endif %}</dd></div>
     <div><dt>Foot</dt><dd>{% if c.foot %}{{ c.foot }}{% else %}<span class="muted">any</span>{% endif %}</dd></div>
     <div><dt>Fits league</dt><dd>{% if c.target_league %}<span class="mono">{{ c.target_league }}</span>{% if target_league_name is defined and target_league_name %} {{ target_league_name }}{% endif %}{% else %}<span class="muted">current league</span>{% endif %}</dd></div>
+    <div><dt>Playing in</dt><dd>{% if c.source_leagues %}{% for l in c.source_leagues %}<span class="tag mono">{{ l }}</span>{% endfor %}{% else %}<span class="muted">any covered league</span>{% endif %}</dd></div>
     <div><dt>Min. minutes, prior season</dt><dd class="num">{{ m.int(c.min_prev_minutes) }}</dd></div>
     {%- if c.max_over_29 is not none %}
     <div><dt>Max. over 29</dt><dd class="num">{{ c.max_over_29 }}</dd></div>

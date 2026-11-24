@@ -1,10 +1,11 @@
-{#- Backtest reveal: what actually happened 24 months after the as-of date.
-    reveal: {actual_mv_eur, realised_growth, beat_pool, minutes_next_season, as_of_outcome_date}. -#}
+{#- Reveal: what actually happened 24 months after the as-of date, for one pick.
+    reveal: {actual_mv_eur, realised_growth, beat_pool, minutes_next_season, as_of_outcome_date,
+    optional pool_median_growth, optional citations}. n numbers the slot so ids stay unique. -#}
 {%- import "partials/macros.html" as m -%}
-{%- macro reveal_block(pick, reveal) -%}
+{%- macro reveal_block(pick, reveal, n=1) -%}
 {%- set inside = pick.growth_q10 <= reveal.realised_growth <= pick.growth_q90 -%}
-<section class="reveal {{ 'reveal-hit' if reveal.beat_pool else 'reveal-miss' }}" aria-labelledby="reveal-h">
-  <h3 id="reveal-h" class="reveal-h">
+<section class="reveal {{ 'reveal-hit' if reveal.beat_pool else 'reveal-miss' }}" aria-labelledby="reveal-h-{{ n }}">
+  <h3 id="reveal-h-{{ n }}" class="reveal-h">
     {{ m.status_chip("hit" if reveal.beat_pool else "missed") }}
     <span>{{ "Beat the pool median" if reveal.beat_pool else "Did not beat the pool median" }}, outcome as of <span class="nowrap">{{ m.date(reveal.as_of_outcome_date) }}</span></span>
   </h3>

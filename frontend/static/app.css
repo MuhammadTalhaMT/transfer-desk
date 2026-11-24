@@ -30,15 +30,16 @@
   --err: #b0301c;
   --err-soft: #fbe5e0;
 
-  /* Chart roles, validated with the dataviz palette checker against #ffffff. */
+  /* Chart roles. Series validated with the dataviz palette checker against #ffffff
+     (all pass, worst adjacent CVD dE 9.5); every mark is at least 3:1 on --sheet. */
   --c-pick: #a3294f;
   --c-ru: #2a78d6;
-  --c-s3: #1baf7a;
-  --c-s4: #eda100;
+  --c-s3: #16936a;
+  --c-s4: #a87200;
   --c-s5: #6250d6;
-  --c-s6: #eb6834;
-  --c-pool: #a5acb7;
-  --c-alt: #98a0ac;
+  --c-s6: #d4571f;
+  --c-pool: #848c99;
+  --c-alt: #7d8592;
   --grid: #e7eaee;
   --axis: #b8bfc9;
 
@@ -81,7 +82,7 @@
     --c-s4: #c98500;
     --c-s5: #9085e9;
     --c-s6: #d95926;
-    --c-pool: #5d6674;
+    --c-pool: #67707e;
     --c-alt: #6f7886;
     --grid: #252a32;
     --axis: #3c434e;
@@ -98,7 +99,7 @@
   --accent-soft: #33202a; --sim: #e3b23c; --on-sim: #1a1405;
   --ok: #4cc283; --ok-soft: #173225; --warn: #e7a83a; --warn-soft: #33270f; --err: #f0735c; --err-soft: #3a1c17;
   --c-pick: #e0668c; --c-ru: #3987e5; --c-s3: #199e70; --c-s4: #c98500; --c-s5: #9085e9; --c-s6: #d95926;
-  --c-pool: #5d6674; --c-alt: #6f7886; --grid: #252a32; --axis: #3c434e;
+  --c-pool: #67707e; --c-alt: #6f7886; --grid: #252a32; --axis: #3c434e;
   --shadow-sticker: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 20px -8px rgb(0 0 0 / 0.6);
   --shadow-pop: 0 2px 6px rgb(0 0 0 / 0.5), 0 14px 32px -10px rgb(0 0 0 / 0.7);
 }
@@ -178,6 +179,12 @@ ul, ol { padding: 0; list-style: none; }
 .simclock svg { width: 16px; height: 16px; flex: none; }
 .simclock strong { font-weight: 800; letter-spacing: 0.04em; font-stretch: 90%; }
 .simclock-note { opacity: 0.85; }
+.simclock-unknown { background: var(--err-soft); color: var(--ink); }
+.flash { display: flex; align-items: center; gap: 10px; padding: 10px 32px; background: var(--err-soft); color: var(--ink); border-bottom: 1px solid var(--rule); font-size: 14px; }
+.flash[hidden] { display: none; }
+.flash > svg { width: 14px; height: 14px; flex: none; color: var(--err); }
+.flash-msg { flex: 1; }
+.reveal-bar { display: flex; justify-content: flex-start; margin-bottom: 12px; }
 .preview-note {
   display: flex; align-items: center; gap: 8px; padding: 7px 32px; font-size: 12.5px;
   background: var(--sheet-2); color: var(--ink-2); border-bottom: 1px solid var(--rule);
@@ -252,26 +259,36 @@ textarea { resize: vertical; }
 .trig-schedule { color: var(--c-ru); border-color: currentColor; }
 .trig-event { color: var(--c-s5); border-color: currentColor; }
 
-/* Citations: a focusable mark; its source shows on hover and focus. */
-.cite { position: relative; display: inline-flex; align-items: center; vertical-align: 0.1em; margin-left: 4px; color: var(--ink-3); cursor: help; border-radius: 3px; }
+/* Citations: a button per figure. The popover text stays in the DOM, visually hidden when closed,
+   so screen readers read it after the button; hover, focus or click shows it, Esc hides it. */
+.cite { position: relative; display: inline-flex; align-items: center; vertical-align: 0.1em; margin-left: 4px; color: var(--ink-3); }
+.cite-btn { appearance: none; background: none; border: 0; margin: 0; padding: 1px; font: inherit; color: inherit; line-height: 0; cursor: help; border-radius: 3px; }
 .cite-mark { width: 12px; height: 12px; }
-.cite:hover, .cite:focus-visible { color: var(--c-pick); }
+.cite:hover .cite-btn, .cite-btn:focus-visible, .cite.is-open .cite-btn { color: var(--c-pick); }
 .cite-pop {
   position: absolute; z-index: 40; top: calc(100% + 6px); left: 50%; translate: -50% 0;
   width: max-content; max-width: 300px; display: grid; gap: 8px;
   background: var(--sheet); color: var(--ink); border: 1px solid var(--rule); border-radius: 8px;
   box-shadow: var(--shadow-pop); padding: 10px 12px; font-size: 12px; line-height: 1.35; font-weight: 400;
   text-align: left; white-space: normal;
-  display: none;
 }
-.cite:hover .cite-pop, .cite:focus .cite-pop, .cite:focus-within .cite-pop { display: grid; animation: cite-in 140ms ease-out; }
+.cite:is(:hover, :focus-within, .is-open):not(.is-dismissed) .cite-pop { animation: cite-in 140ms ease-out; }
+.cite:not(:hover):not(:focus-within):not(.is-open) .cite-pop,
+.cite.is-dismissed:not(.is-open) .cite-pop {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; border: 0; box-shadow: none;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; animation: none;
+}
 @keyframes cite-in { from { opacity: 0; } to { opacity: 1; } }
 /* Popovers in right-hand cells open leftward so they stay on screen. */
-td.r .cite-pop, td:last-child .cite-pop, .fig:nth-child(odd):not(.fig-conf) .cite-pop, .fig-wide .cite-pop { left: auto; right: -6px; translate: none; }
+td.r .cite-pop, td:last-child .cite-pop, .fig:nth-child(odd):not(.fig-conf) .cite-pop, .fig-wide .cite-pop, .totals .cite-pop { left: auto; right: -6px; translate: none; }
+.cite-derived .cite-k { width: 52px; }
+.cite-v.cite-prose { font-family: var(--font); font-size: 12px; }
 .cite-title { font-weight: 700; font-size: 12px; color: var(--ink); }
 .cite-one { display: grid; gap: 1px; padding-top: 6px; border-top: 1px solid var(--rule); }
 .cite-row { display: flex; gap: 8px; }
 .cite-k { color: var(--ink-3); width: 44px; flex: none; }
+.cite-derived { border-top: 0; padding-top: 0; }
+.cite-derived + .cite-one { padding-top: 6px; border-top: 1px solid var(--rule); }
 .cite-v { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .cite-line { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 12.5px; }
 .cite-line .cite-row { gap: 6px; }
@@ -350,7 +367,7 @@ body:has(.ask-loading.htmx-request) #result { opacity: 0.45; transition: opacity
 /* The slot: a dashed printed frame. The sticker sits inside it. */
 .slot { border: 1.5px dashed var(--slot-line); border-radius: 10px; padding: 6px; }
 .slot-filled { border-color: var(--rule-2); }
-.sticker { background: var(--sheet); border-radius: 6px; box-shadow: var(--shadow-sticker); overflow: hidden; }
+.sticker { background: var(--sheet); border-radius: 6px; box-shadow: var(--shadow-sticker); }
 .slot-tab {
   display: flex; align-items: center; gap: 10px; padding: 0 12px 0 0; height: 36px;
   background: var(--claret); color: var(--on-claret); border-radius: 6px 6px 0 0;
@@ -460,11 +477,12 @@ svg.chart { display: block; overflow: visible; font-family: var(--font); }
 .chart .pt:focus-visible { outline: none; }
 .chart .pt:focus-visible .dot { stroke: var(--ink); }
 .chart .n-bar { fill: var(--c-alt); }
+.chart .col-gap rect { fill: none; stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 2 2; }
 .chart .col rect { transition: opacity 140ms ease-out; }
 .chart:hover .col rect { opacity: 0.55; }
 .chart .col:hover rect { opacity: 1; }
 .s-agent, .chart .s-agent rect { background: var(--c-pick); fill: var(--c-pick); }
-.s-actual-signing, .chart .s-actual-signing rect { background: var(--c-ru); fill: var(--c-ru); }
+.s-actual, .chart .s-actual rect { background: var(--c-ru); fill: var(--c-ru); }
 .s-max-mv, .chart .s-max-mv rect { background: var(--c-s3); fill: var(--c-s3); }
 .s-youngest, .chart .s-youngest rect { background: var(--c-s4); fill: var(--c-s4); }
 .s-most-minutes, .chart .s-most-minutes rect { background: var(--c-s5); fill: var(--c-s5); }
@@ -683,7 +701,7 @@ table.runs-table tr.has-error { background: var(--err-soft); }
   .totals > div { padding: 10px 14px; flex: 1 1 45%; border-right: 0; border-bottom: 1px solid var(--rule); }
   .reveal-figs { grid-template-columns: 1fr 1fr; }
   .watch-facts { grid-template-columns: repeat(2, auto); }
-  .cite-pop { position: fixed; top: auto; bottom: 12px; left: 12px; right: 12px; translate: none; width: auto; max-width: none; }
+  .cite:is(:hover, :focus-within, .is-open) .cite-pop { position: fixed; top: auto; bottom: 12px; left: 12px; right: 12px; translate: none; width: auto; max-width: none; }
   .page-h { font-size: 21px; }
 }
 @media (min-width: 1001px) {

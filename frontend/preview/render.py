@@ -140,18 +140,18 @@ except Exception as exc:  # the solver is built in parallel; extra states are sk
 
 
 def with_mv(sol: dict) -> dict:
-    """Add the as-of market value (real) to each pick so value ranges use it as the base."""
-    mv = dict(zip(pool.player_id.astype(int), pool.mv_eur.astype(float)))
+    """Add club, age and foot (display only) to each pick. No mv_eur: a real Pick has none, and the
+    templates derive the as-of value base from ev_eur / exp(growth_q50), so the preview matches wiring."""
     club = dict(zip(pool.player_id.astype(int), pool.club_name))
     age = dict(zip(pool.player_id.astype(int), pool.age.astype(int)))
     foot = dict(zip(pool.player_id.astype(int), pool.foot))
     out = json.loads(json.dumps(sol))
     for key in ("picks", "top_alternatives"):
         for p in out.get(key) or []:
-            p.update(mv_eur=mv[p["player_id"]], club_name=club[p["player_id"]], age=age[p["player_id"]], foot=foot[p["player_id"]])
+            p.update(club_name=club[p["player_id"]], age=age[p["player_id"]], foot=foot[p["player_id"]])
     if out.get("runner_up"):
         p = out["runner_up"]
-        p.update(mv_eur=mv[p["player_id"]], club_name=club[p["player_id"]], age=age[p["player_id"]], foot=foot[p["player_id"]])
+        p.update(club_name=club[p["player_id"]], age=age[p["player_id"]], foot=foot[p["player_id"]])
     return out
 
 
@@ -301,6 +301,12 @@ if solve is not None:
     sq = solve(spec_sq, pool)
     sq_d = with_mv(json.loads(sq.model_dump_json()))
     pages["ask-squad.html"] = ("ask.html", ask_ctx(spec_dict(spec_sq), sq_d, None, None, None, run_id=43, pool_points=pool_points(spec_sq, sq_d)))
+    # squad_fill reveal: one real outcome per pick, each judged against its own position pool.
+    sq_reveals = []
+    for p in sq_d["picks"]:
+        ids = [int(i) for i in pool[(pool.sub_position == p["sub_position"]) & (pool.price_eur <= spec_sq.constraints.budget_eur)].player_id]
+        sq_reveals.append({"player_id": p["player_id"], **reveal_for(p["player_id"], ids)})
+    pages["ask-squad-reveal.html"] = ("ask.html", ask_ctx(spec_dict(spec_sq), sq_d, None, None, {"picks": sq_reveals}, run_id=43, pool_points=pool_points(spec_sq, sq_d)))
 
     spec_inf = SPEC_LB.model_copy(update={"constraints": Constraints(budget_eur=250_000, slots=[PositionSlot(position="Left-Back")], age_max=24, target_league="ES1"),
                                           "source_text": "A left back under 24 for less than 250k who fits LaLiga",
@@ -391,8 +397,8 @@ runs = [
     run(39, "user", "error", 0, 0, 0, 0, 140, 60 * 24 * 5, err="ANTHROPIC_API_KEY is not set; parse step skipped."),
     run(38, "user", "needs_clarification", 1460, 120, 5820, 0, 2380, 60 * 24 * 5 + 30),
 ]
-pages["runs.html"] = ("runs.html", {"runs": runs, "static_url": "static", "preview_note": NOTE_SYNTHETIC, "page": "runs"})
-pages["runs-empty.html"] = ("runs.html", {"runs": [], "static_url": "static", "preview_note": NOTE_SYNTHETIC, "page": "runs"})
+pages["runs.html"] = ("runs.html", base_ctx(runs=runs, preview_note=NOTE_SYNTHETIC, page="runs"))
+pages["runs-empty.html"] = ("runs.html", base_ctx(runs=[], preview_note=NOTE_SYNTHETIC, page="runs"))
 
 n_lb = int((pool.sub_position == "Left-Back").sum())
 tool_calls = [
@@ -405,11 +411,13 @@ tool_calls = [
     {"id": 306, "tool": "explain", "args": {"model": "claude-opus-5-5", "max_tokens": 700}, "args_json": "", "row_count": None, "result_hash": "c4e8f0a1b2d3", "duration_ms": 3410, "citation_json": None, "result_summary": "Explanation, 4 sentences, no new numbers"},
     {"id": 307, "tool": "propose_action", "args": {"kind": "send_shortlist", "run_id": 42}, "args_json": "", "row_count": 1, "result_hash": "19d2c7e0f8a6", "duration_ms": 22, "citation_json": None, "result_summary": "Proposal P-0007 queued for approval"},
 ]
-pages["run_detail.html"] = ("run_detail.html", {"run": runs[2], "tool_calls": tool_calls, "static_url": "static", "preview_note": NOTE_SYNTHETIC, "page": "run"})
+pages["run_detail.html"] = ("run_detail.html", base_ctx(run=runs[2], tool_calls=tool_calls, preview_note=NOTE_SYNTHETIC, page="run"))
 
+# Task 8 shape: WindowResult.metrics is {strategy: {growth, beat_rate, ...}}, strategies agent + baselines.
 windows = [
-    {"as_of": date(y, 7, 1), "agent_growth": ag, "agent_beat_rate": ab, "baselines": {
-        "actual_signing": {"growth": a1, "beat_rate": b1}, "max_mv": {"growth": a2, "beat_rate": b2},
+    {"as_of": date(y, 7, 1), "metrics": {
+        "agent": {"growth": ag, "beat_rate": ab},
+        "actual": {"growth": a1, "beat_rate": b1}, "max_mv": {"growth": a2, "beat_rate": b2},
         "youngest": {"growth": a3, "beat_rate": b3}, "most_minutes": {"growth": a4, "beat_rate": b4}, "random": {"growth": a5, "beat_rate": b5}}}
     for y, ag, ab, a1, b1, a2, b2, a3, b3, a4, b4, a5, b5 in [
         (2018, 0.06, 0.55, 0.02, 0.48, -0.04, 0.41, 0.09, 0.52, -0.02, 0.44, 0.00, 0.50),
@@ -420,11 +428,13 @@ windows = [
         (2023, -0.02, 0.47, -0.06, 0.44, -0.11, 0.36, 0.01, 0.49, -0.04, 0.45, 0.00, 0.50),
     ]
 ]
+# One window with a missing baseline, to show the explicit gap.
+del windows[1]["metrics"]["most_minutes"]
 calibration = [{"bin_mid": m, "predicted": p, "observed": o, "n": n} for m, p, o, n in
                [(0.25, 0.27, 0.22, 41), (0.35, 0.36, 0.33, 118), (0.45, 0.45, 0.47, 263), (0.55, 0.55, 0.52, 301), (0.65, 0.64, 0.66, 187), (0.75, 0.74, 0.69, 74), (0.85, 0.83, 0.78, 19)]]
-pages["backtest-preview.html"] = ("backtest.html", base_ctx(available=True, windows=windows, calibration=calibration, coverage_80=0.783, headline_years="2020 to 2023",
+pages["backtest-preview.html"] = ("backtest.html", base_ctx(available=True, windows=windows, calibration=calibration, coverage_80=0.783, headline_years=(2020, 2023), generated=TODAY,
                                                           caveat="2018 and 2019 calibrate on thin cohorts (under 400 players each); read those windows with care.", preview_note=NOTE_BACKTEST, page="backtest"))
-pages["backtest.html"] = ("backtest.html", base_ctx(available=False, windows=[], calibration=[], coverage_80=None, headline_years="", caveat="", preview_note=None, page="backtest"))
+pages["backtest.html"] = ("backtest.html", base_ctx(available=False, windows=[], calibration=[], coverage_80=None, headline_years=(2020, 2023), caveat="", generated=None, preview_note=None, page="backtest"))
 
 
 # ---------------------------------------------------------------- render

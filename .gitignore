@@ -9,3 +9,4 @@ outbox/
 .superpowers/
 .pytest_cache/
 frontend/preview/shots/
+frontend/preview/out/

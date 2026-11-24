@@ -1,6 +1,6 @@
-{#- Result area. Returned on its own by POST /ask (HTMX swaps #result).
-    Context: spec, solution, explanation, rigor, reveal, error (all may be None),
-    optional run_id (enables Reveal), sim_clock, today. -#}
+{#- Result area. Returned on its own by POST /ask and POST /reveal/{run_id} (HTMX swaps #result).
+    Context: see frontend/CONTEXT.md (spec, solution, explanation, rigor, reveal, error, run_id,
+    pool_points, sim_clock, today, data_version, model_bundle). -#}
 {%- import "partials/macros.html" as m -%}
 {%- import "partials/slot.html" as slots -%}
 {%- import "partials/charts.html" as ch -%}
@@ -12,6 +12,12 @@
 {%- set reveal = reveal if reveal is defined else none -%}
 {%- set error = error if error is defined else none -%}
 {%- set run_id = run_id if run_id is defined else none -%}
+{%- set data_version = data_version if data_version is defined else none -%}
+{%- set model_bundle = model_bundle if model_bundle is defined else none -%}
+{#- Reveal is offered only when the clock is in the past and the run is stored. -#}
+{%- set _sim = sim_clock if sim_clock is defined else none -%}
+{%- set _today = ((today() if today is callable else today) if today is defined else none) -%}
+{%- set reveal_open = run_id is not none and _sim is not none and _today is not none and m.date(_sim) < m.date(_today) -%}
 <div id="result" class="result">
 
 {%- if error %}
@@ -70,6 +76,15 @@
 
   {%- elif solution %}
     {%- set picks = solution.picks or [] -%}
+    {%- set prov = {"as_of": spec.as_of, "data_version": data_version, "model_bundle": model_bundle, "solver": solution.solver if solution.solver is defined else none} -%}
+    {#- Outcomes by player_id: sign_one passes one reveal dict, squad_fill passes {"picks": [reveal, ...]}. -#}
+    {%- set rmap = {} -%}
+    {%- if reveal -%}
+      {%- if reveal.picks is defined and reveal.picks -%}
+        {%- for r in reveal.picks %}{% set _ = rmap.update({(r.player_id|string): r}) %}{% endfor -%}
+      {%- elif picks -%}{% set _ = rmap.update({(picks[0].player_id|string): reveal}) %}
+      {%- endif -%}
+    {%- endif -%}
     {%- set alts = solution.top_alternatives or [] -%}
     {#- Expand spec slots into numbered album slots, matching picks by position in order. -#}
     {%- set ns = namespace(slots=[], used=[]) -%}
@@ -82,31 +97,36 @@
       {%- endfor -%}
     {%- endfor %}
 
+    {%- if spec.problem_type == "squad_fill" and picks and reveal_open and not reveal %}
+    <div class="reveal-bar">
+      <button type="button" class="btn" hx-post="/reveal/{{ run_id }}" hx-target="#result" hx-swap="outerHTML">Reveal what happened to {{ "both" if picks|length == 2 else "all " ~ picks|length }} picks by {{ (m.date(spec.as_of)[:4]|int + 2) ~ m.date(spec.as_of)[4:] }}</button>
+    </div>
+    {%- endif %}
     <div class="hero {{ 'hero-solo' if not pool_points else '' }}">
     <div class="slots {% if ns.slots|length > 1 %}slots-many{% endif %}">
         {%- for s in ns.slots %}
-          {{ slots.slot(loop.index, s.position, s.pick, spec, solution, reveal if loop.first and spec.problem_type == "sign_one" else none, run_id, sim_clock if sim_clock is defined else none) }}
+          {{ slots.slot(loop.index, s.position, s.pick, spec, solution, rmap.get(s.pick.player_id|string) if s.pick else none, run_id, reveal_open, prov, spec.problem_type == "sign_one") }}
         {%- endfor %}
         {%- if spec.problem_type == "sign_one" and solution.runner_up %}
-          {{ slots.swap(solution.runner_up, solution.deciding_constraint, picks[0] if picks else none) }}
+          {{ slots.swap(solution.runner_up, solution.deciding_constraint, picks[0] if picks else none, prov) }}
         {%- endif %}
       </div>
       {%- if pool_points %}
-      {{ ch.pool_scatter(pool_points, spec.constraints.budget_eur, spec.as_of, data_version if data_version is defined else none) }}
+      {{ ch.pool_scatter(pool_points, spec.constraints.budget_eur, spec.as_of, data_version) }}
       {%- endif %}
     </div>
 
     {%- set ru = solution.runner_up -%}
     {%- set rr = namespace(rows=picks + ([ru] if ru and spec.problem_type == "sign_one" else [])) -%}
-    {%- for a in alts %}{% if not ru or a.player_id != ru.player_id %}{% set rr.rows = rr.rows + [a] %}{% endif %}{% endfor %}
+    {%- for a in alts %}{% if not ru or spec.problem_type != "sign_one" or a.player_id != ru.player_id %}{% set rr.rows = rr.rows + [a] %}{% endif %}{% endfor %}
     {%- if rr.rows %}
-    {{ ch.value_ranges(rr.rows, ru.player_id if ru else none, picks|length, reveal if spec.problem_type == "sign_one" else none, spec.as_of, data_version if data_version is defined else none) }}
+    {{ ch.value_ranges(rr.rows, ru.player_id if ru else none, picks|length, rmap, spec.as_of, data_version) }}
     {%- endif %}
 
     {%- if solution.status == "infeasible" %}
     <section class="card card-err" aria-labelledby="inf-h">
       <h2 id="inf-h" class="card-h">No player satisfies every constraint</h2>
-      <p>Binding: {% for b in solution.binding_constraints %}<span class="tag">{{ b|replace("_", " ") }}</span>{% endfor %}</p>
+      <p>Binding: {% for b in solution.binding_constraints %}<span class="tag">{{ m.bind_label(b) }}</span>{% endfor %}</p>
       <p>{% if solution.deciding_constraint %}<b>Suggested relaxation:</b> {{ solution.deciding_constraint }}{% else %}Relax one binding constraint and solve again: raise the budget, widen the age range, lower the minutes floor, or drop the foot requirement.{% endif %}</p>
     </section>
     {%- endif %}

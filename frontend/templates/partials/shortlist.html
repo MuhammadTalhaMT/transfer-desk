@@ -26,12 +26,12 @@
       <tr class="{{ 'is-pick' if loop.index <= npicks else '' }}">
         <td class="c-rank num">{% if loop.index <= npicks %}<span class="rank-pick" title="Selected by the solver">{{ loop.index }}</span>{% else %}{{ loop.index }}{% endif %}</td>
         <th scope="row" class="c-name">{{ p.name }}<span class="sub">{{ p.sub_position }}{% if p.club_name is defined and p.club_name %}, {{ p.club_name }}{% endif %}</span></th>
-        <td class="r num">{{ m.eur(p.price_eur) }}{{ m.cite(p.citations, ("player_valuations", "price"), "Price") }}</td>
-        <td class="r num">{{ m.eur(p.ev_eur) }}{{ m.cite(p.citations, ("model", "value"), "Expected value") }}</td>
-        <td class="r num">{{ m.growth(p.growth_q10) }} to {{ m.growth(p.growth_q90) }} <span class="muted">({{ m.growth(p.growth_q50) }})</span></td>
-        <td class="r num">{{ m.pct(p.p_fit) }}</td>
-        <td class="r num">{{ m.pct(p.p_beat_pool) }}{{ m.cite(p.citations, ("model", "beat", "calib"), "Confidence") }}</td>
-        <td class="r num">{{ m.eur(p.objective_contrib) }}</td>
+        <td class="r num">{{ m.eur(p.price_eur) }}{{ m.cite(p.citations, ("player_valuations",), p.name ~ ", price", ("proxy", "Latest market value before the as-of date times the fitted fee/value ratio"), prov) }}</td>
+        <td class="r num">{{ m.eur(p.ev_eur) }}{{ m.cite(p.citations, ("model:value", "value_model"), p.name ~ ", expected value", ("model", "Quantile value model: as-of market value times exp(q50)"), prov) }}</td>
+        <td class="r num">{{ m.growth(p.growth_q10) }} to {{ m.growth(p.growth_q90) }} <span class="muted">({{ m.growth(p.growth_q50) }})</span>{{ m.cite(p.citations, ("model:value", "value_model"), p.name ~ ", value change", ("model", "Quantile value model q10, q50, q90 of 24-month log growth, CQR-calibrated, shown as percent change"), prov) }}</td>
+        <td class="r num">{{ m.pct(p.p_fit) }}{{ m.cite(p.citations, ("model:fit", "fit_model"), p.name ~ ", fit", ("model", "Minutes classifier: P(900+ league minutes next season) with the target-league adaptation rate"), prov) }}</td>
+        <td class="r num">{{ m.pct(p.p_beat_pool) }}{{ m.cite(p.citations, ("model:beat", "beat_model"), p.name ~ ", beats pool", ("model", "Beat-pool classifier, isotonic-calibrated"), prov) }}</td>
+        <td class="r num">{{ m.eur(p.objective_contrib) }}{{ m.cite(none, (), p.name ~ ", objective", ("solver", "EV minus price, plus λ × P(fit) × price, minus κ × downside, at the Spec's weights"), prov) }}</td>
       </tr>
     {%- endfor %}
     </tbody>

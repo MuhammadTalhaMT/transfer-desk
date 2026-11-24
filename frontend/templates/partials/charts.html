@@ -115,31 +115,34 @@ Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, 
 </figure>
 {%- endmacro %}
 
-{#- (b) Value ranges in EUR: value at +24 months = base * exp(q), base = as-of market value
-    (mv_eur when the pick carries it, else the proxied price, and the chart says which). -#}
-{%- macro value_ranges(rows, runner_up_id, npicks=1, reveal=none, as_of=none, data_version=none) -%}
-{%- set ns = namespace(vmax=0, uses_mv=true, items=[]) -%}
+{#- (b) Value ranges in EUR: value at +24 months = base * exp(q). base = ev_eur / exp(q50), the
+    as-of market value the value model used, so the median tick sits exactly on EV.
+    reveals: {str(player_id): reveal} for picks whose outcome is revealed (may be empty). -#}
+{%- macro value_ranges(rows, runner_up_id, npicks=1, reveals=none, as_of=none, data_version=none) -%}
+{%- set ns = namespace(vmax=0, items=[], any_real=false) -%}
 {%- for p in rows -%}
-  {%- set base = p.mv_eur if (p.mv_eur is defined and p.mv_eur) else p.price_eur -%}
-  {%- if not (p.mv_eur is defined and p.mv_eur) %}{% set ns.uses_mv = false %}{% endif -%}
-  {%- set lo = base * (m.expf(p.growth_q10)|float) -%}{%- set md = base * (m.expf(p.growth_q50)|float) -%}{%- set hi = base * (m.expf(p.growth_q90)|float) -%}
-  {%- set real = reveal.actual_mv_eur if (reveal and loop.first) else none -%}
+  {%- set base = p.ev_eur / (m.expf(p.growth_q50)|float) -%}
+  {%- set lo = base * (m.expf(p.growth_q10)|float) -%}{%- set md = p.ev_eur -%}{%- set hi = base * (m.expf(p.growth_q90)|float) -%}
+  {%- set rv = reveals.get(p.player_id|string) if reveals else none -%}
+  {%- set real = rv.actual_mv_eur if rv else none -%}
+  {%- if real %}{% set ns.any_real = true %}{% endif -%}
   {%- for v in [hi, p.price_eur, real or 0] %}{% if v > ns.vmax %}{% set ns.vmax = v %}{% endif %}{% endfor -%}
   {%- set role = "pick" if loop.index <= npicks else ("ru" if p.player_id == runner_up_id else "alt") -%}
-  {%- set ns.items = ns.items + [{"p": p, "lo": lo, "md": md, "hi": hi, "real": real, "role": role, "base": base}] -%}
+  {%- set ns.items = ns.items + [{"p": p, "lo": lo, "md": md, "hi": hi, "real": real, "rv": rv, "role": role, "base": base}] -%}
 {%- endfor -%}
+{%- set ns.vmax = ns.vmax if ns.vmax > 0 else 100000 -%}
 {%- set step = nice_step(ns.vmax * 1.05)|float -%}
 {%- set vmax = ((ns.vmax * 1.05 / step)|round(0, "ceil")) * step -%}
 <figure class="viz viz-ranges" aria-labelledby="vr-cap">
   <figcaption id="vr-cap" class="viz-cap">
     <span class="viz-title">Market value in 24 months</span>
-    <span class="viz-sub">80% interval (CQR), median tick, today's price as a diamond{% if reveal %}, actual 2-year value as a ring{% endif %}. Base: {{ "as-of market value" if ns.uses_mv else "proxied price" }}.</span>
+    <span class="viz-sub">80% interval (CQR), median tick (equals EV), today's proxied price as a diamond{% if ns.any_real %}, actual 2-year value as a ring{% endif %}. Base: the as-of market value the value model used (EV / exp(q50)).</span>
   </figcaption>
   <ul class="legend ranges-legend" aria-label="Legend">
     <li><span class="key key-band"></span>80% interval</li>
     <li><span class="key key-tick"></span>Median</li>
     <li><span class="key key-diamond"></span>Price today</li>
-    {%- if reveal %}<li><span class="key key-ring" style="border-color: var(--ok)"></span>Actual value</li>{% endif %}
+    {%- if ns.any_real %}<li><span class="key key-ring" style="border-color: var(--ok)"></span>Actual value</li>{% endif %}
   </ul>
   <div class="vr" role="table" aria-label="Value ranges">
     <div class="vr-row vr-axis" role="row" aria-hidden="true">
@@ -156,10 +159,10 @@ Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, 
       <span class="vr-track" role="cell">
         {%- for i in range(0, ((vmax / step)|int) + 1) %}<span class="vr-grid" style="left: {{ (i * step / vmax * 100)|round(3) }}%"></span>{% endfor -%}
         <span class="vr-band" style="left: {{ (it.lo / vmax * 100)|round(3) }}%; width: {{ ((it.hi - it.lo) / vmax * 100)|round(3) }}%" title="80% interval {{ m.eur(it.lo) }} to {{ m.eur(it.hi) }}. Source: value model quantiles q10/q90 for player_id={{ p.player_id }}, as of {{ m.date(as_of) }}{% if data_version %}, data {{ data_version }}{% endif %}"></span>
-        <span class="vr-mid" style="left: {{ (it.md / vmax * 100)|round(3) }}%" title="Median {{ m.eur(it.md) }}. Source: value model q50, player_id={{ p.player_id }}, as of {{ m.date(as_of) }}"></span>
-        <span class="vr-price" style="left: {{ (p.price_eur / vmax * 100)|round(3) }}%" title="Proxied price {{ m.eur(p.price_eur) }}. Source: player_valuations, player_id={{ p.player_id }}, latest before {{ m.date(as_of) }}"></span>
+        <span class="vr-mid" style="left: {{ (it.md / vmax * 100)|round(3) }}%" title="Median {{ m.eur(it.md) }} (equals EV). Source: value model q50, player_id={{ p.player_id }}, as of {{ m.date(as_of) }}{% if data_version %}, data {{ data_version }}{% endif %}"></span>
+        <span class="vr-price" style="left: {{ (p.price_eur / vmax * 100)|round(3) }}%" title="Proxied price {{ m.eur(p.price_eur) }}. Source: player_valuations, player_id={{ p.player_id }}, latest before {{ m.date(as_of) }}, times the fee/value ratio fitted on transfers before that date{% if data_version %}, data {{ data_version }}{% endif %}"></span>
         {%- if it.real %}
-        <span class="vr-real" style="left: {{ (it.real / vmax * 100)|round(3) }}%" title="Actual value {{ m.eur(it.real) }} on {{ m.date(reveal.as_of_outcome_date) }}. Source: player_valuations, player_id={{ p.player_id }}"></span>
+        <span class="vr-real" style="left: {{ (it.real / vmax * 100)|round(3) }}%" title="Actual value {{ m.eur(it.real) }} on {{ m.date(it.rv.as_of_outcome_date) }}. Source: player_valuations, player_id={{ p.player_id }}{% if data_version %}, data {{ data_version }}{% endif %}"></span>
         {%- endif %}
       </span>
       <span class="vr-num num" role="cell">{{ m.eur(it.lo) }} to {{ m.eur(it.hi) }}</span>
@@ -213,27 +216,46 @@ Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, 
 </figure>
 {%- endmacro %}
 
-{#- Series identity for backtest strategies. Order is the validated categorical order. -#}
-{%- set SERIES = [("agent", "Agent"), ("actual_signing", "Actual signing"), ("max_mv", "Highest MV"), ("youngest", "Youngest"), ("most_minutes", "Most minutes"), ("random", "Random (1,000 draws)")] -%}
+{#- Series identity for backtest strategies, keyed as backend/backtest (Task 8) keys its metrics.
+    Order is the validated categorical order. -#}
+{%- set SERIES = [("agent", "Agent"), ("actual", "Actual signing"), ("max_mv", "Highest MV"), ("youngest", "Youngest"), ("most_minutes", "Most minutes"), ("random", "Random (1,000 draws)")] -%}
 
 {%- macro series_legend() -%}
 <ul class="legend" aria-label="Legend">{% for k, label in SERIES %}<li><span class="key key-bar s-{{ k|replace('_', '-') }}"></span>{{ label }}</li>{% endfor %}</ul>
 {%- endmacro %}
 
-{#- Grouped columns per backtest window. metric: "growth" or "beat_rate" (fractions). -#}
-{%- macro grouped_columns(windows, metric, title, sub, fmt_pct=true) -%}
+{#- One metric for one strategy in one window, as text ("" when missing or NaN).
+    w.metrics: {strategy: {growth, beat_rate, ...}}. "actual_signing" is read as "actual". -#}
+{%- macro sval(w, k, metric) -%}
+{%- set mt = w.metrics if w.metrics is defined else {} -%}
+{%- set d = mt[k] if k in mt else (mt["actual_signing"] if k == "actual" and "actual_signing" in mt else none) -%}
+{%- if d is not none and metric in d -%}{%- set v = d[metric] -%}{%- if v is not none and v == v -%}{{ v }}{%- endif -%}{%- endif -%}
+{%- endmacro %}
+
+{#- Headline years as (first, last) from a pair or a "2020 to 2023" string. -#}
+{%- macro year_in(w, years) -%}
+{%- set y = m.date(w.as_of)[:4]|int -%}
+{%- if years is string %}{% set parts = years.split(" to ") %}{% else %}{% set parts = years|list %}{% endif -%}
+{%- if parts|length == 2 and (parts[0]|int) <= y <= (parts[1]|int) %}1{% endif -%}
+{%- endmacro %}
+
+{#- Grouped columns per backtest window. metric: "growth" or "beat_rate" (fractions, not logs).
+    A strategy with no figure for a window is drawn as a dashed gap mark, not silently dropped. -#}
+{%- macro grouped_columns(windows, metric, title, sub, src="") -%}
 {%- set H = 300 -%}{%- set top = 22 -%}{%- set bottom = 262 -%}
 {%- set ns = namespace(lo=0.0, hi=0.0) -%}
-{%- for w in windows -%}
-  {%- set av = w.agent_growth if metric == "growth" else w.agent_beat_rate -%}
-  {%- for v in [av] + (w.baselines.values()|map(attribute=metric)|list) -%}
-    {%- if v is not none and v < ns.lo %}{% set ns.lo = v %}{% endif -%}{%- if v is not none and v > ns.hi %}{% set ns.hi = v %}{% endif -%}
-  {%- endfor -%}
-{%- endfor -%}
-{%- set lo = ((ns.lo / 0.1)|round(0, "floor")) * 0.1 if ns.lo < 0 else 0 -%}
-{%- set hi = (((ns.hi / 0.1)|round(0, "ceil")) * 0.1) if metric == "growth" else 1.0 -%}
-{%- set hi = hi if hi > lo else lo + 0.1 -%}
-{%- set gstep = 0.25 if (hi - lo) > 0.8 else (0.1 if (hi - lo) <= 0.5 else 0.2) -%}
+{%- for w in windows -%}{%- for k, label in SERIES -%}
+  {%- set raw = sval(w, k, metric)|trim -%}
+  {%- if raw %}{% set v = raw|float %}{% if v < ns.lo %}{% set ns.lo = v %}{% endif %}{% if v > ns.hi %}{% set ns.hi = v %}{% endif %}{% endif -%}
+{%- endfor -%}{%- endfor -%}
+{%- if metric != "growth" %}{% set ns.hi = [ns.hi, 1.0]|max %}{% endif -%}
+{%- set span = [ns.hi - ns.lo, 0.1]|max -%}
+{%- set gstep = 0.25 if span > 0.8 else (0.1 if span <= 0.5 else 0.2) -%}
+{#- Ticks are whole multiples of the step, so 0% is always one of them. -#}
+{%- set klo = (ns.lo / gstep + 1e-9)|round(0, "floor")|int -%}
+{%- set khi = (ns.hi / gstep - 1e-9)|round(0, "ceil")|int -%}
+{%- set khi = khi if khi > klo else klo + 1 -%}
+{%- set lo = klo * gstep -%}{%- set hi = khi * gstep -%}
 {%- macro Y(v) %}{{ (bottom - ((v - lo) / (hi - lo)) * (bottom - top))|round(2) }}{% endmacro -%}
 {%- set nw = windows|length -%}
 {%- set gw = 100.0 / nw -%}
@@ -243,14 +265,14 @@ Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, 
   <div class="chart-row">
   {#- Y tick labels sit in their own fixed-width column so they never collide with the first group. -#}
   <svg class="chart chart-yaxis" width="44" height="{{ H }}" aria-hidden="true">
-    {%- for i in range(0, 30) %}{% set v = lo + i * gstep %}{% if v <= hi + 1e-9 %}
-    <text class="tick" x="40" y="{{ Y(v)|float + 4 }}" text-anchor="end">{{ pct_tick(v) }}</text>
-    {%- endif %}{% endfor %}
+    {%- for k in range(klo, khi + 1) %}
+    <text class="tick" x="40" y="{{ Y(k * gstep)|float + 4 }}" text-anchor="end">{{ pct_tick(k * gstep) }}</text>
+    {%- endfor %}
   </svg>
-  <svg class="chart" width="100%" height="{{ H }}" role="img" aria-label="{{ title }}, {{ nw }} windows, 6 strategies">
-    {%- for i in range(0, 30) %}{% set v = lo + i * gstep %}{% if v <= hi + 1e-9 %}
-    <line class="grid" x1="0%" x2="100%" y1="{{ Y(v) }}" y2="{{ Y(v) }}"/>
-    {%- endif %}{% endfor %}
+  <svg class="chart" width="100%" height="{{ H }}" role="img" aria-label="{{ title }}, {{ nw }} windows, 6 strategies. Table view below.">
+    {%- for k in range(klo, khi + 1) %}
+    <line class="grid" x1="0%" x2="100%" y1="{{ Y(k * gstep) }}" y2="{{ Y(k * gstep) }}"/>
+    {%- endfor %}
     <line class="axis" x1="0%" x2="100%" y1="{{ Y(0) }}" y2="{{ Y(0) }}"/>
     {%- for w in windows %}
     {%- set g0 = (loop.index0) * gw -%}
@@ -259,14 +281,19 @@ Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, 
     {%- set x0 = g0 + gw * 0.19 -%}
     <text class="tick tick-x" x="{{ (g0 + gw / 2)|round(3) }}%" y="{{ bottom + 22 }}" text-anchor="middle">{{ m.date(w.as_of)[:4] }}</text>
     {%- for k, label in SERIES %}
-      {%- set v = (w.agent_growth if metric == "growth" else w.agent_beat_rate) if k == "agent" else (w.baselines[k][metric] if k in w.baselines else none) -%}
-      {%- if v is not none -%}
+      {%- set raw = sval(w, k, metric)|trim -%}
       {%- set x = x0 + loop.index0 * bw -%}
+      {%- if raw -%}
+      {%- set v = raw|float -%}
       {%- set y1 = Y([v, 0]|max)|float -%}{%- set y2 = Y([v, 0]|min)|float -%}
       {%- set h = [y2 - y1, 1]|max -%}
-      <g class="col s-{{ k|replace('_', '-') }}"><title>{{ m.date(w.as_of)[:4] }} window, {{ label }}: {{ ("+" if v > 0 and metric == "growth" else "") ~ ("%.1f"|format(v * 100)) }}%. Source: backtest report, window as of {{ m.date(w.as_of) }}, outcomes from player_valuations at +24 months.</title>
+      <g class="col s-{{ k|replace('_', '-') }}"><title>{{ m.date(w.as_of)[:4] }} window, {{ label }}: {{ ("+" if v > 0 and metric == "growth" else "") ~ ("%.1f"|format(v * 100)) }}%. Source: {{ src or "backtest report" }}, window as of {{ m.date(w.as_of) }}; outcomes are player_valuations at +24 months.</title>
         <rect x="{{ x|round(3) }}%" y="{{ y1 }}" width="{{ (bw - gap)|round(3) }}%" height="{{ h }}" rx="3"/>
         {%- if h > 4 %}<rect x="{{ x|round(3) }}%" y="{{ y2 - 4 if v >= 0 else y1 }}" width="{{ (bw - gap)|round(3) }}%" height="4"/>{% endif %}
+      </g>
+      {%- else -%}
+      <g class="col-gap"><title>{{ m.date(w.as_of)[:4] }} window, {{ label }}: no result in the report for this window.</title>
+        <rect x="{{ x|round(3) }}%" y="{{ Y(0)|float - 10 }}" width="{{ (bw - gap)|round(3) }}%" height="10" rx="2"/>
       </g>
       {%- endif -%}
     {%- endfor %}
@@ -277,7 +304,7 @@ Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, 
 {%- endmacro %}
 
 {#- Reliability plot: predicted P(beat pool) per bin against the observed rate, with bin counts. -#}
-{%- macro calibration(bins) -%}
+{%- macro calibration(bins, src="") -%}
 {%- set H = 390 -%}{%- set top = 30 -%}{%- set bottom = 280 -%}{%- set nb = 360 -%}
 {%- set xl = 9.0 -%}{%- set xr = 96.0 -%}
 {%- set ns = namespace(nmax=1) -%}{%- for b in bins %}{% if b.n > ns.nmax %}{% set ns.nmax = b.n %}{% endif %}{% endfor -%}
@@ -289,7 +316,7 @@ Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, 
     {%- for v in [0, 0.25, 0.5, 0.75, 1.0] %}
     <line class="grid" x1="{{ xl }}%" x2="{{ xr }}%" y1="{{ Y(v) }}" y2="{{ Y(v) }}"/>
     <text class="tick" x="{{ xl - 1 }}%" y="{{ Y(v)|float + 4 }}" text-anchor="end">{{ "%.0f"|format(v * 100) }}%</text>
-    <text class="tick" x="{{ X(v) }}" y="{{ bottom + 16 }}" text-anchor="middle">{{ "%.0f"|format(v * 100) }}%</text>
+    <text class="tick{{ ' tick-minor' if v in (0.25, 0.75) else '' }}" x="{{ X(v) }}" y="{{ bottom + 16 }}" text-anchor="middle">{{ "%.0f"|format(v * 100) }}%</text>
     {%- endfor %}
     <line class="ref-par" x1="{{ X(0) }}" y1="{{ Y(0) }}" x2="{{ X(1) }}" y2="{{ Y(1) }}"><title>Perfect calibration</title></line>
     <text class="axis-label" x="{{ xr }}%" y="{{ bottom + 32 }}" text-anchor="end">Predicted</text>
@@ -298,7 +325,7 @@ Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, 
     <text class="tick" x="{{ xl }}%" dx="-8" y="{{ nb - 8 }}" text-anchor="end">n</text>
     {%- for b in bins %}
     {%- set bh = (b.n / ns.nmax * 36)|round(1) %}
-    <g class="pt"><title>Bin {{ "%.0f"|format(b.bin_mid * 100) }}%: predicted {{ "%.1f"|format(b.predicted * 100) }}%, observed {{ "%.1f"|format(b.observed * 100) }}%, n = {{ b.n }}. Source: backtest calibration cohort, all windows.</title>
+    <g class="pt"><title>Bin {{ "%.0f"|format(b.bin_mid * 100) }}%: predicted {{ "%.1f"|format(b.predicted * 100) }}%, observed {{ "%.1f"|format(b.observed * 100) }}%, n = {{ b.n }}. Source: {{ src or "backtest report" }}, agent picks, all windows.</title>
       <rect class="n-bar" x="{{ (xl + b.bin_mid * (xr - xl) - 1.6)|round(3) }}%" y="{{ nb - bh }}" width="3.2%" height="{{ bh }}" rx="2"/>
       <text class="tick" x="{{ X(b.bin_mid) }}" y="{{ nb + 16 }}" text-anchor="middle">{{ b.n }}</text>
       <circle class="hit" cx="{{ X(b.predicted) }}" cy="{{ Y(b.observed) }}" r="12"/>
