@@ -16,7 +16,7 @@ from datetime import date
 from typing import Any, Iterator
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from backend.api import context as cx
 from backend.store import repo
@@ -321,6 +321,18 @@ def backtest(request: Request, con=Depends(get_db)):
     base = base_ctx(con, "backtest")
     ctx = cx.backtest_context(request.app.state.cfg.backtest_path, base["data_version"])
     return _render(request, "backtest.html", base | ctx)
+
+
+# ---------------------------------------------------------------- favicon
+
+
+@router.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    """Browsers ask for /favicon.ico before reading the page's <link rel="icon">; serve the same SVG mark."""
+    from backend.config import settings
+
+    return FileResponse(settings.root / "frontend" / "static" / "favicon.svg", media_type="image/svg+xml",
+                        headers={"Cache-Control": "public, max-age=86400"})  # fmt: skip
 
 
 # ---------------------------------------------------------------- status

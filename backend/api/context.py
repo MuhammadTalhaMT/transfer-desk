@@ -204,6 +204,21 @@ def check_reveal(con, run_id: int, sim_clock: date, today: date, *, simulated: b
     return spec, srow.solution
 
 
+def _reveal_cites(cites: list[Citation]) -> dict:
+    """Assign one pick's `realised_outcome` rows to the figures they produce (backend/tools/reveal.py):
+    the pick's own outcome valuation, the cohort median of its position pool, its next-season minutes.
+    Both valuation rows sit in `player_valuations`, so they are told apart by key, not by table.
+    `outcome_data_version` names the snapshot the outcome was read from: the active one, which can be
+    newer than the run's."""
+    pool = [c for c in cites if c.table == "player_valuations" and c.key.startswith("cohort ")]
+    value = [c for c in cites if c.table == "player_valuations" and c not in pool]
+    minutes = [c for c in cites if c.table == "appearances"]
+    return {
+        "value_citations": value, "pool_citations": pool, "minutes_citations": minutes,
+        "outcome_data_version": cites[0].data_version if cites else None,
+    }  # fmt: skip
+
+
 def reveal_for(con, run_id: int, spec: Spec, sol: Solution) -> dict:
     """Reveal dict(s) per frontend/CONTEXT.md from the `realised_outcome` tool, logged on the run it reveals.
     One dict for sign_one, {"picks": [...]} for squad_fill. A pick that left the covered leagues has no
@@ -222,11 +237,13 @@ def reveal_for(con, run_id: int, spec: Spec, sol: Solution) -> dict:
         if r["left"] or r["beat_pool"] is None:
             left.append(p.name)
             continue
+        cites = res.citations[i * per:(i + 1) * per]
         out.append({
             "player_id": r["player_id"], "actual_mv_eur": r["mv_24m_eur"], "realised_growth": r["realised_growth"],
             "beat_pool": r["beat_pool"], "minutes_next_season": r["minutes_next_season"],
             "as_of_outcome_date": r["mv_24m_date"], "pool_median_growth": r["pool_median_growth"],
-            "citations": res.citations[i * per:(i + 1) * per],
+            "mv_then_eur": r["mv_then_eur"], "pool_valued_n": r["pool_valued_n"],
+            "citations": cites, **_reveal_cites(cites),
         })  # fmt: skip
     if not out:
         lo, hi_excl, _ = growth_window(spec.as_of, None)

@@ -56,7 +56,10 @@
       <input type="hidden" name="kind" value="club_league">
       <label class="field-label" for="club-league">League your club plays in</label>
       <div class="reply-row">
-        <select id="club-league" name="value">
+        <select id="club-league" name="value" required>
+          {%- if not club.league_id %}
+          <option value="" selected disabled>Not set: choose a league</option>
+          {%- endif %}
           {%- for lid, label in club.leagues %}
           <option value="{{ lid }}" {% if lid == club.league_id %}selected{% endif %}>{{ label }}</option>
           {%- endfor %}

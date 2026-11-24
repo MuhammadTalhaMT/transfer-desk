@@ -82,19 +82,37 @@ Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, 
       <circle class="dot dot-pool" cx="{{ X(p.price_eur) }}" cy="{{ Y(p.ev_eur) }}" r="4.5"/>
     </g>
     {%- endfor %}
+    {#- Labels: each goes on the side away from the other labelled dots (so a pick's label never runs
+        across the runner-up's dot), flipped near the plot edges; labels on one side are then spread to
+        at least 17px apart vertically, so close dots never print over each other. -#}
     {%- set lab = namespace(items=[]) -%}
-    {%- if ns.ru %}{% set lab.items = [(ns.ru, "ru", "Runner-up")] %}{% endif -%}
-    {%- for p in ns.picks %}{% set lab.items = lab.items + [(p, "pick", "Pick")] %}{% endfor -%}
-    {%- for p, cls, label in lab.items %}
-    {%- set xp = fx(p.price_eur)|float -%}
-    {%- set yp = Y(p.ev_eur)|float -%}
-    {#- Runner-up labels to the right of its dot, picks to the left, unless the edge is too close. -#}
-    {%- set right = (cls == "ru" and xp < 72) or (cls == "pick" and xp < 30) -%}
-    {%- set dy = 4 if cls == "ru" or right == false else 20 -%}
-    <g class="pt pt-{{ cls }}" tabindex="0"><title>{{ label }}: {{ p.name }}, price {{ m.eur(p.price_eur) }}, EV {{ m.eur(p.ev_eur) }}, beats pool {{ m.pct(p.p_beat_pool) }}. {{ src_title("player_valuations + value model", "player_id=" ~ p.player_id, as_of, data_version) }}</title>
-      <circle class="hit" cx="{{ xp|round(3) }}%" cy="{{ yp }}" r="14"/>
-      <circle class="dot dot-{{ cls }}" cx="{{ xp|round(3) }}%" cy="{{ yp }}" r="{{ 7 if cls == 'pick' else 6 }}"/>
-      <text class="pt-label" x="{{ xp|round(3) }}%" y="{{ yp + dy }}" dx="{{ 12 if right else -12 }}" text-anchor="{{ 'start' if right else 'end' }}"><tspan class="pt-label-k">{{ label }}</tspan> {{ p.name }}</text>
+    {%- if ns.ru %}{% set lab.items = [{"p": ns.ru, "cls": "ru", "label": "Runner-up"}] %}{% endif -%}
+    {%- for p in ns.picks %}{% set lab.items = lab.items + [{"p": p, "cls": "pick", "label": "Pick"}] %}{% endfor -%}
+    {%- set side = namespace(rows=[]) -%}
+    {%- for it in lab.items -%}
+      {%- set xp = fx(it.p.price_eur)|float -%}
+      {%- set o = namespace(sum=0.0, n=0) -%}
+      {%- for jt in lab.items if jt is not sameas it -%}{%- set o.sum = o.sum + fx(jt.p.price_eur)|float -%}{%- set o.n = o.n + 1 -%}{%- endfor -%}
+      {%- set right = (xp >= o.sum / o.n) if o.n else (it.cls == "ru") -%}
+      {%- if xp > 70 %}{% set right = false %}{% elif xp < 30 %}{% set right = true %}{% endif -%}
+      {%- set side.rows = side.rows + [{"p": it.p, "cls": it.cls, "label": it.label, "xp": xp, "yp": Y(it.p.ev_eur)|float, "right": right}] -%}
+    {%- endfor -%}
+    {%- set placed = namespace(rows=[]) -%}
+    {%- for r_side in [true, false] -%}
+      {%- set prev = namespace(y=-1000.0) -%}
+      {%- for r in side.rows|sort(attribute="yp") if r.right == r_side -%}
+        {%- set ly = [r.yp + 4, prev.y + 17]|max -%}
+        {%- set prev.y = ly -%}
+        {%- set placed.rows = placed.rows + [{"p": r.p, "cls": r.cls, "label": r.label, "xp": r.xp, "yp": r.yp, "right": r.right, "ly": ly}] -%}
+      {%- endfor -%}
+    {%- endfor -%}
+    {#- Draw the runner-up first so the picks sit on top. -#}
+    {%- for r in placed.rows|sort(attribute="cls", reverse=true) %}
+    {%- set p = r.p -%}
+    <g class="pt pt-{{ r.cls }}" tabindex="0"><title>{{ r.label }}: {{ p.name }}, price {{ m.eur(p.price_eur) }}, EV {{ m.eur(p.ev_eur) }}, beats pool {{ m.pct(p.p_beat_pool) }}. {{ src_title("player_valuations + value model", "player_id=" ~ p.player_id, as_of, data_version) }}</title>
+      <circle class="hit" cx="{{ r.xp|round(3) }}%" cy="{{ r.yp }}" r="14"/>
+      <circle class="dot dot-{{ r.cls }}" cx="{{ r.xp|round(3) }}%" cy="{{ r.yp }}" r="{{ 7 if r.cls == 'pick' else 6 }}"/>
+      <text class="pt-label" x="{{ r.xp|round(3) }}%" y="{{ r.ly|round(2) }}" dx="{{ 12 if r.right else -12 }}" text-anchor="{{ 'start' if r.right else 'end' }}"><tspan class="pt-label-k">{{ r.label }}</tspan> {{ p.name }}</text>
     </g>
     {%- endfor %}
   </svg>
@@ -136,12 +154,12 @@ Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, 
 <figure class="viz viz-ranges" aria-labelledby="vr-cap">
   <figcaption id="vr-cap" class="viz-cap">
     <span class="viz-title">Market value in 24 months</span>
-    <span class="viz-sub">80% interval (CQR), median tick (equals EV), today's proxied price as a diamond{% if ns.any_real %}, actual 2-year value as a ring{% endif %}. Base: the as-of market value the value model used (EV / exp(q50)).</span>
+    <span class="viz-sub">80% interval (CQR), median tick (equals EV), the proxied price on the as-of date as a diamond{% if ns.any_real %}, actual 2-year value as a ring{% endif %}. Base: the as-of market value the value model used (EV / exp(q50)).</span>
   </figcaption>
   <ul class="legend ranges-legend" aria-label="Legend">
     <li><span class="key key-band"></span>80% interval</li>
     <li><span class="key key-tick"></span>Median</li>
-    <li><span class="key key-diamond"></span>Price today</li>
+    <li><span class="key key-diamond"></span>Price as of {{ m.date(as_of) if as_of else "the decision date" }}</li>
     {%- if ns.any_real %}<li><span class="key key-ring" style="border-color: var(--ok)"></span>Actual value</li>{% endif %}
   </ul>
   <div class="vr" role="table" aria-label="Value ranges">
@@ -250,7 +268,10 @@ Source: {{ table }}, {{ key }}, as of {{ m.date(as_of) }}{% if data_version %}, 
 {%- endfor -%}{%- endfor -%}
 {%- if metric != "growth" %}{% set ns.hi = [ns.hi, 1.0]|max %}{% endif -%}
 {%- set span = [ns.hi - ns.lo, 0.1]|max -%}
-{%- set gstep = 0.25 if span > 0.8 else (0.1 if span <= 0.5 else 0.2) -%}
+{%- set g = namespace(step=0.25 if span > 0.8 else (0.1 if span <= 0.5 else 0.2)) -%}
+{#- A wide growth range (a +400% window) widens the step so the axis keeps about ten labels, not twenty. -#}
+{%- for s in [0.5, 1.0, 2.0, 5.0] %}{% if span / g.step > 10 %}{% set g.step = s %}{% endif %}{% endfor -%}
+{%- set gstep = g.step -%}
 {#- Ticks are whole multiples of the step, so 0% is always one of them. -#}
 {%- set klo = (ns.lo / gstep + 1e-9)|round(0, "floor")|int -%}
 {%- set khi = (ns.hi / gstep - 1e-9)|round(0, "ceil")|int -%}

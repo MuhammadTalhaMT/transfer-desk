@@ -264,6 +264,8 @@ textarea { resize: vertical; }
 .cite { position: relative; display: inline-flex; align-items: center; vertical-align: 0.1em; margin-left: 4px; color: var(--ink-3); }
 .cite-btn { appearance: none; background: none; border: 0; margin: 0; padding: 1px; font: inherit; color: inherit; line-height: 0; cursor: help; border-radius: 3px; }
 .cite-mark { width: 12px; height: 12px; }
+/* Invisible hit area: the mark stays 12px but the pointer and touch target reach 26px. */
+.cite-btn::after { content: ""; position: absolute; inset: -6px; }
 .cite:hover .cite-btn, .cite-btn:focus-visible, .cite.is-open .cite-btn { color: var(--c-pick); }
 .cite-pop {
   position: absolute; z-index: 40; top: calc(100% + 6px); left: 50%; translate: -50% 0;
@@ -429,6 +431,8 @@ body:has(.ask-loading.htmx-request) #result { opacity: 0.45; transition: opacity
 .reveal-figs dd { font-size: 15px; font-weight: 680; }
 .reveal-figs dd .muted { display: block; font-size: 12px; font-weight: 450; }
 .reveal-figs .src-inline { display: block; margin: 0; }
+.reveal-src { margin-top: 8px; font-size: 12px; color: var(--ink-2); }
+.reveal-src .mono { white-space: nowrap; }
 
 /* Charts */
 .viz { background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 18px 12px; min-width: 0; }
@@ -497,7 +501,7 @@ svg.chart { display: block; overflow: visible; font-family: var(--font); }
 .vr-row { display: grid; grid-template-columns: 170px minmax(0, 1fr) 150px; align-items: center; gap: 14px; min-height: 36px; }
 .vr-row + .vr-row:not(.vr-axis) { border-top: 1px solid var(--grid); }
 .vr-name { font-size: 13.5px; font-weight: 650; line-height: 1.2; overflow-wrap: anywhere; }
-.vr-name .sub { display: inline; margin-left: 6px; }
+.vr-name .sub { display: inline; margin-left: 6px; white-space: nowrap; }
 .vr-track { position: relative; height: 34px; }
 .vr-axis .vr-track { height: 20px; }
 .vr-tick { position: absolute; bottom: 2px; translate: -50% 0; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -524,9 +528,9 @@ table.data th, table.data td { padding: 8px 10px; border-bottom: 1px solid var(-
 table.data thead th { font-size: 12px; font-weight: 650; color: var(--ink-2); border-bottom: 1px solid var(--rule-2); white-space: nowrap; vertical-align: bottom; }
 table.data .r { text-align: right; }
 table.data tbody th { font-weight: 650; }
-table.data tr.is-pick { background: var(--accent-soft); }
 table.data tbody tr:hover { background: var(--sheet-2); }
-table.data tr.is-pick:hover { background: var(--accent-soft); }
+/* The pick tint is painted on the cells, not the row: a row background left hairline seams between cells in Chrome. */
+table.data tr.is-pick > * { background: var(--accent-soft); }
 .data-compact th, .data-compact td { padding: 5px 8px !important; }
 .shortlist .table-wrap, .runs-table { background: var(--sheet); }
 .shortlist .table-wrap { border: 1px solid var(--rule); border-radius: 10px; }
@@ -573,6 +577,12 @@ table.data tr.is-pick:hover { background: var(--accent-soft); }
 .rg p { max-width: 75ch; }
 .rigor-list li { padding: 6px 0; border-bottom: 1px solid var(--rule); }
 .rigor-list li:last-child { border-bottom: 0; }
+/* Long assumption lists read as two columns, so the short sections beside them leave no hole. */
+.rg-assume .rigor-list { columns: 2; column-gap: 28px; }
+.rg-assume .rigor-list li { break-inside: avoid; }
+.rg-assume .rigor-list li:last-child { border-bottom: 1px solid var(--rule); }
+.rg-assume .kv-inline:first-child { color: var(--ink); }
+.rg-assume .kv-inline + .kv-inline { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-2); }
 .cite-inline { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .kv-inline { margin-right: 14px; }
 .kv > div { display: grid; grid-template-columns: 140px 1fr; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--rule); }
@@ -588,6 +598,17 @@ table.data tr.is-pick:hover { background: var(--accent-soft); }
 .prop-no { font-weight: 850; font-stretch: 72%; font-size: 20px; color: var(--c-pick); line-height: 1.1; }
 .prop-h { font-size: 16px; font-weight: 720; font-stretch: 94%; line-height: 1.25; }
 .prop-why { font-size: 14px; color: var(--ink-2); margin-top: 4px; max-width: 70ch; }
+.prop-body p { text-wrap: pretty; }
+.prop-picks { width: 100%; max-width: 560px; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+.prop-picks th, .prop-picks td { padding: 5px 12px 5px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: baseline; }
+.prop-picks thead th { font-size: 12px; font-weight: 500; color: var(--ink-3); border-bottom-color: var(--rule-2); white-space: nowrap; }
+.prop-picks tbody th { font-weight: 620; }
+.prop-picks td { color: var(--ink-2); }
+.prop-picks td.num { color: var(--ink); font-weight: 620; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+.prop-picks .r { text-align: right; }
+.prop-picks th:last-child, .prop-picks td:last-child { padding-right: 0; }
+.prop-picks tbody tr:last-child > * { border-bottom: 0; }
+.prop-picks td:last-child .cite-pop { left: auto; right: -6px; translate: none; }
 .prop-facts { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 10px; }
 .prop-facts dt { font-size: 12px; color: var(--ink-3); }
 .prop-facts dd { font-size: 14px; font-weight: 620; }
@@ -690,6 +711,7 @@ table.runs-table tr.has-error { background: var(--err-soft); }
   .empty { flex-direction: column; align-items: flex-start; padding: 20px; }
   .hero > .slots { grid-template-columns: minmax(0, 1fr); }
   .rigor-grid { grid-template-columns: minmax(0, 1fr); }
+  .rg-assume .rigor-list { columns: 1; }
   .vr-row { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 6px 0; }
   .vr-axis .vr-name, .vr-axis .vr-num { display: none; }
   .vr-num { text-align: left; }

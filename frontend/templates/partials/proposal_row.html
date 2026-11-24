@@ -4,19 +4,43 @@
 {%- import "partials/macros.html" as m -%}
 {%- set pl = p.payload if (p.payload is defined and p.payload) else {} -%}
 {%- set st = p.status -%}
+{#- Per-pick figures come from payload.picks (backend/approvals/payload.py): each pick carries its own
+    price, p_beat_pool and the dataset rows behind them. The beat-pool figure is model output, so its mark
+    shows the derivation; the price mark shows the derivation plus the player_valuations row. -#}
+{%- set prov = {"as_of": pl.as_of if pl.as_of is defined else none, "data_version": p.data_version, "model_bundle": none, "solver": none} -%}
+{%- set run_txt = m.catno("R", p.run_id) if p.run_id else "the proposing run" -%}
+{%- set d_beat = ("model", "Beat-pool classifier: P(24-month value growth beats the median of the eligible pool), isotonic-calibrated. Stored on this proposal from " ~ run_txt ~ ".") -%}
+{%- set d_price = ("proxy", "Latest market value before the as-of date times the fee/value ratio fitted on fee-paid transfers before that date. Stored on this proposal from " ~ run_txt ~ ".") -%}
+{%- set picks = pl.picks if (pl.picks is defined and pl.picks) else [] -%}
+{%- set one = picks[0] if picks|length == 1 else none -%}
 <article class="prop prop-{{ st }}" id="prop-{{ p.id }}" aria-labelledby="prop-{{ p.id }}-h">
   <div class="prop-no num">{{ m.catno("P", p.id) }}</div>
   <div class="prop-body">
     <h2 id="prop-{{ p.id }}-h" class="prop-h">{{ pl.title if pl.title is defined else p.kind|replace("_", " ")|capitalize }}</h2>
     {%- if pl.reason is defined and pl.reason %}<p class="prop-why">{{ pl.reason }}</p>{% endif %}
+    {%- if picks|length > 1 %}
+    <table class="prop-picks" aria-label="Picks in {{ m.catno('P', p.id) }}">
+      <thead><tr><th scope="col">Pick</th><th scope="col">Position</th><th scope="col" class="r">Price</th><th scope="col" class="r">Beats pool</th></tr></thead>
+      <tbody>
+      {%- for k in picks %}
+        {%- set kc = k.citations if k.citations is defined else none %}
+        <tr>
+          <th scope="row">{{ k.name }}</th>
+          <td>{{ k.sub_position if k.sub_position is defined else "" }}</td>
+          <td class="r num">{{ m.eur(k.price_eur) if k.price_eur is defined else "n/a" }}{% if k.price_eur is defined %}{{ m.cite(kc, ("player_valuations",), "Price of " ~ k.name, d_price, prov) }}{% endif %}</td>
+          <td class="r num">{% if k.p_beat_pool is defined and k.p_beat_pool is not none %}{{ m.pct(k.p_beat_pool) }}{{ m.cite(kc, ("model:beat", "beat_model"), "Beats pool, " ~ k.name, d_beat, prov) }}{% else %}<span class="muted">not stored</span>{% endif %}</td>
+        </tr>
+      {%- endfor %}
+      </tbody>
+    </table>
+    {%- endif %}
     <dl class="prop-facts">
-      {%- if pl.player_name is defined %}<div><dt>Player</dt><dd>{{ pl.player_name }}{% if pl.previous_pick is defined and pl.previous_pick %} <span class="muted">replaces {{ pl.previous_pick }}</span>{% endif %}</dd></div>{% endif %}
-      {%- if pl.price_eur is defined %}<div><dt>Price</dt><dd class="num">{{ m.eur(pl.price_eur) }}</dd></div>
-      {%- elif pl.picks is defined and pl.picks and pl.picks|length > 1 %}
-      {%- for k in pl.picks %}<div><dt>{{ k.name }}</dt><dd class="num">{{ m.eur(k.price_eur) }}</dd></div>{% endfor %}
-      {%- if pl.total_price_eur is defined %}<div><dt>Total</dt><dd class="num">{{ m.eur(pl.total_price_eur) }}</dd></div>{% endif %}
+      {%- if pl.player_name is defined and picks|length <= 1 %}<div><dt>Player</dt><dd>{{ pl.player_name }}{% if pl.previous_pick is defined and pl.previous_pick %} <span class="muted">replaces {{ pl.previous_pick }}</span>{% endif %}</dd></div>{% endif %}
+      {%- set one_cits = one.citations if (one and one.citations is defined) else none %}
+      {%- if pl.price_eur is defined %}<div><dt>Price</dt><dd class="num">{{ m.eur(pl.price_eur) }}{{ m.cite(one_cits, ("player_valuations",), "Price, " ~ m.catno("P", p.id), d_price, prov) }}</dd></div>
+      {%- elif picks|length > 1 and pl.total_price_eur is defined %}<div><dt>Total</dt><dd class="num">{{ m.eur(pl.total_price_eur) }}{{ m.cite(none, (), "Total, " ~ m.catno("P", p.id), ("proxy", "Sum of the proxied prices of the picks listed above; each price carries its own source."), prov) }}</dd></div>
       {%- endif %}
-      {%- if pl.p_beat_pool is defined %}<div><dt>Beats pool</dt><dd class="num">{{ m.pct(pl.p_beat_pool) }}</dd></div>{% endif %}
+      {%- if pl.p_beat_pool is defined %}<div><dt>Beats pool</dt><dd class="num">{{ m.pct(pl.p_beat_pool) }}{{ m.cite(one_cits, ("model:beat", "beat_model"), "Beats pool, " ~ m.catno("P", p.id), d_beat, prov) }}</dd></div>{% endif %}
       <div><dt>From run</dt><dd class="num">{% if p.run_id %}<a href="/runs/{{ p.run_id }}">{{ m.catno("R", p.run_id) }}</a>{% else %}n/a{% endif %}</dd></div>
       <div><dt>Data</dt><dd class="num">{{ p.data_version }}</dd></div>
       <div><dt>Proposed</dt><dd class="num">{{ m.date(p.created_at) }}</dd></div>

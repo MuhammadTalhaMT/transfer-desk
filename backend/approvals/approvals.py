@@ -150,6 +150,24 @@ def outbox_markdown(p: repo.ProposalRow, payload: dict) -> str:
         ("Data version", p.data_version),
     ]
     lines += [f"- {k}: {v}" for k, v in facts if v not in (None, "")]
+    picks = payload.get("picks") if isinstance(payload.get("picks"), list) else []
+    if len(picks) > 1:
+        # One line per pick: its own price and P(beat pool), never the squad's total standing in for either.
+        lines += ["", "## Picks", ""]
+        for k in picks:
+            if not isinstance(k, dict):
+                continue
+            beat = k.get("p_beat_pool")
+            parts = [f"Price (proxy) {_eur(k['price_eur'])}" if k.get("price_eur") is not None else None,
+                     f"P(beat pool) {beat}" if beat is not None else None]  # fmt: skip
+            pos = f" ({k['sub_position']})" if k.get("sub_position") else ""
+            lines.append(f"- {k.get('name', 'player ' + str(k.get('player_id')))}{pos}: " + ", ".join(x for x in parts if x))
+        if payload.get("total_price_eur") is not None:
+            lines.append(f"- Total (proxy): {_eur(payload['total_price_eur'])}")
+    if len(picks) > 1 or payload.get("p_beat_pool") is not None:
+        lines += ["", "Source: P(beat pool) is the run's beat-pool classifier output (isotonic-calibrated, as of the "
+                  "decision date); a price is the as-of market value (player_valuations) times the fitted fee/value "
+                  "ratio. Each pick's rows are in the run's solve_spec tool call."]  # fmt: skip
     for key, head in (("reason", "Why"), ("note", "Note")):
         if payload.get(key):
             lines += ["", f"## {head}", "", str(payload[key])]

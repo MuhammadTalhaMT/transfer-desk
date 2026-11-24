@@ -60,7 +60,7 @@
         </dd>
       </div>
     </dl>
-    {%- if reveal %}{{ rv.reveal_block(pick, reveal, n) }}{% endif %}
+    {%- if reveal %}{{ rv.reveal_block(pick, reveal, n, prov) }}{% endif %}
     <div class="sticker-actions">
       {%- if show_reveal_btn and reveal_open and run_id is not none and not reveal %}
       <button type="button" class="btn" hx-post="/reveal/{{ run_id }}" hx-target="#result" hx-swap="outerHTML">Reveal what happened by {{ (m.date(spec.as_of)[:4]|int + 2) ~ m.date(spec.as_of)[4:] }}</button>

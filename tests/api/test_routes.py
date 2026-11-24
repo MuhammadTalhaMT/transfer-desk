@@ -155,6 +155,10 @@ def test_reveal_in_past_shows_real_outcome(env):
     assert ("Beat the pool median" in r.text) or ("Did not beat the pool median" in r.text)
     assert "2024-" in r.text  # the outcome valuation is dated about 24 months later
     assert "Reveal what happened" not in r.text  # the button is gone once revealed
+    # every reveal figure carries a source mark, and the block names the outcome snapshot
+    for label in ("Outcome valuation", "Realised value change", "Minutes"):
+        assert f"Source for {label}" in r.text, label
+    assert "Outcomes come from the active data snapshot" in r.text
     # the outcome came from the realised_outcome tool, logged on the run it reveals
     calls = [t for t in repo.list_tool_calls(env["con"], run.id) if t.tool == "realised_outcome"]
     assert calls and calls[-1].row_count == 1
@@ -547,6 +551,17 @@ def test_squad_proposal_lists_each_price_and_the_total(tmp_path):
         assert "Total" in page and "<dt>Price</dt>" not in page
         for p in srow.solution.picks:
             assert p.name in page
+        # each pick carries its own P(beat pool) with a source mark, not only the squad total
+        assert 'class="prop-picks"' in page
+        for p in pl["picks"]:
+            assert f'Source for Beats pool, {p["name"]}' in page
+            assert f"{round(p['p_beat_pool'] * 100)}%" in page
+
+
+def test_favicon_is_served(env):
+    r = env["client"].get("/favicon.ico")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
+    assert "<svg" in r.text
 
 
 # ---------------------------------------------------------------- warm state follows the snapshot

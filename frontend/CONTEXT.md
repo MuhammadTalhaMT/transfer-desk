@@ -77,6 +77,16 @@ Each dict:
 
 `beat_pool` compares the pick's realised log growth with the median of its own position pool.
 
+`reveal_for` in `backend/api/context.py` also adds these optional keys; the partial falls back to `citations` when they are missing:
+- `value_citations`: the pick's own `player_valuations` rows (the realised value and its change cite these);
+- `pool_citations`: the cohort-median `player_valuations` row (key starts with `cohort `);
+- `minutes_citations`: the `appearances` rows;
+- `outcome_data_version`: the snapshot the outcome was read from (the active one, which can be newer than the run's);
+- `mv_then_eur`: the as-of market value the change is measured from;
+- `pool_valued_n`: how many players at the position were still valued.
+
+`partials/reveal.html` is called as `reveal_block(pick, reveal, n, prov)`. `prov` is the run's `{as_of, data_version, model_bundle, solver}`; the block prints one line naming the outcome snapshot and, when it differs, the run's.
+
 The Reveal button shows only when all of these hold:
 - `run_id` is set;
 - `sim_clock` < `today`;
@@ -124,7 +134,10 @@ Proposal dict:
 ```
 
 `payload` keys the row reads, all optional:
-- `title`, `reason`, `player_name`, `previous_pick`, `price_eur`, `p_beat_pool`, `note`.
+- `title`, `reason`, `player_name`, `previous_pick`, `price_eur`, `p_beat_pool`, `note`, `as_of`, `total_price_eur`;
+- `picks`: list of `{name, sub_position, price_eur, p_beat_pool, citations}` (from `backend/approvals/payload.py`). With more than one pick the row shows a per-pick table (price and P(beat pool), each with a source mark) and a Total; with one pick its `citations` back the Price and Beats pool marks.
+
+The outbox markdown (`outbox_markdown` in `backend/approvals/approvals.py`) lists each pick of a squad with its proxied price and P(beat pool), then one line naming both sources.
 
 Watch dict:
 
@@ -231,6 +244,7 @@ Calibration bin:
 | GET | `/runs` | none | `runs.html` |
 | GET | `/runs/{id}` | none | `run_detail.html` |
 | GET | `/backtest` | none | `backtest.html`. It reads `reports/backtest.json`. When the file is missing, `available=False`. |
+| GET | `/favicon.ico` | none | `frontend/static/favicon.svg` as `image/svg+xml` (base.html also links it). |
 
 `/backtest` and `/preferences/remove` are not in the plan's Task 11 route list. Task 11 must add them.
 
