@@ -34,6 +34,7 @@ from pydantic import BaseModel, ValidationError
 
 from backend.agent.spec import Spec
 from backend.agent.validator import load_vocab, validate
+from backend.approvals.payload import shortlist_payload
 from backend.store import repo
 from backend.store.db import connect
 from backend.tools import registry
@@ -192,21 +193,12 @@ def _propose(kind: str, target_run_id: int, note: str | None, *, db: sqlite3.Con
         raise ToolError(f"Run {target_run_id} has no solved result with picks (status {run.status!r}); nothing to propose.")
     if not run.data_version:
         raise ToolError(f"Run {target_run_id} does not record a data version, so a proposal cannot be checked for staleness.")
-    picks = [
-        {
-            "player_id": p.player_id, "name": p.name, "sub_position": p.sub_position, "price_eur": p.price_eur,
-            "ev_eur": p.ev_eur, "p_fit": p.p_fit, "p_beat_pool": p.p_beat_pool,
-            "citations": [c.model_dump(mode="json") for c in p.citations],
-        }
-        for p in sol.solution.picks
-    ]  # fmt: skip
-    payload = {
-        "source": "mcp", "run_id": target_run_id, "solution_id": sol.id, "data_version": run.data_version,
-        "picks": picks, "player_ids": [p["player_id"] for p in picks],
-        "untrusted_note": note.strip() if note and note.strip() else None,
-    }  # fmt: skip
+    payload = shortlist_payload(db, target_run_id, source="mcp")  # the builder the panel and the replay use
+    if payload is None:
+        raise ToolError(f"Run {target_run_id} has no stored question to build a proposal from.")
+    payload["untrusted_note"] = note.strip() if note and note.strip() else None
     pid = repo.insert_proposal(db, target_run_id, kind, payload, run.data_version)
-    return ToolResult({"proposal_id": pid, "status": "pending"}, [c for p in sol.solution.picks for c in p.citations], len(picks))
+    return ToolResult({"proposal_id": pid, "status": "pending"}, [c for p in sol.solution.picks for c in p.citations], len(sol.solution.picks))
 
 
 def build_server(db_path: Path | None = None) -> tuple[MCPServer, Session]:

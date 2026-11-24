@@ -40,6 +40,8 @@ from typing import Collection, Iterator, Literal
 
 from backend.agent.orchestrator import ExplainFn, run_request
 from backend.agent.spec import Spec
+from backend.approvals.payload import positions as _positions
+from backend.approvals.payload import shortlist_payload
 from backend.scheduler import clock
 from backend.solver.solution import Solution
 from backend.store import repo
@@ -166,10 +168,6 @@ def _watch_players(cur, spec: Spec, state: dict, at: date) -> list[int]:
 # ---------------------------------------------------------------- re-solving
 
 
-def _positions(spec: Spec) -> str:
-    return ", ".join(f"{s.count} x {s.position}" if s.count > 1 else s.position for s in spec.constraints.slots)
-
-
 def _event_summary(events: list[dict]) -> str:
     vals = sum(e["table"] == "player_valuations" for e in events)
     moves = len(events) - vals
@@ -226,7 +224,30 @@ def resolve_watch(
     after = ", ".join(p.name for p in sol.picks) or "no pick"
     cause = why or (f"after {_event_summary(events)} between {interval[0].isoformat()} and {interval[1].isoformat()}"
                     if events and interval else "")  # fmt: skip
-    payload: dict = {
+    head = f"Watch W-{w.id} ({_positions(base)}, budget EUR {base.constraints.budget_eur:,}) re-solved as of {as_of.isoformat()} {cause}."
+    reason = f"{head} The answer changed from {before} to {after}."
+    renewed = latest if renew and new_hash == w.last_solution_hash else None
+    if renewed is not None:
+        reason = (f"{head} The answer is unchanged ({after}), but the earlier draft P-{renewed.id} was made on data "
+                  f"{renewed.data_version} and is stale. Re-confirm it on the new data.")  # fmt: skip
+    reason = reason.replace("  ", " ")
+    if sol.picks:
+        kind = KIND_CHANGED
+        title = (f"Re-confirm the {_positions(base)} pick on new data: {after}" if renewed is not None
+                 else f"Send the updated {_positions(base)} pick to the club: {after}")  # fmt: skip
+        # The shared builder (also used by the ask and the MCP server): each pick with its own price, and for
+        # a squad the total, never the top pick's price standing in for the squad.
+        payload: dict = shortlist_payload(db, res.run_id, source="watch", title=title, reason=reason) or {}
+        if not payload.get("picks"):
+            raise RuntimeError(f"run {res.run_id} solved with picks but its stored solution has none")
+    else:
+        kind = KIND_INFEASIBLE
+        payload = {
+            "title": f"Watch W-{w.id}: no candidate fits the {_positions(base)} problem any more",
+            "reason": reason,
+            "note": sol.deciding_constraint or "",
+        }
+    payload |= {
         "watch_id": w.id,
         "spec_id": spec_id,
         "as_of": as_of.isoformat(),
@@ -234,17 +255,9 @@ def resolve_watch(
         "solution_hash": new_hash,
         "previous_solution_hash": w.last_solution_hash,
         "previous_pick": before,
-        "reason": f"Watch W-{w.id} ({_positions(base)}, budget EUR {base.constraints.budget_eur:,}) re-solved as of "
-        f"{as_of.isoformat()} {cause}. The answer changed from {before} to {after}.".replace("  ", " "),
     }
-    renewed = latest if renew and new_hash == w.last_solution_hash else None
     if renewed is not None:
-        payload |= {
-            "renews": renewed.id,
-            "reason": f"Watch W-{w.id} ({_positions(base)}, budget EUR {base.constraints.budget_eur:,}) re-solved as of "
-            f"{as_of.isoformat()} {cause}. The answer is unchanged ({after}), but the earlier draft P-{renewed.id} "
-            f"was made on data {renewed.data_version} and is stale. Re-confirm it on the new data.".replace("  ", " "),
-        }
+        payload["renews"] = renewed.id
     if interval:
         payload["interval"] = [interval[0].isoformat(), interval[1].isoformat()]
     if events is not None:
@@ -252,27 +265,6 @@ def resolve_watch(
         picked = {p.player_id for p in sol.picks} | set(state.get("pick_ids") or [])
         first = [e for e in events if e["player_id"] in picked] + [e for e in events if e["player_id"] not in picked]
         payload["events"] = first[:EVENTS_KEPT]
-    if sol.picks:
-        top = sol.picks[0]
-        kind = KIND_CHANGED
-        payload |= {
-            "title": f"Send the updated {_positions(base)} pick to the club: {after}",
-            "player_id": int(top.player_id),
-            "player_name": top.name,
-            "player_ids": [int(p.player_id) for p in sol.picks],
-            "picks": [{"player_id": int(p.player_id), "name": p.name, "price_eur": round(p.price_eur),
-                       "p_beat_pool": round(p.p_beat_pool, 3)} for p in sol.picks],  # fmt: skip
-            "price_eur": round(top.price_eur),
-            "p_beat_pool": round(top.p_beat_pool, 3),
-        }
-    else:
-        kind = KIND_INFEASIBLE
-        payload |= {
-            "title": f"Watch W-{w.id}: no candidate fits the {_positions(base)} problem any more",
-            "note": sol.deciding_constraint or "",
-        }
-    if renewed is not None and sol.picks:
-        payload["title"] = f"Re-confirm the {_positions(base)} pick on new data: {after}"
     for old in mine:  # the newer answer replaces this watch's older drafts (only those still pending)
         if old.status == "pending":
             repo.mark_proposal_stale(db, old.id)

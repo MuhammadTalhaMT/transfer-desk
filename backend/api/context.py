@@ -22,6 +22,8 @@ from typing import Any
 
 
 from backend.agent.spec import Spec
+from backend.approvals.payload import eur, shortlist_payload, stored_answer
+from backend.approvals.payload import positions as _positions
 from backend.data.citation import Citation
 from backend.models.cohorts import growth_window
 from backend.solver.solution import Solution
@@ -240,50 +242,16 @@ def reveal_for(con, run_id: int, spec: Spec, sol: Solution) -> dict:
 # ---------------------------------------------------------------- proposals from an ask
 
 
-def _positions(spec: Spec) -> str:
-    return ", ".join(s.position for s in spec.constraints.slots)
-
-
-def _eur(v: float) -> str:
-    return f"EUR {v:,.0f}"
-
-
 def queue_shortlist(con, run_id: int, query: str) -> int | None:
     """Queue the stored answer of `run_id` as a pending `shortlist_to_club` draft through the registry's
-    `propose_action`, logged as the run's tool call. Every figure comes from the stored solution row (as
-    the MCP server's proposals do): each pick with its own price and citations, the solution id and the
-    run's data version. A squad shows each price and the total, never one summed "price"."""
-    run = repo.get_run(con, run_id)
-    spec = repo.get_spec(con, run.spec_id) if run and run.spec_id else None
-    srow = repo.latest_solution_for_spec(con, run.spec_id) if spec else None
-    if srow is None or srow.solution.status != "optimal" or not srow.solution.picks:
+    `propose_action`, logged as the run's tool call. The payload comes from the shared builder
+    (`backend/approvals/payload.py`), the same one the MCP server and the watch replay use."""
+    found = stored_answer(con, run_id)
+    if found is None:
         return None
-    sol = srow.solution
-    picks = [
-        {
-            "player_id": int(p.player_id), "name": p.name, "sub_position": p.sub_position, "price_eur": round(p.price_eur),
-            "ev_eur": round(p.ev_eur), "p_fit": round(p.p_fit, 3), "p_beat_pool": round(p.p_beat_pool, 3),
-            "citations": [c.model_dump(mode="json") for c in p.citations],
-        }
-        for p in sol.picks
-    ]  # fmt: skip
-    names = ", ".join(p["name"] for p in picks)
-    reason = f"Answer to \"{' '.join(query.split())}\" as of {spec.as_of.isoformat()}, budget {_eur(spec.constraints.budget_eur)}."
-    payload: dict[str, Any] = {
-        "source": "ask", "run_id": run_id, "solution_id": srow.id, "spec_id": run.spec_id,
-        "data_version": run.data_version, "as_of": spec.as_of.isoformat(),
-        "title": f"Send the {_positions(spec)} shortlist to the club: {names}",
-        "player_ids": [p["player_id"] for p in picks], "picks": picks,
-    }  # fmt: skip
-    if len(picks) == 1:
-        top = picks[0]
-        payload |= {"player_id": top["player_id"], "player_name": top["name"], "price_eur": top["price_eur"],
-                    "p_beat_pool": top["p_beat_pool"], "reason": reason}  # fmt: skip
-    else:
-        total = sum(p["price_eur"] for p in picks)
-        each = "; ".join(f"{p['name']} {_eur(p['price_eur'])}" for p in picks)
-        payload |= {"player_name": names, "total_price_eur": total,
-                    "reason": f"{reason} Prices: {each}; total {_eur(total)}."}  # fmt: skip
+    spec = found[1]
+    lead = f"Answer to \"{' '.join(query.split())}\" as of {spec.as_of.isoformat()}, budget {eur(spec.constraints.budget_eur)}."
+    payload = shortlist_payload(con, run_id, source="ask", reason=lead)
     res = ToolLog(con, run_id).call("propose_action", registry.propose_action, run_id, ASK_KIND, payload, db=con)
     return int(res.data["proposal_id"])
 
