@@ -38,7 +38,7 @@ from __future__ import annotations
 import itertools
 import math
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -142,10 +142,14 @@ def _solve_once(
     relax: frozenset[str] = frozenset(),
     slots: dict[str, int] | None = None,
     cuts: list[list[int]] = (),
-    min_cost: bool = False,
+    minimise: dict[int, float] | None = None,
     want_lp: bool = False,
 ) -> _Run:
-    """Build a fresh problem and solve it. `relax` names constraints to drop."""
+    """Build a fresh problem and solve it.
+
+    `relax` names constraints to drop. `minimise`, if given, replaces the value objective with
+    "minimise sum_i w_i x_i" (used by diagnosis: cheapest selection, fewest players over 29).
+    """
     spec, df = pool.spec, pool.df
     slots = dict(pool.slots if slots is None else slots)
     sign_one = spec.problem_type == "sign_one"
@@ -155,12 +159,15 @@ def _solve_once(
         return _Run(feasible=True)
 
     coef = _coef(df, lam, kappa)
-    prob = pulp.LpProblem("min_cost" if min_cost else "transfer_decision", pulp.LpMinimize if min_cost else pulp.LpMaximize)
+    prob = pulp.LpProblem(
+        "diagnosis" if minimise is not None else "transfer_decision",
+        pulp.LpMinimize if minimise is not None else pulp.LpMaximize,
+    )
     x = {int(pid): prob.add_variable(f"x_{int(pid)}", cat="Binary") for pid in df["player_id"]}
     ids = [int(p) for p in df["player_id"]]
     price = dict(zip(ids, df["price_eur"].astype(float)))
-    if min_cost:
-        prob += pulp.lpSum(price[i] * x[i] for i in ids), "cost"
+    if minimise is not None:
+        prob += pulp.lpSum(float(minimise.get(i, 0.0)) * x[i] for i in ids), "diagnostic"
     else:
         prob += pulp.lpSum(float(c) * x[i] for i, c in zip(ids, coef)), "value_created"
 
@@ -329,13 +336,12 @@ def _relaxation_text(pool: _Pool, name: str, run: _Run, slots: dict[str, int] | 
     c = pool.spec.constraints
     rows = pool.df.set_index("player_id").loc[run.ids] if run.ids else pool.df.iloc[0:0]
     if name == "budget":
-        cheapest = _solve_once(pool, 0.0, 0.0, relax=frozenset({"budget"}), min_cost=True)
-        cost = sum(float(pool.df.set_index("player_id").loc[i, "price_eur"]) for i in cheapest.ids)
+        price = dict(zip(pool.df["player_id"].astype(int), pool.df["price_eur"].astype(float)))
+        cheapest = _solve_once(pool, 0.0, 0.0, relax=frozenset({"budget"}), minimise=price)
+        cost = sum(price[i] for i in cheapest.ids)
         return f"budget: the cheapest selection meeting the other constraints costs {_eur(cost)}; raise budget_eur from {_eur(c.budget_eur)} to at least {_eur(cost)}"
     if name == "age":
-        ages = sorted({int(a) for a in _age_years(rows.reset_index())})
-        bounds = " and ".join(b for b in (c.age_min is not None and f"at least {c.age_min}", c.age_max is not None and f"at most {c.age_max}") if b)
-        return f"age: no selection aged {bounds} fits the other constraints; the best selection without the age bound signs age(s) {ages}"
+        return _age_relaxation(pool)
     if name == "foot":
         feet = sorted(set(rows["foot"].astype(str)))
         return f"foot: no {c.foot}-footed selection fits; the best selection without the foot requirement is {', '.join(rows['name'])} ({', '.join(feet)})"
@@ -343,12 +349,51 @@ def _relaxation_text(pool: _Pool, name: str, run: _Run, slots: dict[str, int] | 
         back = [f"{n} ({i})" for i, n in zip(rows.index, rows["name"]) if i in c.exclude_player_ids]
         return f"exclusions: re-admit {', '.join(back)}"
     if name == "max_over_29":
-        k = int((~(_age_years(rows.reset_index()) < 30)).sum())
+        old = dict(zip(pool.df["player_id"].astype(int), pool.over_29.astype(float)))
+        fewest = _solve_once(pool, 0.0, 0.0, relax=frozenset({"max_over_29"}), minimise=old)
+        k = int(sum(old[i] for i in fewest.ids))
         return f"max_over_29: raise from {c.max_over_29} to {k}"
     if name.startswith("slot:"):
         p = name.split(":", 1)[1]
         return f"{name}: fill {p} x{slots[p]} instead of x{pool.slots[p]}"
     return name
+
+
+def _with_age_bounds(pool: _Pool, lo: float, hi: float) -> _Pool:
+    age = _age_years(pool.df)
+    return replace(pool, masks={**pool.masks, "age": ~((age >= lo) & (age <= hi))})
+
+
+def _age_relaxation(pool: _Pool) -> str:
+    """Nearest age bounds that restore feasibility, all other constraints held.
+
+    Candidate bounds are the distinct ages in the pool. Pairs (new age_min, new age_max) are
+    tried in order of total widening in years, so a one-sided move is found before a two-sided
+    one of the same size. Players with unknown age never pass a bound.
+    """
+    c = pool.spec.constraints
+    lo0 = c.age_min if c.age_min is not None else -math.inf
+    hi0 = c.age_max if c.age_max is not None else math.inf
+    ages = sorted({int(a) for a in _age_years(pool.df).dropna()})
+    los = [lo0] + ([a for a in ages if a < lo0] if c.age_min is not None else [])
+    his = [hi0] + ([a for a in ages if a > hi0] if c.age_max is not None else [])
+    trials = sorted(
+        ((lo, hi) for lo in los for hi in his if (lo, hi) != (lo0, hi0)),
+        key=lambda b: (
+            ((lo0 - b[0]) if b[0] != lo0 else 0) + ((b[1] - hi0) if b[1] != hi0 else 0),
+            (b[0] != lo0) + (b[1] != hi0),
+            b,
+        ),
+    )
+    for lo, hi in trials:
+        if _solve_once(_with_age_bounds(pool, lo, hi), 0.0, 0.0).feasible:
+            moves = []
+            if lo != lo0:
+                moves.append(f"lower age_min from {c.age_min} to {int(lo)}")
+            if hi != hi0:
+                moves.append(f"raise age_max from {c.age_max} to {int(hi)}")
+            return "age: " + " and ".join(moves)
+    return "age: no age bound within the pool's ages restores feasibility; drop the age bound (only players of unknown age fit)"
 
 
 def _diagnose(pool: _Pool, lam: float, kappa: float) -> tuple[list[str], str]:

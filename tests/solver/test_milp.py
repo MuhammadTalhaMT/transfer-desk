@@ -5,6 +5,7 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import re
 from datetime import date
 from pathlib import Path
 
@@ -156,6 +157,66 @@ def test_infeasible_names_foot_and_slot(pool):
     assert sol.status == "infeasible"
     assert "foot" in sol.binding_constraints
     assert "slot:Centre-Forward" in sol.binding_constraints
+
+
+def feasible_bf(rows: pd.DataFrame, s: Spec) -> bool:
+    """Is any selection of exactly the slot counts feasible? Enumerates only selections of that size."""
+    c = s.constraints
+    need = {sl.position: sl.count for sl in c.slots}
+    cand = [r for r in rows.itertuples() if r.sub_position in need]
+    for combo in itertools.combinations(cand, sum(need.values())):
+        if sum(r.price_eur for r in combo) > c.budget_eur:
+            continue
+        if {p: sum(r.sub_position == p for r in combo) for p in need} != need:
+            continue
+        if c.age_max is not None and any(r.age > c.age_max for r in combo):
+            continue
+        if c.age_min is not None and any(r.age < c.age_min for r in combo):
+            continue
+        if c.max_over_29 is not None and sum(r.age >= 30 for r in combo) > c.max_over_29:
+            continue
+        return True
+    return False
+
+
+def test_max_over_29_suggests_smallest_feasible_cap(pool):
+    # One Left-Back under 30 (Pedro Amador, 23) and four veterans. The best unrestricted pair is
+    # two veterans (Berchiche and Escudero), but one over-29 player is enough to fill the slots.
+    ids = [564544, 44699, 85258, 93935, 61812]
+    rows = pool[pool.player_id.isin(ids)].reset_index(drop=True)
+    s = spec("squad_fill", 10_000_000, (("Left-Back", 2),), max_over_29=0)
+    sol = solve(s, rows)
+    assert sol.status == "infeasible" and "max_over_29" in sol.binding_constraints
+    unrestricted = brute_force(rows, spec("squad_fill", 10_000_000, (("Left-Back", 2),)))
+    best_pair_old = sum(r.age >= 30 for r in rows.itertuples() if r.player_id in (61812, 93935))
+    assert unrestricted is not None and best_pair_old == 2
+    k = int(re.search(r"max_over_29: raise from 0 to (\d+)", sol.deciding_constraint).group(1))
+    smallest = min(m for m in range(0, 3) if feasible_bf(rows, s.model_copy(update={"constraints": s.constraints.model_copy(update={"max_over_29": m})})))
+    assert k == smallest == 1
+
+
+@pytest.mark.parametrize(
+    "problem_type,budget,slots,bounds,bound_name,verb",
+    [
+        ("sign_one", 3_000_000, (("Left-Back", 1),), {"age_max": 18}, "age_max", "raise"),
+        ("squad_fill", 8_000_000, (("Left-Back", 1), ("Centre-Forward", 1)), {"age_min": 36}, "age_min", "lower"),
+    ],
+)
+def test_age_suggests_nearest_feasible_bound(pool, problem_type, budget, slots, bounds, bound_name, verb):
+    s = spec(problem_type, budget, slots, **bounds)
+    sol = solve(s, pool)
+    assert sol.status == "infeasible" and "age" in sol.binding_constraints
+    old = bounds[bound_name]
+    got = int(re.search(rf"{verb} {bound_name} from {old} to (\d+)", sol.deciding_constraint).group(1))
+
+    def ok(v: int) -> bool:
+        return feasible_bf(pool, spec(problem_type, budget, slots, **{bound_name: v}))
+
+    if bound_name == "age_max":
+        nearest = min(v for v in range(old + 1, 50) if ok(v))
+    else:
+        nearest = max(v for v in range(15, old) if ok(v))
+    assert got == nearest
 
 
 def test_exclusion_and_age_filters_respected(pool):
