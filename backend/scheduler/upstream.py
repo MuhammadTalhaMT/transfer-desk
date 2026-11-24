@@ -1,25 +1,29 @@
-"""The real trigger: poll the upstream dataset and re-solve watches when it changes.
+"""The real trigger: poll the upstream dataset and switch the app to a new snapshot when it changes.
 
 `check()`:
-1. HEAD every table file the current data_version pins (`fetch.head_upstream`) and compare ETag and
-   Last-Modified with that version's entry in `data/manifest.json`. All equal: return False.
-2. Otherwise download with `fetch_snapshot(..., "latest")`. If the bytes equal a version already known
-   (same content hash), only the new headers are recorded in the manifest, so the next check does not
-   download again, and the result is False: the data did not change.
-3. A new data_version: record it in `meta.current_data_version`, mark pending proposals made on any
-   other version `stale` (`approvals.mark_stale`), re-solve every watch (trigger "schedule"), return True.
+1. HEAD every table file and compare ETag and Last-Modified with the headers of the active version.
+   Those live in `state/upstream.json` (`files`) once a check has recorded them, else in the pinned
+   entry of the tracked `data/manifest.json`. All equal: return False, no download.
+2. Otherwise download with `fetch_snapshot(..., "latest")` against a scratch manifest in `state/`
+   (the tracked `data/manifest.json` is never rewritten). If the bytes equal a version already known,
+   only the new headers are recorded in `state/upstream.json`, so the next check does not download
+   again, and the result is False.
+3. A new data_version: its raw files move to `state/snapshots/raw-<v>/`, its DuckDB is built at
+   `state/snapshots/<v>.duckdb`, and the version and headers are recorded in `state/upstream.json`.
+   Then `meta.current_data_version` is set and this process's tools switch to it
+   (`registry.set_active_data_version`), pending proposals made on any other version are marked
+   `stale`, and every watch is re-solved on the new data (trigger "schedule"). Returns True.
 
-Limit: the decision tools read the snapshot `registry.duck()` opens, which is the manifest's pinned
-version. Until the registry reads `meta.current_data_version` (a change outside this module), a
-re-solve would still run on the pinned snapshot and its proposals would be stale on arrival, so
-step 3 skips the re-solve, logs a warning and records the version in `meta.upstream_pending_switch`.
 The backtest stays on the pinned snapshot by design.
 """
 
 from __future__ import annotations
 
 import logging
+import os
+import shutil
 import sqlite3
+import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +32,7 @@ from typing import Iterator
 from backend.agent.orchestrator import ExplainFn
 from backend.approvals import approvals
 from backend.config import settings
+from backend.data import fetch
 from backend.data.fetch import LATEST, default_manifest_path, fetch_snapshot, head_upstream, load_manifest, save_manifest
 from backend.scheduler import replay
 from backend.store import repo
@@ -38,7 +43,6 @@ log = logging.getLogger(__name__)
 
 LAST_CHECK = "upstream_last_check"
 LAST_RESULT = "upstream_last_result"
-PENDING_SWITCH = "upstream_pending_switch"
 
 
 @contextmanager
@@ -53,54 +57,101 @@ def _conn(db: sqlite3.Connection | None) -> Iterator[sqlite3.Connection]:
         con.close()
 
 
-def _differs(pinned: dict, heads: dict) -> list[str]:
+def _differs(baseline: dict, heads: dict) -> list[str]:
     out = []
-    for name, spec in pinned.items():
+    for name, spec in baseline.items():
         h = heads.get(name, {})
         if spec.get("etag") != h.get("etag") or spec.get("last_modified") != h.get("last_modified"):
             out.append(name)
     return out
 
 
+def _headers(files: dict) -> dict:
+    return {n: {"etag": f.get("etag"), "last_modified": f.get("last_modified")} for n, f in files.items()}
+
+
+def _fetch_new(manifest: dict, state: dict, state_path: Path, dest: Path | None) -> tuple[str, dict]:
+    """Download upstream through a scratch manifest. Returns (version, its manifest entry)."""
+    scratch_dir = state_path.parent
+    scratch_dir.mkdir(parents=True, exist_ok=True)
+    scratch = Path(tempfile.mkstemp(dir=scratch_dir, prefix=".fetch-manifest-", suffix=".json")[1])
+    try:
+        merged = {**manifest, "versions": {**manifest["versions"], **state.get("versions", {})}}
+        save_manifest(merged, scratch)
+        new = fetch_snapshot(Path(dest or scratch_dir / "snapshots" / "raw"), LATEST, manifest_path=scratch)
+        return new, load_manifest(scratch)["versions"][new]
+    finally:
+        scratch.unlink(missing_ok=True)
+
+
+def _install(version: str, entry: dict, snapshots: Path) -> dict:
+    """Move a freshly fetched version's raw files under state/snapshots and build its DuckDB."""
+    src = Path(entry["raw_dir"])
+    if not src.is_absolute():
+        src = fetch.settings.root / src
+    raw = snapshots / f"raw-{version}"
+    if src.resolve() != raw.resolve():
+        if raw.exists():
+            shutil.rmtree(raw)
+        raw.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(src, raw)
+    db_path = registry.materialise_version(version, raw, snapshots / f"{version}.duckdb")
+    return {"raw_dir": str(raw), "duckdb": str(db_path), "max_valuation_date": entry.get("max_valuation_date"),
+            "files": entry["files"]}  # fmt: skip
+
+
 def check(
     *,
     db: sqlite3.Connection | None = None,
     manifest_path: Path | None = None,
+    state_path: Path | None = None,
     dest: Path | None = None,
     explain: ExplainFn | None = None,
 ) -> bool:
-    """True when upstream holds a new data_version (and it has been fetched). See the module docstring."""
+    """True when upstream held a new data_version and the app switched to it. See the module docstring.
+
+    `manifest_path` is read only. `state_path` defaults to `registry.UPSTREAM_STATE` (state/upstream.json).
+    Network and download errors are recorded in `meta.upstream_last_result`, then re-raised.
+    """
     mpath = Path(manifest_path or default_manifest_path())
+    spath = Path(state_path or registry.UPSTREAM_STATE)
     with _conn(db) as con:
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         repo.set_meta(con, LAST_CHECK, now)
-        manifest = load_manifest(mpath)
-        current = approvals.current_data_version(db=con)
-        if current not in manifest["versions"]:
-            current = manifest["pinned"]
-        files = manifest["versions"][current]["files"]
-        heads = head_upstream(manifest.get("upstream_base") or settings.upstream_base, sorted(files))
-        changed = _differs(files, heads)
-        if not changed:
-            repo.set_meta(con, LAST_RESULT, f"{now} unchanged ({current})")
-            return False
-
-        new = fetch_snapshot(Path(dest or settings.raw_dir), LATEST, manifest_path=mpath)
-        if new == current:
+        try:
             manifest = load_manifest(mpath)
-            for name, h in heads.items():
-                manifest["versions"][current]["files"][name].update({k: v for k, v in h.items() if v})
-            save_manifest(manifest, mpath)
+            state = registry.upstream_state(spath)
+            current = approvals.current_data_version(db=con)
+            pinned_files = manifest["versions"][manifest["pinned"]]["files"]
+            baseline = state.get("files") or _headers(pinned_files)
+            heads = head_upstream(manifest.get("upstream_base") or settings.upstream_base, sorted(baseline))
+            if not _differs(baseline, heads):
+                repo.set_meta(con, LAST_RESULT, f"{now} unchanged ({current})")
+                return False
+
+            new, entry = _fetch_new(manifest, state, spath, dest)
+        except Exception as exc:
+            repo.set_meta(con, LAST_RESULT, f"{now} failed: {type(exc).__name__}: {exc}")
+            raise
+
+        state = registry.upstream_state(spath)
+        state["files"] = heads  # the bytes these headers describe are now on disk
+        if new == current:
+            registry.save_upstream_state(state, spath)
             repo.set_meta(con, LAST_RESULT, f"{now} headers changed, content unchanged ({current})")
             return False
 
+        known = new in manifest["versions"] or new in state.get("versions", {})
+        if not known:
+            state.setdefault("versions", {})[new] = _install(new, entry, spath.parent / "snapshots")
+        state["active"] = new
+        registry.save_upstream_state(state, spath)
+
         repo.set_meta(con, approvals.CURRENT_DATA_VERSION, new)
+        registry.set_active_data_version(new)
         stale = approvals.mark_stale(new, db=con)
-        repo.set_meta(con, LAST_RESULT, f"{now} new data_version {new}; {len(stale)} proposal(s) marked stale")
-        if registry.data_version() == new:
-            replay.resolve_all("schedule", db=con, explain=explain, why=f"on the new data version {new}")
-        else:
-            log.warning("upstream data_version %s fetched but the tools still read %s; watches not re-solved",
-                        new, registry.data_version())  # fmt: skip
-            repo.set_meta(con, PENDING_SWITCH, new)
+        proposals = replay.resolve_all("schedule", db=con, explain=explain, why=f"on the new data version {new}")
+        repo.set_meta(con, LAST_RESULT, f"{now} switched to data_version {new}; {len(stale)} proposal(s) marked stale, "
+                                        f"{len(proposals)} new from watches")  # fmt: skip
         return True
+

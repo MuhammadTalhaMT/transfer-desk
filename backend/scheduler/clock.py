@@ -55,6 +55,6 @@ def set(d: date, *, db: sqlite3.Connection | None = None) -> date:  # noqa: A001
 
 
 def clear(*, db: sqlite3.Connection | None = None) -> None:
-    """Return to the live clock (today). Stored as an empty value: repo has no meta delete."""
+    """Return to the live clock (today)."""
     with _conn(db) as con:
-        repo.set_meta(con, KEY, "")
+        repo.delete_meta(con, KEY)

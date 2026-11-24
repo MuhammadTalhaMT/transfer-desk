@@ -16,12 +16,23 @@ under `state/models/agent-bundle-<data_version>-<code hash>-<test date>.joblib`;
 backend/data, backend/models and config.py, and an unreadable cache file counts as a miss. A lock per
 key makes concurrent first requests wait for one training instead of each training. A test date before 2017-07-01
 leaves fewer than two training cohorts and raises `ToolError` with a plain message.
+
+Active snapshot: `duck()`, `data_version()` and `propose_action` use the active data_version, which is
+`meta.current_data_version` in the app's state database (written by the upstream trigger,
+`backend/scheduler/upstream.py`), falling back to the manifest's pinned version. A version the tracked
+`data/manifest.json` does not know is described in `state/upstream.json` (raw files and DuckDB path under
+`state/snapshots/`). When the active version changes, the cached connection, the vocab caches and the
+in-memory bundles are reset. `set_active_data_version(v)` switches this process at once (the upstream
+trigger calls it after writing meta); other processes see the meta value on their next `duck()` call.
+The backtest opens the pinned snapshot itself and is not affected.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
+import logging
 import os
 import sqlite3
 import threading
@@ -36,16 +47,23 @@ import pandas as pd
 from pydantic import BaseModel
 
 from backend.agent.spec import Spec
+from backend.agent.validator import Vocab, load_vocab
 from backend.config import settings
 from backend.data import asof
 from backend.data.citation import Citation
-from backend.data.duck import data_version_of, open_duck
+from backend.data.duck import INCLUDE, data_version_of, open_duck, pinned_version
+from backend.data.fetch import load_manifest
 from backend.models.score import ModelBundle, cohort_dates, train_models
 from backend.solver.milp import solve
 from backend.solver.solution import Solution
 from backend.store import repo
 
+log = logging.getLogger(__name__)
+
 BUNDLE_DIR = settings.state_dir / "models"
+UPSTREAM_STATE = settings.state_dir / "upstream.json"
+SNAPSHOT_DIR = settings.state_dir / "snapshots"
+ACTIVE_KEY = "current_data_version"
 BACKTEST_JSON = settings.reports_dir / "backtest.json"
 
 
@@ -64,16 +82,124 @@ class ToolResult:
 
 _lock = threading.Lock()
 _duck: duckdb.DuckDBPyConnection | None = None
+_duck_version: str | None = None
+_active_override: str | None = None
+_failed_versions: set[str] = set()
 _bundles: dict[tuple[str, str, date], ModelBundle] = {}
 _bundle_locks: dict[tuple[str, str, date], threading.Lock] = {}
+_vocabs: dict[str, Vocab] = {}
+
+
+def upstream_state(path: Path | None = None) -> dict:
+    """`state/upstream.json`: {"active", "files": {name: {etag, last_modified}}, "versions": {v: {...}}}."""
+    p = Path(path or UPSTREAM_STATE)
+    try:
+        return json.loads(p.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_upstream_state(state: dict, path: Path | None = None) -> None:
+    p = Path(path or UPSTREAM_STATE)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f"{p.name}.tmp-{os.getpid()}-{threading.get_ident()}")
+    tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
+    os.replace(tmp, p)
+
+
+def _pinned() -> str:
+    return pinned_version()
+
+
+def _meta_active() -> str | None:
+    """meta.current_data_version from the app's state database, read only; None when absent or unreadable."""
+    path = settings.state_db
+    if not path.exists() or path.stat().st_size == 0:
+        return None
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=1.0)
+        try:
+            row = con.execute("select value from meta where key = ?", (ACTIVE_KEY,)).fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return None
+    return row[0] if row and row[0] else None
+
+
+def active_data_version() -> str:
+    return _active_override or _meta_active() or _pinned()
+
+
+def _reset_caches() -> None:
+    """Drop everything tied to the previous snapshot. Call with `_lock` held."""
+    _bundles.clear()
+    _bundle_locks.clear()
+    _vocabs.clear()
+    load_vocab.cache_clear()
+
+
+def set_active_data_version(version: str | None) -> None:
+    """Make this process read `version` (None: back to meta or the pinned version) from the next `duck()`."""
+    global _active_override, _duck, _duck_version
+    with _lock:
+        _active_override = version
+        _failed_versions.discard(version or "")
+        _duck, _duck_version = None, None
+        _reset_caches()
+
+
+def materialise_version(version: str, raw_dir: Path, path: Path) -> Path:
+    """Build a read-only DuckDB for a version outside the tracked manifest (same include-list as `duck.py`)."""
+    if path.exists():
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{threading.get_ident()}")
+    tmp.unlink(missing_ok=True)
+    con = duckdb.connect(str(tmp))
+    try:
+        for table, cols in INCLUDE.items():
+            src = (Path(raw_dir) / f"{table}.csv.gz").as_posix()
+            con.execute(f"create table {table} as select {cols} from read_csv_auto('{src}', header=true, sample_size=-1)")
+        con.execute("create table meta(key varchar primary key, value varchar)")
+        con.execute("insert into meta values ('data_version', ?)", [version])
+        con.execute("checkpoint")
+    finally:
+        con.close()
+    os.replace(tmp, path)
+    return path
+
+
+def _connect_version(version: str) -> duckdb.DuckDBPyConnection:
+    if version == _pinned() or version in load_manifest().get("versions", {}):
+        return open_duck(version)
+    entry = upstream_state().get("versions", {}).get(version)
+    if not entry:
+        raise KeyError(f"data_version {version} is in neither data/manifest.json nor {UPSTREAM_STATE.name}")
+    path = materialise_version(version, Path(entry["raw_dir"]), Path(entry["duckdb"]))
+    return duckdb.connect(str(path), read_only=True)
 
 
 def duck() -> duckdb.DuckDBPyConnection:
-    """A cursor on the shared read-only snapshot connection (one cursor per call is thread safe)."""
-    global _duck
+    """A cursor on the shared read-only connection to the active snapshot (one cursor per call is thread safe).
+
+    A version that cannot be opened is logged once and the pinned snapshot is used instead.
+    """
+    global _duck, _duck_version
+    want = active_data_version()
     with _lock:
-        if _duck is None:
-            _duck = open_duck()
+        if want in _failed_versions:
+            want = _pinned()
+        if _duck is None or _duck_version != want:
+            try:
+                con, got = _connect_version(want), want
+            except Exception:
+                log.exception("cannot open data_version %s; using the pinned snapshot", want)
+                _failed_versions.add(want)
+                con, got = open_duck(), _pinned()
+            if _duck_version is not None and got != _duck_version:
+                _reset_caches()
+            _duck, _duck_version = con, got  # the old connection is left to its open cursors and the GC
         return _duck.cursor()
 
 
@@ -83,6 +209,22 @@ def data_version() -> str:
         return data_version_of(cur)
     finally:
         cur.close()
+
+
+def vocab() -> Vocab:
+    """`load_vocab()` with `data_end` taken from the active snapshot (the last valuation date in it)."""
+    base = load_vocab()
+    dv = data_version()
+    if dv == _pinned():
+        return base
+    if dv not in _vocabs:
+        cur = duck()
+        try:
+            (end,) = cur.execute("select max(cast(date as date)) from player_valuations").fetchone()
+        finally:
+            cur.close()
+        _vocabs[dv] = dataclasses.replace(base, data_end=end)
+    return _vocabs[dv]
 
 
 def bundle_test_date(as_of: date) -> date:
@@ -152,13 +294,16 @@ def _pool_citations(as_of: date, dv: str, positions: list[str], target_league: s
     return out
 
 
-def _model_citation(bundle: ModelBundle, as_of: date) -> Citation:
+def _model_citation(bundle: ModelBundle, as_of: date, dv: str) -> Citation:
+    """Cites the snapshot the pool was scored on (`dv`); the bundle's own training snapshot is in the key."""
     train = bundle.train_as_ofs
     key = (
         f"value/fit/beat models trained on cohorts {train[0].isoformat()} to {train[-1].isoformat()}, "
         f"calibrated on {bundle.calibration_as_of.isoformat()}, outcomes before {bundle.test_as_of.isoformat()}"
     )
-    return Citation(table="model", key=key, as_of=as_of, data_version=bundle.data_version)
+    if bundle.data_version != dv:
+        key += f"; trained on data {bundle.data_version}"
+    return Citation(table="model", key=key, as_of=as_of, data_version=dv)
 
 
 # ---------------------------------------------------------------- tools
@@ -208,7 +353,7 @@ def estimate_value(
     bundle = bundle_for(cur, as_of)
     scored = bundle.score(pool, as_of)
     scored.attrs["data_version"] = dv
-    cites = [_model_citation(bundle, as_of)] + _pool_citations(as_of, dv, [], target_league)[1:2]
+    cites = [_model_citation(bundle, as_of, dv)] + _pool_citations(as_of, dv, [], target_league)[1:2]
     return ToolResult(scored, cites, len(scored))
 
 

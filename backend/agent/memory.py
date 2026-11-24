@@ -4,19 +4,23 @@ Preferences live in the `preferences` table (`backend/store/repo.py`). Kinds and
 - `exclude_player`: {"player_id": int, "name": str, "reason": str | None, "proposal_id": int | None}.
   Written by `record_rejection` (a rejected proposal) or `add_preference("exclude_player", id)`.
 - `age_max`: int. A stated cap such as "no one over 28".
-- `club_profile`: {"league_id": "ES1", "league_name": "laliga"}, written through
-  `repo.set_club_profile`. `add_preference("club_league", "ES1")` is the public way in: it looks the
-  league name up in the snapshot's `competitions` table. The orchestrator reads it with
-  `repo.club_profile_line` and passes the line to the parser.
+- `club_profile`: {"league_id": "ES1", "league_name": "LaLiga"}, written through
+  `repo.set_club_profile`. `add_preference("club_league", "ES1")` is the public way in: it checks the
+  id against the snapshot's `competitions` table and stores the display name (`LEAGUE_NAMES`, else
+  the table's slug in title case). The orchestrator reads it with `repo.club_profile_line` and passes
+  the line to the parser.
 
 `apply(spec)` adds the active preferences to the Spec's constraints and appends one line per applied
 preference to `applied_from_memory`, so the UI can show and remove them. A constraint the ask itself
 states wins over memory: memory tightens an age cap, never loosens it, and fills a target league only
 when the ask names none. `apply` is idempotent.
 
-The orchestrator calls the parser it is given and nothing else, so memory reaches a run through
-`parser(base)`: a parse function that applies memory to the parsed Spec. Pass it as
-`run_request(..., parse=memory.parser(llm.parse_request, db=con), db=con)`.
+`run_request` applies memory between parse and validate, so every caller gets it. `parser(base)` is
+kept for callers written before that; applying twice is harmless because `apply` is idempotent.
+
+Rejections (`record_rejection`) exclude only the players the user names. With no names, a proposal
+that names one player excludes that player, and a multi-pick proposal excludes none; the reason is
+kept in `decisions` either way.
 """
 
 from __future__ import annotations
@@ -66,9 +70,31 @@ def player_name(player_id: int) -> str | None:
     return None if row is None else str(row[0])
 
 
+# Display names for leagues whose `competitions.name` slug does not read well.
+LEAGUE_NAMES = {
+    "ES1": "LaLiga",
+    "GB1": "Premier League",
+    "L1": "Bundesliga",
+    "IT1": "Serie A",
+    "FR1": "Ligue 1",
+    "NL1": "Eredivisie",
+    "PO1": "Liga Portugal",
+    "BE1": "Jupiler Pro League",
+    "TR1": "Süper Lig",
+    "SC1": "Scottish Premiership",
+    "RU1": "Russian Premier Liga",
+    "UKR1": "Ukrainian Premier Liga",
+    "GR1": "Super League Greece",
+    "DK1": "Superliga",
+}
+
+
 def league_name(league_id: str) -> str | None:
+    """Display name of a league id in the snapshot, or None when the id is not in `competitions`."""
     row = _duck_one("select name from competitions where competition_id = ?", [league_id])
-    return None if row is None else str(row[0])
+    if row is None:
+        return None
+    return LEAGUE_NAMES.get(league_id) or str(row[0]).replace("-", " ").title()
 
 
 # ---------------------------------------------------------------- writing preferences
@@ -123,18 +149,38 @@ def _payload_players(payload: Any) -> list[tuple[int, str | None]]:
     return uniq
 
 
-def record_rejection(proposal_id: int, reason: str | None, *, db: sqlite3.Connection | None = None) -> list[int]:
-    """Remember the players of a rejected proposal as exclusions. Returns the preference ids.
+def players_to_exclude(payload: Any, player_ids: list[int] | None) -> list[tuple[int, str | None]]:
+    """The (id, name) pairs a rejection excludes. Raises ValueError for an id the payload does not name."""
+    named = _payload_players(payload)
+    if player_ids is None:
+        return named if len(named) == 1 else []
+    by_id = dict(named)
+    unknown = sorted({int(i) for i in player_ids} - set(by_id))
+    if unknown:
+        raise ValueError(f"the proposal does not name player(s) {unknown}")
+    return [(int(i), by_id[int(i)]) for i in dict.fromkeys(int(i) for i in player_ids)]
 
-    A proposal that names no player (for example an infeasibility alert) leaves no preference; the
-    reason is still kept in `decisions`.
+
+def record_rejection(
+    proposal_id: int,
+    reason: str | None,
+    *,
+    player_ids: list[int] | None = None,
+    db: sqlite3.Connection | None = None,
+) -> list[int]:
+    """Remember players of a rejected proposal as exclusions. Returns the preference ids.
+
+    `player_ids` are the players the user chose to exclude; each must be named by the proposal. With
+    None, a proposal naming exactly one player excludes that player and any other proposal excludes
+    none. The reason itself is kept in `decisions` by the caller.
     """
     with _conn(db) as con:
         p = repo.get_proposal(con, proposal_id)
         if p is None:
             raise KeyError(f"no proposal {proposal_id}")
+        chosen = players_to_exclude(p.payload, player_ids)
         ids = []
-        for pid, name in _payload_players(p.payload):
+        for pid, name in chosen:
             ids.append(add_preference(EXCLUDE_PLAYER, {
                 "player_id": pid, "name": name, "reason": reason, "proposal_id": proposal_id,
             }, db=con))  # fmt: skip

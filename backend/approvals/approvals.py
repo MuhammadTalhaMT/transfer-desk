@@ -8,14 +8,21 @@ States (`proposals.status`): pending -> approved -> sent, pending -> rejected, p
   `approved`, and `send(id)` writes its outbox file later. Nothing leaves the machine either way.
 - `decide(id, "edit", edit={...})` records the edit and keeps the proposal pending. The outbox file is
   written from the payload with the latest edit merged over it (`effective_payload`).
-- `decide(id, "reject", reason=...)` records the reason and, for a proposal that is not stale, remembers
-  its players as exclusions (`memory.record_rejection`).
+- `decide(id, "reject", reason=..., exclude_player_ids=[...])` records the reason and, for a proposal
+  that is not stale, excludes the named players from later problems (`memory.record_rejection`; with
+  no names, a single-player proposal excludes that player and a multi-pick proposal excludes none).
+- An `approved` proposal that goes stale before it is sent is moved to `stale` when sending is refused.
 
-Idempotent: repeating the action a proposal already has returns the existing decision row (with
-`repeated=True`) and writes nothing. A different action on a closed proposal raises `ProposalClosed`.
+Idempotent and race safe: the status change and the decision row are one conditional write
+(`repo.claim_proposal`), so of two simultaneous calls exactly one wins. Repeating the action a
+proposal already has (a double click) returns the existing decision row with `repeated=True` and
+writes nothing. A different action on a closed proposal raises `ProposalClosed`. The outbox file is
+written before the status claim and only created if absent, so a failed write leaves the proposal
+pending and approvable, and a retry never duplicates the file.
 
 Stale: a proposal is stale when its `data_version` differs from the current snapshot's, whatever its
-status says. Approving, editing or sending a stale proposal marks it `stale` and raises `StaleProposal`;
+status says. A watch's newer answer also marks its older pending proposals `stale` (`replay`).
+Approving, editing or sending a stale proposal marks it `stale` and raises `StaleProposal`;
 rejecting it is allowed. The current data_version is `meta.current_data_version` when the upstream
 trigger has recorded one, else the snapshot the tools read (`registry.data_version()`).
 """
@@ -24,6 +31,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -147,27 +155,51 @@ def outbox_markdown(p: repo.ProposalRow, payload: dict) -> str:
     return "\n".join(lines)
 
 
-def _write_outbox(con: sqlite3.Connection, p: repo.ProposalRow, outbox_dir: Path | None) -> Path:
-    """Write outbox/<id>.md once. An existing file is kept, so a repeated send writes nothing."""
+def _write_outbox(con: sqlite3.Connection, p: repo.ProposalRow, outbox_dir: Path | None) -> tuple[Path, bool]:
+    """Create outbox/<id>.md once. Returns (path, created).
+
+    The text goes to a unique temporary file, then `os.link` creates the final name only if it does not
+    exist yet, so concurrent writers never truncate each other and a repeat writes nothing.
+    """
     path = _outbox_path(outbox_dir, p.id)
     if path.exists():
-        return path
+        return path, False
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
-    tmp.write_text(outbox_markdown(p, effective_payload(con, p)))
-    os.replace(tmp, path)
-    return path
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{p.id}.md.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(outbox_markdown(p, effective_payload(con, p)))
+        try:
+            os.link(tmp, path)
+            return path, True
+        except FileExistsError:
+            return path, False
+    finally:
+        os.unlink(tmp)
 
 
 def _refuse_if_stale(con: sqlite3.Connection, p: repo.ProposalRow, verb: str) -> None:
     current = current_data_version(db=con)
     if is_stale(p, current):
-        if p.status == "pending":
+        if p.status in ("pending", "approved"):
             repo.set_proposal_status(con, p.id, "stale")
         raise StaleProposal(
-            f"P-{p.id} was proposed on data {p.data_version} and the current data is {current}: "
-            f"stale, re-solve. It cannot be {verb}."
+            f"P-{p.id} was proposed on data {p.data_version} and the current data is {current}, or a newer "
+            f"answer replaced it: stale, re-solve. It cannot be {verb}."
         )
+
+
+def _existing(con: sqlite3.Connection, p: repo.ProposalRow, action: str, outbox_dir: Path | None) -> Decision:
+    """The final decision already recorded: the same action is a no-op, a different one is closed."""
+    final = next((d for d in repo.list_decisions(con, p.id) if d.action in ("approve", "reject")), None)
+    if final is None:  # moved by something other than a decision (marked stale meanwhile)
+        _refuse_if_stale(con, repo.get_proposal(con, p.id), f"{action}d")
+        raise ProposalClosed(f"P-{p.id} is {repo.get_proposal(con, p.id).status}; it cannot be {action}d now.")
+    if final.action != action:
+        raise ProposalClosed(f"P-{p.id} was already {final.action}d; it cannot be {action}d now.")
+    p = repo.get_proposal(con, p.id)
+    path = _outbox_path(outbox_dir, p.id)
+    return _decision(final, p.status, path if path.exists() else None, repeated=True)
 
 
 def decide(
@@ -176,51 +208,57 @@ def decide(
     edit: Any = None,
     reason: str | None = None,
     *,
+    exclude_player_ids: list[int] | None = None,
     db: sqlite3.Connection | None = None,
     outbox_dir: Path | None = None,
 ) -> Decision:
-    """Record a human decision on a proposal. See the module docstring for states and idempotency."""
+    """Record a human decision on a proposal. See the module docstring for states and idempotency.
+
+    `exclude_player_ids` (reject only): the players the user chose to drop from later problems; see
+    `memory.record_rejection` for the default.
+    """
     if action not in ("approve", "edit", "reject"):
         raise ValueError(f"unknown action {action!r}")
     with _conn(db) as con:
         p = repo.get_proposal(con, proposal_id)
         if p is None:
             raise UnknownProposal(proposal_id)
-        prior = repo.list_decisions(con, proposal_id)
-        final = next((d for d in prior if d.action in ("approve", "reject")), None)
-
-        if final is not None:
-            if final.action == action:
-                path = _outbox_path(outbox_dir, p.id)
-                return _decision(final, p.status, path if path.exists() else None, repeated=True)
-            raise ProposalClosed(f"P-{p.id} was already {final.action}d; it cannot be {action}d now.")
+        if any(d.action in ("approve", "reject") for d in repo.list_decisions(con, proposal_id)):
+            return _existing(con, p, action, outbox_dir)
 
         if action == "reject":
-            stale = is_stale(p, current_data_version(db=con))
-            did = repo.insert_decision(con, p.id, "reject", reason=reason)
-            repo.set_proposal_status(con, p.id, "rejected")
-            if not stale:  # "stale data" is not a reason to drop the player from later problems
-                from backend.agent import memory
+            from backend.agent import memory
 
-                memory.record_rejection(p.id, reason, db=con)
+            memory.players_to_exclude(p.payload, exclude_player_ids)  # refuse a bad id before anything is written
+            stale = is_stale(p, current_data_version(db=con))
+            did = repo.claim_proposal(con, p.id, "reject", "rejected", ("pending", "stale"), reason=reason)
+            if did is None:
+                return _existing(con, p, action, outbox_dir)
+            if not stale:  # "stale data" is not a reason to drop a player from later problems
+                memory.record_rejection(p.id, reason, player_ids=exclude_player_ids, db=con)
             return _decision(_row(con, p.id, did), "rejected")
 
         if action == "edit":
             _refuse_if_stale(con, p, "edited")
-            edits = [d for d in prior if d.action == "edit"]
+            edits = [d for d in repo.list_decisions(con, p.id) if d.action == "edit"]
             if edits and edits[-1].edit == edit and edits[-1].reason == reason:
                 return _decision(edits[-1], p.status, repeated=True)
             did = repo.insert_decision(con, p.id, "edit", edit=edit, reason=reason)
             return _decision(_row(con, p.id, did), p.status)
 
-        # approve
+        # approve: write the outbox file first (idempotent), then claim the status change atomically
         _refuse_if_stale(con, p, "approved")
-        did = repo.insert_decision(con, p.id, "approve", reason=reason)
         if p.kind in OUTBOX_KINDS:
-            path = _write_outbox(con, p, outbox_dir)
-            repo.set_proposal_status(con, p.id, "sent")
+            path, created = _write_outbox(con, p, outbox_dir)
+            did = repo.claim_proposal(con, p.id, "approve", "sent", reason=reason)
+            if did is None:
+                if created and repo.get_proposal(con, p.id).status != "sent":
+                    path.unlink(missing_ok=True)  # lost the race to a reject: this file was never sent
+                return _existing(con, p, action, outbox_dir)
             return _decision(_row(con, p.id, did), "sent", path)
-        repo.set_proposal_status(con, p.id, "approved")
+        did = repo.claim_proposal(con, p.id, "approve", "approved", reason=reason)
+        if did is None:
+            return _existing(con, p, action, outbox_dir)
         return _decision(_row(con, p.id, did), "approved")
 
 
@@ -231,12 +269,11 @@ def send(proposal_id: int, *, db: sqlite3.Connection | None = None, outbox_dir: 
         if p is None:
             raise UnknownProposal(proposal_id)
         if p.status == "sent":
-            return _write_outbox(con, p, outbox_dir)
-        if p.status != "approved":
-            _refuse_if_stale(con, p, "sent")
-            raise ProposalClosed(f"P-{p.id} is {p.status}; only an approved proposal can be sent.")
+            return _write_outbox(con, p, outbox_dir)[0]
         _refuse_if_stale(con, p, "sent")
-        path = _write_outbox(con, p, outbox_dir)
+        if p.status != "approved":
+            raise ProposalClosed(f"P-{p.id} is {p.status}; only an approved proposal can be sent.")
+        path, _ = _write_outbox(con, p, outbox_dir)
         repo.set_proposal_status(con, p.id, "sent")
         return path
 

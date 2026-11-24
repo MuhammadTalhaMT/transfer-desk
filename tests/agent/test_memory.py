@@ -46,7 +46,7 @@ def db(tmp_path):
 
 
 def test_memory_applies_exclusion(db, tmp_path):
-    first = run_request(QUERY, AS_OF, parse=memory.parser(fake_parse, db=db), explain=fake_explain, db=db)
+    first = run_request(QUERY, AS_OF, parse=fake_parse, explain=fake_explain, db=db)
     assert first.status == "ok" and first.solution.status == "optimal", first.error
     x = first.solution.picks[0]
     pid = repo.insert_proposal(
@@ -61,14 +61,39 @@ def test_memory_applies_exclusion(db, tmp_path):
     assert x.player_id in spec.constraints.exclude_player_ids
     assert any(x.name in line for line in spec.applied_from_memory)
 
-    # and end to end: the parse wrapper applies memory, so the rejected player is not picked again
-    second = run_request(QUERY, AS_OF, parse=memory.parser(fake_parse, db=db), explain=fake_explain, db=db)
+    # and end to end: run_request applies memory itself, with the bare parser, so X is not picked again
+    second = run_request(QUERY, AS_OF, parse=fake_parse, explain=fake_explain, db=db)
     assert second.status == "ok" and second.solution.status == "optimal", second.error
     assert x.player_id in second.spec.constraints.exclude_player_ids
     assert any(x.name in line for line in second.spec.applied_from_memory)
     assert x.player_id not in {p.player_id for p in second.solution.picks}
     stored = repo.get_spec(db, repo.get_run(db, second.run_id).spec_id)
     assert x.player_id in stored.constraints.exclude_player_ids
+    # the Spec as parsed (before memory) is kept, so a watch can re-apply memory later
+    payload = repo.latest_solution_for_spec(db, repo.get_run(db, second.run_id).spec_id).payload
+    assert payload["parsed_spec"]["constraints"]["exclude_player_ids"] == []
+    # the legacy wrapper is still harmless: apply is idempotent
+    third = run_request(QUERY, AS_OF, parse=memory.parser(fake_parse, db=db), explain=fake_explain, db=db)
+    assert third.solution.picks[0].player_id == second.solution.picks[0].player_id
+
+
+def test_removed_preference_reaches_watch(db):
+    """M-2: a watch saved while X was excluded gets X back once the exclusion is removed."""
+    from backend.scheduler import clock, replay
+
+    base = run_request(QUERY, AS_OF, parse=fake_parse, explain=fake_explain, db=db)
+    x = base.solution.picks[0]
+    pref = memory.add_preference("exclude_player", x.player_id, db=db)
+    excluded = run_request(QUERY, AS_OF, parse=fake_parse, explain=fake_explain, db=db)
+    assert excluded.solution.picks[0].player_id != x.player_id
+    wid = replay.watch_run(excluded.run_id, db=db)
+    clock.set(AS_OF, db=db)
+    assert replay.resolve_all("event", db=db, explain=fake_explain) == []  # exclusion still active: same answer
+    memory.remove_preference(pref, db=db)
+    ids = replay.resolve_all("event", db=db, explain=fake_explain)
+    assert len(ids) == 1
+    p = repo.get_proposal(db, ids[0])
+    assert p.payload["player_id"] == x.player_id and p.payload["watch_id"] == wid
 
 
 def test_exclusion_is_removable(db):
@@ -107,10 +132,20 @@ def test_club_league_profile(db):
     finally:
         cur.close()
     line = memory.club_profile_line(db=db)
-    assert line == f"Our club plays in {name} (ES1)"
+    assert name == "laliga"  # the table holds a slug; the line uses the display name
+    assert line == "Our club plays in LaLiga (ES1)"
     assert repo.club_profile_line(db) == line  # what the orchestrator passes to the parser
-    memory.add_preference("club_league", "NL1", db=db)  # one profile at a time
-    assert memory.club_profile_line(db=db).endswith("(NL1)")
+    memory.add_preference("club_league", "GB1", db=db)  # one profile at a time
+    assert memory.club_profile_line(db=db) == "Our club plays in Premier League (GB1)"
+    cur = registry.duck()
+    try:
+        other, slug = cur.execute(
+            "select competition_id, name from competitions where type = 'domestic_league' and name like '%-%' "
+            f"and competition_id not in ({','.join(repr(k) for k in memory.LEAGUE_NAMES)}) order by 1 limit 1"
+        ).fetchone()
+    finally:
+        cur.close()
+    assert memory.league_name(other) == slug.replace("-", " ").title()  # fallback for leagues outside the map
     with pytest.raises(ValueError):
         memory.add_preference("club_league", "XX9", db=db)
 

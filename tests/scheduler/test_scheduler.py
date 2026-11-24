@@ -6,8 +6,11 @@ check never touches the network: HTTP is mocked at the transport layer (`httpx.H
 
 from __future__ import annotations
 
+import dataclasses
+import gzip
 import json
 import shutil
+import threading
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
@@ -41,6 +44,15 @@ def fake_parse(text, as_of, mem):
 
 def fake_explain(spec, payload):
     return f"{payload['picks'][0]['name']} is the pick as of {payload['decision_date']}." if payload["picks"] else "No pick.", USAGE
+
+
+class CountingExplain:
+    def __init__(self):
+        self.calls = 0
+
+    def __call__(self, spec, payload):
+        self.calls += 1
+        return fake_explain(spec, payload)
 
 
 @pytest.fixture
@@ -93,7 +105,9 @@ def test_resolve_same_answer_no_proposal(watched):
     con, _, wid = watched
     before_hash = next(w for w in repo.list_watches(con) if w.id == wid).last_solution_hash
     runs_before = {r.id for r in repo.list_runs(con, 1000)}
-    assert replay.resolve_all("schedule", db=con, explain=fake_explain, why="as a check") == []
+    counting = CountingExplain()
+    assert replay.resolve_all("schedule", db=con, explain=counting, why="as a check") == []
+    assert counting.calls == 0  # unchanged pick: no explain call is billed
     new_runs = [r for r in repo.list_runs(con, 1000) if r.id not in runs_before]
     assert [(r.trigger, r.status) for r in new_runs] == [("schedule", "ok")]
     assert repo.list_proposals(con) == []
@@ -104,8 +118,10 @@ def test_resolve_same_answer_no_proposal(watched):
 def test_replay_creates_proposal_on_change(watched):
     con, first, wid = watched
     start = clock.get(db=con)
-    ids = replay.advance(365, db=con, explain=fake_explain)
+    counting = CountingExplain()
+    ids = replay.advance(365, db=con, explain=counting)
     end = clock.get(db=con)
+    assert counting.calls == len(ids)  # explained only because the pick changed
     assert (start, end) == (AS_OF, AS_OF + timedelta(days=365))
     assert len(ids) >= 1
     for pid in ids:
@@ -127,6 +143,21 @@ def test_replay_creates_proposal_on_change(watched):
     state = replay.watch_state(wid, db=con)
     assert state["as_of"] == end.isoformat() and w.last_solution_hash == state["solution_hash"]
     assert w.last_solution_hash != replay.solution_hash(first.solution)
+
+
+def test_newer_answer_stales_older_draft(watched, tmp_path):
+    """I-5: a second change for the same watch makes its older pending draft stale and unapprovable."""
+    con, _, wid = watched
+    older = [p.id for p in repo.list_proposals(con, "pending") if p.payload.get("watch_id") == wid]
+    assert older
+    newer = replay.advance(30, db=con, explain=fake_explain)  # 2023-07-01 to 2023-07-31: the pick changes again
+    assert len(newer) == 1
+    for pid in older:
+        assert repo.get_proposal(con, pid).status == "stale"
+        with pytest.raises(StaleProposal):
+            approvals.decide(pid, "approve", db=con, outbox_dir=tmp_path / "outbox")
+    assert repo.get_proposal(con, newer[0]).status == "pending"
+    assert not (tmp_path / "outbox").exists()
 
 
 def test_solution_hash_ignores_explanation_and_dates():
@@ -228,6 +259,103 @@ def test_current_data_version_follows_upstream(db):
         approvals.decide(pid, "approve", db=db)
 
 
+def _race(db_path, pid, actions, out):
+    """Run two decide() calls on separate connections, released together. Returns (results, errors)."""
+    barrier = threading.Barrier(len(actions))
+    results, errors = [None] * len(actions), [None] * len(actions)
+
+    def worker(i, action):
+        con = connect(db_path)
+        try:
+            barrier.wait()
+            results[i] = approvals.decide(pid, action, reason="race", db=con, outbox_dir=out)
+        except Exception as exc:
+            errors[i] = exc
+        finally:
+            con.close()
+
+    threads = [threading.Thread(target=worker, args=(i, a)) for i, a in enumerate(actions)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return results, errors
+
+
+def test_double_approve_race(tmp_path):
+    """I-1: two simultaneous approvals give one decision row, one file, and the same decision to both."""
+    path = tmp_path / "app.db"
+    con = connect(path)
+    out = tmp_path / "outbox"
+    for _ in range(10):
+        pid = _proposal(con, registry.data_version())
+        results, errors = _race(path, pid, ["approve", "approve"], out)
+        assert errors == [None, None]
+        assert results[0].id == results[1].id and sorted(r.repeated for r in results) == [False, True]
+        assert [d.action for d in repo.list_decisions(con, pid)] == ["approve"]
+        assert repo.get_proposal(con, pid).status == "sent"
+    assert len([f for f in out.iterdir() if f.suffix == ".md" and not f.name.startswith(".")]) == 10
+    assert not [f for f in out.iterdir() if f.name.startswith(".")]  # no temporary files left
+    con.close()
+
+
+def test_approve_reject_race(tmp_path):
+    """I-1: approve and reject at once: exactly one wins, the other is told the proposal is closed."""
+    path = tmp_path / "app.db"
+    con = connect(path)
+    out = tmp_path / "outbox"
+    for _ in range(10):
+        pid = _proposal(con, registry.data_version())
+        results, errors = _race(path, pid, ["approve", "reject"], out)
+        won = [r for r in results if r is not None]
+        assert len(won) == 1 and sum(isinstance(e, ProposalClosed) for e in errors) == 1
+        status = repo.get_proposal(con, pid).status
+        assert [d.action for d in repo.list_decisions(con, pid)] == [won[0].action]
+        assert (out / f"{pid}.md").exists() == (status == "sent")  # a rejected draft leaves no outbox file
+        assert status == ("sent" if won[0].action == "approve" else "rejected")
+    con.close()
+
+
+def test_failed_outbox_write_leaves_pending(db, tmp_path):
+    """I-2: if the file cannot be written nothing is recorded, and a retry with a working outbox succeeds."""
+    blocked = tmp_path / "not-a-dir"
+    blocked.write_text("a file where the outbox directory should be")
+    pid = _proposal(db, registry.data_version())
+    with pytest.raises(OSError):
+        approvals.decide(pid, "approve", db=db, outbox_dir=blocked)
+    assert repo.get_proposal(db, pid).status == "pending" and repo.list_decisions(db, pid) == []
+    d = approvals.decide(pid, "approve", db=db, outbox_dir=tmp_path / "outbox")
+    assert d.status == "sent" and (tmp_path / "outbox" / f"{pid}.md").exists()
+
+
+def test_reject_multi_pick_excludes_only_named(db, tmp_path):
+    """M-6: a multi-pick rejection keeps the reason but excludes only the players the user names."""
+    cur = registry.duck()
+    try:
+        rows = cur.execute("select player_id, name from players where player_id in (594227, 805908) order by player_id").fetchall()
+    finally:
+        cur.close()
+    run_id = repo.insert_run(db, "user", registry.data_version())
+    picks = [{"player_id": pid, "name": name} for pid, name in rows]
+
+    def multi():
+        return repo.insert_proposal(db, run_id, "shortlist_to_club", {"title": "Two left-backs", "picks": picks},
+                                    registry.data_version())  # fmt: skip
+
+    p1 = multi()
+    approvals.decide(p1, "reject", reason="Not this pair", db=db, outbox_dir=tmp_path)
+    assert repo.list_preferences(db, "exclude_player") == []
+    assert repo.list_decisions(db, p1)[0].reason == "Not this pair"
+
+    p2 = multi()
+    with pytest.raises(ValueError):
+        approvals.decide(p2, "reject", reason="x", exclude_player_ids=[1], db=db, outbox_dir=tmp_path)
+    assert repo.get_proposal(db, p2).status == "pending"  # a bad id is refused before anything is written
+    p3 = multi()
+    approvals.decide(p3, "reject", reason="Too slow", exclude_player_ids=[805908], db=db, outbox_dir=tmp_path)
+    assert [p.value["player_id"] for p in repo.list_preferences(db, "exclude_player")] == [805908]
+
+
 # ---------------------------------------------------------------- upstream trigger
 
 
@@ -261,7 +389,26 @@ def _pinned_headers(manifest_path):
     return lambda name: {"etag": files[name]["etag"], "last-modified": files[name]["last_modified"]}
 
 
-def test_upstream_unchanged(db, manifest_copy, monkeypatch):
+@pytest.fixture
+def upstream_sandbox(tmp_path, monkeypatch):
+    """Keep every upstream write in tmp: state/upstream.json, state/snapshots and fetch's raw-<v> staging.
+
+    Resets the registry to the pinned snapshot afterwards.
+    """
+    state = tmp_path / "state" / "upstream.json"
+    monkeypatch.setattr(registry, "UPSTREAM_STATE", state)
+    monkeypatch.setattr(fetch, "settings", dataclasses.replace(settings, data_dir=tmp_path / "data"))
+    real_manifest = settings.data_dir / "manifest.json"
+    (tmp_path / "data").mkdir()
+    shutil.copy(real_manifest, tmp_path / "data" / "manifest.json")  # fetch's default manifest path now points here
+    before = real_manifest.read_bytes()
+    yield state
+    registry.set_active_data_version(None)
+    assert real_manifest.read_bytes() == before  # the tracked manifest is never rewritten
+    assert not list(settings.data_dir.glob("raw-*"))  # nothing fetched into the repo's data/
+
+
+def test_upstream_unchanged(db, manifest_copy, monkeypatch, upstream_sandbox):
     seen = _mock_transport(monkeypatch, _pinned_headers(manifest_copy))
 
     def no_fetch(*a, **k):
@@ -272,26 +419,89 @@ def test_upstream_unchanged(db, manifest_copy, monkeypatch):
     assert upstream.check(db=db, manifest_path=manifest_copy, explain=fake_explain) is False
     assert sorted(seen) == sorted(("HEAD", n) for n in fetch.TABLE_FILES)
     assert manifest_copy.read_text() == before
-    assert repo.get_meta(db, upstream.LAST_CHECK)
+    assert repo.get_meta(db, upstream.LAST_CHECK) and "unchanged" in repo.get_meta(db, upstream.LAST_RESULT)
 
 
-def test_upstream_new_headers_same_content(db, manifest_copy, monkeypatch, tmp_path):
-    """Headers moved but the bytes are the pinned ones: no new data_version, nothing stale, headers recorded."""
-    pinned = _pinned_headers(manifest_copy)
+def _moved(manifest_path):
+    pinned = _pinned_headers(manifest_path)
+    return lambda name: {"etag": pinned(name)["etag"] + "-moved", "last-modified": "Mon, 23 Nov 2026 10:00:00 GMT"}
 
-    def moved(name):
-        return {"etag": pinned(name)["etag"] + "-moved", "last-modified": "Mon, 23 Nov 2026 10:00:00 GMT"}
 
+def test_upstream_new_headers_same_content(db, manifest_copy, monkeypatch, upstream_sandbox):
+    """Headers moved but the bytes are the pinned ones: no new data_version, nothing stale, headers kept in state/."""
+    moved = _moved(manifest_copy)
     seen = _mock_transport(monkeypatch, moved, get_body=lambda name: (settings.raw_dir / name).read_bytes())
     pid = _proposal(db, registry.data_version())
-    assert upstream.check(db=db, manifest_path=manifest_copy, dest=tmp_path / "raw", explain=fake_explain) is False
+    before = manifest_copy.read_text()
+    assert upstream.check(db=db, manifest_path=manifest_copy, explain=fake_explain) is False
     assert {m for m, _ in seen} == {"HEAD", "GET"}
     assert repo.get_proposal(db, pid).status == "pending"
-    m = json.loads(manifest_copy.read_text())
-    assert m["versions"][m["pinned"]]["files"]["games.csv.gz"]["etag"].endswith("-moved")
-    seen.clear()
-    _mock_transport(monkeypatch, moved)  # a second check sees matching headers and downloads nothing
+    assert manifest_copy.read_text() == before
+    state = json.loads(upstream_sandbox.read_text())
+    assert state["files"]["games.csv.gz"]["etag"].endswith("-moved") and "active" not in state
+    seen = _mock_transport(monkeypatch, moved)  # a second check sees matching headers and downloads nothing
     assert upstream.check(db=db, manifest_path=manifest_copy, explain=fake_explain) is False
+    assert {m for m, _ in seen} == {"HEAD"}
+
+
+def test_upstream_network_error_is_recorded(db, manifest_copy, monkeypatch, upstream_sandbox):
+    def down(self, request):
+        raise httpx.ConnectError("no route", request=request)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", down)
+    with pytest.raises(httpx.ConnectError):
+        upstream.check(db=db, manifest_path=manifest_copy, explain=fake_explain)
+    assert "failed: ConnectError" in repo.get_meta(db, upstream.LAST_RESULT)
+
+
+def test_upstream_new_version_switches_and_resolves(manifest_copy, monkeypatch, upstream_sandbox, tmp_path):
+    """I-6 / C-1: a new upstream version becomes the active snapshot, old drafts go stale, watches re-solve
+    on it, new proposals are not stale on arrival, and a second check sends HEAD requests only."""
+    con = connect(tmp_path / "app.db")
+    pinned = registry.data_version()
+    res = run_request(QUERY, AS_OF, parse=fake_parse, explain=fake_explain, db=con)
+    assert res.status == "ok", res.error
+    wid = replay.add_watch(repo.get_run(con, res.run_id).spec_id, db=con)
+    clock.set(AS_OF, db=con)
+    old = _proposal(con, pinned)
+
+    # Same tables, but competitions.csv.gz re-compressed: new bytes, so a new content hash and data_version.
+    recompressed = gzip.compress(gzip.decompress((settings.raw_dir / "competitions.csv.gz").read_bytes()), compresslevel=1, mtime=0)
+
+    def body(name):
+        return recompressed if name == "competitions.csv.gz" else (settings.raw_dir / name).read_bytes()
+
+    moved = _moved(manifest_copy)
+    seen = _mock_transport(monkeypatch, moved, get_body=body)
+    counting = CountingExplain()
+    assert upstream.check(db=con, manifest_path=manifest_copy, explain=counting) is True
+    assert {m for m, _ in seen} == {"HEAD", "GET"}
+
+    new = registry.data_version()
+    assert new != pinned and new.startswith(pinned[:10])  # same max valuation date, new content hash
+    assert repo.get_meta(con, approvals.CURRENT_DATA_VERSION) == new == approvals.current_data_version(db=con)
+    state = json.loads(upstream_sandbox.read_text())
+    assert state["active"] == new and new in state["versions"]
+    assert upstream_sandbox.parent.joinpath("snapshots", f"{new}.duckdb").exists()
+    assert repo.get_proposal(con, old).status == "stale"
+
+    # the watch was re-solved on the new snapshot; identical tables give the same pick, so no proposal
+    runs = [r for r in repo.list_runs(con, 100) if r.trigger == "schedule"]
+    assert [(r.status, r.data_version) for r in runs] == [("ok", new)]
+    assert counting.calls == 0
+    cites = [c for t in repo.list_tool_calls(con, runs[0].id) if t.tool == "estimate_value" for c in t.citations]
+    assert cites and all(c.data_version == new for c in cites)  # the model citation names the scoring snapshot
+    assert replay.watch_state(wid, db=con)["run_id"] == runs[0].id
+
+    fresh = registry.propose_action(runs[0].id, "shortlist_to_club", {"player_id": 594227, "player_name": "Bjorn Meijer"}, db=con)
+    fid = fresh.data["proposal_id"]
+    assert repo.get_proposal(con, fid).data_version == new
+    assert approvals.decide(fid, "approve", db=con, outbox_dir=tmp_path / "outbox").status == "sent"
+
+    seen = _mock_transport(monkeypatch, moved, get_body=body)
+    assert upstream.check(db=con, manifest_path=manifest_copy, explain=counting) is False
+    assert {m for m, _ in seen} == {"HEAD"}  # the active version's headers are on record: no re-download
+    con.close()
 
 
 # ---------------------------------------------------------------- scheduler

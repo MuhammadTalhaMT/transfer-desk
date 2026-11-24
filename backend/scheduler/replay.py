@@ -12,7 +12,13 @@ even when the decision is the same. The run-level keys the orchestrator adds to 
 
 Per-watch state lives in `meta` under `watch.<id>` (JSON), because `run_request` writes a new spec row
 on every run and the `watches` row only holds the base spec id and the last hash:
-{"base_spec_id", "spec_id", "run_id", "as_of", "solution_hash", "pick_ids", "pick_names", "status"}.
+{"base_spec_id", "base_spec", "spec_id", "run_id", "as_of", "solution_hash", "pick_ids", "pick_names",
+"status", "last_error", "last_run_id"}. `base_spec` is the Spec as parsed, before memory, so each
+re-solve applies the memory active at that moment: removing a preference reaches the watch.
+
+A re-solve explains only when the pick set changed (`run_request(explain_when=...)`), so an unchanged
+watch costs no LLM call. A new proposal for a watch marks that watch's older pending proposals
+`stale`, so two contradictory answers can never both be approved.
 
 `advance(days)` moves the clock from `start` to `end` (capped at the snapshot's last valuation date)
 and reads only real dated rows with start < date <= end: `player_valuations` and `transfers` rows of
@@ -30,10 +36,8 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 from typing import Iterator, Literal
 
-from backend.agent import memory
 from backend.agent.orchestrator import ExplainFn, run_request
 from backend.agent.spec import Spec
-from backend.agent.validator import load_vocab
 from backend.scheduler import clock
 from backend.solver.solution import Solution
 from backend.store import repo
@@ -79,9 +83,11 @@ def _save_state(con: sqlite3.Connection, watch_id: int, state: dict) -> None:
     repo.set_meta(con, _state_key(watch_id), json.dumps(state, sort_keys=True))
 
 
-def _state_from(base_spec_id: int, spec_id: int, run_id: int | None, as_of: date, sol: Solution | None) -> dict:
+def _state_from(base_spec_id: int, base_spec: dict, spec_id: int, run_id: int | None, as_of: date,
+                sol: Solution | None) -> dict:  # fmt: skip
     return {
         "base_spec_id": base_spec_id,
+        "base_spec": base_spec,
         "spec_id": spec_id,
         "run_id": run_id,
         "as_of": as_of.isoformat(),
@@ -100,9 +106,10 @@ def add_watch(spec_id: int, *, db: sqlite3.Connection | None = None) -> int:
             raise KeyError(f"no spec {spec_id}")
         row = repo.latest_solution_for_spec(con, spec_id)
         sol = row.solution if row else None
-        run = con.execute("select id from runs where spec_id = ? order by id desc limit 1", (spec_id,)).fetchone()
+        parsed = (row.payload.get("parsed_spec") if row else None) or spec.model_dump(mode="json")
+        run = repo.latest_run_for_spec(con, spec_id)
         wid = repo.insert_watch(con, spec_id, solution_hash(sol))
-        _save_state(con, wid, _state_from(spec_id, spec_id, run["id"] if run else None, spec.as_of, sol))
+        _save_state(con, wid, _state_from(spec_id, parsed, spec_id, run.id if run else None, spec.as_of, sol))
         return wid
 
 
@@ -179,13 +186,18 @@ def resolve_watch(
     why: str | None = None,
 ) -> int | None:
     """Re-solve one watch as of `as_of`. Returns a new proposal id when the answer changed, else None."""
-    base = repo.get_spec(db, w.spec_id)
     state = watch_state(w.id, db=db)
+    base_json = state.get("base_spec")
+    base = Spec.model_validate(base_json) if base_json else repo.get_spec(db, w.spec_id)
+    base_json = base_json or base.model_dump(mode="json")
 
     def same_spec(text: str, a: date, mem: list[str]):
-        return base.model_copy(update={"as_of": a}, deep=True), None
+        return base.model_copy(update={"as_of": a}, deep=True), None  # memory is applied by run_request
 
-    res = run_request(base.source_text, as_of, trigger, parse=memory.parser(same_spec, db=db), explain=explain, db=db)
+    def changed(sol: Solution) -> bool:
+        return solution_hash(sol) != w.last_solution_hash
+
+    res = run_request(base.source_text, as_of, trigger, parse=same_spec, explain=explain, db=db, explain_when=changed)
     if res.status != "ok" or res.solution is None:
         state |= {"last_error": res.error or res.status, "last_run_id": res.run_id}
         _save_state(db, w.id, state)
@@ -193,7 +205,7 @@ def resolve_watch(
     sol = res.solution
     new_hash = solution_hash(sol)
     spec_id = repo.get_run(db, res.run_id).spec_id
-    new_state = _state_from(w.spec_id, spec_id, res.run_id, as_of, sol)
+    new_state = _state_from(w.spec_id, base_json, spec_id, res.run_id, as_of, sol)
     if new_hash == w.last_solution_hash:
         _save_state(db, w.id, new_state)
         return None
@@ -239,6 +251,9 @@ def resolve_watch(
             "title": f"Watch W-{w.id}: no candidate fits the {_positions(base)} problem any more",
             "note": sol.deciding_constraint or "",
         }
+    for old in repo.list_proposals(db, "pending"):  # the newer answer replaces this watch's older drafts
+        if isinstance(old.payload, dict) and old.payload.get("watch_id") == w.id:
+            repo.set_proposal_status(db, old.id, "stale")
     pid = ToolLog(db, res.run_id).call("propose_action", registry.propose_action, res.run_id, kind, payload, db=db).data["proposal_id"]
     repo.set_watch_hash(db, w.id, new_hash)
     _save_state(db, w.id, new_state)
@@ -246,7 +261,7 @@ def resolve_watch(
 
 
 def _live_date() -> date:
-    return min(date.today(), load_vocab().data_end)
+    return min(date.today(), registry.vocab().data_end)
 
 
 def advance(days: int, *, db: sqlite3.Connection | None = None, explain: ExplainFn | None = None) -> list[int]:
@@ -259,7 +274,7 @@ def advance(days: int, *, db: sqlite3.Connection | None = None, explain: Explain
         raise ValueError("the replay only moves forward; set the clock to go back")
     with _conn(db) as con:
         start = clock.get(db=con) if clock.is_simulated(db=con) else _live_date()
-        end = min(start + timedelta(days=days), load_vocab().data_end)
+        end = min(start + timedelta(days=days), registry.vocab().data_end)
         if end <= start:
             return []
         clock.set(end, db=con)

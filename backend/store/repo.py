@@ -12,6 +12,9 @@ Shapes stored in JSON columns:
   The solution is stored as soon as the solver returns and updated once the later steps finish.
   `Solution.model_validate` ignores the extra keys; hash the Solution fields, not the whole payload.
 - `preferences.value_json` for kind `club_profile`: {"league_id": "ES1", "league_name": "LaLiga"}.
+  Other kinds (`exclude_player`, `age_max`) are documented in `backend/agent/memory.py`.
+- `solutions.json` also carries `parsed_spec`: the Spec as parsed, before memory was applied, so a
+  watch can re-apply the memory that is active at each re-solve.
 """
 
 from __future__ import annotations
@@ -213,6 +216,11 @@ def get_solution(con: sqlite3.Connection, solution_id: int) -> SolutionRow | Non
     return _solution_row(r) if r else None
 
 
+def latest_run_for_spec(con: sqlite3.Connection, spec_id: int) -> RunRow | None:
+    r = con.execute("select * from runs where spec_id = ? order by id desc limit 1", (spec_id,)).fetchone()
+    return _run(r) if r else None
+
+
 def latest_solution_for_spec(con: sqlite3.Connection, spec_id: int) -> SolutionRow | None:
     r = con.execute("select * from solutions where spec_id = ? order by id desc limit 1", (spec_id,)).fetchone()
     return _solution_row(r) if r else None
@@ -289,6 +297,44 @@ def insert_decision(
     )
     con.commit()
     return int(cur.lastrowid)
+
+
+def claim_proposal(
+    con: sqlite3.Connection,
+    proposal_id: int,
+    action: DecisionAction,
+    to_status: ProposalStatus,
+    from_statuses: tuple[str, ...] = ("pending",),
+    edit: Any = None,
+    reason: str | None = None,
+) -> int | None:
+    """Atomically move a proposal from one of `from_statuses` to `to_status` and record the decision.
+
+    One write transaction (`BEGIN IMMEDIATE`): a conditional `UPDATE ... WHERE id = ? AND status IN (...)`
+    and, only when it changed exactly one row, the decision insert. Returns the decision id, or None when
+    another caller moved the proposal first (the caller re-reads and reports the existing decision).
+    """
+    if con.in_transaction:
+        con.commit()
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        marks = ",".join("?" for _ in from_statuses)
+        cur = con.execute(
+            f"update proposals set status = ?, decided_at = datetime('now') where id = ? and status in ({marks})",
+            (to_status, proposal_id, *from_statuses),
+        )
+        if cur.rowcount != 1:
+            con.rollback()
+            return None
+        cur = con.execute(
+            "insert into decisions(proposal_id, action, edit_json, reason) values (?, ?, ?, ?)",
+            (proposal_id, action, None if edit is None else _dumps(edit), reason),
+        )
+        con.commit()
+        return int(cur.lastrowid)
+    except BaseException:
+        con.rollback()
+        raise
 
 
 def list_decisions(con: sqlite3.Connection, proposal_id: int) -> list[DecisionRow]:
@@ -382,6 +428,11 @@ def deactivate_watch(con: sqlite3.Connection, watch_id: int) -> None:
 
 
 # ---------------------------------------------------------------- meta
+
+
+def delete_meta(con: sqlite3.Connection, key: str) -> None:
+    con.execute("delete from meta where key = ?", (key,))
+    con.commit()
 
 
 def get_meta(con: sqlite3.Connection, key: str, default: str | None = None) -> str | None:

@@ -40,9 +40,10 @@ import anthropic
 import pandas as pd
 
 from backend.agent import llm, rigor
+from backend.agent import memory as agent_memory
 from backend.agent.cost import Usage, cost_usd
 from backend.agent.spec import Spec
-from backend.agent.validator import Vocab, load_vocab, validate
+from backend.agent.validator import Vocab, validate
 from backend.solver.solution import Pick, Solution
 from backend.store import repo
 from backend.store.db import connect
@@ -78,6 +79,7 @@ class RunResult:
     cost_usd: float = 0.0
     data_version: str | None = None
     issues: list[str] = field(default_factory=list)  # degraded steps after the solver
+    parsed_spec: Spec | None = None  # the Spec as parsed, before memory was applied
 
 
 @dataclass
@@ -326,11 +328,16 @@ def run_request(
     explain: ExplainFn | None = None,
     db=None,
     vocab: Vocab | None = None,
+    explain_when: Callable[[Solution], bool] | None = None,
 ) -> RunResult:
     """Run one request and store it. `parse`/`explain` default to the live LLM calls; tests inject fakes.
 
-    as_of defaults to min(today, the snapshot's last valuation date). `db` is an open SQLite
-    connection (default: `state/app.db`).
+    as_of defaults to min(today, the active snapshot's last valuation date). `db` is an open SQLite
+    connection (default: `state/app.db`). Memory (`backend/agent/memory.py`: rejected players, stated
+    caps, the club league) is applied to the parsed Spec before validation; the Spec as parsed is kept
+    in the stored solution as `parsed_spec`. `explain_when(solution)` returning False skips the explain
+    call (`explanation_check = "skipped"`, nothing billed); a watch re-solve uses it to explain only
+    when the pick set changed.
     """
     parse = parse or llm.parse_request
     explain = explain or llm.explain
@@ -356,7 +363,7 @@ def run_request(
     res = RunResult(run_id=run_id, spec=None, solution=None, explanation=None, rigor=None, error=None,
                     status="error", data_version=dv)  # fmt: skip
     try:
-        _pipeline(res, text, as_of, parse, explain, db, vocab, meter)
+        _pipeline(res, text, as_of, parse, explain, db, vocab, meter, explain_when)
     except llm.LLMError as exc:
         meter.add(exc.usage)
         res.status, res.error = "error", _llm_message(exc)
@@ -391,15 +398,18 @@ def _degrade(res: RunResult, step: str, exc: Exception) -> None:
 
 
 def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, explain: ExplainFn, db,
-              vocab: Vocab | None, meter: _Meter) -> None:  # fmt: skip
+              vocab: Vocab | None, meter: _Meter,
+              explain_when: Callable[[Solution], bool] | None = None) -> None:  # fmt: skip
     """Fills `res`; raises on failures up to and including the solver, degrades after it."""
     run_id = res.run_id
-    vocab = vocab or load_vocab()
+    vocab = vocab or registry.vocab()
     as_of = as_of or _default_as_of(vocab)
     memory = [line] if (line := repo.club_profile_line(db)) else []
 
     spec, usage = parse(text, as_of, memory)
     meter.add(usage)
+    res.parsed_spec = spec
+    spec = agent_memory.apply(spec, db=db)  # before validate: a club-profile league fills target_league
     spec = validate(spec, vocab)  # idempotent; guards an injected parser
     res.spec = spec
     spec_id = repo.insert_spec(db, spec)
@@ -423,7 +433,9 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         # The answer exists from here on: store it, then add what the later steps can.
         res.solution = sol
         res.explanation_check = "pending"
-        solution_id = repo.insert_solution(db, spec_id, sol, {"explanation": None, "explanation_check": "pending"})
+        parsed = res.parsed_spec.model_dump(mode="json") if res.parsed_spec else None
+        solution_id = repo.insert_solution(db, spec_id, sol, {"explanation": None, "explanation_check": "pending",
+                                                              "parsed_spec": parsed})  # fmt: skip
         res.status = "ok"
 
         histories = {}
@@ -463,7 +475,15 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
     except Exception as exc:
         _degrade(res, "explanation payload", exc)
 
-    if payload is not None:
+    wanted = True
+    if explain_when is not None:
+        try:
+            wanted = bool(explain_when(sol))
+        except Exception as exc:
+            _degrade(res, "explain_when", exc)
+    if not wanted:
+        res.explanation_check, res.explanation_issue = "skipped", None
+    elif payload is not None:
         res.explanation, res.explanation_check, res.explanation_issue = _explain(explain, spec, payload, meter)
     else:
         res.explanation_check, res.explanation_issue = "unavailable", "No explanation: the solution could not be summarised."
@@ -477,6 +497,7 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
             "backtest": rigor.to_json(res.backtest),
             "rigor": rigor.to_json(res.rigor),
             "issues": list(res.issues),
+            "parsed_spec": parsed,
         })  # fmt: skip
     except Exception as exc:
         _degrade(res, "storing the explanation and rigor block", exc)
