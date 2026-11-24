@@ -132,7 +132,8 @@ def caveat_text(report: BacktestReport, an: dict | None = None) -> str:
         parts.append(
             f"Agent minus actual signing, median growth: {diff_text(da, 'growth')} ({da['verdict']}). "
             f"Agent minus youngest affordable player: growth {diff_text(dy['growth'], 'growth')} ({dy['growth']['verdict']}), "
-            f"beat rate {diff_text(dy['beat_rate'], 'beat_rate')} ({dy['beat_rate']['verdict']}); 95% cluster-bootstrap intervals."
+            f"beat rate {diff_text(dy['beat_rate'], 'beat_rate')} ({dy['beat_rate']['verdict']}); 95% bootstrap intervals that resample a reused player as one block, for both sides. "
+            f"Source: transfermarkt-datasets snapshot {report.data_version}, windows as of 1 July {report.headline_years[0]} to {report.headline_years[1]}, outcomes at +24 months."
         )
         sl = h["leavers_lost"]["strategies"]
         parts.append(
@@ -176,7 +177,8 @@ def panel_comparison(report: BacktestReport, an: dict) -> dict:
         "headline_years": f"{a} to {b}",
         "questions": v["n"],
         "clusters": v["clusters"],
-        "method": f"95% cluster bootstrap by window and agent pick, {st.RESAMPLES} resamples, seed {st.SEED}",
+        "method": f"95% bootstrap over groups of questions linked by a shared (window, player): the agent's pick, the baseline's pick and the real signing; {st.RESAMPLES} resamples, seed {st.SEED}",
+        "clusters_by_pair": {_key(b_): n_ for b_, n_ in v["units"].get("pairs", {}).items()},
         "source": f"transfermarkt-datasets snapshot {report.data_version}, windows as of 1 July {a} to {b}, outcomes at +24 months",
         "agent_vs_actual": {
             "growth": _pair(v, "actual_signing", "growth"),
@@ -465,12 +467,22 @@ def summary_lines(an: dict) -> list[str]:
             f"{pct(sq['valued']['strategies']['agent']['left_share']['value'])} against {pct(sq['valued']['strategies']['actual_signing']['left_share']['value'])} "
             f"for the actual squads and {pct(sq['valued']['strategies']['youngest']['left_share']['value'])} for Youngest."
         )
+        bw = an.get("headline", {}).get("squad_by_window", [])
+        ok = [r for r in bw if r.get("agent") is not None and r.get("youngest") is not None]
+        if ok:
+            gv = sq["valued"]["diff"]["youngest"]["growth"]
+            L.append(
+                f"- squad_fill against Youngest, valued members: {diff_text(gv, 'growth')} ({gv['verdict']}). The interval resamples players shared across "
+                f"club-windows (one agent pick sits in up to {an['headline'].get('squad_concentration', {}).get('agent', {}).get('max_reuse', 'n/a')} portfolios). "
+                f"By window, the agent's median squad growth is above Youngest's in {sum(r['agent'] > r['youngest'] for r in ok)} of {len(ok)} headline windows."
+            )
     c = an.get("headline", {}).get("concentration", {}).get("agent")
     if c:
         L.append(
             f"- The agent reuses players: {c['questions']:,} questions are answered by {c['distinct']:,} distinct (window, player) picks; "
             f"the top 10% of picks ({c['top10_picks']}) answer {pct(c['top10_share'])} of questions, one player up to {c['max_reuse']}. "
-            "The intervals resample whole picks, so they already allow for this."
+            "Youngest reuses more. Every interval resamples a reused player as one block, on both sides of a comparison, so this reuse widens the intervals "
+            "instead of counting as independent evidence."
         )
     return L
 
@@ -531,7 +543,7 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
     L.append(f"## What the agent is and is not better at ({a} to {b})")
     L.append("")
     L.append(
-        f"Read from the 95% intervals below (cluster bootstrap by window and agent pick, {st.RESAMPLES:,} resamples, seed {st.SEED}). "
+        f"Read from the 95% intervals below (bootstrap that resamples a reused player as one block on both sides of each comparison, {st.RESAMPLES:,} resamples, seed {st.SEED}). "
         "A difference counts as a lead only when its interval excludes zero; otherwise it is a tie. "
         f"Source: {src}; windows as of 1 July {_years(head)}; outcomes 24 months later."
     )
@@ -547,7 +559,8 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
         pm = pooled(head)
         L.append(
             f"sign_one, {sum(w.counts['optimal'] for w in head):,} questions pooled over the windows as of 1 July {_years(head)}, "
-            f"{h['valued']['clusters']:,} distinct (window, agent pick) clusters. Source: {src}. "
+            f"{h['valued']['clusters']:,} resampled groups for the agent (questions linked by a shared agent pick or real signing); agent minus "
+            + ", ".join(f"{LABELS[b_]} {n_:,}" for b_, n_ in h['valued']['units'].get('pairs', {}).items()) + f" groups. Source: {src}. "
             "Each cell: point estimate, then its 95% interval in brackets (percent, or multiples of the budget for regret)."
         )
         L.append("")
@@ -620,6 +633,14 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
         L.append("")
         L.append(_table(["As of", "Questions", "Distinct picks", "Questions per pick", "Top 10% share", "Most questions for one pick"], crow))
         L.append("")
+        sc = an["headline"].get("squad_concentration", {})
+        if sc:
+            L.append(f"squad_fill, pooled {a} to {b}: slots filled per strategy, distinct (window, player) picks, and the most club-windows one player sits in. "
+                     "Shared players tie portfolios together, which is why the squad_fill intervals resample players as well as club-windows.")
+            L.append("")
+            L.append(_table(["Strategy", "Slots", "Distinct picks", "Slots per pick", "Top 10% share of slots", "Most club-windows for one pick"],
+                            [[LABELS[s_], f"{x['slots']:,}", f"{x['distinct']:,}", f"{x['slots_per_pick']:.1f}", pct(x["top10_share"]), str(x["max_reuse"])] for s_, x in sc.items()]))
+            L.append("")
         L.append("### Coverage")
         L.append("")
         L.append(f"80% interval coverage, whole pool, pooled: {pct(pooled_coverage(head, 'pool'))} (target 80%); on the agent's picks: {pct(pooled_coverage(head, 'picks'))}.")
@@ -730,7 +751,8 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
         "Every strategy works to that one shared budget: the agent solves the MILP; each baseline fills the slots in signing order, taking its rule's "
         "best candidate (Random: a uniform draw) among those whose price still leaves enough budget to fill the remaining slots with the cheapest "
         "players at their positions; no player twice. Growth is the portfolio's ln(sum of 24-month values / sum of as-of values) less the season median. "
-        f"Intervals: bootstrap over club-windows, {st.RESAMPLES:,} resamples, seed {st.SEED}. Source: {src}."
+        f"Intervals: club-windows share players (see Pick concentration), so the bootstrap resamples club-windows and (window, player) picks together, "
+        f"{st.RESAMPLES:,} resamples, seed {st.SEED}; see Definitions. Source: {src}."
     )
     L.append("")
     sq = an["headline"].get("squad_fill", {})
@@ -860,7 +882,7 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
             "- Minutes share: domestic league minutes in the season after as_of over 90 x league games of the club the player played most league minutes for; 0 if no covered league minutes. Agent picks did not move, so this is their minutes at their real club.",
             "- Regret: (best value created in the valued affordable pool - the pick's value created) / budget, value created = 24-month value - proxied price; median over questions with a valued pick. Negative for an actual signing from outside the pool that beat everything in it.",
             "- Random: 1,000 uniform draws per question from the affordable pool, seed 7; each metric is computed per draw and averaged over draws. In the per-window and all-window Baselines tables the bracket after its growth is the 5th to 95th percentile across draws, not a confidence interval; in the Headline tables the bracket is the bootstrap interval.",
-            f"- 95% intervals: cluster bootstrap, {st.RESAMPLES:,} resamples, numpy seed {st.SEED}. sign_one resamples (window, agent pick) clusters, because one player answers many questions; squad_fill resamples club-windows. Every strategy and every agent-minus-baseline difference is computed on the same resample. Random's medians use its first {st.RANDOM_BOOT_DRAWS} draws in the bootstrap. Baselines' own reuse of a player is not resampled as a block, so their intervals are if anything too narrow, which favours a tie verdict over a win for the agent.",
+            f"- 95% intervals: cluster bootstrap, {st.RESAMPLES:,} resamples, numpy seed {st.SEED}. Rows are not independent (one player answers many questions and sits in many portfolios, for the agent and for the baselines), and intervals that treat them as independent are too narrow, which manufactures ahead and behind verdicts. sign_one resamples connected groups of questions: questions are linked when they read the same (window, player) outcome, counting the agent's pick, the baseline's pick and the real signing for agent minus a baseline (a strategy's own interval: its pick and the real signing). squad_fill resamples club-windows (multiplicity c) and (window, player) picks (multiplicity m, shared by every strategy that picked the player) together: a club-window's weight is c times, for the agent's portfolio and the baseline's, max(0, 1 + the sum of (m - 1) over its members). A seeded null test in tests/backtest (portfolios sharing players at about the headline's reuse, no true difference) shows club-window clusters alone excluding zero in more than 30% of runs and this resample in at most 5%; it errs wide, so a squad_fill tie can hide a small real gap. Random has no fixed pick and uses the agent's resample; its medians use its first {st.RANDOM_BOOT_DRAWS} draws.",
             "- Ahead, behind, tie: ahead or behind only when the 95% interval of agent minus baseline excludes zero, else tie. For beats actual signing the agent is compared with 50%.",
             "- Leavers counted as losses: growth -100% (ln value ratio minus infinity), never beats the position median, loses to a still-valued real signing, value created = minus the proxied price. Questions where both players left are dropped from the hit rate.",
             "- Once per distinct pick: each question weighted 1 / (questions answered by the same strategy with the same player in the same window); valued basis.",
@@ -892,7 +914,7 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
     )
     cav.append(
         "- The agent repeats players: one strong, cheap player can be the pick for many questions at his position (see Pick concentration), and Youngest "
-        "repeats more. The effective sample is the number of distinct picks, not the number of questions; the intervals resample whole picks and the "
+        "repeats more. The effective sample is the number of distinct picks, not the number of questions; the intervals resample a reused player as one block, for both sides of each comparison, and the "
         "\"once per distinct pick\" table reweights them. Reliability tables show distinct picks."
     )
     lefts = ", ".join(f"{w.as_of.year} {pct(w.counts['pool_left'] / w.counts['pool_size'])}" for w in ws if w.counts.get("pool_size"))

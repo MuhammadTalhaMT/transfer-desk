@@ -16,6 +16,9 @@ import pytest
 
 from backend.backtest import run as bt_run
 from backend.backtest.report import ahead_line, panel_context, write_report
+import numpy as np
+
+from backend.backtest import stats as st
 from backend.backtest.stats import verdict
 from backend.backtest.run import BacktestReport, run_window
 from backend.backtest.windows import real_signings
@@ -212,3 +215,89 @@ def test_squad_baselines_share_the_budget(con, window):
             assert len(set(ids)) == len(ids)
             prices = proxy_price(con, ids, AS_OF).set_index("player_id")["price_eur"]
             assert prices.reindex(ids).sum() <= r.budget_eur + 1e-6
+
+
+def _sign_one_frame(n: int = 200, players: int = 4) -> pd.DataFrame:
+    """Synthetic sign_one questions: the agent picks a different player every time and none leaves;
+    Youngest answers every question with one of `players` players, and one of them left."""
+    q = np.arange(n)
+    young = q % players
+    df = pd.DataFrame({"as_of": "2021-07-01", "player_id": 10_000 + q, "agent_id": 20_000 + q, "youngest_id": young,
+                       "max_mv_id": 20_000 + q, "most_minutes_id": 20_000 + q})
+    for s_ in st.STRATEGIES:
+        df[f"{s_}_left"] = 0.0
+        df[f"{s_}_dlog"] = 0.1
+        df[f"{s_}_beat"] = 1.0
+        df[f"{s_}_minutes_share"] = 0.5
+        df[f"{s_}_regret"] = 1.0
+    df["youngest_left"] = (young == 0).astype(float)  # one reused player answers a quarter of the questions
+    return df
+
+
+def test_sign_one_differences_resample_the_baselines_reuse():
+    """N1: clustering on the agent's pick alone treats Youngest's 50 questions with one leaver as 50 draws;
+    the difference interval then excludes zero. Resampling the joint (agent pick, Youngest pick) groups,
+    here four, lets the one leaver drop out of a resample, so the interval reaches zero: a tie."""
+    df = _sign_one_frame()
+    arrays = st.sign_one_arrays(df, "valued")
+    old = st.bootstrap_old_clusters(arrays, (df["as_of"] + ":" + df["agent_id"].astype(str)).to_numpy())
+    assert old["diff"]["youngest"]["left_share"]["verdict"] == "ahead"
+    new = st.sign_one_views(df, {}, views=("valued",))["valued"]
+    d = new["diff"]["youngest"]["left_share"]
+    assert d["hi"] >= 0 and d["verdict"] == "tie"
+    assert new["units"]["pairs"]["youngest"] == 4 and new["units"]["agent"] == 200
+    # where neither side reuses a player the joint groups are the agent's picks: nothing changes
+    assert new["units"]["pairs"]["max_mv"] == 200
+
+
+def test_squad_differences_resample_players_shared_across_club_windows():
+    """N2: Youngest fills 40 club-windows from four players, one of whom left. Club-window clusters treat
+    the 40 portfolios as independent and call the agent ahead on left share; resampling players as well
+    lets the shared leaver drop out, so the interval reaches zero."""
+    n = 40
+    r = np.arange(n)
+    df = pd.DataFrame({"as_of": "2021-07-01", "to_club_id": r, "status": "optimal"})
+    df["agent_ids"] = [[30_000 + 2 * i, 30_001 + 2 * i] for i in r]
+    df["actual_ids"] = [[40_000 + 2 * i, 40_001 + 2 * i] for i in r]
+    df["youngest_ids"] = [[int(i % 4), 100 + int(i % 4)] for i in r]
+    for rule in ("max_mv", "most_minutes"):
+        df[f"{rule}_ids"] = df["agent_ids"]
+    for s_ in st.STRATEGIES:
+        for c, v in (("dlog", 0.1), ("beat", 1.0), ("left", 0.0), ("minutes_share", 0.5), ("regret", 1.0)):
+            df[f"{s_}_{c}"] = v
+    df["youngest_left"] = np.where(r % 4 == 0, 0.5, 0.0)  # player 0 left; he sits in every fourth portfolio
+    arrays = st.squad_arrays(df, "valued")
+    old = st.bootstrap_old_clusters(arrays, (df["as_of"] + ":" + df["to_club_id"].astype(str)).to_numpy())
+    assert old["diff"]["youngest"]["left_share"]["verdict"] == "ahead"
+    new = st.squad_views(df, {}, views=("valued",))["valued"]
+    d = new["diff"]["youngest"]["left_share"]
+    assert d["hi"] >= 0 and d["verdict"] == "tie"
+    assert new["units"]["pairs"]["youngest"] == {"club_windows": n, "players": 2 * n + 8}
+
+
+def test_squad_multiway_resample_holds_its_size_under_the_null():
+    """N2, size check: 300 club-windows draw 3-player portfolios from shared pools at about the headline's reuse
+    (agent 190 players, about 4.7 slots each; Youngest 100, about 9). Portfolio value is the mean of its players'
+    effects and both pools have the same effect distribution, so there is no true difference. Club-window
+    clusters alone exclude zero about half the time; the multiway resample stays under 5% (seeded)."""
+    rng = np.random.default_rng(0)
+    R, k, pa, py, sims = 300, 3, 190, 100, 100
+    df = pd.DataFrame({"as_of": "2021-07-01", "to_club_id": np.arange(R)})
+    df["agent_ids"] = [sorted(rng.choice(pa, k, replace=False).tolist()) for _ in range(R)]
+    df["youngest_ids"] = [sorted((1000 + rng.choice(py, k, replace=False)).tolist()) for _ in range(R)]
+    df["actual_ids"] = [[5000 + k * i + j for j in range(k)] for i in range(R)]
+    rs = st.MultiwayResampler(df, 300, st.SEED)
+    A, B = np.zeros((R, pa)), np.zeros((R, py))
+    for i, (a, b) in enumerate(zip(df["agent_ids"], df["youngest_ids"])):
+        A[i, a] = 1 / k
+        B[i, np.array(b) - 1000] = 1 / k
+    rejected = {"club": 0, "multiway": 0}
+    for _ in range(sims):
+        xa, xb = A @ rng.normal(size=pa), B @ rng.normal(size=py)
+        for name, M in (("club", rs.Mc), ("multiway", rs.M(("pair", "youngest")))):
+            with np.errstate(invalid="ignore"):
+                d = (M @ xa - M @ xb) / M.sum(axis=1)
+            lo, hi = np.percentile(d[np.isfinite(d)], [2.5, 97.5])
+            rejected[name] += int(lo > 0 or hi < 0)
+    assert rejected["club"] / sims > 0.3
+    assert rejected["multiway"] / sims <= 0.05

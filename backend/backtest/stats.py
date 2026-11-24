@@ -1,15 +1,21 @@
 """Uncertainty and alternative views for the backtest figures.
 
-Intervals: 95% percentile intervals from a cluster bootstrap, 1,000 resamples, numpy seed 0. For
-sign_one the cluster is (window, agent pick): one player can answer many questions at his position,
-so questions are not independent and a question-level bootstrap is too narrow. A resample draws
-clusters with replacement and keeps every question in a drawn cluster. Every strategy, and every
-agent-minus-baseline difference, is computed on the same resample. For squad_fill the cluster is the
-club-window.
+Intervals: 95% percentile intervals from a bootstrap, 1,000 resamples, numpy seed 0. Rows are not
+independent: one player answers many sign_one questions and sits in many squad_fill portfolios, for the
+agent and for the baselines (Youngest answers the headline with fewer distinct players than the agent).
+Resampling rows as if they were independent makes intervals too narrow, and too-narrow intervals of a
+difference exclude zero too often: they manufacture "ahead" and "behind" verdicts, not ties. So:
 
-The cluster is the agent's pick for every strategy, so a baseline's own reuse of a player (Youngest
-answers the headline with fewer distinct players than the agent) is not resampled as a block: its
-intervals are, if anything, too narrow, which makes "tie" verdicts conservative for the agent.
+- sign_one (ClusterResampler): resample connected groups of questions. Questions are linked when they
+  read the same (window, player) outcome, counting every player the figure reads: for a strategy's own
+  interval its pick and the real signing; for agent minus a baseline the agent's pick, the baseline's
+  pick and the real signing. Where the baseline never reuses a player this is the agent-pick cluster.
+- squad_fill (MultiwayResampler): linking club-windows by shared players leaves one block per window, so
+  club-windows and (window, player) picks are resampled together; see that class.
+
+Each figure is computed on its own resample: a strategy's interval on its groups, agent minus a
+baseline on the pair's groups (agent and baseline recomputed together). Random has no fixed pick and
+uses the agent's resample for its own interval and for agent minus Random.
 
 Views:
 - valued: picks that left the covered leagues are excluded from growth, beat rate, hit rate and
@@ -122,6 +128,135 @@ def _multiplicities(clusters: np.ndarray, resamples: int, seed: int) -> np.ndarr
     counts = np.zeros((resamples, len(uc)))
     np.add.at(counts, (np.repeat(np.arange(resamples), len(uc)), draw.ravel()), 1.0)
     return counts[:, inv]
+
+
+def components(node_lists: list[list]) -> np.ndarray:
+    """Connected-component label per row: rows are linked when their node lists share a node."""
+    parent: dict = {}
+
+    def find(x):
+        while parent.setdefault(x, x) != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for nodes in node_lists:
+        for u in nodes[1:]:
+            ru, r0 = find(u), find(nodes[0])
+            if ru != r0:
+                parent[ru] = r0
+    labels = np.empty(len(node_lists), dtype=object)
+    for i, nodes in enumerate(node_lists):
+        labels[i] = find(nodes[0]) if nodes else ("row", i)
+    return pd.factorize(pd.Series(labels, dtype=object))[0]
+
+
+def _nodes(df: pd.DataFrame, cols: list[str]) -> list[list]:
+    """Per row, the (window, player) nodes in `cols` (a player id or a list of ids per cell)."""
+    win = df["as_of"].astype(str).to_numpy()
+    out = [[] for _ in range(len(df))]
+    for c in cols:
+        if c not in df:
+            continue
+        for i, v in enumerate(df[c].to_numpy()):
+            vals = v if isinstance(v, (list, tuple, np.ndarray)) else [v]
+            for x in vals:
+                if x is not None and not (isinstance(x, float) and math.isnan(x)):
+                    out[i].append((win[i], int(x)))
+    return out
+
+
+class ClusterResampler:
+    """sign_one resampling: each figure resamples connected groups of questions.
+
+    Two questions are linked when they read the same player's outcome in the same window, counting every
+    player the figure depends on: for one strategy its pick and the real signing (the hit rate compares
+    the two); for agent minus a baseline the agent's pick, the baseline's pick and the real signing. A
+    player one strategy uses for many questions, or that both strategies pick, is drawn as one block.
+    """
+
+    def __init__(self, df: pd.DataFrame, resamples: int, seed: int):
+        self.df, self.resamples, self.seed = df, resamples, seed
+        self._m: dict = {}
+        self._n: dict = {}
+
+    def _cols(self, key) -> list[str]:
+        if isinstance(key, tuple):  # ("pair", baseline)
+            return ["agent_id", ID_COLS[key[1]], "player_id"]
+        return list(dict.fromkeys([ID_COLS[key], "player_id"]))
+
+    def M(self, key) -> np.ndarray:
+        if key not in self._m:
+            labels = components(_nodes(self.df, self._cols(key)))
+            self._n[key] = int(labels.max() + 1) if len(labels) else 0
+            self._m[key] = _multiplicities(labels, self.resamples, self.seed)
+        return self._m[key]
+
+    def units(self, key) -> int:
+        self.M(key)
+        return self._n[key]
+
+
+class MultiwayResampler:
+    """squad_fill resampling: club-windows and (window, player) picks are both resampled.
+
+    A club-window's portfolio shares players with many others (one agent pick sits in up to 58 headline
+    club-windows), so club-windows are not independent and linking them leaves one block per window. One
+    resample therefore draws club-windows with replacement (multiplicity c) and, independently, every
+    (window, player) pick with replacement (multiplicity m, one draw per player, shared by every strategy
+    that picked him). A club-window's weight is c times, for each side the figure reads, max(0, 1 + the
+    sum over that side's portfolio of (m - 1)): one side for a strategy's own interval, the agent's and
+    the baseline's for agent minus a baseline. A player drawn twice raises every portfolio he is in, one
+    not drawn lowers them. tests/backtest/test_backtest.py
+    (test_squad_multiway_resample_holds_its_size_under_the_null) checks it on seeded synthetic portfolios
+    that share players at about the headline's reuse with no true difference: club-window clusters alone
+    exclude zero in more than 30% of runs, this resample in at most 5%. It errs wide: a figure that
+    depends little on shared players is widened too (agent minus the actual squads, whose players are
+    almost never shared, still carries the agent side's factor).
+    """
+
+    def __init__(self, df: pd.DataFrame, resamples: int, seed: int):
+        self.df, self.resamples, self.seed = df, resamples, seed
+        cols = ["agent_ids", "actual_ids", *[f"{r}_ids" for r in bl.DETERMINISTIC]]
+        self.nodes = {c: _nodes(df, [c]) for c in cols if c in df}
+        allnodes = sorted({n for lists in self.nodes.values() for row in lists for n in row})
+        self.index = {n: i for i, n in enumerate(allnodes)}
+        R, P = len(df), len(allnodes)
+        self.Mc = _multiplicities(np.arange(R), resamples, seed)
+        rng = np.random.default_rng(seed + 1)  # players drawn independently of club-windows
+        Mp = np.zeros((resamples, P))
+        if P:
+            draw = rng.integers(0, P, size=(resamples, P))
+            np.add.at(Mp, (np.repeat(np.arange(resamples), P), draw.ravel()), 1.0)
+        self.Mp = Mp
+        self._m: dict = {}
+
+    @staticmethod
+    def _col(s: str) -> str:
+        return f"{'actual' if s == 'actual_signing' else s}_ids"
+
+    def _sides(self, key) -> list[str]:
+        sides = ["agent", key[1]] if isinstance(key, tuple) else [key]
+        return [self._col(x) for x in sides if self._col(x) in self.nodes]
+
+    def _side(self, col: str) -> np.ndarray:
+        S = np.zeros((len(self.df), len(self.index)))
+        for r, row in enumerate(self.nodes[col]):
+            for n in row:
+                S[r, self.index[n]] += 1.0
+        return np.clip(1.0 + self.Mp @ S.T - S.sum(axis=1), 0.0, None)
+
+    def M(self, key) -> np.ndarray:
+        if key not in self._m:
+            W = self.Mc.copy()
+            for col in self._sides(key):
+                W *= self._side(col)
+            self._m[key] = W
+        return self._m[key]
+
+    def units(self, key) -> dict:
+        players = {n for col in self._sides(key) for row in self.nodes[col] for n in row}
+        return {"club_windows": int(len(self.df)), "players": int(len(players))}
 
 
 # ---------------------------------------------------------------- row arrays
@@ -266,7 +401,7 @@ def _random_boot(mats: dict[str, np.ndarray], M: np.ndarray, draws: int) -> dict
 
 def bootstrap(
     arrays: dict[str, dict[str, np.ndarray]],
-    clusters: np.ndarray,
+    resampler,
     *,
     weights: dict[str, np.ndarray] | None = None,
     random: dict[str, np.ndarray] | None = None,
@@ -274,47 +409,88 @@ def bootstrap(
     seed: int = SEED,
     random_draws: int = RANDOM_BOOT_DRAWS,
 ) -> dict:
-    """Point estimates, 95% intervals and agent-minus-baseline verdicts for one set of rows."""
-    n = len(clusters)
-    out: dict = {"n": int(n), "clusters": int(len(np.unique(clusters))) if n else 0, "resamples": resamples, "seed": seed,
-                 "strategies": {}, "diff": {}}
+    """Point estimates, 95% intervals and agent-minus-baseline verdicts for one set of rows.
+
+    `resampler.M(key)` gives the (resamples x rows) weights: key = strategy for that strategy's own
+    interval, ("pair", baseline) for agent minus that baseline. The agent and the baseline are recomputed
+    on the pair's resample, so the difference allows for both sides' reuse of a player. Random has no
+    fixed pick: it uses the agent's resample, for its own interval and for agent minus Random.
+    """
+    n = len(next(iter(arrays.values()))["growth"]) if arrays else 0
+    out: dict = {"n": int(n), "clusters": 0, "resamples": resamples, "seed": seed, "strategies": {}, "diff": {}, "units": {}}
     if n == 0:
         return out
-    M = _multiplicities(np.asarray(clusters), resamples, seed)
-    boots: dict[str, dict[str, np.ndarray]] = {}
-    for s, mets in arrays.items():
+
+    def stat(s, m, M):
         w = weights[s] if weights is not None else np.ones(n)
+        x = arrays[s][m].astype(float).copy()
+        x[w <= 0] = np.nan
+        point, boot = _stat(x, w, M, median=m in MEDIAN_METRICS)
+        if m == "growth":
+            point, boot = float(np.expm1(point)), np.expm1(boot)
+        return point, boot
+
+    agent_boot: dict[str, np.ndarray] = {}
+    for s in arrays:
+        M = resampler.M(s)
         out["strategies"][s] = {}
-        boots[s] = {}
         for m in METRICS:
-            x = mets[m].astype(float).copy()
-            x[w <= 0] = np.nan
-            point, boot = _stat(x, w, M, median=m in MEDIAN_METRICS)
-            if m == "growth":
-                point, boot = float(np.expm1(point)), np.expm1(boot)
+            point, boot = stat(s, m, M)
             lo, hi = _interval(boot)
             out["strategies"][s][m] = {"value": point, "lo": lo, "hi": hi}
-            boots[s][m] = boot
+            if s == "agent":
+                agent_boot[m] = boot
+    out["units"] = {s: resampler.units(s) for s in arrays}
+    u = out["units"].get("agent", 0)
+    out["clusters"] = u["club_windows"] if isinstance(u, dict) else u  # squad_fill: club-windows; the players are in units
+    rb = None
     if random is not None:
         pt = _random_point(random)
-        rb = _random_boot(random, M, random_draws)
+        rb = _random_boot(random, resampler.M("agent"), random_draws)
         out["strategies"]["random"] = {m: {"value": pt[m], "lo": _interval(rb[m])[0], "hi": _interval(rb[m])[1]} for m in METRICS}
-        boots["random"] = rb
     a = out["strategies"]["agent"]
+    pair_units = {}
     for b in [s for s in out["strategies"] if s != "agent"]:
         out["diff"][b] = {}
+        if b == "random":
+            a_boot, b_boot = agent_boot, rb
+        else:
+            M = resampler.M(("pair", b))
+            pair_units[b] = resampler.units(("pair", b))
+            a_boot = {m: stat("agent", m, M)[1] for m in METRICS}
+            b_boot = {m: stat(b, m, M)[1] for m in METRICS}
         for m in METRICS:
             if m == "hit_rate" and b == "actual_signing":
-                value, boot = a[m]["value"] - 0.5, boots["agent"][m] - 0.5
+                value, boot = a[m]["value"] - 0.5, a_boot[m] - 0.5
             else:
-                value, boot = a[m]["value"] - out["strategies"][b][m]["value"], boots["agent"][m] - boots[b][m]
+                value, boot = a[m]["value"] - out["strategies"][b][m]["value"], a_boot[m] - b_boot[m]
             if m in ("growth", "regret"):
                 with np.errstate(invalid="ignore"):
                     boot = np.where(np.isfinite(boot), boot, np.nan)
             lo, hi = _interval(boot)
             out["diff"][b][m] = {"value": float(value) if np.isfinite(value) else np.nan, "lo": lo, "hi": hi,
                                  "verdict": verdict(lo, hi, HIGHER_IS_BETTER[m])}
+    out["units"]["pairs"] = pair_units
     return out
+
+
+def bootstrap_old_clusters(arrays, clusters: np.ndarray, **kw) -> dict:
+    """The round 1 and 2 method (one cluster label per row shared by every strategy and difference).
+
+    Kept for tests that show where it is too narrow; the report does not use it.
+    """
+    class _Fixed:
+        def __init__(self):
+            self._M = _multiplicities(np.asarray(clusters), kw.get("resamples", RESAMPLES), kw.get("seed", SEED))
+            self._n = int(len(np.unique(clusters)))
+
+        def M(self, key):
+            return self._M
+
+        def units(self, key):
+            return self._n
+
+    return bootstrap(arrays, _Fixed(), **kw)
 
 
 # ---------------------------------------------------------------- frames
@@ -352,22 +528,22 @@ def squad_frame(windows) -> tuple[pd.DataFrame, dict]:
 
 def sign_one_views(df: pd.DataFrame, rnd: dict, views=VIEWS, **kw) -> dict:
     if df.empty:
-        return {v: bootstrap({}, np.zeros(0)) for v in views}
-    clusters = (df["as_of"].astype(str) + ":" + df["agent_id"].astype(str)).to_numpy()
+        return {v: bootstrap({}, None) for v in views}
+    rs = ClusterResampler(df, kw.get("resamples", RESAMPLES), kw.get("seed", SEED))
     out = {}
     for v in views:
         if v == "distinct":
-            out[v] = bootstrap(sign_one_arrays(df, "valued"), clusters, weights=distinct_weights(df), **kw)
+            out[v] = bootstrap(sign_one_arrays(df, "valued"), rs, weights=distinct_weights(df), **kw)
         else:
-            out[v] = bootstrap(sign_one_arrays(df, v), clusters, random=sign_one_random(df, rnd, v) if rnd else None, **kw)
+            out[v] = bootstrap(sign_one_arrays(df, v), rs, random=sign_one_random(df, rnd, v) if rnd else None, **kw)
     return out
 
 
 def squad_views(df: pd.DataFrame, rd: dict, views=("valued", "leavers_lost"), **kw) -> dict:
     if df.empty:
-        return {v: bootstrap({}, np.zeros(0)) for v in views}
-    clusters = (df["as_of"].astype(str) + ":" + df["to_club_id"].astype(str)).to_numpy()
-    return {v: bootstrap(squad_arrays(df, v), clusters, random=squad_random(df, rd, v) if rd else None, **kw) for v in views}
+        return {v: bootstrap({}, None) for v in views}
+    rs = MultiwayResampler(df, kw.get("resamples", RESAMPLES), kw.get("seed", SEED))
+    return {v: bootstrap(squad_arrays(df, v), rs, random=squad_random(df, rd, v) if rd else None, **kw) for v in views}
 
 
 def concentration(df: pd.DataFrame) -> dict:
@@ -390,11 +566,30 @@ def concentration(df: pd.DataFrame) -> dict:
     return out
 
 
+def squad_concentration(df: pd.DataFrame) -> dict:
+    """squad_fill per strategy: slots, distinct (window, player) picks, share of slots the top 10% fill, most club-windows for one player."""
+    out = {}
+    if df.empty:
+        return out
+    for s in ["agent", "actual_signing", *bl.DETERMINISTIC]:
+        col = f"{'actual' if s == 'actual_signing' else s}_ids"
+        if col not in df:
+            continue
+        counts = pd.Series([n for row in _nodes(df, [col]) for n in set(row)]).value_counts()
+        slots = int(sum(len(row) for row in _nodes(df, [col])))
+        k = max(1, len(counts) // 10)
+        out[s] = {"slots": slots, "distinct": int(len(counts)), "slots_per_pick": float(slots / len(counts)) if len(counts) else np.nan,
+                  "top10_picks": int(k), "top10_share": float(counts.head(k).sum() / slots) if slots else np.nan,
+                  "max_reuse": int(counts.iloc[0]) if len(counts) else 0}
+    return out
+
+
 def analyse(report) -> dict:
     """Every interval, view and concentration figure the report and backtest.json show."""
     head = report.headline()
     out: dict = {"method": {"resamples": RESAMPLES, "seed": SEED, "random_boot_draws": RANDOM_BOOT_DRAWS,
-                            "cluster_sign_one": "window x agent pick", "cluster_squad_fill": "club-window"}}
+                            "cluster_sign_one": "connected groups of questions sharing a (window, player): the figure's picks and the real signing",
+                            "cluster_squad_fill": "club-windows x (window, player) picks, weight c * prod over sides of max(0, 1 + sum(m - 1))"}}
     df, rnd = sign_one_frame(head)
     sdf, srd = squad_frame(head)
     inp = df["actual_in_pool"].astype(bool).to_numpy() if len(df) else np.zeros(0, dtype=bool)
@@ -403,6 +598,9 @@ def analyse(report) -> dict:
         "like_for_like": sign_one_views(df[inp].reset_index(drop=True), {k: v[inp] for k, v in rnd.items()}, views=("valued", "leavers_lost")) if len(df) else {},
         "squad_fill": squad_views(sdf, srd),
         "concentration": concentration(df),
+        "squad_concentration": squad_concentration(sdf),
+        "squad_by_window": [{"as_of": w.as_of.isoformat(), **{s: (w.squad_metrics.get(s) or {}).get("growth") for s in ("agent", "actual_signing", "youngest")}}
+                            for w in head if w.squad_metrics and "agent" in w.squad_metrics],
     }
     adf, arnd = sign_one_frame(report.windows)
     out["all_windows"] = {"sign_one": sign_one_views(adf, arnd, views=("valued", "leavers_lost")), "concentration": concentration(adf)}
