@@ -1,0 +1,310 @@
+{
+  "status": "optimal",
+  "picks": [
+    {
+      "player_id": 198006,
+      "name": "Rafa Soares",
+      "sub_position": "Left-Back",
+      "price_eur": 1800000.0,
+      "ev_eur": 2255917.600346882,
+      "growth_q10": -0.12204119982655925,
+      "growth_q50": 0.12795880017344075,
+      "growth_q90": 0.42795880017344073,
+      "p_fit": 0.8149485002168009,
+      "p_beat_pool": 0.6279588001734407,
+      "objective_contrib": 1800783.7009105643,
+      "citations": [
+        {
+          "table": "players",
+          "key": "player_id=198006",
+          "as_of": "2022-07-01",
+          "data_version": "fixture-raw-2022-07-01",
+          "url": "https://github.com/dcaribou/transfermarkt-datasets"
+        },
+        {
+          "table": "player_valuations",
+          "key": "player_id=198006,date=2022-05-31",
+          "as_of": "2022-07-01",
+          "data_version": "fixture-raw-2022-07-01",
+          "url": "https://github.com/dcaribou/transfermarkt-datasets"
+        }
+      ]
+    }
+  ],
+  "top_alternatives": [
+    {
+      "player_id": 61812,
+      "name": "Yuri Berchiche",
+      "sub_position": "Left-Back",
+      "price_eur": 2700000.0,
+      "ev_eur": 2912745.4494336406,
+      "growth_q10": -0.2790848501887865,
+      "growth_q50": -0.029084850188786506,
+      "growth_q90": 0.2709151498112135,
+      "p_fit": 0.7061439372640168,
+      "p_beat_pool": 0.4709151498112135,
+      "objective_contrib": 1700706.8047633064,
+      "citations": [
+        {
+          "table": "players",
+          "key": "player_id=61812",
+          "as_of": "2022-07-01",
+          "data_version": "fixture-raw-2022-07-01",
+          "url": "https://github.com/dcaribou/transfermarkt-datasets"
+        },
+        {
+          "table": "player_valuations",
+          "key": "player_id=61812,date=2022-06-03",
+          "as_of": "2022-07-01",
+          "data_version": "fixture-raw-2022-07-01",
+          "url": "https://github.com/dcaribou/transfermarkt-datasets"
+        }
+      ]
+    },
+    {
+      "player_id": 93935,
+      "name": "Sergio Escudero",
+      "sub_position": "Left-Back",
+      "price_eur": 1620000.0,
+      "ev_eur": 1763620.379632562,
+      "growth_q10": -0.27021090020413224,
+      "growth_q50": -0.02021090020413225,
+      "growth_q90": 0.27978909979586775,
+      "p_fit": 0.7172363747448347,
+      "p_beat_pool": 0.47978909979586776,
+      "objective_contrib": 1062353.4965354751,
+      "citations": [
+        {
+          "table": "players",
+          "key": "player_id=93935",
+          "as_of": "2022-07-01",
+          "data_version": "fixture-raw-2022-07-01",
+          "url": "https://github.com/dcaribou/transfermarkt-datasets"
+        },
+        {
+          "table": "player_valuations",
+          "key": "player_id=93935,date=2022-06-03",
+          "as_of": "2022-07-01",
+          "data_version": "fixture-raw-2022-07-01",
+          "url": "https://github.com/dcaribou/transfermarkt-datasets"
+        }
+      ]
+    },
+    {
+      "player_id": 85258,
+      "name": "Mikel Balenziaga",
+      "sub_position": "Left-Back",
+      "price_eur": 1080000.0,
+      "ev_eur": 1112199.300189714,
+      "growth_q10": -0.323167249841905,
+      "growth_q50": -0.073167249841905,
+      "growth_q90": 0.226832750158095,
+      "p_fit": 0.6860409376976188,
+      "p_beat_pool": 0.426832750158095,
+      "objective_contrib": 579223.1629979992,
+      "citations": [
+        {
+          "table": "players",
+          "key": "player_id=85258",
+          "as_of": "2022-07-01",
+          "data_version": "fixture-raw-2022-07-01",
+          "url": "https://github.com/dcaribou/transfermarkt-datasets"
+        },
+        {
+          "table": "player_valuations",
+          "key": "player_id=85258,date=2022-06-03",
+          "as_of": "2022-07-01",
+          "data_version": "fixture-raw-2022-07-01",
+          "url": "https://github.com/dcaribou/transfermarkt-datasets"
+        }
+      ]
+    },
+    {
+      "player_id": 564544,
+      "name": "Pedro Amador",
+      "sub_position": "Left-Back",
+      "price_eur": 450000.0,
+      "ev_eur": 636020.5999132796,
+      "growth_q10": 0.022041199826559277,
+      "growth_q50": 0.2720411998265593,
+      "growth_q90": 0.5720411998265593,
+      "p_fit": 0.8050514997831991,
+      "p_beat_pool": 0.7720411998265593,
+      "objective_contrib": 548293.7748157192,
+      "citations": [
+        {
+          "table": "players",
+          "key": "player_id=564544",
+          "as_of": "2022-07-01",
+          "data_version": "fixture-raw-2022-07-01",
+          "url": "https://github.com/dcaribou/transfermarkt-datasets"
+        },
+        {
+          "table": "player_valuations",
+          "key": "player_id=564544,date=2022-05-31",
+          "as_of": "2022-07-01",
+          "data_version": "fixture-raw-2022-07-01",
+          "url": "https://github.com/dcaribou/transfermarkt-datasets"
+        }
+      ]
+    }
+  ],
+  "runner_up": {
+    "player_id": 61812,
+    "name": "Yuri Berchiche",
+    "sub_position": "Left-Back",
+    "price_eur": 2700000.0,
+    "ev_eur": 2912745.4494336406,
+    "growth_q10": -0.2790848501887865,
+    "growth_q50": -0.029084850188786506,
+    "growth_q90": 0.2709151498112135,
+    "p_fit": 0.7061439372640168,
+    "p_beat_pool": 0.4709151498112135,
+    "objective_contrib": 1700706.8047633064,
+    "citations": [
+      {
+        "table": "players",
+        "key": "player_id=61812",
+        "as_of": "2022-07-01",
+        "data_version": "fixture-raw-2022-07-01",
+        "url": "https://github.com/dcaribou/transfermarkt-datasets"
+      },
+      {
+        "table": "player_valuations",
+        "key": "player_id=61812,date=2022-06-03",
+        "as_of": "2022-07-01",
+        "data_version": "fixture-raw-2022-07-01",
+        "url": "https://github.com/dcaribou/transfermarkt-datasets"
+      }
+    ]
+  },
+  "deciding_constraint": "budget: Francisco Moura scores EUR 4,127,300 against EUR 1,800,784 for Rafa Soares but costs EUR 3,600,000, EUR 600,000 over the EUR 3,000,000 available. Higher-scoring candidates kept out by one constraint: budget 8.",
+  "binding_constraints": [
+    "budget"
+  ],
+  "objective_value": 1800783.7009105643,
+  "lp_text": "\\* transfer_decision *\\\nMaximize\nvalue_created: 1800783.70091 x_198006 + 3978040.74772 x_228433\n + 16017003.6073 x_240692 + 425513.480364 x_292365 + 7564648.44459 x_341264\n + 15537534.9654 x_356197 + 13882656.267 x_376514 + 320905.49937 x_407577\n + 144870.680476 x_44699 + 4127299.60295 x_478365 + 9170000 x_544784\n + 548293.774816 x_564544 + 1700706.80476 x_61812 + 5297937.74816 x_623024\n + 579223.162998 x_85258 + 1062353.49654 x_93935\nSubject To\nbudget: 1800000 x_198006 + 4500000 x_228433 + 19800000 x_240692\n + 360000 x_292365 + 6750000 x_341264 + 16200000 x_356197 + 13500000 x_376514\n + 315000 x_407577 + 270000 x_44699 + 3600000 x_478365 + 9000000 x_544784\n + 450000 x_564544 + 2700000 x_61812 + 4500000 x_623024 + 1080000 x_85258\n + 1620000 x_93935 <= 3000000\nslot_Left_Back: x_198006 + x_228433 + x_240692 + x_292365 + x_341264\n + x_356197 + x_376514 + x_407577 + x_44699 + x_478365 + x_544784 + x_564544\n + x_61812 + x_623024 + x_85258 + x_93935 = 1\nBinaries\nx_44699\nx_61812\nx_85258\nx_93935\nx_198006\nx_228433\nx_240692\nx_292365\nx_341264\nx_356197\nx_376514\nx_407577\nx_478365\nx_544784\nx_564544\nx_623024\nEnd\n",
+  "sensitivity": [
+    {
+      "lam": 0.0,
+      "kappa": 0.0,
+      "top_pick_id": 198006,
+      "top_pick_name": "Rafa Soares",
+      "changed": false,
+      "pick_ids": [
+        198006
+      ]
+    },
+    {
+      "lam": 0.0,
+      "kappa": 0.5,
+      "top_pick_id": 198006,
+      "top_pick_name": "Rafa Soares",
+      "changed": false,
+      "pick_ids": [
+        198006
+      ]
+    },
+    {
+      "lam": 0.0,
+      "kappa": 1.0,
+      "top_pick_id": 198006,
+      "top_pick_name": "Rafa Soares",
+      "changed": false,
+      "pick_ids": [
+        198006
+      ]
+    },
+    {
+      "lam": 0.5,
+      "kappa": 0.0,
+      "top_pick_id": 198006,
+      "top_pick_name": "Rafa Soares",
+      "changed": false,
+      "pick_ids": [
+        198006
+      ]
+    },
+    {
+      "lam": 0.5,
+      "kappa": 0.5,
+      "top_pick_id": 198006,
+      "top_pick_name": "Rafa Soares",
+      "changed": false,
+      "pick_ids": [
+        198006
+      ]
+    },
+    {
+      "lam": 0.5,
+      "kappa": 1.0,
+      "top_pick_id": 198006,
+      "top_pick_name": "Rafa Soares",
+      "changed": false,
+      "pick_ids": [
+        198006
+      ]
+    },
+    {
+      "lam": 1.0,
+      "kappa": 0.0,
+      "top_pick_id": 61812,
+      "top_pick_name": "Yuri Berchiche",
+      "changed": true,
+      "pick_ids": [
+        61812
+      ]
+    },
+    {
+      "lam": 1.0,
+      "kappa": 0.5,
+      "top_pick_id": 198006,
+      "top_pick_name": "Rafa Soares",
+      "changed": false,
+      "pick_ids": [
+        198006
+      ]
+    },
+    {
+      "lam": 1.0,
+      "kappa": 1.0,
+      "top_pick_id": 198006,
+      "top_pick_name": "Rafa Soares",
+      "changed": false,
+      "pick_ids": [
+        198006
+      ]
+    },
+    {
+      "lam": 2.0,
+      "kappa": 0.0,
+      "top_pick_id": 61812,
+      "top_pick_name": "Yuri Berchiche",
+      "changed": true,
+      "pick_ids": [
+        61812
+      ]
+    },
+    {
+      "lam": 2.0,
+      "kappa": 0.5,
+      "top_pick_id": 61812,
+      "top_pick_name": "Yuri Berchiche",
+      "changed": true,
+      "pick_ids": [
+        61812
+      ]
+    },
+    {
+      "lam": 2.0,
+      "kappa": 1.0,
+      "top_pick_id": 61812,
+      "top_pick_name": "Yuri Berchiche",
+      "changed": true,
+      "pick_ids": [
+        61812
+      ]
+    }
+  ],
+  "solver": "pulp.HiGHS"
+}

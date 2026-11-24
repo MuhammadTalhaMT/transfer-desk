@@ -1,0 +1,470 @@
+"""MILP for sign_one and squad_fill, solved with PuLP and HiGHS.
+
+Formulation (x_i binary, one per candidate whose sub_position is in a requested slot):
+
+    maximise   sum_i c_i x_i,   c_i = ev_i - price_i + lam * p_fit_i * price_i - kappa * downside_i
+    subject to budget:        sum_i price_i x_i <= B
+               slot:<p>:      sum_{i in p} x_i = n_p          (sign_one: sum_i x_i = 1)
+               age:           sum_{i outside [age_min, age_max]} x_i = 0
+               foot:          sum_{i with the wrong foot} x_i = 0
+               exclusions:    sum_{i excluded} x_i = 0
+               max_over_29:   sum_{i aged 30+} x_i <= m
+
+The fit term is scaled to EUR by price, so lam = 1 values a certain fit at the fee paid.
+
+Semantics and assumptions:
+- Age is compared in completed years (floor of the `age` column). "Over 29" means 30 or older.
+  A missing age fails any age bound and counts as over 29 when max_over_29 is set.
+- foot="left" admits left- and two-footed players; "right" likewise; "both" admits only
+  two-footed players. A missing foot fails a foot requirement.
+- `target_league` is the buying club's league (it drives the fit model upstream) and
+  `min_prev_minutes` defines the candidate pool, so the data layer applies both. The solver
+  does not filter on either.
+- Each filter is a single aggregate equality, so it shows up by name in the LP text and can
+  be dropped as a unit when diagnosing infeasibility.
+- Ties in the objective break by lower player_id.
+
+Solver: in-process `pulp.HiGHS` (highspy) with a zero relative MIP gap; `pulp.HiGHS_CMD` if
+highspy is missing; `pulp.COIN_CMD` (a cbc binary on PATH) only if neither HiGHS is available.
+PuLP 4.3 bundles no CBC binary.
+
+data_version for citations comes from a `data_version` column, else `scored.attrs["data_version"]`,
+else "unknown". The valuation date comes from a `valuation_date` column, else
+`as_of - days_since_valuation`.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+import tempfile
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from pathlib import Path
+
+import pandas as pd
+import pulp
+
+from backend.agent.spec import Spec
+from backend.data.citation import Citation
+from backend.solver.solution import Pick, Solution
+
+LAM_GRID = (0.0, 0.5, 1.0, 2.0)
+KAPPA_GRID = (0.0, 0.5, 1.0)
+FILTERS = ("age", "foot", "exclusions", "max_over_29")
+REQUIRED = [
+    "player_id", "name", "sub_position", "foot", "age", "price_eur", "ev_eur", "downside_eur",
+    "p_fit", "p_beat_pool", "growth_q10", "growth_q50", "growth_q90",
+]  # fmt: skip
+TOL = 1e-6
+
+_SOLVER_NAME: str | None = None
+
+
+def _solver() -> pulp.LpSolver:
+    global _SOLVER_NAME
+    if pulp.HiGHS().available():
+        _SOLVER_NAME = "pulp.HiGHS"
+        return pulp.HiGHS(msg=False, gapRel=0, output_flag=False)
+    if pulp.HiGHS_CMD().available():
+        _SOLVER_NAME = "pulp.HiGHS_CMD"
+        return pulp.HiGHS_CMD(msg=False, gapRel=0)
+    if pulp.COIN_CMD().available():
+        _SOLVER_NAME = "pulp.COIN_CMD"
+        return pulp.COIN_CMD(msg=False, gapRel=0)
+    raise RuntimeError("no MILP solver available: install highspy, the highs binary or cbc")
+
+
+# ---------------------------------------------------------------- problem data
+
+
+@dataclass
+class _Pool:
+    df: pd.DataFrame  # candidates in requested positions, sorted by player_id
+    spec: Spec
+    slots: dict[str, int]  # position -> count (sign_one: the single pick counts against all)
+    masks: dict[str, pd.Series] = field(default_factory=dict)  # filter -> rows that violate it
+    over_29: pd.Series | None = None
+
+
+def _age_years(df: pd.DataFrame) -> pd.Series:
+    return pd.to_numeric(df["age"], errors="coerce").apply(lambda a: math.floor(a) if pd.notna(a) else math.nan)
+
+
+def _prepare(spec: Spec, scored: pd.DataFrame) -> _Pool:
+    missing = [c for c in REQUIRED if c not in scored.columns]
+    if missing:
+        raise ValueError(f"scored frame is missing columns: {missing}")
+    if scored["player_id"].duplicated().any():
+        raise ValueError("scored frame has duplicate player_id rows")
+    c = spec.constraints
+    slots: dict[str, int] = {}
+    for s in c.slots:
+        slots[s.position] = slots.get(s.position, 0) + s.count
+    df = scored[scored["sub_position"].isin(slots)].sort_values("player_id").reset_index(drop=True)
+    pool = _Pool(df=df, spec=spec, slots=slots)
+
+    age = _age_years(df)
+    if c.age_min is not None or c.age_max is not None:
+        lo = c.age_min if c.age_min is not None else -math.inf
+        hi = c.age_max if c.age_max is not None else math.inf
+        pool.masks["age"] = ~((age >= lo) & (age <= hi))  # NaN fails both comparisons
+    if c.foot is not None:
+        ok = {"left": {"left", "both"}, "right": {"right", "both"}, "both": {"both"}}[c.foot]
+        pool.masks["foot"] = ~df["foot"].isin(ok)
+    if c.exclude_player_ids:
+        pool.masks["exclusions"] = df["player_id"].isin(c.exclude_player_ids)
+    if c.max_over_29 is not None:
+        pool.over_29 = ~(age < 30)
+    return pool
+
+
+def _coef(df: pd.DataFrame, lam: float, kappa: float) -> pd.Series:
+    return df["ev_eur"] - df["price_eur"] + lam * df["p_fit"] * df["price_eur"] - kappa * df["downside_eur"]
+
+
+# ---------------------------------------------------------------- one solve
+
+
+@dataclass
+class _Run:
+    feasible: bool
+    ids: list[int] = field(default_factory=list)
+    objective: float = 0.0
+    lp_text: str = ""
+
+
+def _solve_once(
+    pool: _Pool,
+    lam: float,
+    kappa: float,
+    *,
+    relax: frozenset[str] = frozenset(),
+    slots: dict[str, int] | None = None,
+    cuts: list[list[int]] = (),
+    min_cost: bool = False,
+    want_lp: bool = False,
+) -> _Run:
+    """Build a fresh problem and solve it. `relax` names constraints to drop."""
+    spec, df = pool.spec, pool.df
+    slots = dict(pool.slots if slots is None else slots)
+    sign_one = spec.problem_type == "sign_one"
+    if (sign_one and len(df) == 0) or (not sign_one and any((df.sub_position == p).sum() < n for p, n in slots.items())):
+        return _Run(feasible=False)
+    if sum(slots.values()) == 0:
+        return _Run(feasible=True)
+
+    coef = _coef(df, lam, kappa)
+    prob = pulp.LpProblem("min_cost" if min_cost else "transfer_decision", pulp.LpMinimize if min_cost else pulp.LpMaximize)
+    x = {int(pid): prob.add_variable(f"x_{int(pid)}", cat="Binary") for pid in df["player_id"]}
+    ids = [int(p) for p in df["player_id"]]
+    price = dict(zip(ids, df["price_eur"].astype(float)))
+    if min_cost:
+        prob += pulp.lpSum(price[i] * x[i] for i in ids), "cost"
+    else:
+        prob += pulp.lpSum(float(c) * x[i] for i, c in zip(ids, coef)), "value_created"
+
+    if "budget" not in relax:
+        prob += pulp.lpSum(price[i] * x[i] for i in ids) <= float(spec.constraints.budget_eur), "budget"
+    if sign_one:
+        prob += pulp.lpSum(x.values()) == 1, "slot_" + "_".join(_lp_name(p) for p in slots)
+    else:
+        for p, n in slots.items():
+            members = [i for i, sp in zip(ids, df["sub_position"]) if sp == p]
+            prob += pulp.lpSum(x[i] for i in members) == n, f"slot_{_lp_name(p)}"
+    for name, mask in pool.masks.items():
+        bad = [i for i, m in zip(ids, mask) if m]
+        if name not in relax and bad:
+            prob += pulp.lpSum(x[i] for i in bad) == 0, name
+    if pool.over_29 is not None and "max_over_29" not in relax:
+        old = [i for i, m in zip(ids, pool.over_29) if m]
+        if old:
+            prob += pulp.lpSum(x[i] for i in old) <= spec.constraints.max_over_29, "max_over_29"
+    for k, cut in enumerate(cuts):
+        prob += pulp.lpSum(x[i] for i in cut) <= len(cut) - 1, f"exclude_solution_{k + 1}"
+
+    lp_text = _lp_text(prob) if want_lp else ""
+    stats = prob.solve(_solver())
+    if stats.status == pulp.LpSolveStatus.Infeasible:
+        return _Run(feasible=False, lp_text=lp_text)
+    if stats.status != pulp.LpSolveStatus.Optimal or not stats.has_solution:
+        raise RuntimeError(f"solver stopped with status {stats.status}")
+    chosen = [i for i in ids if (x[i].value() or 0) > 0.5]
+    coef_by_id = dict(zip(ids, coef))
+    obj = float(sum(coef_by_id[i] for i in chosen))
+    return _Run(feasible=True, ids=chosen, objective=obj, lp_text=lp_text)
+
+
+def _lp_name(position: str) -> str:
+    return position.replace("-", "_").replace(" ", "_")
+
+
+def _lp_text(prob: pulp.LpProblem) -> str:
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "problem.lp"
+        prob.writeLP(str(path))
+        return path.read_text()
+
+
+# ---------------------------------------------------------------- picks and citations
+
+
+def _data_version(scored: pd.DataFrame) -> str:
+    if "data_version" in scored.columns and len(scored):
+        return str(scored["data_version"].iloc[0])
+    return str(scored.attrs.get("data_version", "unknown"))
+
+
+def _valuation_date(row: pd.Series, as_of: date) -> date | None:
+    v = row.get("valuation_date")
+    if v is not None and not (isinstance(v, float) and math.isnan(v)):
+        return pd.Timestamp(v).date()
+    d = row.get("days_since_valuation")
+    if d is not None and pd.notna(d):
+        return as_of - timedelta(days=int(d))
+    return None
+
+
+def _pick(row: pd.Series, contrib: float, as_of: date, data_version: str) -> Pick:
+    pid = int(row["player_id"])
+    cites = [Citation(table="players", key=f"player_id={pid}", as_of=as_of, data_version=data_version)]
+    vd = _valuation_date(row, as_of)
+    if vd is not None:
+        cites.append(
+            Citation(table="player_valuations", key=f"player_id={pid},date={vd.isoformat()}", as_of=as_of, data_version=data_version)
+        )
+    return Pick(
+        player_id=pid,
+        name=str(row["name"]),
+        sub_position=str(row["sub_position"]),
+        price_eur=float(row["price_eur"]),
+        ev_eur=float(row["ev_eur"]),
+        growth_q10=float(row["growth_q10"]),
+        growth_q50=float(row["growth_q50"]),
+        growth_q90=float(row["growth_q90"]),
+        p_fit=float(row["p_fit"]),
+        p_beat_pool=float(row["p_beat_pool"]),
+        objective_contrib=float(contrib),
+        citations=cites,
+    )
+
+
+# ---------------------------------------------------------------- explanation helpers
+
+
+def _eur(v: float) -> str:
+    return f"EUR {v:,.0f}"
+
+
+def _violations(pool: _Pool, i: int, headroom: float) -> list[str]:
+    """Constraints that keep candidate row i out, given the budget left for its slot."""
+    out = []
+    row = pool.df.iloc[i]
+    if row["price_eur"] > headroom + TOL:
+        out.append("budget")
+    for name, mask in pool.masks.items():
+        if bool(mask.iloc[i]):
+            out.append(name)
+    if pool.over_29 is not None and pool.spec.constraints.max_over_29 == 0 and bool(pool.over_29.iloc[i]):
+        out.append("max_over_29")
+    return out
+
+
+def _deciding(pool: _Pool, picks: list[Pick], runner_up: Pick | None, lam: float, kappa: float) -> str:
+    """Name what separates the answer from the next-best option.
+
+    1. If a higher-scoring candidate at a picked position is kept out by exactly one
+       constraint, that constraint decides. Among those, prefer the one closest to
+       admissible: the smallest overspend for budget, else the lowest score above the pick.
+    2. Otherwise the pick is the best its position offers, and the objective term with the
+       largest share of the gap to the runner-up decides (value, fit via lam, risk via kappa).
+    """
+    df = pool.df
+    coef = _coef(df, lam, kappa)
+    total = sum(p.price_eur for p in picks)
+    blocked = []
+    for p in picks:
+        headroom = pool.spec.constraints.budget_eur - (total - p.price_eur)
+        for i in range(len(df)):
+            row = df.iloc[i]
+            if row["sub_position"] != p.sub_position or int(row["player_id"]) in {q.player_id for q in picks}:
+                continue
+            if coef.iloc[i] <= p.objective_contrib + TOL:
+                continue
+            v = _violations(pool, i, headroom)
+            if len(v) == 1:
+                over = row["price_eur"] - headroom if v[0] == "budget" else 0.0
+                blocked.append((v[0], over, coef.iloc[i], i, p, headroom))
+    if blocked:
+        n_by = {}
+        for b in blocked:
+            n_by[b[0]] = n_by.get(b[0], 0) + 1
+        name, over, score, i, p, headroom = min(blocked, key=lambda b: (b[1], b[2], int(df.iloc[b[3]]["player_id"])))
+        row = df.iloc[i]
+        counts = ", ".join(f"{k} {v}" for k, v in sorted(n_by.items()))
+        head = f"{name}: {row['name']} scores {_eur(score)} against {_eur(p.objective_contrib)} for {p.name}"
+        if name == "budget":
+            head += f" but costs {_eur(row['price_eur'])}, {_eur(over)} over the {_eur(headroom)} available"
+        else:
+            head += f" but fails the {name} constraint"
+        return f"{head}. Higher-scoring candidates kept out by one constraint: {counts}."
+    if runner_up is None:
+        return "no alternative: only one selection satisfies the constraints"
+    p = next((q for q in picks if q.sub_position == runner_up.sub_position), picks[0])
+    a, b = df.set_index("player_id").loc[p.player_id], df.set_index("player_id").loc[runner_up.player_id]
+    terms = {
+        "value (ev_eur - price_eur)": (a.ev_eur - a.price_eur) - (b.ev_eur - b.price_eur),
+        f"fit (lam={lam:g} x p_fit x price)": lam * (a.p_fit * a.price_eur - b.p_fit * b.price_eur),
+        f"risk (kappa={kappa:g} x downside)": -kappa * (a.downside_eur - b.downside_eur),
+    }
+    key = max(terms, key=lambda k: terms[k])
+    gap = p.objective_contrib - runner_up.objective_contrib
+    return (
+        f"weights: {p.name} leads {runner_up.name} by {_eur(gap)}; the term that favours {p.name} most is "
+        f"{key}, by {_eur(terms[key])}. No constraint excludes a better candidate."
+    )
+
+
+def _relaxation_text(pool: _Pool, name: str, run: _Run, slots: dict[str, int] | None = None) -> str:
+    c = pool.spec.constraints
+    rows = pool.df.set_index("player_id").loc[run.ids] if run.ids else pool.df.iloc[0:0]
+    if name == "budget":
+        cheapest = _solve_once(pool, 0.0, 0.0, relax=frozenset({"budget"}), min_cost=True)
+        cost = sum(float(pool.df.set_index("player_id").loc[i, "price_eur"]) for i in cheapest.ids)
+        return f"budget: the cheapest selection meeting the other constraints costs {_eur(cost)}; raise budget_eur from {_eur(c.budget_eur)} to at least {_eur(cost)}"
+    if name == "age":
+        ages = sorted({int(a) for a in _age_years(rows.reset_index())})
+        bounds = " and ".join(b for b in (c.age_min is not None and f"at least {c.age_min}", c.age_max is not None and f"at most {c.age_max}") if b)
+        return f"age: no selection aged {bounds} fits the other constraints; the best selection without the age bound signs age(s) {ages}"
+    if name == "foot":
+        feet = sorted(set(rows["foot"].astype(str)))
+        return f"foot: no {c.foot}-footed selection fits; the best selection without the foot requirement is {', '.join(rows['name'])} ({', '.join(feet)})"
+    if name == "exclusions":
+        back = [f"{n} ({i})" for i, n in zip(rows.index, rows["name"]) if i in c.exclude_player_ids]
+        return f"exclusions: re-admit {', '.join(back)}"
+    if name == "max_over_29":
+        k = int((~(_age_years(rows.reset_index()) < 30)).sum())
+        return f"max_over_29: raise from {c.max_over_29} to {k}"
+    if name.startswith("slot:"):
+        p = name.split(":", 1)[1]
+        return f"{name}: fill {p} x{slots[p]} instead of x{pool.slots[p]}"
+    return name
+
+
+def _diagnose(pool: _Pool, lam: float, kappa: float) -> tuple[list[str], str]:
+    """Which single relaxation restores feasibility; falls back to pairs."""
+    spec = pool.spec
+    if spec.problem_type == "sign_one" and len(pool.df) == 0:
+        return [f"slot:{p}" for p in pool.slots], f"slot: the candidate pool has no {', '.join(pool.slots)}"
+    present = ["budget"] + [f for f in FILTERS if f in pool.masks or (f == "max_over_29" and pool.over_29 is not None)]
+    found: list[tuple[str, _Run, dict | None]] = []
+    for name in present:
+        run = _solve_once(pool, lam, kappa, relax=frozenset({name}))
+        if run.feasible:
+            found.append((name, run, None))
+    if spec.problem_type == "squad_fill":
+        for p, n in pool.slots.items():
+            for k in range(n - 1, -1, -1):
+                trial = {**pool.slots, p: k}
+                if sum(trial.values()) == 0:
+                    break
+                run = _solve_once(pool, lam, kappa, slots=trial)
+                if run.feasible:
+                    found.append((f"slot:{p}", run, trial))
+                    break
+    if found:
+        return [f[0] for f in found], "; ".join(_relaxation_text(pool, n, r, s) for n, r, s in found)
+    for a, b in itertools.combinations(present, 2):
+        if _solve_once(pool, lam, kappa, relax=frozenset({a, b})).feasible:
+            found.append((f"{a}+{b}", _Run(True), None))
+    if found:
+        names = [f[0] for f in found]
+        return names, "no single relaxation restores feasibility; relax one of these pairs: " + ", ".join(names)
+    return [], "no single or paired relaxation of budget and filters restores feasibility; check the slot counts against the pool"
+
+
+# ---------------------------------------------------------------- public entry point
+
+
+def solve(spec: Spec, scored: pd.DataFrame) -> Solution:
+    """Solve the Spec's sign_one or squad_fill problem over a frame with SCORED_COLUMNS."""
+    pool = _prepare(spec, scored)
+    lam, kappa = spec.weights.lam, spec.weights.kappa
+    base = _solve_once(pool, lam, kappa, want_lp=True)
+    if not base.feasible:
+        binding, text = _diagnose(pool, lam, kappa)
+        return Solution(status="infeasible", binding_constraints=binding, deciding_constraint=text, lp_text=base.lp_text, solver=_SOLVER_NAME or "")
+
+    df = pool.df
+    coef = _coef(df, lam, kappa)
+    by_id = df.set_index("player_id")
+    coef_by_id = dict(zip(df["player_id"].astype(int), coef))
+    dv = _data_version(scored)
+
+    row_of = {int(pid): i for i, pid in enumerate(df["player_id"])}
+
+    def make(pid: int) -> Pick:
+        return _pick(df.iloc[row_of[pid]], coef_by_id[pid], spec.as_of, dv)
+
+    picks = sorted((make(i) for i in base.ids), key=lambda p: (-p.objective_contrib, p.player_id))
+
+    if spec.problem_type == "sign_one":
+        # Ties at the top break by lower player_id; alternatives are the rest of the feasible set by score.
+        feasible = [i for i in row_of if not _violations(pool, row_of[i], spec.constraints.budget_eur)]
+        ranked = sorted(feasible, key=lambda i: (-round(coef_by_id[i], 6), i))
+        if ranked and abs(coef_by_id[ranked[0]] - picks[0].objective_contrib) <= TOL * max(1.0, abs(picks[0].objective_contrib)):
+            picks = [make(ranked[0])]
+        alternatives = [make(i) for i in ranked if i != picks[0].player_id][:4]
+    else:
+        alternatives, cuts, seen = [], [list(base.ids)], set(base.ids)
+        while len(alternatives) < 4 and len(cuts) <= 8:
+            nxt = _solve_once(pool, lam, kappa, cuts=cuts)
+            if not nxt.feasible:
+                break
+            for i in sorted(set(nxt.ids) - seen, key=lambda i: (-coef_by_id[i], i)):
+                alternatives.append(make(i))
+                seen.add(i)
+            cuts.append(list(nxt.ids))
+        alternatives = alternatives[:4]
+    runner_up = alternatives[0] if alternatives else None
+    objective = float(sum(p.objective_contrib for p in picks))
+
+    binding = []
+    for name in ["budget", *FILTERS]:
+        if name == "budget" or name in pool.masks or (name == "max_over_29" and pool.over_29 is not None):
+            run = _solve_once(pool, lam, kappa, relax=frozenset({name}))
+            if run.feasible and run.objective > objective + TOL * max(1.0, abs(objective)):
+                binding.append(name)
+
+    base_ids = sorted(p.player_id for p in picks)
+    sensitivity = []
+    for lam_s, kap_s in itertools.product(LAM_GRID, KAPPA_GRID):
+        if (lam_s, kap_s) == (lam, kappa):
+            ids = [p.player_id for p in picks]
+        else:
+            ids = _solve_once(pool, lam_s, kap_s).ids
+        c_s = dict(zip(df["player_id"].astype(int), _coef(df, lam_s, kap_s)))
+        top = min(ids, key=lambda i: (-c_s[i], i))
+        sensitivity.append(
+            {
+                "lam": float(lam_s),
+                "kappa": float(kap_s),
+                "top_pick_id": int(top),
+                "top_pick_name": str(by_id.loc[top, "name"]),
+                "changed": sorted(int(i) for i in ids) != base_ids,
+                "pick_ids": sorted(int(i) for i in ids),
+            }
+        )
+
+    return Solution(
+        status="optimal",
+        picks=picks,
+        top_alternatives=alternatives,
+        runner_up=runner_up,
+        deciding_constraint=_deciding(pool, picks, runner_up, lam, kappa),
+        binding_constraints=binding,
+        objective_value=objective,
+        lp_text=base.lp_text,
+        sensitivity=sensitivity,
+        solver=_SOLVER_NAME or "",
+    )
