@@ -1,0 +1,297 @@
+"""Watches and the simulated-clock replay.
+
+A watch is a saved problem (a Spec). Re-solving a watch runs the same Spec through `run_request` at a
+new date, with memory applied and no parse call, and logs a run with trigger "event" (replay) or
+"schedule" (upstream trigger). A proposal is queued only when the answer changes.
+
+"The answer changed" is `solution_hash`: the solver status plus the sorted ids of the picked players.
+It leaves out everything else in the Solution: the objective value, prices and EV move with every
+date, and pick citations carry the as-of date, so hashing them would report a change on every re-solve
+even when the decision is the same. The run-level keys the orchestrator adds to `solutions.json`
+(explanation, rigor, backtest) are never hashed.
+
+Per-watch state lives in `meta` under `watch.<id>` (JSON), because `run_request` writes a new spec row
+on every run and the `watches` row only holds the base spec id and the last hash:
+{"base_spec_id", "spec_id", "run_id", "as_of", "solution_hash", "pick_ids", "pick_names", "status"}.
+
+`advance(days)` moves the clock from `start` to `end` (capped at the snapshot's last valuation date)
+and reads only real dated rows with start < date <= end: `player_valuations` and `transfers` rows of
+players in each watch's current picks or its candidate pool at `start`. A watch with no such row is
+not re-solved. A watch with rows is re-solved as of `end`; since the data layer reads `date < as_of`,
+a row dated exactly `end` is counted as an event but only becomes visible to a later decision.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import date, timedelta
+from typing import Iterator, Literal
+
+from backend.agent import memory
+from backend.agent.orchestrator import ExplainFn, run_request
+from backend.agent.spec import Spec
+from backend.agent.validator import load_vocab
+from backend.scheduler import clock
+from backend.solver.solution import Solution
+from backend.store import repo
+from backend.store.db import connect
+from backend.tools import registry
+from backend.tools.registry import ToolLog
+
+EVENTS_KEPT = 25  # events stored in a proposal payload; `events_total` counts all of them
+KIND_CHANGED = "shortlist_to_club"
+KIND_INFEASIBLE = "watch_alert"
+
+
+@contextmanager
+def _conn(db: sqlite3.Connection | None) -> Iterator[sqlite3.Connection]:
+    if db is not None:
+        yield db
+        return
+    con = connect()
+    try:
+        yield con
+    finally:
+        con.close()
+
+
+def solution_hash(sol: Solution | None) -> str | None:
+    if sol is None:
+        return None
+    key = {"status": sol.status, "picks": sorted(int(p.player_id) for p in sol.picks)}
+    return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
+
+
+def _state_key(watch_id: int) -> str:
+    return f"watch.{watch_id}"
+
+
+def watch_state(watch_id: int, *, db: sqlite3.Connection | None = None) -> dict:
+    with _conn(db) as con:
+        v = repo.get_meta(con, _state_key(watch_id))
+    return json.loads(v) if v else {}
+
+
+def _save_state(con: sqlite3.Connection, watch_id: int, state: dict) -> None:
+    repo.set_meta(con, _state_key(watch_id), json.dumps(state, sort_keys=True))
+
+
+def _state_from(base_spec_id: int, spec_id: int, run_id: int | None, as_of: date, sol: Solution | None) -> dict:
+    return {
+        "base_spec_id": base_spec_id,
+        "spec_id": spec_id,
+        "run_id": run_id,
+        "as_of": as_of.isoformat(),
+        "solution_hash": solution_hash(sol),
+        "status": sol.status if sol else None,
+        "pick_ids": [int(p.player_id) for p in sol.picks] if sol else [],
+        "pick_names": [p.name for p in sol.picks] if sol else [],
+    }
+
+
+def add_watch(spec_id: int, *, db: sqlite3.Connection | None = None) -> int:
+    """Save a solved problem as a watch, seeded with its latest stored solution."""
+    with _conn(db) as con:
+        spec = repo.get_spec(con, spec_id)
+        if spec is None:
+            raise KeyError(f"no spec {spec_id}")
+        row = repo.latest_solution_for_spec(con, spec_id)
+        sol = row.solution if row else None
+        run = con.execute("select id from runs where spec_id = ? order by id desc limit 1", (spec_id,)).fetchone()
+        wid = repo.insert_watch(con, spec_id, solution_hash(sol))
+        _save_state(con, wid, _state_from(spec_id, spec_id, run["id"] if run else None, spec.as_of, sol))
+        return wid
+
+
+def watch_run(run_id: int, *, db: sqlite3.Connection | None = None) -> int:
+    """Save the problem of a finished run as a watch (the UI's "watch this")."""
+    with _conn(db) as con:
+        run = repo.get_run(con, run_id)
+        if run is None or run.spec_id is None:
+            raise KeyError(f"run {run_id} has no spec to watch")
+        return add_watch(run.spec_id, db=con)
+
+
+# ---------------------------------------------------------------- events
+
+_EVENTS_SQL = """
+select 'player_valuations' as tbl, v.player_id, p.name, cast(v.date as date) as d,
+       cast(v.market_value_in_eur as double) as amount_eur, null as from_club, null as to_club
+from player_valuations v join players p using (player_id)
+where cast(v.date as date) > $start and cast(v.date as date) <= $end and list_contains($ids, v.player_id)
+union all
+select 'transfers' as tbl, t.player_id, p.name, cast(t.transfer_date as date) as d,
+       cast(t.transfer_fee as double) as amount_eur, t.from_club_name, t.to_club_name
+from transfers t join players p using (player_id)
+where cast(t.transfer_date as date) > $start and cast(t.transfer_date as date) <= $end
+  and list_contains($ids, t.player_id)
+order by d, player_id, tbl
+"""
+
+
+def find_events(cur, player_ids: list[int], start: date, end: date) -> list[dict]:
+    """Real dated rows for these players with start < date <= end, oldest first."""
+    ids = sorted({int(i) for i in player_ids})
+    if not ids or end <= start:
+        return []
+    rows = cur.execute(_EVENTS_SQL, {"start": start, "end": end, "ids": ids}).fetchall()
+    out = []
+    for tbl, pid, name, d, amount, frm, to in rows:
+        ev = {"table": tbl, "player_id": int(pid), "player_name": name, "date": d.isoformat()}
+        if tbl == "player_valuations":
+            ev["market_value_eur"] = None if amount is None else int(amount)
+        else:
+            ev |= {"fee_eur": None if amount is None else int(amount), "from_club": frm, "to_club": to}
+        out.append(ev)
+    return out
+
+
+def _watch_players(cur, spec: Spec, state: dict, at: date) -> list[int]:
+    pool = registry.query_players(spec.model_copy(update={"as_of": at}), con=cur).data
+    return sorted(set(state.get("pick_ids") or []) | {int(i) for i in pool["player_id"]})
+
+
+# ---------------------------------------------------------------- re-solving
+
+
+def _positions(spec: Spec) -> str:
+    return ", ".join(f"{s.count} x {s.position}" if s.count > 1 else s.position for s in spec.constraints.slots)
+
+
+def _event_summary(events: list[dict]) -> str:
+    vals = sum(e["table"] == "player_valuations" for e in events)
+    moves = len(events) - vals
+    return f"{len(events)} dated rows ({vals} valuation updates, {moves} transfers)"
+
+
+def resolve_watch(
+    w: repo.WatchRow,
+    as_of: date,
+    trigger: Literal["event", "schedule"],
+    *,
+    db: sqlite3.Connection,
+    explain: ExplainFn | None = None,
+    events: list[dict] | None = None,
+    interval: tuple[date, date] | None = None,
+    why: str | None = None,
+) -> int | None:
+    """Re-solve one watch as of `as_of`. Returns a new proposal id when the answer changed, else None."""
+    base = repo.get_spec(db, w.spec_id)
+    state = watch_state(w.id, db=db)
+
+    def same_spec(text: str, a: date, mem: list[str]):
+        return base.model_copy(update={"as_of": a}, deep=True), None
+
+    res = run_request(base.source_text, as_of, trigger, parse=memory.parser(same_spec, db=db), explain=explain, db=db)
+    if res.status != "ok" or res.solution is None:
+        state |= {"last_error": res.error or res.status, "last_run_id": res.run_id}
+        _save_state(db, w.id, state)
+        return None
+    sol = res.solution
+    new_hash = solution_hash(sol)
+    spec_id = repo.get_run(db, res.run_id).spec_id
+    new_state = _state_from(w.spec_id, spec_id, res.run_id, as_of, sol)
+    if new_hash == w.last_solution_hash:
+        _save_state(db, w.id, new_state)
+        return None
+
+    before = ", ".join(state.get("pick_names") or []) or "no pick"
+    after = ", ".join(p.name for p in sol.picks) or "no pick"
+    cause = why or (f"after {_event_summary(events)} between {interval[0].isoformat()} and {interval[1].isoformat()}"
+                    if events and interval else "")  # fmt: skip
+    payload: dict = {
+        "watch_id": w.id,
+        "spec_id": spec_id,
+        "as_of": as_of.isoformat(),
+        "trigger": trigger,
+        "solution_hash": new_hash,
+        "previous_solution_hash": w.last_solution_hash,
+        "previous_pick": before,
+        "reason": f"Watch W-{w.id} ({_positions(base)}, budget EUR {base.constraints.budget_eur:,}) re-solved as of "
+        f"{as_of.isoformat()} {cause}. The answer changed from {before} to {after}.".replace("  ", " "),
+    }
+    if interval:
+        payload["interval"] = [interval[0].isoformat(), interval[1].isoformat()]
+    if events is not None:
+        payload["events_total"] = len(events)
+        picked = {p.player_id for p in sol.picks} | set(state.get("pick_ids") or [])
+        first = [e for e in events if e["player_id"] in picked] + [e for e in events if e["player_id"] not in picked]
+        payload["events"] = first[:EVENTS_KEPT]
+    if sol.picks:
+        top = sol.picks[0]
+        kind = KIND_CHANGED
+        payload |= {
+            "title": f"Send the updated {_positions(base)} pick to the club: {after}",
+            "player_id": int(top.player_id),
+            "player_name": top.name,
+            "player_ids": [int(p.player_id) for p in sol.picks],
+            "picks": [{"player_id": int(p.player_id), "name": p.name, "price_eur": round(p.price_eur),
+                       "p_beat_pool": round(p.p_beat_pool, 3)} for p in sol.picks],  # fmt: skip
+            "price_eur": round(top.price_eur),
+            "p_beat_pool": round(top.p_beat_pool, 3),
+        }
+    else:
+        kind = KIND_INFEASIBLE
+        payload |= {
+            "title": f"Watch W-{w.id}: no candidate fits the {_positions(base)} problem any more",
+            "note": sol.deciding_constraint or "",
+        }
+    pid = ToolLog(db, res.run_id).call("propose_action", registry.propose_action, res.run_id, kind, payload, db=db).data["proposal_id"]
+    repo.set_watch_hash(db, w.id, new_hash)
+    _save_state(db, w.id, new_state)
+    return int(pid)
+
+
+def _live_date() -> date:
+    return min(date.today(), load_vocab().data_end)
+
+
+def advance(days: int, *, db: sqlite3.Connection | None = None, explain: ExplainFn | None = None) -> list[int]:
+    """Move the simulated clock forward `days`, re-solve watches touched by real rows in between.
+
+    Returns the ids of the proposals created (only where the answer changed). `explain` defaults to
+    the live LLM explainer, as in `run_request`; tests inject a fake.
+    """
+    if days < 0:
+        raise ValueError("the replay only moves forward; set the clock to go back")
+    with _conn(db) as con:
+        start = clock.get(db=con) if clock.is_simulated(db=con) else _live_date()
+        end = min(start + timedelta(days=days), load_vocab().data_end)
+        if end <= start:
+            return []
+        clock.set(end, db=con)
+        created: list[int] = []
+        for w in repo.list_watches(con):
+            spec = repo.get_spec(con, w.spec_id)
+            cur = registry.duck()
+            try:
+                events = find_events(cur, _watch_players(cur, spec, watch_state(w.id, db=con), start), start, end)
+            finally:
+                cur.close()
+            if not events:
+                continue
+            pid = resolve_watch(w, end, "event", db=con, explain=explain, events=events, interval=(start, end))
+            if pid is not None:
+                created.append(pid)
+        return created
+
+
+def resolve_all(
+    trigger: Literal["event", "schedule"] = "schedule",
+    *,
+    db: sqlite3.Connection | None = None,
+    explain: ExplainFn | None = None,
+    why: str | None = None,
+) -> list[int]:
+    """Re-solve every active watch at the current clock (the upstream trigger's path). Returns new proposal ids."""
+    with _conn(db) as con:
+        as_of = clock.get(db=con) if clock.is_simulated(db=con) else _live_date()
+        out = []
+        for w in repo.list_watches(con):
+            pid = resolve_watch(w, as_of, trigger, db=con, explain=explain, why=why)
+            if pid is not None:
+                out.append(pid)
+        return out
