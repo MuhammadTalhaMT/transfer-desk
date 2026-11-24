@@ -18,7 +18,7 @@ key makes concurrent first requests wait for one training instead of each traini
 leaves fewer than two training cohorts and raises `ToolError` with a plain message.
 
 Active snapshot: `duck()`, `data_version()` and `propose_action` use the active data_version, which is
-`meta.current_data_version` in the app's state database (written by the upstream trigger,
+`meta.current_data_version` in the app's state database (`TDA_STATE_DB`, else `state/app.db`; written by the upstream trigger,
 `backend/scheduler/upstream.py`), falling back to the manifest's pinned version. A version the tracked
 `data/manifest.json` does not know is described in `state/upstream.json` (raw files and DuckDB path under
 `state/snapshots/`). When the active version changes, the cached connection, the vocab caches and the
@@ -111,9 +111,15 @@ def _pinned() -> str:
     return pinned_version()
 
 
+def state_db_path() -> Path:
+    """The app's state database: `TDA_STATE_DB` when set (read at call time), else `settings.state_db`.
+    Same resolution as `backend/api/app.py` `create_app`, so a scratch server never reads state/app.db."""
+    return Path(os.environ.get("TDA_STATE_DB") or settings.state_db)
+
+
 def _meta_active() -> str | None:
     """meta.current_data_version from the app's state database, read only; None when absent or unreadable."""
-    path = settings.state_db
+    path = state_db_path()
     if not path.exists() or path.stat().st_size == 0:
         return None
     try:

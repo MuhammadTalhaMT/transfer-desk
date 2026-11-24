@@ -21,6 +21,27 @@ movers. Their count is reported in `cohort_sizes`.
 
 `p_fit` for a hypothetical mover is learned from players who really moved (a club chose them), so
 it is conditional on a club wanting the player. Stated, not corrected.
+
+Bound on the isotonic output (p_beat_pool and p_left, the two calibrated outputs; p_fit is raw and
+unaffected). Plain isotonic regression returns exactly 0 or 1 wherever the extreme block of the
+calibration cohort is pure, and those blocks are small and chosen by the fit for being pure: in the
+1 July 2022 bundle the top beat block was 35 of 35 and the bottom 0 of 39, the left blocks 3 of 3 and
+0 of 1,094 (pinned snapshot, calibration cohort 1 July 2020). In the 1 July 2022 pool (3,872
+players) 32 p_beat_pool values were exactly 1, shown as "100%". Rule, applied in `calibrate()` and
+`predict_proba()` so every consumer sees it:
+- sort the calibration rows by raw score and take the bottom and the top `END_BINS`-th (a tenth:
+  312 to 396 rows per end in the 2018 to 2023 backtest bundles). These bins are fixed by the raw
+  score alone, without looking at outcomes, so their rates are not selected for purity;
+- lo and hi are Laplace's rule of succession on each, (k + 1) / (n + 2), so neither can be 0 or 1;
+- the isotonic output is clipped to [lo, hi]. Clipping keeps the map monotone in the raw score.
+On the 1 July 2022 bundle that is [0.048, 0.821] for p_beat_pool and [0.003, 0.295] for p_left; in
+that pool 416 p_beat_pool values (11%) and 40 p_left values (1%) sit at hi and lose their ranking
+among themselves. The solver's objective reads neither probability, so picks do not change. Ten
+bins is the common reliability-diagram convention, not a value tuned on backtest results. For
+p_left the cap lowers the top of a prediction that already under-predicts out of time in 2022 and
+2023, when the left share drifts up (beat.py; reports/backtest.md, p_left ECE 0.156 and 0.183).
+A bundle pickled before this rule has an isotonic map without bounds and refuses to predict; bundle
+caches are keyed on a hash of backend/models, so they retrain instead.
 """
 
 from __future__ import annotations
@@ -39,8 +60,26 @@ def fit_rows(cohort: pd.DataFrame) -> pd.Series:
     return cohort["y_fit"].notna() & usable_mover
 
 
+END_BINS = 10
+
+
+def end_bounds(raw: np.ndarray, y: np.ndarray, bins: int = END_BINS) -> tuple[float, float]:
+    """(lo, hi): rule of succession on the bottom and top `bins`-th of rows by raw score (module docstring)."""
+    raw, y = np.asarray(raw, dtype=float), np.asarray(y, dtype=float)
+    k = len(y) // bins
+    if k < 1:
+        raise ValueError(f"{len(y)} calibration rows cannot fill {bins} end bins")
+    order = np.argsort(raw, kind="stable")
+    lo = (y[order[:k]].sum() + 1) / (k + 2)
+    hi = (y[order[-k:]].sum() + 1) / (k + 2)
+    if lo >= hi:
+        raise ValueError(f"end-bin bounds are not increasing (lo {lo:.3f}, hi {hi:.3f}): the classifier has no skill here")
+    return float(lo), float(hi)
+
+
 class CalibratedHGB:
-    """HistGradientBoostingClassifier on training cohorts, isotonic regression on the calibration cohort."""
+    """HistGradientBoostingClassifier on training cohorts, isotonic regression on the calibration cohort,
+    clipped to the end-bin bounds (module docstring)."""
 
     def __init__(self) -> None:
         params = {k: v for k, v in HGB_PARAMS.items()}
@@ -48,6 +87,7 @@ class CalibratedHGB:
         self.params = params
         self.clf: HistGradientBoostingClassifier | None = None
         self.iso: IsotonicRegression | None = None
+        self.bounds: tuple[float, float] | None = None
 
     def fit(self, X: pd.DataFrame, y: np.ndarray) -> "CalibratedHGB":
         self.clf = HistGradientBoostingClassifier(categorical_features=categorical_mask(list(X.columns)), **self.params)
@@ -58,13 +98,18 @@ class CalibratedHGB:
         return self.clf.predict_proba(X)[:, 1]
 
     def calibrate(self, X: pd.DataFrame, y: np.ndarray) -> "CalibratedHGB":
-        self.iso = IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip").fit(self.raw(X), y.astype(float))
+        raw = self.raw(X)
+        self.iso = IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip").fit(raw, y.astype(float))
+        self.bounds = end_bounds(raw, y)
         return self
 
     def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
         p = self.raw(X)
         if self.iso is not None:
-            p = self.iso.predict(p)
+            bounds = self.__dict__.get("bounds")
+            if bounds is None:
+                raise RuntimeError("isotonic map without end-bin bounds (pickled before the bound): retrain the bundle")
+            p = np.clip(self.iso.predict(p), *bounds)
         return np.clip(p, 0.0, 1.0)
 
 

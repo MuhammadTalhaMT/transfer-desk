@@ -272,3 +272,64 @@ def test_p_left_reported(bundle_2022):
     assert 0 < d["left"]["base_rate"] < 0.5
     for g in ("movers", "stayers", "all"):
         assert d["fit"][g]["n"] > 0 and 0 <= d["fit"][g]["ece"] <= 1
+
+
+def _separable(n: int = 2000, seed: int = 0) -> tuple[pd.DataFrame, np.ndarray]:
+    """A feature that separates the classes almost perfectly at both ends, so plain isotonic reaches 0 and 1."""
+    rng = np.random.default_rng(seed)
+    x = rng.uniform(-1, 1, n)
+    y = (rng.uniform(0, 1, n) < np.clip(0.5 + x, 0, 1)).astype(float)
+    return pd.DataFrame({"x": x}), y
+
+
+def test_isotonic_output_bounded_by_end_decile_rates():
+    from backend.models.fit import END_BINS, CalibratedHGB
+
+    X, y = _separable()
+    m = CalibratedHGB().fit(X, y)
+    m.calibrate(X, y)
+    assert m.iso.predict(m.raw(X)).max() == 1.0 and m.iso.predict(m.raw(X)).min() == 0.0  # the defect being bounded
+
+    order = np.argsort(m.raw(X), kind="stable")
+    k = len(y) // END_BINS
+    bot, top = y[order[:k]], y[order[-k:]]
+    lo, hi = (bot.sum() + 1) / (k + 2), (top.sum() + 1) / (k + 2)
+    assert m.bounds == pytest.approx((lo, hi))
+
+    p = m.predict_proba(X)
+    assert p.min() == pytest.approx(lo) and p.max() == pytest.approx(hi)
+    assert 0 < p.min() and p.max() < 1
+    raw = m.raw(X)
+    assert np.all(np.diff(p[np.argsort(raw, kind="stable")]) >= 0)  # still monotone in the raw score
+
+
+def test_uncalibrated_classifier_is_unbounded():
+    from backend.models.fit import CalibratedHGB
+
+    X, y = _separable()
+    m = CalibratedHGB().fit(X, y)
+    assert m.bounds is None
+    assert np.array_equal(m.predict_proba(X), np.clip(m.raw(X), 0, 1))
+
+
+def test_calibrated_pickle_without_bounds_refuses():
+    from backend.models.fit import CalibratedHGB
+
+    X, y = _separable()
+    m = CalibratedHGB().fit(X, y).calibrate(X, y)
+    del m.__dict__["bounds"]
+    with pytest.raises(RuntimeError, match="bounds"):
+        m.predict_proba(X)
+
+
+def test_calibrated_probabilities_never_certain(con, bundle_2022):
+    """Radu Dragusin (centre-back, Serie A target pool, 1 July 2022) scored exactly 1.0 before the bound."""
+    scored = _score(bundle_2022, con, _pool(con, positions=(), hint="IT1"))
+    for col, model in (("p_beat_pool", bundle_2022.beat_model), ("p_left", bundle_2022.left_model)):
+        lo, hi = model.bounds
+        assert 0 < lo < hi < 1
+        assert scored[col].gt(0).all() and scored[col].lt(1).all(), col
+        assert scored[col].between(lo, hi).all(), col
+    assert bundle_2022.fit_model.bounds is None  # p_fit stays raw
+    drag = scored[scored["player_id"] == 568559]
+    assert len(drag) == 1 and drag["p_beat_pool"].iloc[0] < 0.9
