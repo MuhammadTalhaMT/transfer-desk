@@ -39,7 +39,7 @@ Other commands (all in `backend/cli.py`):
 | Command | What it does |
 |---|---|
 | `uv run pytest -q` | test suite (uses the fetched snapshot; no API calls) |
-| `uv run tda backtest` | walk-forward backtest; resumes from checkpoints in `state/backtest/`. Window compute was 37.7 minutes in total (`reports/backtest.md`, line 3), so it is outside the 10 minutes; its outputs are committed in `reports/` |
+| `uv run tda backtest` | walk-forward backtest; resumes from checkpoints in `state/backtest/`. Window compute was 31.0 minutes in total (`reports/backtest.md`, line 3), so it is outside the 10 minutes; its outputs are committed in `reports/` |
 | `uv run tda eval` | NL-to-Spec eval on `evals/nl_to_spec.jsonl` with the live model; billed, writes `reports/eval.md` with its own cost. The other two sets run through `run(cases_path, out_path)` in `evals/run_eval.py` |
 | `uv run tda mcp` | MCP server on stdio for Claude Desktop or Claude Code |
 
@@ -114,11 +114,11 @@ Reliability, whole pool, all windows 2018 to 2023 (lines 431 to 435):
 
 | Bin | Mean predicted | Observed | n |
 |---|---:|---:|---:|
-| 0.0 to 0.2 | 11.0% | 13.8% | 3770 |
+| 0.0 to 0.2 | 12.4% | 13.8% | 3770 |
 | 0.2 to 0.4 | 30.8% | 31.8% | 3465 |
 | 0.4 to 0.6 | 50.4% | 53.7% | 5063 |
-| 0.6 to 0.8 | 68.3% | 67.4% | 6835 |
-| 0.8 to 1.0 | 86.5% | 78.6% | 1464 |
+| 0.6 to 0.8 | 68.3% | 67.5% | 6842 |
+| 0.8 to 1.0 | 83.1% | 78.5% | 1457 |
 
 Reliability, the agent's own picks, all windows, one row per window and player (lines 408 to 412):
 
@@ -127,19 +127,19 @@ Reliability, the agent's own picks, all windows, one row per window and player (
 | 0.0 to 0.2 | 17.2% | 50.0% | 4 |
 | 0.2 to 0.4 | 33.1% | 41.7% | 12 |
 | 0.4 to 0.6 | 52.7% | 69.8% | 53 |
-| 0.6 to 0.8 | 72.0% | 76.9% | 562 |
-| 0.8 to 1.0 | 87.1% | 81.6% | 591 |
+| 0.6 to 0.8 | 72.0% | 77.0% | 566 |
+| 0.8 to 1.0 | 83.0% | 81.4% | 587 |
 
-8.9% of 4,874 agent picks (every question) left the covered leagues and have no label; their mean predicted `p_left` was 7.0% (lines 414 to 415).
+8.9% of 4,874 agent picks (every question) left the covered leagues and have no label; their mean predicted `p_left` was 6.0% (lines 414 to 415).
 
 Expected calibration error by year group (lines 443 to 446):
 
 | Prediction | ECE 2018 to 2020 | n | ECE 2021 to 2023 | n |
 |---|---:|---:|---:|---:|
-| p_beat_pool, whole pool | 0.036 | 10,519 | 0.015 | 10,078 |
-| p_beat_pool, agent picks | 0.095 | 576 | 0.034 | 646 |
+| p_beat_pool, whole pool | 0.031 | 10,519 | 0.015 | 10,078 |
+| p_beat_pool, agent picks | 0.092 | 576 | 0.025 | 646 |
 | p_fit, whole cohort | 0.037 | 11,526 | 0.010 | 11,889 |
-| p_left, whole pool | 0.031 | 11,629 | 0.113 | 12,012 |
+| p_left, whole pool | 0.020 | 11,629 | 0.118 | 12,012 |
 
 80% interval coverage of the CQR growth interval: 78.8% on the whole pool and 74.7% on the agent's picks, pooled over the headline windows 2020 to 2023 (line 169); 79.5% (n 20,603) and 73.7% (n 4,442) pooled over all windows 2018 to 2023 (line 469). The agent's picks are a selected subset (the solver favours high forecasts), so their intervals under-cover.
 
@@ -211,8 +211,8 @@ Each item names its source in `reports/backtest.md` (snapshot `2026-06-12-c629ed
 - **Most real signings were not in the agent's pool.** The agent chooses only from players with 900+ minutes in the prior year. In the headline windows only 29.4% to 40.3% of real signings were in that pool (Windows table, lines 179 to 182); 2,048 of 3,346 questions had a real signing from outside it (line 277). The like-for-like row above is the fair comparison.
 - **Pick reuse.** 3,346 questions are answered by 863 distinct picks; one player answers up to 35 questions (line 19). The effective sample is the number of distinct picks, and the intervals are wide because of it.
 - **Minutes.** The agent's picks play less than the "most minutes" baseline's (behind by 11.9 pp, line 72), and in squad_fill (behind by 14.9 pp, line 363).
-- **Confidence is overstated at the top.** Picks given 0.8 to 1.0 beat the pool 81.6% of the time against 87.1% predicted (line 412), and agent-pick ECE is 0.095 in 2018 to 2020 (line 444). The 80% interval covers 74.7% of the agent's picks in the headline windows (line 169).
-- **`p_left` calibrates badly in recent years**: ECE 0.113 for 2021 to 2023 (line 446), 0.156 in 2022 and 0.183 in 2023 (lines 456 to 457). The share of pool players with no valuation 24 months on rose to 18.7% (2022) and 24.1% (2023), and the cause is not verified (line 495).
+- **Confidence is overstated on early windows.** Picks given 0.8 to 1.0 beat the pool 81.4% of the time against 83.0% predicted (line 412), but agent-pick ECE is 0.092 in 2018 to 2020 against 0.025 in 2021 to 2023 (line 444), and 0.186 in 2020 alone (line 454). The 80% interval covers 74.7% of the agent's picks in the headline windows (line 169).
+- **`p_left` calibrates badly in recent years**: ECE 0.118 for 2021 to 2023 (line 446), 0.157 in 2022 and 0.192 in 2023 (lines 456 to 457). The share of pool players with no valuation 24 months on rose to 18.7% (2022) and 24.1% (2023), and the cause is not verified (line 495).
 - **Two modelling choices were made on headline years**: `p_beat_pool` conditional on still being valued, and `p_fit` shipped uncalibrated, were chosen on 2021 to 2023 ECE (line 491). The ECE split by year group lets a reader check them, but cannot separate tuning from thinner early training.
 - **The squad_fill baselines are greedy**; the agent optimises all slots jointly, so a jointly optimised baseline could do better (line 496).
 - **The example pick is fragile to its weights.** For the left-back request, the pick changes in 8 of 12 weight settings, and the runner-up grew more than the pick (see What it does).
