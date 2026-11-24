@@ -4,7 +4,7 @@ A club describes a recruitment problem in plain language ("we need a left back u
 
 Submission for SoccerSolver's "AI Engineer, Agents" challenge, option 4. Data: Transfermarkt via [transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets), pinned snapshot `2026-06-12-c629edba` (valuations up to 2026-06-12, pinned 2026-11-24, see `data/manifest.json`).
 
-## 10-minute quickstart
+## Quickstart (10-minute target)
 
 You need [uv](https://docs.astral.sh/uv/) and an internet connection (the data download, the HTMX script the panel loads from unpkg.com, and the Anthropic API). uv installs Python 3.12 if it is missing (`.python-version`).
 
@@ -22,11 +22,12 @@ uv run tda serve             # control panel at http://localhost:8000
 - The Anthropic key is needed only for two steps: parsing the request into a Spec and writing the explanation. Scoring, solving, the backtest, the Queue, Runs and Backtest pages, the MCP server and the tests need no key. Without one, an ask returns an error card that says the key is missing and how to set it.
 - The key is read from the `ANTHROPIC_API_KEY` environment variable of the shell that starts the app. The app never loads a `.env` file (`backend/cli.py`, `serve`; `backend/agent/orchestrator.py`, module docstring). Restart `tda serve` after setting it.
 - On startup the panel trains the model bundle for the current decision month in the background (40 to 100 s, `backend/api/warm.py`); an ask that arrives first gets a "still training" message. `state/` is not in git, so a fresh clone always trains.
+- Measured on 2026-11-24 from a fresh clone with an empty uv cache, on one home connection (Apple silicon): clone 0.2 s; `uv sync` 7 min 10 s (426 MB of packages); `tda fetch` 26 s; the 2022 bundle about 60 s; the first live ask 5 min 7 s until the page showed anything. Total about 13.8 minutes, over the 10-minute target. Parse, data queries and solve took under 4 s of that ask; the rest was the written explanation. Since commits afb8e10 and c70f105 the answer renders as soon as the solve finishes and the explanation loads after it (240 s deadline, a Retry button if it fails), so the explanation no longer delays the answer. That flow has not been re-timed from a fresh clone. With a warm uv cache, `uv sync` is the step that shrinks most.
 
 Then, in the panel:
 
 1. Set **Clock** (top bar) to `2022-07-01`. A "SIMULATED CLOCK" banner appears and the 2022 model bundle trains (another 40 to 100 s).
-2. On **Ask**, type `we need a left back under 3M EUR who fits LaLiga`. You get the parsed Spec, the formal problem (LP text), the shortlist, the confidence figures, the rigor block and its citations.
+2. On **Ask**, type `we need a left back under 3M EUR who fits LaLiga`. You get the parsed Spec, the formal problem (LP text), the shortlist, the confidence figures, the rigor block and its citations. Claude's written explanation fills in below the answer once it is ready.
 3. Press **Reveal what happened by 2024-07-01** to see the pick's real value 24 months later.
 4. Press **Watch this problem**, then **+30 d** in the top bar a few times. The replay advances through real dated valuation and transfer rows, re-solves the watch, and puts a proposal in **Queue** when the pick changes.
 5. In **Queue**, approve, edit or reject the drafts (every solved ask also queues a draft shortlist for the club). Approving writes `outbox/<id>.md`; nothing is sent.
@@ -164,8 +165,7 @@ Cost is recorded per run, not estimated after the fact: `_Meter` in `backend/age
 What has been measured so far:
 
 - Parse step: the three eval runs above cost $0.2070 for 25 requests, $0.2792 for 30 and $0.2431 for 30 (`reports/eval.md`, `reports/eval_heldout.md`, `reports/eval_blind_v2.md`). Derived, not measured per run: $0.2070 / 25 = $0.0083, $0.2792 / 30 = $0.0093 and $0.2431 / 30 = $0.0081 per parse.
-- Explain step: not yet measured on a live run. A live ask is one parse call plus one explain call.
-- Measured live ask (parse plus explain): TBD
+- Measured live ask (parse plus explain), one run: 4,121 input, 1,213 output and 4,584 cache-write tokens, $0.0637 (`runs` row 1 of the fresh-clone check on 2026-11-24, the left-back request in Quickstart). By subtraction from the parse figures above, the explain step is about $0.055 of that. One run is a single measurement, not an average.
 - No LLM cost: the backtest, the Reveal, MCP tool calls, and a watch re-solve whose pick did not change (the replay skips the parse and explains only when the pick set changes, `backend/scheduler/replay.py` and `explain_when` in `backend/agent/orchestrator.py`).
 
 ## Data sources
@@ -216,7 +216,7 @@ Each item names its source in `reports/backtest.md` (snapshot `2026-06-12-c629ed
 - **Two modelling choices were made on headline years**: `p_beat_pool` conditional on still being valued, and `p_fit` shipped uncalibrated, were chosen on 2021 to 2023 ECE (line 491). The ECE split by year group lets a reader check them, but cannot separate tuning from thinner early training.
 - **The squad_fill baselines are greedy**; the agent optimises all slots jointly, so a jointly optimised baseline could do better (line 496).
 - **The example pick is fragile to its weights.** For the left-back request, the pick changes in 8 of 12 weight settings, and the runner-up grew more than the pick (see What it does).
-- **Live cost per ask is not yet measured** (see Cost per run).
+- **Live cost per ask is measured once**: $0.0637 on one run (see Cost per run); the spread across requests is unknown.
 
 ## One more month
 
