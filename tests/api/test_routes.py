@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from markupsafe import escape
 
 from backend.agent import memory
 from backend.agent.cost import Usage
@@ -285,6 +286,18 @@ def test_backtest_verdict_tiles_show_the_reports_verdicts(env):
         if cell["verdict"] == "tie":
             assert cls == "tie" and 'class="vt vt-tie"' in t and "ibar ib-tie ibar-hero" in t
             assert "v-ahead" not in t.split('class="vt-rows"')[0] and "ib-ahead ibar-hero" not in t
+            # The verdict and the interval lead; the point estimate is demoted, not the hero figure.
+            hero = t.split('class="vt-rows"')[0]
+            assert 'class="vt-tie-h"' in hero and 'class="vt-tie-pt num"' in hero and 'class="vt-fig' not in hero
+        else:
+            assert 'class="vt-fig num"' in t
+        # Each figure cites the interval method of its own problem type.
+        cluster = raw["report"]["intervals_method"]["cluster_squad_fill" if tile_id.startswith("squad") else "cluster_sign_one"]
+        other = raw["report"]["intervals_method"]["cluster_sign_one" if tile_id.startswith("squad") else "cluster_squad_fill"]
+        if tile_id.startswith("squad"):
+            assert escape(cluster) in t and escape(other) not in t, f"{tile_id}: wrong interval method in its sources"
+        else:
+            assert escape(raw["panel"]["comparison"]["method"]) in t and escape(other) not in t, f"{tile_id}: wrong interval method"
         # Every figure carries a source naming the report, its data version and the headline windows.
         assert "reports/backtest.json" in t and raw["data_version"] in t and "1 July 2020 to 2023" in t
     # The tie styling exists, so a tie never looks like a win.
@@ -306,6 +319,8 @@ def test_backtest_verdicts_come_from_the_report_not_the_template(tmp_path):
     assert _hero_verdict(_tile(html, "sign_one-actual")).groups() == ("tie", "tie")
     assert 'class="vt vt-tie"' in _tile(html, "sign_one-actual")
     assert _hero_verdict(_tile(html, "sign_one-youngest")).groups() == ("behind", "behind")
+    # The reading line states the interval as printed, so it never contradicts the numbers on screen.
+    assert "The 95% interval excludes zero." in _tile(html, "sign_one-actual")
 
 
 def test_backtest_without_comparison_still_renders(tmp_path):

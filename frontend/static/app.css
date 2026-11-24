@@ -740,7 +740,10 @@ table.runs-table tr.has-error { background: var(--err-soft); }
 .vt-title { font-size: 15.5px; font-weight: 700; line-height: 1.25; text-wrap: balance; }
 .vt-fig { font-size: 38px; font-weight: 820; font-stretch: 80%; letter-spacing: -0.01em; line-height: 1; margin-top: 10px; font-variant-numeric: proportional-nums lining-nums; }
 .vt-unit { font-size: 18px; font-weight: 680; color: var(--ink-2); }
-.vt-tie .vt-fig, .vt-other .vt-fig { color: var(--ink-2); }
+/* A tie leads with the verdict and its interval; the point estimate is demoted, never the hero. */
+.vt-tie-h { font-size: 26px; font-weight: 780; font-stretch: 88%; letter-spacing: -0.01em; line-height: 1.1; margin-top: 10px; color: var(--ink); }
+.vt-tie-ci { font-size: 18px; font-weight: 680; margin-top: 4px; color: var(--ink); }
+.vt-tie-pt { font-size: 13px; font-weight: 500; color: var(--ink-3); margin-top: 2px; }
 .vt-what { font-size: 13px; color: var(--ink-2); margin-top: 6px; max-width: 70ch; }
 .vt-hbar { position: relative; margin-top: 10px; }
 .vt-ci { font-size: 13px; color: var(--ink); margin-top: 2px; }
@@ -758,6 +761,7 @@ table.runs-table tr.has-error { background: var(--err-soft); }
 .ibar .ib-grid { stroke: var(--grid); stroke-width: 1; }
 .ibar .ib-zero { stroke: var(--ink); stroke-width: 1.5; }
 .ibar .ib-dot { fill: var(--ink); stroke: var(--sheet); stroke-width: 2; }
+.ib-tie .ib-dot, .ib-other .ib-dot { fill: var(--sheet); stroke: var(--ink-2); stroke-width: 1.75; }
 .ib-ahead .ib-band { fill: var(--ok); }
 .ib-behind .ib-band { fill: var(--err); }
 .ib-tie .ib-band, .ib-other .ib-band { fill: var(--c-pool); }
@@ -807,7 +811,11 @@ table.runs-table tr.has-error { background: var(--err-soft); }
   .bt-totals .dd-one .dd-sub { white-space: nowrap; }
 }
 @media (forced-colors: active) {
-  .ibar .ib-band { fill: CanvasText; }
+  .ibar .ib-band, .vd-key rect { fill: CanvasText; }
+  .ib-tie .ib-band, .ib-other .ib-band, .vd-key .k-tie { fill: Canvas; stroke: CanvasText; stroke-width: 1.5; }
+  .ibar .ib-zero, .vd-key .k-zero { stroke: CanvasText; }
+  .ibar .ib-dot, .vd-key .k-dot { fill: CanvasText; stroke: Canvas; }
+  .ib-tie .ib-dot, .ib-other .ib-dot { fill: Canvas; stroke: CanvasText; }
   .verdict { border: 1px solid CanvasText; }
 }
 @media (min-width: 761px) {

@@ -484,6 +484,8 @@ def _row(metric: str, view: str, src: str, cell: Any, agent: Any, base: Any, uni
         "agent": _num(agent), "baseline": _num(base), "difference": diff, "lo": lo, "hi": hi,
         "verdict": verdict.strip().lower(), "source": src,
         "baseline_is_coin": metric == "hit_rate",
+        # A plain fact about the printed interval, so the reading line never restates the verdict rule.
+        "interval_note": "includes zero" if lo <= 0 <= hi else "excludes zero",
     }  # fmt: skip
 
 
@@ -538,34 +540,53 @@ def _scale(rows: list[dict], steps: tuple[float, ...]) -> dict | None:
     return {"lo": lo, "hi": hi, "ticks": ticks}
 
 
+def _method_text(cluster: Any, method: dict) -> str | None:
+    """One group's interval method, from report.intervals_method."""
+    if not isinstance(cluster, str) or not cluster:
+        return None
+    extra = [f"{method['resamples']:,} resamples" if _num(method.get("resamples")) is not None else None,
+             f"seed {method['seed']}" if method.get("seed") is not None else None]  # fmt: skip
+    return f"95% bootstrap over {cluster}" + "".join(f"; {e}" for e in extra if e)
+
+
 def _verdicts(raw: dict) -> dict | None:
-    """The verdict band: sign_one and squad_fill against the actual signing and Youngest, 95% intervals."""
+    """The verdict band: sign_one and squad_fill against the actual signing and Youngest, 95% intervals.
+
+    Each group carries its own interval method, so every figure cites the bootstrap that produced it.
+    """
     try:
         comp = _get(raw, "panel", "comparison") or {}
         iv = _get(raw, "headline", "intervals") or {}
+        method = _get(raw, "report", "intervals_method") or {}
         groups = []
-        so_n = comp.get("questions") or _get(iv, "sign_one", "valued", "n")
+        so_n_src = "panel.comparison.questions" if comp.get("questions") is not None else "headline.intervals.sign_one.valued.n"
+        so_n = comp.get("questions") if comp.get("questions") is not None else _get(iv, "sign_one", "valued", "n")
         tiles = []
-        for b, title in (("actual", "the club's actual signing"), ("youngest", "the youngest affordable player")):
+        for b, title, base_name in (("actual", "the club's actual signing", "actual signing"),
+                                    ("youngest", "the youngest affordable player", "Youngest")):  # fmt: skip
             rows = _sign_one_rows(raw, b)
             if rows and rows[0]["metric"] == "growth" and rows[0]["view"] == "valued":
-                tiles.append({"id": f"sign_one-{b}", "baseline": b, "title": f"Agent pick vs {title}", "hero": rows[0], "rows": rows[1:]})
+                tiles.append({"id": f"sign_one-{b}", "baseline": b, "base_name": base_name, "title": f"Agent pick vs {title}",
+                              "hero": rows[0], "rows": rows[1:]})  # fmt: skip
         if tiles:
-            groups.append({"problem": "sign_one", "title": "One signing per question", "n": _num(so_n),
-                           "unit": "questions", "tiles": tiles})  # fmt: skip
+            groups.append({"problem": "sign_one", "title": "One signing per question", "n": _num(so_n), "n_source": so_n_src,
+                           "unit": "questions", "tiles": tiles,
+                           "method": comp.get("method") or _method_text(method.get("cluster_sign_one"), method)})  # fmt: skip
         sq_n = _get(iv, "squad_fill", "valued", "n")
         tiles = []
-        for b, title in (("actual", "the club's actual squad"), ("youngest", "the youngest affordable players")):
+        for b, title, base_name in (("actual", "the club's actual squad", "actual squads"),
+                                    ("youngest", "the youngest affordable players", "Youngest")):  # fmt: skip
             rows = _squad_rows(raw, b)
             if rows and rows[0]["metric"] == "growth" and rows[0]["view"] == "valued":
-                tiles.append({"id": f"squad_fill-{b}", "baseline": b, "title": f"Agent squad vs {title}", "hero": rows[0], "rows": rows[1:]})
+                tiles.append({"id": f"squad_fill-{b}", "baseline": b, "base_name": base_name, "title": f"Agent squad vs {title}",
+                              "hero": rows[0], "rows": rows[1:]})  # fmt: skip
         if tiles:
             groups.append({"problem": "squad_fill", "title": "Several signings on one shared budget", "n": _num(sq_n),
-                           "unit": "club-windows", "tiles": tiles})  # fmt: skip
+                           "n_source": "headline.intervals.squad_fill.valued.n", "unit": "club-windows", "tiles": tiles,
+                           "method": _method_text(method.get("cluster_squad_fill"), method)})  # fmt: skip
         if not groups:
             return None
         every = [r for g in groups for t in g["tiles"] for r in [t["hero"], *t["rows"]]]
-        method = _get(raw, "report", "intervals_method") or {}
         return {
             "groups": groups,
             "scales": {"growth": _scale([r for r in every if r["family"] == "growth"], (0.1, 0.2, 0.25, 0.5, 1.0)),

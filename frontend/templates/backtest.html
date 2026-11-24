@@ -70,7 +70,7 @@
     <dd>{{ m.pct(coverage_80, 1) }}{{ m.cite(none, (), "80% interval coverage", ("backtest", "Share of agent picks whose realised 24-month log growth fell inside [q10, q90], all windows"), bprov) }} <span class="dd-sub">agent picks, all windows; target 80%</span></dd>
     {%- endif %}
   </div>
-  <div><dt>Windows</dt><dd>{{ ns.n }} <span class="dd-sub">headline, of {{ windows|length }} run</span></dd></div>
+  <div><dt>Windows</dt><dd>{{ ns.n }}{{ m.cite(none, (), "Windows", ("backtest", "Count of panel.windows with an agent beat rate, as of 1 July " ~ hy_text ~ " (headline), out of every window in the report."), bprov) }} <span class="dd-sub">headline, of {{ windows|length }} run</span></dd></div>
 </dl>
 <p class="fine">Source: {{ src }}, written by <span class="mono">uv run tda backtest</span> on the pinned snapshot. Outcomes are player_valuations at +24 months. Headline figures use {{ hy_text }} only.</p>
 {%- if caveat %}<p class="caveat"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5 11 10.5H1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 5v2.6M6 9v.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>{{ caveat }}</p>{% endif %}

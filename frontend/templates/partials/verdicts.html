@@ -26,11 +26,13 @@
 <span class="verdict v-{{ vclass(word) }}{{ ' verdict-big' if big else '' }}" data-verdict="{{ word }}">{{ glyph(word) }}{{ word }}</span>
 {%- endmacro %}
 
-{%- macro reading(word) -%}
-{%- if word == "ahead" -%}Agent ahead: the 95% interval excludes zero.
-{%- elif word == "behind" -%}Agent behind: the 95% interval excludes zero.
-{%- elif word == "tie" -%}No clear difference: the 95% interval includes zero.
-{%- else -%}Verdict as written in the report.{%- endif -%}
+{#- The report's verdict in words, then a plain fact about the printed interval (from context),
+    so the line never restates the verdict rule as if it had been checked here. -#}
+{%- macro phrase(word) -%}
+{%- if word == "ahead" -%}Agent ahead{%- elif word == "behind" -%}Agent behind{%- elif word == "tie" -%}Tie, no clear difference{%- else -%}Report verdict: {{ word }}{%- endif -%}
+{%- endmacro %}
+{%- macro reading(r) -%}
+{{ phrase(r.verdict) }}.{% if r.interval_note is defined and r.interval_note %} The 95% interval {{ r.interval_note }}.{% endif %}
 {%- endmacro %}
 
 {#- x position (percent of the bar width) of value v on scale s. -#}
@@ -54,46 +56,60 @@
 <div class="ib-axis" aria-hidden="true">{% for t in s.ticks %}<span style="left: {{ X(t, s) }}%">{{ pp(t, 0) }}{% if t == 0 %} {{ unit }}{% endif %}</span>{% endfor %}</div>
 {%- endmacro %}
 
-{%- macro how(r, base_name, v, years) -%}
-{{ r.label }}, {{ r.view_text }}. Agent {{ lvl(r.agent, r.family) }}{% if r.baseline_is_coin %} against a coin flip (50%){% else %} minus {{ base_name }} {{ lvl(r.baseline, r.family) }}{% endif %} = {{ pp(r.difference) }} pp; 95% interval {{ pp(r.lo) }} to {{ pp(r.hi) }} pp; verdict "{{ r.verdict }}" as written in the report. Bootstrap that resamples a reused player as one block on both sides{% if v.resamples %}, {{ m.int(v.resamples) }} resamples{% endif %}{% if v.seed is not none %}, seed {{ v.seed }}{% endif %}. Windows as of 1 July {{ years }} (headline), outcomes at +24 months. Key: {{ r.source }}.
+{%- macro how(r, base_name, method, years) -%}
+{{ r.label }}, {{ r.view_text }}. Agent {{ lvl(r.agent, r.family) }}{% if r.baseline_is_coin %} against a coin flip ({{ lvl(r.baseline, r.family) }}){% else %} minus {{ base_name }} {{ lvl(r.baseline, r.family) }}{% endif %} = {{ pp(r.difference) }} pp; 95% interval {{ pp(r.lo) }} to {{ pp(r.hi) }} pp; verdict "{{ r.verdict }}" as written in the report. {% if method %}Interval: {{ method }}. {% endif %}Windows as of 1 July {{ years }} (headline), outcomes at +24 months. Key: {{ r.source }}.
 {%- endmacro %}
 
-{%- macro row(r, s, base_name, v, years, prov) -%}
+{%- macro row(r, s, base_name, method, years, prov) -%}
 {%- set what = r.label ~ ", " ~ r.view_text -%}
 <div class="vt-row" data-verdict="{{ r.verdict }}">
   <div class="vt-rl">{{ r.label }}{% if r.metric == "left_share" %} <span class="vt-note">(lower is better)</span>{% endif %}<span class="vt-view">{{ r.view_text }}{% if r.baseline_is_coin %}, against a coin flip{% endif %}</span></div>
   <div class="vt-rb">{{ ibar(r, s, false, what ~ ": " ~ pp(r.difference) ~ " pp, 95% interval " ~ pp(r.lo) ~ " to " ~ pp(r.hi) ~ ", " ~ r.verdict ~ ". Source: reports/backtest.json, " ~ r.source) }}</div>
-  <div class="vt-rv num">{{ pp(r.difference) }}<span class="vt-unit-s"> pp</span>{{ m.cite(none, (), what, ("backtest", how(r, base_name, v, years)), prov) }}<span class="vt-ci-s">{{ pp(r.lo) }} to {{ pp(r.hi) }}</span></div>
+  <div class="vt-rv num">{{ pp(r.difference) }}<span class="vt-unit-s"> pp</span>{{ m.cite(none, (), what, ("backtest", how(r, base_name, method, years)), prov) }}<span class="vt-ci-s">{{ pp(r.lo) }} to {{ pp(r.hi) }}</span></div>
   <div class="vt-rw">{{ verdict(r.verdict) }}</div>
 </div>
 {%- endmacro %}
 
-{%- macro tile(t, v, years, prov) -%}
+{%- macro tile(t, g, v, years, prov) -%}
 {%- set h = t.hero -%}
 {%- set gs = v.scales.growth -%}{%- set rs = v.scales.rate -%}
-{%- set base_name = {"actual": ("actual squads" if t.id.startswith("squad") else "actual signing"), "youngest": "Youngest"}.get(t.baseline, t.baseline) -%}
+{%- set base_name = t.base_name if t.base_name is defined else t.baseline -%}
+{%- set method = g.method if g.method is defined else none -%}
 {%- set what = h.label ~ ", " ~ h.view_text -%}
+{%- set hcite = m.cite(none, (), what, ("backtest", how(h, base_name, method, years)), prov) -%}
+{%- set clear = vclass(h.verdict) in ("ahead", "behind") -%}
 <article class="vt vt-{{ vclass(h.verdict) }}" id="vt-{{ t.id }}" data-verdict="{{ h.verdict }}" aria-labelledby="vt-{{ t.id }}-h">
   <header class="vt-head">
-    <h3 class="vt-title" id="vt-{{ t.id }}-h">{{ t.title }}</h3>
+    <h4 class="vt-title" id="vt-{{ t.id }}-h">{{ t.title }}</h4>
     {{ verdict(h.verdict, true) }}
   </header>
-  <p class="vt-fig num">{{ pp(h.difference) }}<span class="vt-unit"> pp</span>{{ m.cite(none, (), what, ("backtest", how(h, base_name, v, years)), prov) }}</p>
+  {%- if clear %}
+  <p class="vt-fig num">{{ pp(h.difference) }}<span class="vt-unit"> pp</span>{{ hcite }}</p>
+  {%- else %}
+  {#- A tie leads with the verdict and the interval; the point estimate is demoted under them. -#}
+  <p class="vt-tie-h">{{ phrase(h.verdict) }}</p>
+  <p class="vt-tie-ci num">95% interval {{ pp(h.lo) }} to {{ pp(h.hi) }} pp</p>
+  <p class="vt-tie-pt num">Point estimate {{ pp(h.difference) }} pp{{ hcite }}</p>
+  {%- endif %}
   <p class="vt-what">{{ h.label }}, agent minus {{ base_name }}, {{ h.view_text }}: <span class="num">{{ lvl(h.agent, "growth") }}</span> against <span class="num">{{ lvl(h.baseline, "growth") }}</span>.</p>
   <div class="vt-hbar">
     {{ ibar(h, gs, true, what ~ ": " ~ pp(h.difference) ~ " pp, 95% interval " ~ pp(h.lo) ~ " to " ~ pp(h.hi) ~ ", " ~ h.verdict ~ ". Source: reports/backtest.json, " ~ h.source) }}
     {{ iaxis(gs) }}
   </div>
-  <p class="vt-ci"><span class="num">95% interval {{ pp(h.lo) }} to {{ pp(h.hi) }} pp.</span> {{ reading(h.verdict) }}</p>
+  {%- if clear %}
+  <p class="vt-ci"><span class="num">95% interval {{ pp(h.lo) }} to {{ pp(h.hi) }} pp.</span> {{ reading(h) }}</p>
+  {%- elif h.interval_note is defined and h.interval_note %}
+  <p class="vt-ci">The 95% interval {{ h.interval_note }}.</p>
+  {%- endif %}
   {%- set grows = t.rows|selectattr("family", "equalto", "growth")|list -%}
   {%- set rrows = t.rows|selectattr("family", "equalto", "rate")|list -%}
   <div class="vt-rows" role="group" aria-label="More comparisons against {{ base_name }}">
     {%- if grows %}
-    {%- for r in grows %}{{ row(r, gs, base_name, v, years, prov) }}{% endfor %}
+    {%- for r in grows %}{{ row(r, gs, base_name, method, years, prov) }}{% endfor %}
     <div class="vt-row vt-axisrow" aria-hidden="true"><div></div><div class="vt-rb">{{ iaxis(gs) }}</div></div>
     {%- endif %}
     {%- if rrows %}
-    {%- for r in rrows %}{{ row(r, rs, base_name, v, years, prov) }}{% endfor %}
+    {%- for r in rrows %}{{ row(r, rs, base_name, method, years, prov) }}{% endfor %}
     <div class="vt-row vt-axisrow" aria-hidden="true"><div></div><div class="vt-rb">{{ iaxis(rs) }}</div></div>
     {%- endif %}
   </div>
@@ -110,15 +126,15 @@
     <li><svg viewBox="0 0 26 12" aria-hidden="true"><rect class="k-ahead" x="1" y="3" width="24" height="6" rx="3"/></svg>Ahead: the interval excludes zero</li>
     <li><svg viewBox="0 0 26 12" aria-hidden="true"><rect class="k-tie" x="1" y="3" width="24" height="6" rx="3"/></svg>Tie: the interval includes zero</li>
     <li><svg viewBox="0 0 26 12" aria-hidden="true"><rect class="k-behind" x="1" y="3" width="24" height="6" rx="3"/></svg>Behind: the interval excludes zero, wrong side</li>
-    <li><svg viewBox="0 0 12 12" aria-hidden="true"><circle class="k-dot" cx="6" cy="6" r="4"/></svg>Observed difference</li>
+    <li><svg viewBox="0 0 12 12" aria-hidden="true"><circle class="k-dot" cx="6" cy="6" r="4"/></svg>Observed difference (hollow on a tie)</li>
     <li><svg viewBox="0 0 6 14" aria-hidden="true"><line class="k-zero" x1="3" x2="3" y1="0" y2="14"/></svg>Zero, no difference</li>
   </ul>
   {%- for g in v.groups %}
   <div class="vd-group">
-    <h3 class="vd-gh"><span class="vd-problem">{{ g.problem }}</span> {{ g.title }}{% if g.n %}<span class="vd-n">{{ m.int(g.n) }} {{ g.unit }}</span>{% endif %}</h3>
-    <div class="vd-tiles">{% for t in g.tiles %}{{ tile(t, v, years, prov) }}{% endfor %}</div>
+    <h3 class="vd-gh"><span class="vd-problem">{{ g.problem }}</span> {{ g.title }}{% if g.n %}<span class="vd-n">{{ m.int(g.n) }} {{ g.unit }}{{ m.cite(none, (), g.problem ~ " " ~ g.unit, ("backtest", "Number of " ~ g.unit ~ " in the headline windows (as of 1 July " ~ years ~ "). Key: " ~ (g.n_source if g.n_source is defined else "n") ~ "."), prov) }}</span>{% endif %}</h3>
+    <div class="vd-tiles">{% for t in g.tiles %}{{ tile(t, g, v, years, prov) }}{% endfor %}</div>
   </div>
   {%- endfor %}
-  <p class="fine">Source: reports/backtest.json{% if prov.as_of %}, written {{ m.date(prov.as_of) }}{% endif %}{% if prov.data_version %}, data {{ prov.data_version }}{% endif %}. Windows as of 1 July {{ years }}, outcomes at +24 months. Verdict words are the report's own.{% if v.method %} sign_one intervals: {{ v.method }}.{% endif %} squad_fill intervals resample club-windows and the players they share.</p>
+  <p class="fine">Source: reports/backtest.json{% if prov.as_of %}, written {{ m.date(prov.as_of) }}{% endif %}{% if prov.data_version %}, data {{ prov.data_version }}{% endif %}. Windows as of 1 July {{ years }}, outcomes at +24 months. Verdict words are the report's own.{% for g in v.groups if g.method is defined and g.method %} {{ g.problem }} intervals: {{ g.method }}.{% endfor %}</p>
 </section>
 {%- endmacro %}
