@@ -1,6 +1,6 @@
 # Walk-forward backtest
 
-Source: pinned snapshot `2026-06-12-c629edba` of transfermarkt-datasets (https://github.com/dcaribou/transfermarkt-datasets). Windows as of 1 July 2018 to 2023; questions are real fee-paid signings dated 1 July to 31 August; outcomes are `player_valuations` 24 months later (latest value in as_of + 640 to 820 days). Generated 2026-11-24 by `uv run tda backtest`; window compute time 37.7 minutes in total.
+Source: pinned snapshot `2026-06-12-c629edba` of transfermarkt-datasets (https://github.com/dcaribou/transfermarkt-datasets). Windows as of 1 July 2018 to 2023; questions are real fee-paid signings dated 1 July to 31 August; outcomes are `player_valuations` 24 months later (latest value in as_of + 640 to 820 days). Generated 2026-11-25 by `uv run tda backtest`; window compute time 31.0 minutes in total.
 
 Method: for each real signing, the agent solves sign_one over the as-of pool (900+ minutes in the prior 365 days) at the signing's sub_position, with budget = the signing's own proxied price (as-of market value x fee/value ratio fitted on fees before as_of). Baselines choose from the same affordable pool. Models are retrained per window on outcomes dated before its as_of. Definitions are at the end.
 
@@ -174,12 +174,12 @@ Source: pinned snapshot `2026-06-12-c629edba` of transfermarkt-datasets (https:/
 
 | As of | Signings | Priced | Solved | Empty pool | Distinct agent picks | Buyer in covered league | Signing in 900-min pool | Pool | Pool left | Signing valued over 365 days before | Train rows | Calibration rows | Runtime |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2018-07-01 | 773 | 708 | 698 | 10 | 208 | 65.1% | 40.3% | 3,987 | 10.4% | 1.7% | 9,543 | 3,129 | 384s |
-| 2019-07-01 | 905 | 837 | 830 | 7 | 258 | 60.6% | 41.2% | 4,006 | 11.6% | 1.2% | 13,070 | 3,435 | 447s |
+| 2018-07-01 | 773 | 708 | 698 | 10 | 208 | 65.1% | 40.3% | 3,987 | 10.4% | 1.7% | 9,543 | 3,129 | 264s |
+| 2019-07-01 | 905 | 837 | 830 | 7 | 258 | 60.6% | 41.2% | 4,006 | 11.6% | 1.2% | 13,070 | 3,435 | 307s |
 | 2020-07-01 | 376 | 343 | 341 | 2 | 149 | 58.0% | 29.4% | 3,636 | 6.2% | 2.3% | 16,735 | 3,345 | 89s |
-| 2021-07-01 | 812 | 780 | 767 | 13 | 213 | 63.6% | 40.3% | 4,141 | 5.9% | 0.6% | 20,308 | 3,454 | 322s |
-| 2022-07-01 | 1,079 | 1,029 | 1,014 | 15 | 244 | 58.3% | 40.2% | 3,872 | 18.7% | 0.2% | 23,849 | 3,338 | 417s |
-| 2023-07-01 | 1,273 | 1,234 | 1,224 | 10 | 257 | 56.2% | 38.0% | 3,999 | 24.1% | 0.6% | 27,259 | 3,775 | 601s |
+| 2021-07-01 | 812 | 780 | 767 | 13 | 213 | 63.6% | 40.3% | 4,141 | 5.9% | 0.6% | 20,308 | 3,454 | 300s |
+| 2022-07-01 | 1,079 | 1,029 | 1,014 | 15 | 244 | 58.3% | 40.2% | 3,872 | 18.7% | 0.2% | 23,849 | 3,338 | 418s |
+| 2023-07-01 | 1,273 | 1,234 | 1,224 | 10 | 257 | 56.2% | 38.0% | 3,999 | 24.1% | 0.6% | 27,259 | 3,775 | 483s |
 
 Signings: fee-paid, 1 July to 31 August, with a known sub_position. Priced: the player has a valuation before as_of. Empty pool: no candidate at that position within budget. Pool left: pool players with no valuation 24 months on. Signing valued over 365 days before: the real signing's latest valuation is older than the pool's recency limit; it is still priced from it.
 
@@ -408,11 +408,11 @@ p_beat_pool is P(24-month growth above the median of the same sub_position in th
 | 0.0 to 0.2 | 17.2% | 50.0% | 4 |
 | 0.2 to 0.4 | 33.1% | 41.7% | 12 |
 | 0.4 to 0.6 | 52.7% | 69.8% | 53 |
-| 0.6 to 0.8 | 72.0% | 76.9% | 562 |
-| 0.8 to 1.0 | 87.1% | 81.6% | 591 |
+| 0.6 to 0.8 | 72.0% | 77.0% | 566 |
+| 0.8 to 1.0 | 83.0% | 81.4% | 587 |
 
 Left share of agent picks (no label, excluded above): 8.9% of 4,874 picks (every question).
-Mean predicted p_left of those picks: 7.0%.
+Mean predicted p_left of those picks: 6.0%.
 
 ### Agent picks, every question (a player picked for several questions counts each time)
 
@@ -421,18 +421,18 @@ Mean predicted p_left of those picks: 7.0%.
 | 0.0 to 0.2 | 17.5% | 40.0% | 5 |
 | 0.2 to 0.4 | 32.8% | 65.6% | 32 |
 | 0.4 to 0.6 | 53.2% | 75.9% | 87 |
-| 0.6 to 0.8 | 72.8% | 79.2% | 1502 |
-| 0.8 to 1.0 | 87.4% | 85.7% | 2816 |
+| 0.6 to 0.8 | 72.7% | 79.4% | 1513 |
+| 0.8 to 1.0 | 82.7% | 85.7% | 2805 |
 
 ### Whole pool, all windows
 
 | Bin | Mean predicted | Observed | n |
 |---|---:|---:|---:|
-| 0.0 to 0.2 | 11.0% | 13.8% | 3770 |
+| 0.0 to 0.2 | 12.4% | 13.8% | 3770 |
 | 0.2 to 0.4 | 30.8% | 31.8% | 3465 |
 | 0.4 to 0.6 | 50.4% | 53.7% | 5063 |
-| 0.6 to 0.8 | 68.3% | 67.4% | 6835 |
-| 0.8 to 1.0 | 86.5% | 78.6% | 1464 |
+| 0.6 to 0.8 | 68.3% | 67.5% | 6842 |
+| 0.8 to 1.0 | 83.1% | 78.5% | 1457 |
 
 ### ECE by year group
 
@@ -440,21 +440,21 @@ ECE over 5 quantile bins of the prediction (count-weighted |mean predicted - obs
 
 | Prediction | ECE 2018 to 2020 | n | ECE 2021 to 2023 | n |
 |---|---:|---:|---:|---:|
-| p_beat_pool, whole pool | 0.036 | 10,519 | 0.015 | 10,078 |
-| p_beat_pool, agent picks | 0.095 | 576 | 0.034 | 646 |
+| p_beat_pool, whole pool | 0.031 | 10,519 | 0.015 | 10,078 |
+| p_beat_pool, agent picks | 0.092 | 576 | 0.025 | 646 |
 | p_fit, whole cohort | 0.037 | 11,526 | 0.010 | 11,889 |
-| p_left, whole pool | 0.031 | 11,629 | 0.113 | 12,012 |
+| p_left, whole pool | 0.020 | 11,629 | 0.118 | 12,012 |
 
 Higher ECE in 2018 to 2020 than in 2021 to 2023 for: p_beat_pool, whole pool; p_beat_pool, agent picks; p_fit, whole cohort. Lower in 2018 to 2020 for: p_left, whole pool. The early bundles also train on fewer cohorts (3 to 5 against 6 to 8), so for the predictions that calibrate worse early, this split cannot tell a choice tuned to the later years from thinner training.
 
 | As of | p_beat_pool, whole pool | p_beat_pool, agent picks | p_fit, whole cohort | p_left, whole pool |
 |---|---:|---:|---:|---:|
-| 2018-07-01 | 0.031 | 0.027 | 0.033 | 0.023 |
-| 2019-07-01 | 0.052 | 0.124 | 0.053 | 0.039 |
-| 2020-07-01 | 0.052 | 0.178 | 0.065 | 0.057 |
-| 2021-07-01 | 0.035 | 0.076 | 0.015 | 0.006 |
-| 2022-07-01 | 0.027 | 0.079 | 0.020 | 0.156 |
-| 2023-07-01 | 0.026 | 0.048 | 0.011 | 0.183 |
+| 2018-07-01 | 0.026 | 0.051 | 0.033 | 0.011 |
+| 2019-07-01 | 0.046 | 0.099 | 0.053 | 0.046 |
+| 2020-07-01 | 0.054 | 0.186 | 0.065 | 0.050 |
+| 2021-07-01 | 0.036 | 0.061 | 0.015 | 0.009 |
+| 2022-07-01 | 0.024 | 0.034 | 0.020 | 0.157 |
+| 2023-07-01 | 0.025 | 0.060 | 0.011 | 0.192 |
 
 ### 80% interval coverage
 
