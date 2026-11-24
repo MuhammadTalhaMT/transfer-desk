@@ -38,7 +38,13 @@ class Constraints(BaseModel):
     age_min: int | None = None
     age_max: int | None = None
     foot: Literal["left", "right", "both"] | None = None
-    target_league: str | None = Field(default=None, description="Transfermarkt competition_id, e.g. ES1")
+    target_league: str | None = Field(
+        default=None, description="League the buying club plays in (Transfermarkt competition_id, e.g. ES1); drives adaptation"
+    )
+    source_leagues: list[str] = Field(
+        default_factory=list,
+        description="Leagues a candidate must be playing in at as_of (e.g. 'from the Prem' gives ['GB1']); empty means any",
+    )
     min_prev_minutes: int = 900
     max_over_29: int | None = None
     exclude_player_ids: list[int] = Field(default_factory=list)

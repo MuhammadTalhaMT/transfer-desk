@@ -34,3 +34,15 @@ def test_proposal_status_check(tmp_path):
     con = connect(tmp_path / "s.db")
     with pytest.raises(sqlite3.IntegrityError):
         con.execute("insert into proposals(kind, payload_json, status) values ('x','{}','done')")
+
+
+def test_source_leagues_default_and_roundtrip():
+    from datetime import date
+
+    from backend.agent.spec import Constraints, PositionSlot, Spec
+
+    c = Constraints(budget_eur=1, slots=[PositionSlot(position="Goalkeeper")])
+    assert c.source_leagues == []
+    s = Spec(problem_type="sign_one", as_of=date(2022, 7, 1),
+             constraints=c.model_copy(update={"source_leagues": ["GB1"]}))
+    assert Spec.model_validate_json(s.model_dump_json()).constraints.source_leagues == ["GB1"]
