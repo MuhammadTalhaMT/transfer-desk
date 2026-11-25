@@ -1,0 +1,202 @@
+{
+  "generated": "2026-11-25T08:50:10+00:00",
+  "data_version": "2026-06-12-c629edba",
+  "tune_years": [
+    2018,
+    2019
+  ],
+  "holdout_years": [
+    2020,
+    2021,
+    2022,
+    2023
+  ],
+  "weights": {
+    "default": {
+      "lam": 1.0,
+      "kappa": 0.5
+    },
+    "chosen": {
+      "lam": 0.5,
+      "kappa": 0.5
+    },
+    "rule": "Among cells whose tune left share is no higher than the default's tune left share plus 2 percentage points, pick the highest pooled tune beat. Ties, and the case where no cell qualifies, go to the default; other ties go to grid order.",
+    "grid": [
+      {
+        "lam": 0.0,
+        "kappa": 0.0,
+        "tune_beat": 0.8526011560693642,
+        "tune_n": 1384,
+        "holdout_beat": 0.8241074353095316,
+        "holdout_n": 3053,
+        "tune_left": 144,
+        "holdout_left": 293
+      },
+      {
+        "lam": 0.0,
+        "kappa": 0.5,
+        "tune_beat": 0.8564954682779456,
+        "tune_n": 1324,
+        "holdout_beat": 0.8214159915463192,
+        "holdout_n": 2839,
+        "tune_left": 204,
+        "holdout_left": 507
+      },
+      {
+        "lam": 0.0,
+        "kappa": 1.0,
+        "tune_beat": 0.7897435897435897,
+        "tune_n": 585,
+        "holdout_beat": 0.8312727272727273,
+        "holdout_n": 1375,
+        "tune_left": 943,
+        "holdout_left": 1971
+      },
+      {
+        "lam": 0.5,
+        "kappa": 0.0,
+        "tune_beat": 0.8251057827926658,
+        "tune_n": 1418,
+        "holdout_beat": 0.8243198951163553,
+        "holdout_n": 3051,
+        "tune_left": 110,
+        "holdout_left": 295
+      },
+      {
+        "lam": 0.5,
+        "kappa": 0.5,
+        "tune_beat": 0.8584637268847796,
+        "tune_n": 1406,
+        "holdout_beat": 0.8566699768288646,
+        "holdout_n": 3021,
+        "tune_left": 122,
+        "holdout_left": 325
+      },
+      {
+        "lam": 0.5,
+        "kappa": 1.0,
+        "tune_beat": 0.9354581673306773,
+        "tune_n": 1255,
+        "holdout_beat": 0.879894578313253,
+        "holdout_n": 2656,
+        "tune_left": 273,
+        "holdout_left": 690
+      },
+      {
+        "lam": 1.0,
+        "kappa": 0.0,
+        "tune_beat": 0.8173611111111111,
+        "tune_n": 1440,
+        "holdout_beat": 0.8227019954203467,
+        "holdout_n": 3057,
+        "tune_left": 88,
+        "holdout_left": 289
+      },
+      {
+        "lam": 1.0,
+        "kappa": 0.5,
+        "tune_beat": 0.8328651685393258,
+        "tune_n": 1424,
+        "holdout_beat": 0.8306825712392313,
+        "holdout_n": 3018,
+        "tune_left": 104,
+        "holdout_left": 328
+      },
+      {
+        "lam": 1.0,
+        "kappa": 1.0,
+        "tune_beat": 0.7915774446823698,
+        "tune_n": 1401,
+        "holdout_beat": 0.7916945746818487,
+        "holdout_n": 2986,
+        "tune_left": 127,
+        "holdout_left": 360
+      },
+      {
+        "lam": 2.0,
+        "kappa": 0.0,
+        "tune_beat": 0.7979094076655052,
+        "tune_n": 1435,
+        "holdout_beat": 0.7950738916256158,
+        "holdout_n": 3045,
+        "tune_left": 93,
+        "holdout_left": 301
+      },
+      {
+        "lam": 2.0,
+        "kappa": 0.5,
+        "tune_beat": 0.7870695713281799,
+        "tune_n": 1423,
+        "holdout_beat": 0.7645118733509235,
+        "holdout_n": 3032,
+        "tune_left": 105,
+        "holdout_left": 314
+      },
+      {
+        "lam": 2.0,
+        "kappa": 1.0,
+        "tune_beat": 0.7171572146446519,
+        "tune_n": 1393,
+        "holdout_beat": 0.6849407783417936,
+        "holdout_n": 2955,
+        "tune_left": 135,
+        "holdout_left": 391
+      }
+    ]
+  },
+  "min_minutes": {
+    "default": 900,
+    "chosen": 900,
+    "rule": "highest pooled beat rate on the tune years, benchmark fixed at the 900-minute pool",
+    "grid": [
+      {
+        "value": 450,
+        "tune_beat": 0.8171589310829818,
+        "tune_n": 1422,
+        "pool_size_mean": 4862.5
+      },
+      {
+        "value": 900,
+        "tune_beat": 0.8328651685393258,
+        "tune_n": 1424,
+        "pool_size_mean": 3996.5
+      },
+      {
+        "value": 1350,
+        "tune_beat": 0.8133047210300429,
+        "tune_n": 1398,
+        "pool_size_mean": 3114.5
+      },
+      {
+        "value": 1800,
+        "tune_beat": 0.7921795800144823,
+        "tune_n": 1381,
+        "pool_size_mean": 2334.5
+      }
+    ]
+  },
+  "horizon_months": {
+    "default": 24,
+    "role": "robustness: the success definition, not tuned",
+    "grid": [
+      {
+        "value": 12,
+        "agent_beat": 0.7340720221606648,
+        "actual_beat": 0.7292225201072386,
+        "n": 1444
+      },
+      {
+        "value": 24,
+        "agent_beat": 0.8328651685393258,
+        "actual_beat": 0.7807848443843031,
+        "n": 1424
+      },
+      {
+        "value": 36,
+        "agent_beat": 0.8246478873239437,
+        "actual_beat": 0.7843397478433974,
+        "n": 1420
+      }
+    ]
+  }
+}
