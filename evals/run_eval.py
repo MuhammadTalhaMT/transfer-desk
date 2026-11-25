@@ -25,7 +25,7 @@ from backend.agent.validator import load_vocab
 from backend.config import settings
 
 FIELDS = ("problem_type", "slots", "budget_eur", "age_min", "age_max", "foot", "target_league", "source_leagues", "status",
-          "proxy_offered", "applied_from_memory", "max_non_eu")
+          "proxy_offered", "applied_from_memory", "max_non_eu", "squad_places_free")
 # Style asks must offer the adaptation proxy: P(900+ league minutes next season). Scored on style cases only.
 _PROXY = re.compile(r"\bminutes?\b|\b900\b", re.IGNORECASE)
 EVAL_AS_OF = date(2022, 7, 1)  # a summer window inside the snapshot, so as_of checks never fire

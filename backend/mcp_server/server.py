@@ -32,6 +32,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, ValidationError
 
+from backend.agent import memory
 from backend.agent.spec import Spec
 from backend.agent.validator import validate
 from backend.approvals.payload import shortlist_payload
@@ -106,8 +107,12 @@ def _check_range(d: date, *, earliest: date | None = None) -> date:
     return d
 
 
-def _parse_spec(raw: dict) -> Spec:
-    """Spec from a JSON object, validated by the contract and by the deterministic validator."""
+def _parse_spec(raw: dict, club: dict | None = None) -> Spec:
+    """Spec from a JSON object, validated by the contract and by the deterministic validator.
+
+    `club` is the active club profile (`memory.club_profile`). The buying club comes from that profile only, as
+    in the panel, where a parser-set club_id is stripped: a constraints.club_id that is not the profile's club is
+    refused here."""
     try:
         spec = Spec.model_validate(raw)
     except ValidationError as exc:
@@ -115,6 +120,19 @@ def _parse_spec(raw: dict) -> Spec:
             f"{'.'.join(str(p) for p in e['loc']) or 'spec'}: {e['msg']}" for e in exc.errors()
         )
         raise ToolError(f"The Spec is not valid: {problems}") from exc
+    cid = spec.constraints.club_id
+    if cid is not None:
+        own = (club or {}).get("club_id")
+        if own is None:
+            raise ToolError(
+                f"constraints.club_id {cid} is not allowed: the buying club comes from the club profile, and the "
+                "profile names no club. Leave club_id out, or set the club in the control panel."
+            )
+        if int(own) != int(cid):
+            raise ToolError(
+                f"constraints.club_id {cid} does not match the club profile ({club.get('club_name', 'club')}, club "
+                f"{own}). The buying club comes from the club profile only; leave club_id out or use {own}."
+            )
     checked = validate(spec, registry.vocab())
     if checked.status == "unsupported":
         raise ToolError(f"The Spec is not supported: {checked.unsupported_reason or 'no reason given'}")
@@ -165,6 +183,13 @@ class Session:
             except Exception:
                 self._errored = True
                 raise
+
+    def club_profile(self) -> dict | None:
+        """The active club profile, read from the session's SQLite file (no run is opened for it)."""
+        with self._lock:
+            if self._db is None:
+                self._db = connect(self._db_path)
+            return memory.club_profile(db=self._db)
 
     def mark_error(self) -> None:
         self._errored = True
@@ -222,7 +247,7 @@ def build_server(db_path: Path | None = None) -> tuple[MCPServer, Session]:
     @tool
     def query_players(spec: dict) -> dict:
         """List the as-of candidate pool for a Spec (positions, budget, leagues). `spec` is the Spec JSON object; its as_of is an ISO date. Returns at most 50 rows plus the full row_count and citations."""
-        s = _parse_spec(spec)
+        s = _parse_spec(spec, session.club_profile())
         return _envelope(session.call("query_players", registry.query_players, s))
 
     @tool
@@ -248,13 +273,13 @@ def build_server(db_path: Path | None = None) -> tuple[MCPServer, Session]:
     @tool
     def solve_spec(spec: dict) -> dict:
         """Solve the Spec's optimisation (best pick, runner-up, binding constraints, sensitivity). Builds the pool and value estimates itself; the first call for a new month trains a model and can take a minute or two."""
-        s = _parse_spec(spec)
+        s = _parse_spec(spec, session.club_profile())
         return _envelope(session.call("solve_spec", registry.solve_spec, s))
 
     @tool
     def backtest_spec(spec: dict) -> dict:
         """Backtest evidence for the Spec's problem type and positions, from reports/backtest.json. Says so when the report has not been generated."""
-        s = _parse_spec(spec)
+        s = _parse_spec(spec, session.club_profile())
         return _envelope(session.call("backtest_spec", registry.backtest_spec, s))
 
     @tool

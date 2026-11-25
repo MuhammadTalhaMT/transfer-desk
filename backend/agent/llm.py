@@ -112,6 +112,11 @@ class ParsedRequest(BaseModel):
     max_non_eu: StrictInt | None = Field(
         default=None, description="Most signings without an EU/EEA/Swiss citizenship (non-EU places left). Null if not stated"
     )
+    squad_places_free: StrictInt | None = Field(
+        default=None,
+        ge=0,
+        description="Squad registration places the club has free for these signings. Null if not stated",
+    )
     assumptions: list[str] = Field(default_factory=list, description="Every interpretation made, one per item")
     status: SpecStatus
     clarification_question: str | None = None
@@ -179,6 +184,11 @@ candidate plays now. Leave source_leagues empty when it does not.
   states it: "we only have one non-EU place left" -> 1, "no non-EU slots free", "no foreign players" or "EU players only" -> 0.
   EU here means EU, EEA or Swiss citizenship. Never infer it from the league's rules (do not set 3 because
   the club plays in LaLiga); leave it null when the request does not state a number of places.
+- squad_places_free: the squad registration places the club has free for these signings, only when the request
+  states it: "our squad is full", "no room in the squad" or "we must make room" -> 0, "we have one squad place
+  left" -> 1. Never infer it from a league's squad size (do not set it because a league registers 25 players),
+  never from a count of players ("we have 25 players" sets nothing: leave it null), and never from non-EU places
+  (those are max_non_eu).
 - Previous-season minutes default to 900 and are set by the system, not by you.
 - Record every interpretation in assumptions, in one short sentence each.
 
@@ -251,6 +261,7 @@ def to_spec(parsed: ParsedRequest, text: str, as_of: date) -> Spec:
             source_leagues=parsed.source_leagues,
             max_over_29=parsed.max_over_29,
             max_non_eu=parsed.max_non_eu,
+            squad_places_free=parsed.squad_places_free,
         ),
         assumptions=parsed.assumptions,
         status=parsed.status,
@@ -311,6 +322,34 @@ _NON_EU_WORDING = re.compile(
     re.IGNORECASE,
 )
 _NON_EU_ASSUMPTION = re.compile(r"max_non_eu|non[\s-]?eu", re.IGNORECASE)
+SQUAD_DROPPED_NOTE = (
+    "A squad-places figure was dropped: the request does not state free squad places ('squad', 'registration', "
+    "'places', '25-man', 'squad is full', 'make room' or 'no room', with the number of places free), so the squad "
+    "rule is off."
+)
+CLUB_ID_DROPPED_NOTE = "A club id set by the parser was dropped: the buying club comes from the club profile only."
+# Free squad places must come from the user's words, never from a league's squad size or a player count.
+_SQUAD_WORDING = re.compile(
+    r"\bsquad\b|\bregistration\b|\bplaces?\b|\b25[\s-]?man\b|\bmake\s+room\b|\bno\s+room\b",
+    re.IGNORECASE,
+)
+# Non-EU places are max_non_eu, not squad places: "one non-EU place left" says nothing about the squad.
+_NON_EU_PLACES = re.compile(
+    r"\b(?:non[\s-]?eu|foreign|overseas|eu)\s+(?:registration\s+|squad\s+)?(?:places?|slots?|spots?|registrations?)\b",
+    re.IGNORECASE,
+)
+# "Full" counts only about the squad: "a full-back", "full price" and "a full season" say nothing about places.
+_ZERO_PLACES = re.compile(
+    r"\b(?:squad|list|roster)(?:\s+is|\s*['\u2019]s)\s+(?:already\s+)?full\b|\bfull\s+(?:squad|list|roster)\b"
+    r"|\bmake\s+room\b|\bno\s+room\b|\bno\s+(?:free\s+)?(?:squad\s+|registration\s+)?places?\b",
+    re.IGNORECASE,
+)
+_SQUAD_ASSUMPTION = re.compile(r"squad_places|squad (?:registration )?place|registration place|squad is full", re.IGNORECASE)
+
+
+def squad_wording(text: str) -> bool:
+    """True when the text speaks about squad registration places (non-EU place wording does not count)."""
+    return bool(_SQUAD_WORDING.search(_NON_EU_PLACES.sub(" ", text or "")))
 NOT_IN_MEMORY_NOTE = "A memory line the parser cited is not in memory and is not shown as applied."
 FALLBACK_QUESTION = "Could you restate the request with the position, the fee budget in euros and your club's league?"
 FALLBACK_UNSUPPORTED = (
@@ -356,6 +395,38 @@ def _values_in_text(*texts: str) -> list[float]:
     return out
 
 
+# A count of free places says they are free: "2 free places", "1 place left", "two registration places free".
+# "Fill two spots in the squad" or "need 2 places" is a count of signings, not of free places.
+_PLACES_AFTER = re.compile(
+    r"^\s*(?P<free>(?:free|spare|open|available|vacant)\s+)?(?:registration\s+|squad\s+|first[\s-]team\s+)?"
+    r"(?:places?|spots?|slots?)\b(?P<tail>\s+(?:left|free|available|open|remaining|spare|vacant)\b)?",
+    re.IGNORECASE,
+)
+_FILL_BEFORE = re.compile(r"\b(?:fill|filling|sign|signing|need|needs|want|wants|add|adding|recruit|buy|find)\s+$", re.IGNORECASE)
+_ROOM_FOR_BEFORE = re.compile(r"\broom\s+for\s+$", re.IGNORECASE)
+
+
+def _place_counts_in_text(text: str) -> list[float]:
+    """Counts the text gives as free squad places: a plain number before 'place(s)', 'spot(s)' or 'slot(s)' that
+    are said to be free ("2 free places", "1 place left", "two registration places free"), or after 'room for'.
+    Non-EU place wording is removed first, so a fee ("3M"), an age ("aged 23"), a slot count ("two centre
+    backs", "fill two spots"), "25-man" or a non-EU place never stands for free places."""
+    t = _NON_EU_PLACES.sub(" ", _DECIMAL_COMMA.sub(r"\1.\2", text or ""))
+    toks = [(m, *_token(m)[::2]) for m in _NUM.finditer(t)]
+    toks += [(m, *_word_token(m)[::2]) for m in _WORD_NUM.finditer(t)]
+    return [
+        abs(x) for m, x, unit in toks
+        if unit is None and (_free_places_after(t, m) or _ROOM_FOR_BEFORE.search(t[max(0, m.start() - 12):m.start()]))
+    ]  # fmt: skip
+
+
+def _free_places_after(t: str, m: re.Match) -> bool:
+    after = _PLACES_AFTER.match(t[m.end():])
+    if after is None or not (after.group("free") or after.group("tail")):
+        return False
+    return not _FILL_BEFORE.search(t[max(0, m.start() - 12):m.start()])
+
+
 def budget_in_request(budget_eur: int, text: str, memory: list[str] = ()) -> bool:
     """True when `budget_eur` is a figure stated in the request (or a memory line) after unit scaling."""
     return any(abs(v - budget_eur) < 0.5 for v in _values_in_text(text, *memory))
@@ -387,6 +458,11 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
       failing question or reason is replaced by a fixed sentence built here.
     - `max_non_eu` is kept only when the request or memory says "non-EU", "non EU", "foreign", "overseas",
       "outside the EU", "EU only", "EU players only", "must be EU" or "EU passport"; otherwise the cap and the parser's notes about it are dropped with a note.
+    - `squad_places_free` is kept only when the request has squad wording (`squad_wording`: "squad",
+      "registration", "places", "25-man", "squad is full", "make room", "no room"; non-EU place wording does not
+      count) and the figure is in the request (0 also from "full", "make room", "no room" or "no places");
+      otherwise it and the parser's notes about it are dropped with a note. It is never read from memory.
+    - `club_id` comes from the club profile only (`memory.apply`); a parser-set value is dropped with a note.
     Membership, not attribution: a number from the request quoted in the wrong place still passes.
     """
     c = spec.constraints
@@ -401,6 +477,13 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
     cap_dropped = cap is not None and not _NON_EU_WORDING.search(" ".join([text, *memory]))
     if cap_dropped:
         cap = None
+    places = c.squad_places_free
+    places_dropped = places is not None and not (
+        squad_wording(text)
+        and ((places == 0 and _ZERO_PLACES.search(text)) or any(abs(v - places) < 0.5 for v in _place_counts_in_text(text)))
+    )
+    if places_dropped:
+        places = None
 
     from backend.agent.orchestrator import season_labels  # here, not at the top: orchestrator imports this module
 
@@ -409,16 +492,21 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
     allowed.append(365)  # the candidate pool's window: minutes in the 365 days before the decision date
     for d in (spec.as_of, vocab.data_start, vocab.data_end):
         allowed += [d.year, d.month, d.day]
-    allowed += [v for v in (c.age_min, c.age_max, c.max_over_29, cap, c.min_prev_minutes) if v is not None]
+    allowed += [v for v in (c.age_min, c.age_max, c.max_over_29, cap, places, c.min_prev_minutes) if v is not None]
     allowed += [s.count for s in c.slots]
     if c.max_over_29 is not None:
         allowed += [29, 30]  # the prompt's own convention: players aged 30 or more count as over 29
     if budget_ok and c.budget_eur > 0:
         allowed.append(c.budget_eur)
 
-    kept = [a for a in spec.assumptions if not (cap_dropped and _NON_EU_ASSUMPTION.search(a))]
+    kept = [a for a in spec.assumptions if not (cap_dropped and _NON_EU_ASSUMPTION.search(a))
+            and not (places_dropped and _SQUAD_ASSUMPTION.search(a))]  # fmt: skip
     if cap_dropped:
         notes.append(NON_EU_DROPPED_NOTE)
+    if places_dropped:
+        notes.append(SQUAD_DROPPED_NOTE)
+    if c.club_id is not None:
+        notes.append(CLUB_ID_DROPPED_NOTE)
     assumptions = [a for a in kept if not _unsourced(a, allowed)]
     if len(assumptions) < len(kept):
         notes.append(DROPPED_NOTE)
@@ -444,7 +532,7 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
     return spec.model_copy(deep=True, update={
         "assumptions": assumptions + notes, "applied_from_memory": applied, "status": status,
         "clarification_question": question, "unsupported_reason": reason,
-        "constraints": c.model_copy(update={"max_non_eu": cap}),
+        "constraints": c.model_copy(update={"max_non_eu": cap, "squad_places_free": places, "club_id": None}),
     })  # fmt: skip
 
 
@@ -554,8 +642,10 @@ _KEY_CLASS = {
     **dict.fromkeys(("age_min", "age_max", "max_over_29", "max_non_eu", "min_prev_minutes", "fit_threshold_minutes",
                      "horizon_months", "horizon_years", "candidates_in_pool", "count", "age_years",
                      "prev_season_minutes", "adaptation_sample_n", "days_since_valuation", "growth_log_q10_q50_q90",
-                     "weight_settings_tested", "settings_where_pick_changes", "lam", "kappa", "questions", "n"),
+                     "weight_settings_tested", "settings_where_pick_changes", "lam", "kappa", "questions", "n",
+                     "squad_places_free", "squad_players", "squad_players_holding_a_place"),
                     "count"),
+    **dict.fromkeys(("league_minutes_share",), "frac"),
 }
 _META_CONTEXT = re.compile(r"\b(interval|range|band|quantiles?|percentiles?|q10|q50|q90|median|confidence|central)\b",
                            re.IGNORECASE)

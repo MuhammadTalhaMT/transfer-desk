@@ -9,11 +9,19 @@ Preferences live in the `preferences` table (`backend/store/repo.py`). Kinds and
   id against the snapshot's `competitions` table and stores the display name (`LEAGUE_NAMES`, else
   the table's slug in title case). The orchestrator reads it with `repo.club_profile_line` and passes
   the line to the parser.
+  With the club itself: {"league_id": "ES1", "league_name": "LaLiga", "club_id": 150, "club_name": "Real Betis
+  Balompié"}, written by `add_preference("club", 150)` (or {"club_id": 150, "league_id": "ES1"}): the id is
+  checked against the `clubs` table, and the league, when not given, is the competition of the club's latest
+  domestic league game in the snapshot. One profile at a time: either kind replaces the active one, and
+  "club_league" alone drops the club. `DEMO_CLUB_ID` (Real Betis, ES1) is the demo club; `use_demo_club`
+  sets it.
 
 `apply(spec)` adds the active preferences to the Spec's constraints and appends one line per applied
 preference to `applied_from_memory`, so the UI can show and remove them. A constraint the ask itself
 states wins over memory: memory tightens an age cap, never loosens it, and fills a target league only
-when the ask names none. `apply` is idempotent.
+when the ask names none. The club profile's club_id is the only source of `Constraints.club_id` (the parse
+never sets it); it is filled when the Spec has none and its target league is the profile's (an ask for
+another league is not about this club). `apply` is idempotent.
 
 `run_request` applies memory between parse and validate, so every caller gets it. `parser(base)` is
 kept for callers written before that; applying twice is harmless because `apply` is idempotent.
@@ -38,7 +46,10 @@ from backend.store.db import connect
 EXCLUDE_PLAYER = "exclude_player"
 AGE_MAX = "age_max"
 CLUB_LEAGUE = "club_league"  # input kind; stored as repo.CLUB_PROFILE
-KINDS = (EXCLUDE_PLAYER, AGE_MAX, CLUB_LEAGUE)
+CLUB = "club"  # input kind: the club itself (club_id, name, league); stored as repo.CLUB_PROFILE
+KINDS = (EXCLUDE_PLAYER, AGE_MAX, CLUB_LEAGUE, CLUB)
+DEMO_CLUB_ID = 150  # Real Betis Balompié, LaLiga (ES1): the club the demo and README use, summer 2022
+DEMO_CLUB_LEAGUE = "ES1"
 
 ParseFn = Callable[[str, date, list[str]], tuple[Spec, Usage | None]]
 
@@ -97,12 +108,62 @@ def league_name(league_id: str) -> str | None:
     return LEAGUE_NAMES.get(league_id) or str(row[0]).replace("-", " ").title()
 
 
+def club_name(club_id: int) -> str | None:
+    row = _duck_one("select name from clubs where club_id = ?", [int(club_id)])
+    return None if row is None else str(row[0])
+
+
+def club_latest_league(club_id: int) -> str | None:
+    """Competition of the club's latest domestic league game in the snapshot (a present-day profile setting,
+    never read as a historical feature)."""
+    row = _duck_one(
+        "select competition_id from games where competition_type = 'domestic_league' "
+        "and (home_club_id = ? or away_club_id = ?) order by date desc limit 1",
+        [int(club_id), int(club_id)],
+    )
+    return None if row is None else str(row[0])
+
+
+def _set_club(con: sqlite3.Connection, value: Any) -> int:
+    v = value if isinstance(value, dict) else {"club_id": value}
+    try:
+        cid = int(v["club_id"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError(f"a club profile needs a numeric club_id, not {value!r}") from None
+    name = club_name(cid)
+    if name is None:
+        raise ValueError(f"unknown club id {cid} (not in the clubs table)")
+    league_id = str(v.get("league_id") or club_latest_league(cid) or "").strip().upper()
+    lname = league_name(league_id) if league_id else None
+    if lname is None:
+        raise ValueError(f"no league for club {cid}: give league_id (a competitions id such as ES1)")
+    for p in repo.list_preferences(con, repo.CLUB_PROFILE):
+        repo.deactivate_preference(con, p.id)
+    return repo.add_preference(con, repo.CLUB_PROFILE, {
+        "league_id": league_id, "league_name": lname, "club_id": cid, "club_name": name,
+    })  # fmt: skip
+
+
+def use_demo_club(*, db: sqlite3.Connection | None = None) -> int:
+    """Set the club profile to the demo club, Real Betis (club 150, LaLiga)."""
+    return add_preference(CLUB, {"club_id": DEMO_CLUB_ID, "league_id": DEMO_CLUB_LEAGUE}, db=db)
+
+
+def club_profile(*, db: sqlite3.Connection | None = None) -> dict | None:
+    """The active club profile value (league_id, league_name and, when set, club_id and club_name), or None."""
+    with _conn(db) as con:
+        prefs = repo.list_preferences(con, repo.CLUB_PROFILE)
+    return prefs[-1].value if prefs and isinstance(prefs[-1].value, dict) else None
+
+
 # ---------------------------------------------------------------- writing preferences
 
 
 def add_preference(kind: str, value: Any, *, db: sqlite3.Connection | None = None) -> int:
     """Store one active preference and return its id. Raises ValueError for an unknown kind or value."""
     with _conn(db) as con:
+        if kind == CLUB:
+            return _set_club(con, value)
         if kind == CLUB_LEAGUE:
             league_id = str(value).strip().upper()
             name = league_name(league_id)
@@ -241,6 +302,12 @@ def apply(spec: Spec, *, db: sqlite3.Connection | None = None) -> Spec:
         v = profiles[-1].value
         c.target_league = v["league_id"]
         note(f"Target league {v['league_id']} ({v.get('league_name') or v['league_id']}) from the club profile.")
+    if profiles and c.club_id is None:
+        v = profiles[-1].value
+        cid = v.get("club_id") if isinstance(v, dict) else None
+        if isinstance(cid, int) and not isinstance(cid, bool) and c.target_league == v.get("league_id"):
+            c.club_id = cid
+            note(f"Club {v.get('club_name') or cid} (club {cid}) from the club profile.")
     out.applied_from_memory = lines
     return out
 

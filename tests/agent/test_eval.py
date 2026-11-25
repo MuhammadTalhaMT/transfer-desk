@@ -18,10 +18,10 @@ CASES = settings.root / "evals" / "nl_to_spec.jsonl"
 
 def test_eval_set_shape():
     cases = load_cases(CASES)
-    assert len(cases) == 30
+    assert len(cases) == 33
     tags = Counter(c["tag"] for c in cases)
     assert tags == {"pdf": 1, "sign_one": 6, "squad_fill": 5, "ambiguous": 3, "style": 3, "out_of_scope": 2,
-                    "source_league": 3, "memory": 2, "non_eu": 5}
+                    "source_league": 3, "memory": 2, "non_eu": 5, "squad": 3}
     vocab = load_vocab()
     for c in cases:
         exp = c["expected"]
@@ -37,7 +37,7 @@ def test_eval_set_shape():
             assert "source_leagues" in exp, c["text"]  # a spurious source league must cost a field
             assert exp.get("target_league"), c["text"]  # ok needs the club's league, from text or memory
     statuses = Counter(c["expected"]["status"] for c in cases)
-    assert statuses == {"ok": 21, "needs_clarification": 4, "unsupported": 5}
+    assert statuses == {"ok": 24, "needs_clarification": 4, "unsupported": 5}
     assert "\u2014" not in CASES.read_text()
 
 

@@ -50,6 +50,7 @@ from backend.agent.spec import Spec
 from backend.agent.validator import Vocab, load_vocab
 from backend.config import settings
 from backend.data import asof
+from backend.data import squad as squad_data
 from backend.data.citation import Citation
 from backend.data.duck import INCLUDE, data_version_of, open_duck, pinned_version
 from backend.data.fetch import load_manifest
@@ -317,7 +318,10 @@ def _model_citation(bundle: ModelBundle, as_of: date, dv: str) -> Citation:
 
 
 def query_players(spec: Spec, *, con: duckdb.DuckDBPyConnection | None = None) -> ToolResult:
-    """As-of candidate pool for the Spec's positions, filtered to `source_leagues` when that list is non-empty."""
+    """As-of candidate pool for the Spec's positions, filtered to `source_leagues` when that list is non-empty.
+
+    When the Spec names the buying club (`club_id`, from the club profile), players whose as-of club is that
+    club are left out: a club cannot sign its own player."""
     c = spec.constraints
     cur = con or duck()
     dv = data_version_of(cur)
@@ -325,6 +329,8 @@ def query_players(spec: Spec, *, con: duckdb.DuckDBPyConnection | None = None) -
     pool = asof.candidate_pool(cur, spec.as_of, positions, c.target_league, c.min_prev_minutes)
     if c.source_leagues:
         pool = pool[pool["league_id"].isin(c.source_leagues)].reset_index(drop=True)
+    if c.club_id is not None:
+        pool = pool[pool["club_id"] != c.club_id].reset_index(drop=True)
     pool.attrs["data_version"] = dv
     cites = _pool_citations(spec.as_of, dv, positions, c.target_league)
     return ToolResult(pool, cites, len(pool))
@@ -364,18 +370,52 @@ def estimate_value(
     return ToolResult(scored, cites, len(scored))
 
 
-def solve_spec(spec: Spec, *, scored: pd.DataFrame | None = None, con: duckdb.DuckDBPyConnection | None = None) -> ToolResult:
-    """Solve the Spec's MILP over the scored pool (built here when not given)."""
-    if scored is None:
+def squad_as_of(club_id: int, as_of: date, *, target_league: str | None = None,
+                con: duckdb.DuckDBPyConnection | None = None) -> ToolResult:  # fmt: skip
+    """The buying club's squad on as_of, scored with the same bundle and as-of data as the candidates.
+
+    Data: `backend.data.squad.SQUAD_COLUMNS` plus the score columns (ev_eur, price_eur, downside_eur, p_fit,
+    ...), one row per squad player, so an own player's figures compare with a candidate's."""
+    cur = con or duck()
+    dv = data_version_of(cur)
+    frame = squad_data.squad_as_of(cur, club_id, as_of, league_hint=target_league)
+    frame.attrs["data_version"] = dv
+    cites = squad_data.squad_citations(club_id, as_of, dv)
+    if len(frame):
+        bundle = bundle_for(cur, as_of)
+        scored = bundle.score(frame, as_of)
+        share = dict(zip(frame["player_id"].astype(int), frame["minutes_share"].astype(float)))
+        scored["minutes_share"] = [share.get(int(p), 0.0) for p in scored["player_id"]]
+        cites = [_model_citation(bundle, as_of, dv), *cites]
+    else:
+        scored = frame
+    scored.attrs["data_version"] = dv
+    return ToolResult(scored, cites, len(scored))
+
+
+def solve_spec(spec: Spec, *, scored: pd.DataFrame | None = None, squad: pd.DataFrame | None = None,
+               con: duckdb.DuckDBPyConnection | None = None) -> ToolResult:  # fmt: skip
+    """Solve the Spec's MILP over the scored pool (built here when not given).
+
+    With `squad_places_free` and `club_id` set, the club's scored squad (`squad_as_of`) is built here when
+    not given, so the solver can choose who leaves to make room."""
+    c = spec.constraints
+    if squad is None and c.squad_places_free is not None and c.club_id is None:
+        raise ToolError("The squad rule (squad_places_free) needs the buying club: set club_id so the squad can be "
+                        "read, or leave squad_places_free unset.")  # fmt: skip
+    if scored is None or (squad is None and c.squad_places_free is not None):
         cur = con or duck()
-        pool = query_players(spec, con=cur).data
-        scored = estimate_value(pool["player_id"].tolist(), spec.as_of, target_league=spec.constraints.target_league,
-                                pool=pool, con=cur).data  # fmt: skip
+        if scored is None:
+            pool = query_players(spec, con=cur).data
+            scored = estimate_value(pool["player_id"].tolist(), spec.as_of, target_league=c.target_league,
+                                    pool=pool, con=cur).data  # fmt: skip
+        if squad is None and c.squad_places_free is not None:
+            squad = squad_as_of(c.club_id, spec.as_of, target_league=c.target_league, con=cur).data
     if "data_version" not in scored.attrs:
         scored.attrs["data_version"] = data_version_of(con) if con is not None else data_version()
-    sol = solve(spec, scored)
+    sol = solve(spec, scored, squad) if squad is not None else solve(spec, scored)
     cites: list[Citation] = []
-    for p in [*sol.picks, *([sol.runner_up] if sol.runner_up else [])]:
+    for p in [*sol.picks, *([sol.runner_up] if sol.runner_up else []), *sol.outgoing]:
         cites += [c for c in p.citations if c not in cites]
     return ToolResult(sol, cites, len(sol.picks))
 

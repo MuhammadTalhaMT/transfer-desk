@@ -217,21 +217,46 @@ def reveal(request: Request, run_id: int, con=Depends(get_db)):
 MAX_NON_EU = cx.MAX_NON_EU
 
 
+MAX_SQUAD_PLACES_FREE = 25  # a whole LaLiga or Premier League squad list; the largest value the resolve route accepts
+RULE_OFF = "off"
+
+
 @router.post("/runs/{run_id}/resolve", response_class=HTMLResponse)
-def resolve(request: Request, run_id: int, max_non_eu: str = Form(""), con=Depends(get_db)):
-    """Re-solve a stored run with another non-EU cap ("" for no cap, else 0 to 5). No model call: the stored
-    Spec is re-solved as it stands, the new run is stored and linked to this one, and its explanation waits
-    for the user's "Write the explanation". Renders the Ask result for the new run."""
+def resolve(request: Request, run_id: int, max_non_eu: str = Form(""), squad_places_free: str = Form(""),
+            con=Depends(get_db)):  # fmt: skip
+    """Re-solve a stored run with another non-EU cap and/or another number of free squad places. No model call:
+    the stored Spec is re-solved as it stands, the new run is stored and linked to this one, and its explanation
+    waits for the user's "Write the explanation". Renders the Ask result for the new run.
+
+    Form contract (an empty field and a missing field read the same):
+    - squad_places_free: "" leaves the squad rule as it is; "off" switches it off; 0 to 25 sets the free places.
+    - max_non_eu: 0 to 5 sets the cap; "none" removes it; "" removes it too when squad_places_free is "", which
+      is the cap-only post the Ask page sends, and leaves the cap as it is when squad_places_free is given."""
+    overrides: dict = {}
+    raw_places = squad_places_free.strip()
+    if raw_places.lower() == RULE_OFF:
+        overrides["squad_places_free"] = None
+    elif raw_places != "":
+        try:
+            places = int(raw_places)
+        except ValueError:
+            raise HTTPException(400, f"Not re-solved: {raw_places!r} is not a number of free squad places. "
+                                     "Nothing changed.") from None  # fmt: skip
+        if not 0 <= places <= MAX_SQUAD_PLACES_FREE:
+            raise HTTPException(400, f"Not re-solved: choose 0 to {MAX_SQUAD_PLACES_FREE} free squad places, or "
+                                     f"{RULE_OFF!r} to switch the squad rule off. Nothing changed.")  # fmt: skip
+        overrides["squad_places_free"] = places
     raw = max_non_eu.strip()
-    if raw == "":
-        cap = None
-    else:
+    if raw.lower() == "none" or (raw == "" and not overrides):
+        overrides["max_non_eu"] = None
+    elif raw != "":
         try:
             cap = int(raw)
         except ValueError:
             raise HTTPException(400, f"Not re-solved: {raw!r} is not a number of non-EU places. Nothing changed.") from None
         if not 0 <= cap <= MAX_NON_EU:
             raise HTTPException(400, f"Not re-solved: choose 0 to {MAX_NON_EU} non-EU places, or no cap. Nothing changed.")
+        overrides["max_non_eu"] = cap
     if repo.get_run(con, run_id) is None:
         raise HTTPException(404, f"There is no run R-{run_id:04d}.")
     try:
@@ -240,7 +265,7 @@ def resolve(request: Request, run_id: int, max_non_eu: str = Form(""), con=Depen
         raise HTTPException(501, "Re-solving with a non-EU cap needs the orchestrator's resolve_run, which is not "
                                  "installed yet. Nothing changed.") from None  # fmt: skip
     try:
-        res = resolve_run(run_id, {"max_non_eu": cap}, db=con)
+        res = resolve_run(run_id, overrides, db=con)
     except KeyError:
         raise HTTPException(404, f"Run R-{run_id:04d} has no stored problem to re-solve.") from None
     except ValueError as exc:

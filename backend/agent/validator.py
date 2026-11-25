@@ -2,6 +2,10 @@
 
 `validate` only ever moves status toward more caution (ok -> needs_clarification). It never turns an
 `unsupported` Spec into a clarification, because the unsupported reason is the more useful answer.
+
+`club_id` is not checked here: `validate` runs after memory has filled it from the club profile, so it cannot
+tell a parser's value from memory's. The parse boundary drops a parser-set club_id (`llm.check_parsed`, and the
+orchestrator before memory is applied); the orchestrator asks which club when the squad rule is on without one.
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ from backend.agent.spec import Spec
 from backend.config import settings
 
 AGE_FLOOR, AGE_CEIL = 15, 45
+MAX_SQUAD_PLACES = 25  # LaLiga first-team numbers 1 to 25; Premier League 25-man list
 
 
 @dataclass(frozen=True)
@@ -102,6 +107,9 @@ def _issues(spec: Spec, vocab: Vocab) -> list[str]:
         out.append("The limit on players over 29 cannot be negative. What limit did you mean?")
     if c.max_non_eu is not None and c.max_non_eu < 0:
         out.append("The number of non-EU places cannot be negative. How many non-EU places are free?")
+    if c.squad_places_free is not None and c.squad_places_free > MAX_SQUAD_PLACES:
+        out.append(f"{c.squad_places_free} free squad places is more than a whole {MAX_SQUAD_PLACES}-player squad list. "
+                   "How many registration places are free for these signings?")  # fmt: skip
     if c.min_prev_minutes < 0:
         out.append("The minimum previous-season minutes cannot be negative. What threshold did you mean?")
     return out

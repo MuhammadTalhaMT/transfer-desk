@@ -45,7 +45,8 @@ from backend.agent import memory as agent_memory
 from backend.agent.cost import Usage, cost_usd
 from backend.agent.spec import Spec
 from backend.agent.validator import Vocab, validate
-from backend.solver.solution import Pick, Solution
+from backend.data import squad as squad_data
+from backend.solver.solution import Departure, Pick, Solution
 from backend.store import repo
 from backend.store.db import connect
 from backend.tools import registry
@@ -73,7 +74,21 @@ NOT_REQUESTED: Literal["not_requested"] = "not_requested"
 # The existing Retry (`reopen_explanation`, POST /explain/{id}/retry) moves it to pending: one call, on request.
 NOT_REQUESTED_ISSUE = ("No explanation was requested for this re-solve, so no model call was made. "
                        "Ask for one to have it written from the solver output.")  # fmt: skip
-RESOLVE_OVERRIDES = frozenset({"max_non_eu"})
+RESOLVE_OVERRIDES = frozenset({"max_non_eu", "squad_places_free"})
+NEEDS_CLUB_QUESTION = "Which club is this for? Set it in the club profile so the agent can read your squad."
+
+
+def _club_question(spec: Spec, db) -> str:
+    """The no-club question; it names the profile's club when that club plays in another league than the ask."""
+    prof = agent_memory.club_profile(db=db) or {}
+    league = spec.constraints.target_league
+    if prof.get("club_id") is not None and league and prof.get("league_id") != league:
+        club = prof.get("club_name") or f"club {prof['club_id']}"
+        theirs = prof.get("league_name") or prof.get("league_id")
+        ask = agent_memory.league_name(league) or league
+        return (f"Your club profile is {club} ({theirs}), but this ask is for {ask}. Which club is this for? "
+                "Set it in the club profile so the agent can read your squad.")  # fmt: skip
+    return NEEDS_CLUB_QUESTION
 
 
 def defer_explain(sol: Solution) -> Literal["defer"]:
@@ -272,8 +287,33 @@ def season_labels(as_of: date) -> dict:
     }
 
 
-def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: dict | None, sources: list) -> dict:
-    """The JSON the explainer sees and the only source of numbers it may quote. No ids, no LP text."""
+def _departure_json(d: Departure) -> dict:
+    return {
+        "name": d.name,
+        "position": d.sub_position,
+        "age_years": None if d.age is None else _int(math.floor(d.age)),
+        "mode": d.mode,
+        "price_eur": _int(d.price_eur),
+        "expected_value_24m_eur": _int(d.ev_eur),
+        "league_minutes_share": _r(d.minutes_share),
+        "objective_contribution_eur": _int(d.objective_contrib),
+    }
+
+
+def _holding_place(spec: Spec, squad: pd.DataFrame | None) -> int | None:
+    if squad is None:
+        return None
+    return int(squad_data.places(squad, spec.constraints.target_league, spec.as_of, own=True).sum())
+
+
+def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: dict | None, sources: list,
+                     squad: pd.DataFrame | None = None) -> dict:  # fmt: skip
+    """The JSON the explainer sees and the only source of numbers it may quote. No ids, no LP text.
+
+    With the squad rule on (`squad_places_free` set) it also carries `squad`: squad_places_free, squad_players,
+    squad_players_holding_a_place, registration_rule (str), sale_proceeds_added_to_budget (False) and outgoing
+    (one dict per departure: name, position, age_years, mode, price_eur, expected_value_24m_eur,
+    league_minutes_share, objective_contribution_eur). Without it the payload is unchanged."""
     c = spec.constraints
     by_id = scored.set_index("player_id") if len(scored) else None
 
@@ -321,6 +361,15 @@ def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: 
     }
     if backtest and backtest.get("available"):
         out["backtest"] = {k: backtest.get(k) for k in ("windows", "positions", "outcomes_through")}
+    if c.squad_places_free is not None:
+        out["squad"] = {
+            "squad_places_free": c.squad_places_free,
+            "squad_players": None if squad is None else int(len(squad)),
+            "squad_players_holding_a_place": _holding_place(spec, squad),
+            "registration_rule": squad_data.exemption_rule(c.target_league),
+            "sale_proceeds_added_to_budget": False,
+            "outgoing": [_departure_json(d) for d in sol.outgoing],
+        }
     return out
 
 
@@ -344,7 +393,8 @@ def _eligible(spec: Spec, scored: pd.DataFrame) -> pd.DataFrame:
     return df[keep]
 
 
-def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: str | None) -> dict:
+def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: str | None,
+                squad: pd.DataFrame | None = None) -> dict:  # fmt: skip
     """Everything the run page draws besides the Solution, frozen at run time so a later page view never
     rescores the pool with another bundle or snapshot: the pool scatter (`pool_points`, the same price and
     EV columns the solver used), the model bundle line, and for every listed player (picks, alternatives,
@@ -358,7 +408,13 @@ def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: s
     - adaptation_rate (float | None) and adaptation_n (int | None): shrunk share of past movers from the
       player's league into the target league who became regulars, and how many movers; None when the
       player already plays in the target league or no target league was given.
-    Frames scored before these columns existed give None for the missing keys."""
+    Frames scored before these columns existed give None for the missing keys.
+
+    With the squad rule on (`squad_places_free` set) the view also has `squad`: places_free (int), club_id (int |
+    None), club_name (str | None), league_id (str | None), registration_rule (str), sources (list of URLs for
+    that rule), players (int | None: squad size), holding_place (int | None: squad players who hold a
+    registration place) and outgoing (list of {player_id, name, sub_position, age (int | None), mode ("sell" |
+    "loan"), price_eur, ev_eur, minutes_share, objective_contrib}). Without it there is no `squad` key."""
     picks = {p.player_id for p in sol.picks}
     ru = sol.runner_up.player_id if sol.runner_up else None
     points = [
@@ -388,8 +444,30 @@ def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: s
                 "adaptation_rate": rate,
                 "adaptation_n": _int(r.get("adaptation_n")) if rate is not None else None,
             }
-    return {"version": VIEW_VERSION, "data_version": scored.attrs.get("data_version"), "model_bundle": model_bundle,
-            "pool_points": points, "players": players}  # fmt: skip
+    out = {"version": VIEW_VERSION, "data_version": scored.attrs.get("data_version"), "model_bundle": model_bundle,
+           "pool_points": points, "players": players}  # fmt: skip
+    c = spec.constraints
+    if c.squad_places_free is not None:
+        name = None
+        if squad is not None and len(squad):
+            name = _str(squad["club_name"].iloc[0])
+        out["squad"] = {
+            "places_free": c.squad_places_free,
+            "club_id": c.club_id,
+            "club_name": name,
+            "league_id": c.target_league,
+            "registration_rule": squad_data.exemption_rule(c.target_league),
+            "sources": squad_data.exemption_sources(c.target_league),
+            "players": None if squad is None else int(len(squad)),
+            "holding_place": _holding_place(spec, squad),
+            "outgoing": [
+                {"player_id": d.player_id, "name": d.name, "sub_position": d.sub_position,
+                 "age": None if d.age is None else int(math.floor(d.age)), "mode": d.mode, "price_eur": d.price_eur,
+                 "ev_eur": d.ev_eur, "minutes_share": d.minutes_share, "objective_contrib": d.objective_contrib}
+                for d in sol.outgoing
+            ],
+        }  # fmt: skip
+    return out
 
 
 def _bundle_label(citations: list) -> str | None:
@@ -612,9 +690,14 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
                                   registry.result_hash(spec.model_dump(mode="json")), None, [], 0)  # fmt: skip
         except Exception:
             log.exception("run %s: logging the re-solve link failed", run_id)
+    if spec.constraints.club_id is not None:  # the buying club comes from the club profile only, never the parse
+        spec = spec.model_copy(deep=True, update={"constraints": spec.constraints.model_copy(update={"club_id": None})})
     res.parsed_spec = spec
     spec = agent_memory.apply(spec, db=db)  # before validate: a club-profile league fills target_league
     spec = validate(spec, vocab)  # idempotent; guards an injected parser
+    if spec.status == "ok" and spec.constraints.squad_places_free is not None and spec.constraints.club_id is None:
+        spec = spec.model_copy(deep=True, update={"status": "needs_clarification",
+                                                  "clarification_question": _club_question(spec, db)})  # fmt: skip
     res.spec = spec
     spec_id = repo.insert_spec(db, spec)
     repo.update_run(db, run_id, spec_id=spec_id)
@@ -632,7 +715,15 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
             target_league=spec.constraints.target_league, pool=pool.data, con=cur,
         )  # fmt: skip
         scored.data.attrs["data_version"] = res.data_version or scored.data.attrs.get("data_version")
-        sol: Solution = tools.call("solve_spec", registry.solve_spec, spec, scored=scored.data, con=cur).data
+        squad = None
+        if spec.constraints.squad_places_free is not None:
+            squad = tools.call("squad_as_of", registry.squad_as_of, spec.constraints.club_id, spec.as_of,
+                               target_league=spec.constraints.target_league, con=cur)  # fmt: skip
+            sol: Solution = tools.call("solve_spec", registry.solve_spec, spec, scored=scored.data, squad=squad.data,
+                                       con=cur).data  # fmt: skip
+        else:
+            sol = tools.call("solve_spec", registry.solve_spec, spec, scored=scored.data, con=cur).data
+        squad_frame = squad.data if squad is not None else None
 
         # The answer exists from here on: store it, then add what the later steps can.
         res.solution = sol
@@ -645,7 +736,7 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         parsed = res.parsed_spec.model_dump(mode="json") if res.parsed_spec else None
         view = None
         try:
-            view = view_extras(spec, sol, scored.data, _bundle_label(scored.citations))
+            view = view_extras(spec, sol, scored.data, _bundle_label(scored.citations), squad=squad_frame)
         except Exception as exc:
             _degrade(res, "pool chart data", exc)
         first = {"explanation": None, "explanation_check": res.explanation_check, "parsed_spec": parsed, "view": view}
@@ -673,9 +764,9 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         _degrade(res, "backtest lookup", exc)
         res.backtest = {"available": False, "reason": f"backtest lookup failed ({type(exc).__name__})"}
 
-    extra = [*pool.citations, *scored.citations, *(bt.citations if bt else [])]
+    extra = [*pool.citations, *scored.citations, *(squad.citations if squad is not None else []), *(bt.citations if bt else [])]
     try:
-        res.rigor = rigor.build(spec, sol, scored.data, histories=histories, extra_sources=extra)
+        res.rigor = rigor.build(spec, sol, scored.data, histories=histories, extra_sources=extra, squad=squad_frame)
     except Exception as exc:
         _degrade(res, "rigor block", exc)
         try:
@@ -686,7 +777,7 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
     payload = None
     try:
         sources = res.rigor["sources"] if res.rigor else extra
-        payload = solution_payload(spec, sol, scored.data, res.backtest, sources)
+        payload = solution_payload(spec, sol, scored.data, res.backtest, sources, squad=squad_frame)
         res.solution_json = payload
     except Exception as exc:
         _degrade(res, "explanation payload", exc)
@@ -730,28 +821,54 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
 
 
 def _override(overrides: dict) -> dict:
-    """Check `overrides` before any run is written. Only `max_non_eu` (int >= 0, or None for no cap)."""
+    """Check `overrides` before any run is written: `max_non_eu` (int >= 0, or None for no cap) and/or
+    `squad_places_free` (int >= 0, or None to switch the squad rule off). Returns only the keys given."""
     if not isinstance(overrides, dict) or not overrides:
         raise ValueError("overrides must be a non-empty dict, e.g. {'max_non_eu': 1}")
     unknown = sorted(set(overrides) - RESOLVE_OVERRIDES)
     if unknown:
         raise ValueError(f"cannot override {unknown}; supported: {sorted(RESOLVE_OVERRIDES)}")
-    v = overrides["max_non_eu"]
-    if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v < 0):
-        raise ValueError(f"max_non_eu must be an integer >= 0 or None (no cap), not {v!r}")
-    return {"max_non_eu": v}
+    out = {}
+    for key, off in (("max_non_eu", "no cap"), ("squad_places_free", "squad rule off")):
+        if key not in overrides:
+            continue
+        v = overrides[key]
+        if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v < 0):
+            raise ValueError(f"{key} must be an integer >= 0 or None ({off}), not {v!r}")
+        out[key] = v
+    return out
 
 
 def _no_explain(spec: Spec, payload: dict) -> tuple[str, Usage]:
     raise AssertionError("resolve_run never calls the explainer; the explanation is written only on request")
 
 
-def _with_cap(spec: Spec, cap: int | None, note: str) -> Spec:
-    """The Spec with the cap replaced; earlier re-solve notes are dropped so a chain of re-solves keeps one."""
-    c = spec.constraints.model_copy(update={"max_non_eu": cap})
-    stale = ("Non-EU cap set to ", llm.NON_EU_DROPPED_NOTE)  # an earlier re-solve, or a parse-side drop
-    assumptions = [a for a in spec.assumptions if not a.startswith(stale)] + [note]
+SQUAD_NOTE_PREFIX = "Squad places set to "
+
+
+def _with_overrides(spec: Spec, ov: dict, notes: list[str]) -> Spec:
+    """The Spec with the overridden constraints replaced; earlier re-solve notes (and parse-side drop notes) for
+    the same constraints are dropped, so a chain of re-solves keeps one note per constraint."""
+    c = spec.constraints.model_copy(update=ov)
+    stale: tuple[str, ...] = ()
+    if "max_non_eu" in ov:
+        stale += ("Non-EU cap set to ", llm.NON_EU_DROPPED_NOTE)
+    if "squad_places_free" in ov:
+        stale += (SQUAD_NOTE_PREFIX, llm.SQUAD_DROPPED_NOTE)
+    assumptions = [a for a in spec.assumptions if not a.startswith(stale)] + notes
     return spec.model_copy(deep=True, update={"constraints": c, "assumptions": assumptions})
+
+
+def _with_cap(spec: Spec, cap: int | None, note: str) -> Spec:
+    """The Spec with the non-EU cap replaced (`_with_overrides` for the cap alone)."""
+    return _with_overrides(spec, {"max_non_eu": cap}, [note])
+
+
+def _club_text(club_id: int | None) -> str:
+    if club_id is None:
+        return "none"
+    name = agent_memory.club_name(club_id)
+    return f"{name} (club {club_id})" if name else f"club {club_id}"
 
 
 def _drift(before: Spec, after: Spec) -> list[str]:
@@ -765,8 +882,11 @@ def _drift(before: Spec, after: Spec) -> list[str]:
         out.append(f"maximum age {a.age_max} (was {'none' if b.age_max is None else b.age_max})")
     if a.target_league != b.target_league:
         out.append(f"target league {a.target_league} (was {b.target_league or 'none'})")
+    if a.club_id != b.club_id:  # the club profile names another club (or none) since the source run
+        out.append(f"club {_club_text(a.club_id)} (was {_club_text(b.club_id)})")
     rest = [k for k in type(a).model_fields
-            if k not in {"exclude_player_ids", "age_max", "target_league", "max_non_eu"} and getattr(a, k) != getattr(b, k)]
+            if k not in {"exclude_player_ids", "age_max", "target_league", "max_non_eu", "squad_places_free", "club_id"}
+            and getattr(a, k) != getattr(b, k)]  # fmt: skip
     out += [f"{k} changed" for k in rest]
     return out
 
@@ -774,8 +894,9 @@ def _drift(before: Spec, after: Spec) -> list[str]:
 def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
     """Re-solve a stored run's Spec with changed constraints, with no LLM call, and store it as a new run.
 
-    `overrides` supports one key, `max_non_eu`: an int >= 0, or None for no cap. Anything else raises
-    ValueError before a run is written; an unknown run, or one with no stored Spec, raises KeyError; a
+    `overrides` supports `max_non_eu` (an int >= 0, or None for no cap) and `squad_places_free` (an int >= 0,
+    or None to switch the squad rule off), alone or together. Anything else raises ValueError before a run is
+    written; an unknown run, or one with no stored Spec, raises KeyError; a
     source Spec that is not "ok" (it asked a question or was unsupported) raises ValueError.
 
     The new run goes through `run_request` with a parse function that returns the stored Spec with the
@@ -802,24 +923,33 @@ def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
         if spec.status != "ok":
             raise ValueError(f"run {run_id} has no solved Spec to re-solve (its Spec is {spec.status})")
 
-        old, new = spec.constraints.max_non_eu, ov["max_non_eu"]
-
         def cap_text(v: int | None) -> str:
             return "no cap" if v is None else f"{v} non-EU place{'s' if v != 1 else ''}"
 
-        note = f"Non-EU cap set to {cap_text(new)} (was {cap_text(old)}) on a re-solve of run R-{run_id:04d}; no new parse."
-        # Memory is applied again in the pipeline; say so when that changes more than the cap (review W1-5).
-        changed = _drift(spec, agent_memory.apply(spec, db=db))
+        def places_text(v: int | None) -> str:
+            return "rule off" if v is None else f"{v} free registration place{'s' if v != 1 else ''}"
+
+        tail = f" on a re-solve of run R-{run_id:04d}; no new parse."
+        notes = []
+        if "max_non_eu" in ov:
+            notes.append(f"Non-EU cap set to {cap_text(ov['max_non_eu'])} (was {cap_text(spec.constraints.max_non_eu)}){tail}")
+        if "squad_places_free" in ov:
+            notes.append(f"{SQUAD_NOTE_PREFIX}{places_text(ov['squad_places_free'])} "
+                         f"(was {places_text(spec.constraints.squad_places_free)}){tail}")  # fmt: skip
+        # Memory is applied again in the pipeline; say so when that changes more than the override (review W1-5).
+        # The pipeline strips club_id before memory, so compare against the club the profile names now.
+        bare = spec.model_copy(deep=True, update={"constraints": spec.constraints.model_copy(update={"club_id": None})})
+        changed = _drift(spec, agent_memory.apply(bare, db=db))
         if changed:
-            note += f" Memory changed since run R-{run_id:04d}: {', '.join(changed)}, so the pool differs too."
+            notes[-1] += f" Memory changed since run R-{run_id:04d}: {', '.join(changed)}, so the pool differs too."
         try:
             dv_now = registry.data_version()
         except Exception:
             dv_now = None
         if run.data_version and dv_now and dv_now != run.data_version:
-            note += (f" The data snapshot changed since run R-{run_id:04d} ({run.data_version} to {dv_now}), "
-                     "so values and prices may differ too.")
-        target = _with_cap(spec, new, note)
+            notes[-1] += (f" The data snapshot changed since run R-{run_id:04d} ({run.data_version} to {dv_now}), "
+                          "so values and prices may differ too.")
+        target = _with_overrides(spec, ov, notes)
 
         def same_spec(text: str, a: date, mem: list[str]):
             return target.model_copy(deep=True), None  # no usage: no parse row, nothing billed
