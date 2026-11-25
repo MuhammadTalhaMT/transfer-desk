@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 SubPosition = Literal[
     "Goalkeeper",
@@ -47,6 +47,14 @@ class Constraints(BaseModel):
     )
     min_prev_minutes: int = 900
     max_over_29: int | None = None
+    max_non_eu: StrictInt | None = Field(
+        default=None,
+        description=(
+            "Most signings without an EU/EEA/Swiss citizenship at as_of (a league's non-EU registration cap, e.g. "
+            "the places a LaLiga club has left); None means no cap. Unknown citizenship counts as non-EU. Strict: a bool "
+            "is rejected, never read as 0 or 1"
+        ),
+    )
     exclude_player_ids: list[int] = Field(default_factory=list)
 
 

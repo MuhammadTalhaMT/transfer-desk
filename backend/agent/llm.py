@@ -22,7 +22,7 @@ from datetime import date
 from typing import Any, Literal
 
 from anthropic import Anthropic, APIConnectionError, APIError, APIStatusError, APITimeoutError, Timeout, transform_schema
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, StrictInt, TypeAdapter, ValidationError
 
 from backend.agent import prose
 from backend.agent.cost import Usage
@@ -109,6 +109,9 @@ class ParsedRequest(BaseModel):
         default_factory=list, description="Competition ids the candidate must be playing in now. Empty means any."
     )
     max_over_29: int | None = Field(default=None, description="Most players aged 30 or more across the signings")
+    max_non_eu: StrictInt | None = Field(
+        default=None, description="Most signings without an EU/EEA/Swiss citizenship (non-EU places left). Null if not stated"
+    )
     assumptions: list[str] = Field(default_factory=list, description="Every interpretation made, one per item")
     status: SpecStatus
     clarification_question: str | None = None
@@ -172,6 +175,10 @@ candidate plays now. Leave source_leagues empty when it does not.
     "between 21 and 25" -> 21 and 25. "young" alone sets no bound; note it in assumptions.
 - foot: "left-footed" -> left, "right-footed" -> right, "two-footed" or "either foot" -> both.
 - max_over_29: "no more than one player over 29" -> 1. Players aged 30 or more count as over 29.
+- max_non_eu: the non-EU registration places the club has left for these signings, only when the request
+  states it: "we only have one non-EU place left" -> 1, "no non-EU slots free", "no foreign players" or "EU players only" -> 0.
+  EU here means EU, EEA or Swiss citizenship. Never infer it from the league's rules (do not set 3 because
+  the club plays in LaLiga); leave it null when the request does not state a number of places.
 - Previous-season minutes default to 900 and are set by the system, not by you.
 - Record every interpretation in assumptions, in one short sentence each.
 
@@ -243,6 +250,7 @@ def to_spec(parsed: ParsedRequest, text: str, as_of: date) -> Spec:
             target_league=parsed.target_league,
             source_leagues=parsed.source_leagues,
             max_over_29=parsed.max_over_29,
+            max_non_eu=parsed.max_non_eu,
         ),
         assumptions=parsed.assumptions,
         status=parsed.status,
@@ -291,6 +299,18 @@ def parse_request(text: str, as_of: date, memory: list[str], vocab: Vocab | None
 # ---------------------------------------------------------------- parse-side checks (review B-I4)
 
 DROPPED_NOTE = "A parser note was dropped because it quoted figures that are not in the request."
+NON_EU_DROPPED_NOTE = (
+    "A non-EU cap was dropped: the request does not mention non-EU places ('non-EU', 'foreign', 'overseas', "
+    "'outside the EU', 'EU only' or 'EU passport'), so no cap applies."
+)
+# The cap must come from the user's words, never from a league's rules ("fits LaLiga" is not "one non-EU place").
+_NON_EU_WORDING = re.compile(
+    r"\bnon[\s-]?eu\b|\bforeign|\boverseas\b|\boutside\s+(?:of\s+)?the\s+eu\b"
+    r"|\beu[\s-]only\b|\bonly\s+eu\b|\beu\s+(?:players?|nationals?|citizens?)\s+only\b"
+    r"|\bmust\s+(?:be|hold)\s+(?:an?\s+)?eu\b|\beu\s+passports?\b",
+    re.IGNORECASE,
+)
+_NON_EU_ASSUMPTION = re.compile(r"max_non_eu|non[\s-]?eu", re.IGNORECASE)
 NOT_IN_MEMORY_NOTE = "A memory line the parser cited is not in memory and is not shown as applied."
 FALLBACK_QUESTION = "Could you restate the request with the position, the fee budget in euros and your club's league?"
 FALLBACK_UNSUPPORTED = (
@@ -365,6 +385,8 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
       the request, memory, the decision date, its season labels ("2022/23"), the pool's 365-day window, the
       snapshot dates and the Spec's own fields (bounds such as "under 23" read as 22, the 900-minute default). An assumption that fails is dropped with a note; a
       failing question or reason is replaced by a fixed sentence built here.
+    - `max_non_eu` is kept only when the request or memory says "non-EU", "non EU", "foreign", "overseas",
+      "outside the EU", "EU only", "EU players only", "must be EU" or "EU passport"; otherwise the cap and the parser's notes about it are dropped with a note.
     Membership, not attribution: a number from the request quoted in the wrong place still passes.
     """
     c = spec.constraints
@@ -375,6 +397,11 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
     if not budget_ok and n_players > 1:  # "two centre backs at up to 5M each": the prompt makes the budget the total
         budget_ok = any(v >= 1e3 and abs(n_players * v - c.budget_eur) < 0.5 for v in _values_in_text(text, *memory))
 
+    cap = c.max_non_eu
+    cap_dropped = cap is not None and not _NON_EU_WORDING.search(" ".join([text, *memory]))
+    if cap_dropped:
+        cap = None
+
     from backend.agent.orchestrator import season_labels  # here, not at the top: orchestrator imports this module
 
     allowed = _values_in_text(text, *memory, *vocab.league_labels.values(), ADAPTATION_PROXY,
@@ -382,15 +409,18 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
     allowed.append(365)  # the candidate pool's window: minutes in the 365 days before the decision date
     for d in (spec.as_of, vocab.data_start, vocab.data_end):
         allowed += [d.year, d.month, d.day]
-    allowed += [v for v in (c.age_min, c.age_max, c.max_over_29, c.min_prev_minutes) if v is not None]
+    allowed += [v for v in (c.age_min, c.age_max, c.max_over_29, cap, c.min_prev_minutes) if v is not None]
     allowed += [s.count for s in c.slots]
     if c.max_over_29 is not None:
         allowed += [29, 30]  # the prompt's own convention: players aged 30 or more count as over 29
     if budget_ok and c.budget_eur > 0:
         allowed.append(c.budget_eur)
 
-    assumptions = [a for a in spec.assumptions if not _unsourced(a, allowed)]
-    if len(assumptions) < len(spec.assumptions):
+    kept = [a for a in spec.assumptions if not (cap_dropped and _NON_EU_ASSUMPTION.search(a))]
+    if cap_dropped:
+        notes.append(NON_EU_DROPPED_NOTE)
+    assumptions = [a for a in kept if not _unsourced(a, allowed)]
+    if len(assumptions) < len(kept):
         notes.append(DROPPED_NOTE)
     applied = [m for m in spec.applied_from_memory if m.strip() in {x.strip() for x in memory}]
     if len(applied) < len(spec.applied_from_memory):
@@ -414,6 +444,7 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
     return spec.model_copy(deep=True, update={
         "assumptions": assumptions + notes, "applied_from_memory": applied, "status": status,
         "clarification_question": question, "unsupported_reason": reason,
+        "constraints": c.model_copy(update={"max_non_eu": cap}),
     })  # fmt: skip
 
 
@@ -520,7 +551,7 @@ _KEY_CLASS = {
     **dict.fromkeys(("interval_level_pct", "quantiles_pct"), "meta_pct"),
     **dict.fromkeys(("budget_eur", "objective_value_eur", "price_eur", "expected_value_24m_eur", "value_created_eur",
                      "objective_contribution_eur", "market_value_eur", "value_range_24m_eur_80pct"), "eur"),
-    **dict.fromkeys(("age_min", "age_max", "max_over_29", "min_prev_minutes", "fit_threshold_minutes",
+    **dict.fromkeys(("age_min", "age_max", "max_over_29", "max_non_eu", "min_prev_minutes", "fit_threshold_minutes",
                      "horizon_months", "horizon_years", "candidates_in_pool", "count", "age_years",
                      "prev_season_minutes", "adaptation_sample_n", "days_since_valuation", "growth_log_q10_q50_q90",
                      "weight_settings_tested", "settings_where_pick_changes", "lam", "kappa", "questions", "n"),

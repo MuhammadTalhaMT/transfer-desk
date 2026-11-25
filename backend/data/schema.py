@@ -24,6 +24,9 @@ CANDIDATE_COLUMNS: list[str] = [
     "price_eur",
     "adaptation_rate",
     "adaptation_n",
+    # Passthrough for the non-EU registration cap (backend/data/eu.py); never a model feature.
+    "citizenship",
+    "is_eu",
 ]
 
 SCORE_COLUMNS: list[str] = [

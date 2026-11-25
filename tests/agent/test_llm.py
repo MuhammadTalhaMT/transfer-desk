@@ -754,3 +754,67 @@ def test_parse_assumptions_may_name_the_seasons_and_the_pool_window(monkeypatch)
     spec = _parse_with(monkeypatch, "a left back under 3M who fits LaLiga",
                        assumptions=["Fit is judged on the 2025/26 season."])
     assert spec.assumptions[0] != "Fit is judged on the 2025/26 season."
+
+
+# ---- non-EU registration cap (max_non_eu)
+
+
+def test_prompt_states_the_non_eu_convention_and_never_infers_the_cap():
+    text = " ".join(build_system_prompt(VOCAB).split())
+    assert '"we only have one non-EU place left" -> 1' in text
+    assert "Never infer it from the league's rules" in text
+    assert "max_non_eu" in json.dumps(llm._PARSED_SCHEMA)
+
+
+def test_parse_fills_the_non_eu_cap_and_keeps_its_assumption(monkeypatch):
+    said = ["'Only one non-EU place left' read as max_non_eu = 1."]
+    spec = _parse_with(monkeypatch, "a left back under 3M for LaLiga, we only have one non-EU place left",
+                       max_non_eu=1, assumptions=said)
+    assert spec.status == "ok" and spec.constraints.max_non_eu == 1
+    assert spec.assumptions == said
+
+
+def test_a_cap_without_non_eu_wording_is_dropped(monkeypatch):
+    """'fits LaLiga' says nothing about non-EU places: a cap read from the league's rules is removed."""
+    invented = ["LaLiga clubs may register 3 non-EU players, so max_non_eu = 3.", "Budget read as 2,000,000 EUR."]
+    spec = _parse_with(monkeypatch, "a left back under 2M who fits LaLiga", budget_eur=2_000_000,
+                       max_non_eu=3, assumptions=invented)
+    assert spec.status == "ok" and spec.constraints.max_non_eu is None
+    assert invented[0] not in spec.assumptions and "Budget read as 2,000,000 EUR." in spec.assumptions
+    assert llm.NON_EU_DROPPED_NOTE in spec.assumptions
+
+
+@pytest.mark.parametrize("text", ["we have one non-EU place left", "only 1 non EU slot", "one foreign player at most",
+                                  "room for one overseas signing", "one player from outside the EU",
+                                  "one NON-EU spot", "EU players only", "he must be EU",
+                                  "EU-only signing", "needs an EU passport"])
+def test_non_eu_wording_keeps_the_cap(monkeypatch, text):
+    spec = _parse_with(monkeypatch, f"a left back under 3M who fits LaLiga, {text}", max_non_eu=1)
+    assert spec.constraints.max_non_eu == 1 and llm.NON_EU_DROPPED_NOTE not in spec.assumptions
+
+
+def test_non_eu_wording_in_memory_keeps_the_cap(monkeypatch):
+    line = "We have 2 non-EU places left this season"
+    spec = _parse_with(monkeypatch, "a left back under 3M who fits LaLiga", memory=[line], max_non_eu=2)
+    assert spec.constraints.max_non_eu == 2
+
+
+def test_parse_without_a_stated_cap_leaves_it_null(monkeypatch):
+    spec = _parse_with(monkeypatch, "a left back under 3M who fits LaLiga")
+    assert spec.constraints.max_non_eu is None
+
+
+def test_to_spec_maps_the_non_eu_cap():
+    parsed = ParsedRequest(problem_type="sign_one", slots=[{"position": "Left-Back"}], budget_eur=3_000_000,
+                           target_league="ES1", status="ok", max_non_eu=0)
+    assert llm.to_spec(parsed, "must be EU", date(2022, 7, 1)).constraints.max_non_eu == 0
+
+
+def test_parsed_request_rejects_a_bool_cap():
+    from pydantic import ValidationError
+
+    base = dict(problem_type="sign_one", slots=[{"position": "Left-Back"}], budget_eur=3_000_000,
+                target_league="ES1", status="ok")
+    with pytest.raises(ValidationError):
+        ParsedRequest.model_validate_json(json.dumps(base | {"max_non_eu": True}))
+    assert ParsedRequest.model_validate_json(json.dumps(base | {"max_non_eu": 1})).max_non_eu == 1

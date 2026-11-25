@@ -15,6 +15,7 @@ import httpx
 import pytest
 
 from backend.agent import llm, rigor
+from backend.agent import memory as agent_memory
 from backend.agent.cost import Usage, cost_usd
 from backend.agent.orchestrator import run_request
 from backend.agent.spec import Constraints, PositionSlot, Spec
@@ -929,3 +930,193 @@ def test_api_failure_copy_offers_the_explanation_retry_not_a_new_ask(db):
 def _rate_limited_explain():
     resp = httpx.Response(429, request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
     return anthropic.RateLimitError("rate limited", response=resp, body=None)
+
+
+# ---- re-solve with a changed non-EU cap: no model call, a new linked run, explanation only on request
+
+from backend.agent.orchestrator import NOT_REQUESTED_ISSUE, reopen_explanation, resolve_run
+
+VIEW_KEYS = {"club_name", "age", "foot", "league_id", "league_name", "citizenship", "is_eu", "prev_minutes",
+             "adaptation_rate", "adaptation_n"}
+
+
+def _no_call(*a, **k):
+    raise AssertionError("no model call is allowed here")
+
+
+def _n_runs(db):
+    return db.execute("select count(*) from runs").fetchone()[0]
+
+
+@pytest.fixture(scope="module")
+def resolved(tmp_path_factory):
+    con = connect(tmp_path_factory.mktemp("resolve") / "app.db")
+    src = run_request(PDF_QUERY, AS_OF, parse=fake_parse, explain=_never_called, db=con, explain_when=defer_explain)
+    assert src.status == "ok", src.error
+    capped = resolve_run(src.run_id, {"max_non_eu": 0}, db=con)
+    yield con, src, capped
+    con.close()
+
+
+def test_resolve_stores_a_new_linked_run_without_billing(resolved, monkeypatch):
+    con, src, res = resolved
+    assert res.status == "ok" and res.error is None, res.error
+    assert res.run_id != src.run_id and res.source_run_id == src.run_id
+    assert res.spec.constraints.max_non_eu == 0 and res.spec.as_of == src.spec.as_of
+    assert any(a.startswith("Non-EU cap set to 0 non-EU places (was no cap) on a re-solve of run R-")
+               for a in res.spec.assumptions)
+    run = repo.get_run(con, res.run_id)
+    assert run.status == "ok" and run.cost_usd == 0 and (run.input_tokens, run.output_tokens) == (0, 0)
+    tools = [c.tool for c in repo.list_tool_calls(con, res.run_id)]
+    assert tools[0] == "resolve_run" and DATA_TOOLS <= set(tools) and not (LLM_TOOLS & set(tools))
+    link = repo.list_tool_calls(con, res.run_id)[0].args
+    assert link == {"source_run_id": src.run_id, "overrides": {"max_non_eu": 0}}
+    stored = _stored_payload(con, res.run_id)
+    assert stored["source_run_id"] == src.run_id and stored["overrides"] == {"max_non_eu": 0}
+    assert stored["explanation_requested"] is False
+    assert stored["explanation_check"] == "unavailable" and stored["explanation_issue"] == NOT_REQUESTED_ISSUE
+    assert stored["solution_json"]["max_non_eu"] == 0
+    assert any(c.startswith("max_non_eu: at most 0 players") for c in stored["rigor"]["formulation"]["constraints"])
+    assert any("one citizenship per player" in a["text"] for a in stored["rigor"]["assumptions"])
+
+
+def test_resolved_picks_are_all_eu_and_carry_the_view_keys(resolved):
+    con, src, res = resolved
+    players = _stored_payload(con, res.run_id)["view"]["players"]
+    listed = [*res.solution.picks, *res.solution.top_alternatives, *([res.solution.runner_up] if res.solution.runner_up else [])]
+    assert listed and all(VIEW_KEYS <= set(players[str(p.player_id)]) for p in listed)
+    assert all(players[str(p.player_id)]["is_eu"] is True for p in listed)
+    src_players = _stored_payload(con, src.run_id)["view"]["players"]
+    if src_players[str(src.solution.picks[0].player_id)]["is_eu"] is not True:  # the cap binds: the pick moves
+        assert res.solution.picks[0].player_id != src.solution.picks[0].player_id
+    pick = players[str(res.solution.picks[0].player_id)]
+    assert isinstance(pick["prev_minutes"], int) and pick["prev_minutes"] >= 900
+    assert pick["league_id"] and pick["league_name"]
+
+
+def test_resolve_explains_only_on_request(resolved):
+    con, src, res = resolved
+    out = explain_run(res.run_id, explain=_no_call, db=con)
+    assert not out.called and out.explanation_check == "unavailable"
+    assert reopen_explanation(res.run_id, db=con) is True
+    explain = _counting(grounded_explain)
+    out = explain_run(res.run_id, explain=explain, db=con)
+    assert explain.calls["n"] == 1 and out.called and out.explanation_check == "passed"
+    assert repo.get_run(con, res.run_id).cost_usd == pytest.approx(cost_usd(EXPLAIN_USAGE))
+    assert _stored_payload(con, res.run_id)["explanation_requested"] is True
+
+
+def test_resolve_is_never_pending_even_when_the_final_write_fails(resolved, monkeypatch):
+    """The insert already stores the not-requested state, so a page load never auto-fires a billed explain."""
+    con, src, _ = resolved
+
+    def broken(*a, **k):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(repo, "update_solution", broken)
+    res = resolve_run(src.run_id, {"max_non_eu": 1}, db=con)
+    assert res.status == "ok"
+    stored = _stored_payload(con, res.run_id)
+    assert stored["explanation_check"] == "unavailable" and stored["explanation_issue"] == NOT_REQUESTED_ISSUE
+    assert stored["explanation_requested"] is False
+    out = explain_run(res.run_id, explain=_no_call, db=con)
+    assert not out.called and out.explanation_check == "unavailable"
+
+
+def test_resolve_note_says_when_memory_changed_since_the_source(tmp_path):
+    con = connect(tmp_path / "app.db")
+    src = run_request(PDF_QUERY, AS_OF, parse=fake_parse, explain=_never_called, db=con, explain_when=defer_explain)
+    assert src.status == "ok", src.error
+    quiet = resolve_run(src.run_id, {"max_non_eu": 2}, db=con)
+    assert not any("Memory changed" in a for a in quiet.spec.assumptions)
+    agent_memory.add_preference(agent_memory.EXCLUDE_PLAYER, src.solution.picks[0].player_id, db=con)
+    agent_memory.add_preference(agent_memory.AGE_MAX, 24, db=con)
+    res = resolve_run(src.run_id, {"max_non_eu": 2}, db=con)
+    note = next(a for a in res.spec.assumptions if a.startswith("Non-EU cap set to"))
+    assert f"Memory changed since run R-{src.run_id:04d}" in note
+    assert "1 more player excluded" in note and "maximum age 24" in note
+    assert src.solution.picks[0].player_id not in [p.player_id for p in res.solution.picks]
+    assert sum(a.startswith("Non-EU cap set to") for a in res.spec.assumptions) == 1
+    con.close()
+
+
+def test_resolve_note_names_a_data_snapshot_change(resolved, monkeypatch):
+    con, src, _ = resolved
+    real = repo.get_run(con, src.run_id).data_version
+    con.execute("update runs set data_version = 'older-snapshot' where id = ?", (src.run_id,))
+    try:
+        res = resolve_run(src.run_id, {"max_non_eu": 3}, db=con)
+    finally:
+        con.execute("update runs set data_version = ? where id = ?", (real, src.run_id))
+    note = next(a for a in res.spec.assumptions if a.startswith("Non-EU cap set to"))
+    assert "data snapshot changed since run" in note and "older-snapshot" in note
+
+
+def test_resolve_back_to_no_cap_matches_the_source(resolved):
+    con, src, _ = resolved
+    again = resolve_run(src.run_id, {"max_non_eu": None}, db=con)
+    assert again.status == "ok" and again.spec.constraints.max_non_eu is None
+    assert [p.player_id for p in again.solution.picks] == [p.player_id for p in src.solution.picks]
+
+
+@pytest.mark.parametrize("bad", [{}, {"budget_eur": 1}, {"max_non_eu": -1}, {"max_non_eu": True},
+                                 {"max_non_eu": "2"}, {"max_non_eu": 1.5}])
+def test_resolve_rejects_bad_overrides_before_writing_a_run(resolved, bad):
+    con, src, _ = resolved
+    before = _n_runs(con)
+    with pytest.raises(ValueError):
+        resolve_run(src.run_id, bad, db=con)
+    assert _n_runs(con) == before
+
+
+def test_resolve_unknown_or_unsolved_run(db):
+    with pytest.raises(KeyError):
+        resolve_run(999, {"max_non_eu": 1}, db=db)
+
+    def vague(text, as_of, memory):
+        return pdf_spec(as_of).model_copy(update={"status": "needs_clarification",
+                                                  "clarification_question": "Which side?"}), PARSE_USAGE
+
+    res = run_request("we need a full back", AS_OF, parse=vague, db=db)
+    with pytest.raises(ValueError, match="no solved Spec"):
+        resolve_run(res.run_id, {"max_non_eu": 1}, db=db)
+
+
+# ---- unknown citizenship under a non-EU cap (review W1-7)
+
+import pandas as pd
+
+from backend.solver.solution import Pick, Solution
+
+
+def _cap_pick(pid: int, name: str) -> Pick:
+    return Pick(player_id=pid, name=name, sub_position="Left-Back", price_eur=1e6, ev_eur=2e6, growth_q10=0.0,
+                growth_q50=1e6, growth_q90=2e6, p_fit=0.5, p_beat_pool=0.5, objective_contrib=1e6)
+
+
+@pytest.mark.parametrize("citizenship", [None, "", "   "])
+def test_unknown_citizenship_under_a_cap_is_an_open_question(citizenship):
+    pool = pd.DataFrame({"player_id": [1, 2, 3], "citizenship": [citizenship, "Spain", citizenship],
+                         "is_eu": [None, True, None]})
+    sol = Solution(status="optimal", picks=[_cap_pick(1, "Unknown Passport"), _cap_pick(2, "Known Passport")],
+                   runner_up=_cap_pick(3, "Unknown Runner"))
+    capped = pdf_spec(AS_OF).model_copy(update={"constraints": pdf_spec(AS_OF).constraints.model_copy(update={"max_non_eu": 1})})
+    qs = rigor._open_questions(capped, sol, pool)
+    hits = [q for q in qs if "citizenship is not recorded" in q]
+    assert [h.split("'")[0] for h in hits] == ["Unknown Passport", "Unknown Runner"]
+    assert all("counted as non-EU against the cap of 1" in h for h in hits)
+    assert not any("citizenship" in q for q in rigor._open_questions(pdf_spec(AS_OF), sol, pool))
+
+
+def test_resolve_drops_a_stale_parse_side_drop_note():
+    from backend.agent.orchestrator import _with_cap
+
+    spec = pdf_spec(AS_OF).model_copy(update={"assumptions": [llm.NON_EU_DROPPED_NOTE, "Kept."]})
+    out = _with_cap(spec, 1, "Non-EU cap set to 1 non-EU place (was no cap) on a re-solve of run R-0001; no new parse.")
+    assert llm.NON_EU_DROPPED_NOTE not in out.assumptions and "Kept." in out.assumptions
+
+
+def test_blank_citizenship_is_shown_as_unknown():
+    from backend.agent.orchestrator import _str
+
+    assert _str("   ") is None and _str("") is None and _str(" Spain ") == "Spain" and _str(float("nan")) is None

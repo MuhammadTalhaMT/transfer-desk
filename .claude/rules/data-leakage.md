@@ -16,6 +16,7 @@ Never read these as historical features (they are present-day snapshots):
 - `appearances.player_current_club_id`
 - `player_valuations.current_club_id` and `player_valuations.player_club_domestic_competition_id`: the id is often the present-day club back-filled onto old rows (44% of the 2015 pool), and the league is that club's static league
 - `clubs.domestic_competition_id` (static, ignores relegation and promotion)
+- `players.country_of_citizenship` (scrape-date: a later naturalisation is written back in time). Passthrough for the non-EU registration cap only (`citizenship`, `is_eu` in the pool): never a model feature, never set on a backtest Spec. Only `backend/data/duck.py`, `asof.py` and `eu.py` may name it.
 
 Use instead:
 - value at a date: latest `player_valuations` row with `date < as_of`

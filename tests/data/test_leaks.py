@@ -39,6 +39,17 @@ MARKET_VALUE_ALLOWED = {
 }
 
 
+# `players.country_of_citizenship` is a scrape-date value (a later naturalisation is written back in time).
+# It is a passthrough for the non-EU registration cap only: never a model feature, never set on a backtest
+# Spec. Only these files may name it; asof.py selects it as `citizenship` for `eu.is_eu`.
+CITIZENSHIP_ALLOWED = {
+    "backend/data/duck.py",  # include-list
+    "backend/data/asof.py",  # candidate pool passthrough
+    "backend/data/eu.py",  # docstring stating the limit
+}
+CITIZENSHIP_COLUMNS = {"citizenship", "is_eu", "country_of_citizenship"}
+
+
 def _sources():
     for d in GUARDED_DIRS:
         root = settings.root / d
@@ -59,7 +70,25 @@ def test_no_snapshot_columns():
                 hits.append(f"{rel}: {lit}")
         if rel not in MARKET_VALUE_ALLOWED and re.search(r"\bmarket_value_in_eur\b", text):
             hits.append(f"{rel}: market_value_in_eur (not on the allow-list)")
+        if rel not in CITIZENSHIP_ALLOWED and re.search(r"\bcountry_of_citizenship\b", text):
+            hits.append(f"{rel}: country_of_citizenship (not on the allow-list)")
     assert hits == []
+
+
+def test_citizenship_is_never_a_model_feature():
+    """Citizenship and is_eu ride through the pool for the non-EU cap; no model may train or score on them."""
+    from backend.models import value
+
+    lists = {name: getattr(value, name) for name in dir(value) if name.endswith("FEATURES")}
+    assert {"VALUE_FEATURES", "FIT_FEATURES", "NUMERIC_FEATURES", "CATEGORICAL_FEATURES"} <= set(lists)
+    for name, cols in lists.items():
+        assert CITIZENSHIP_COLUMNS.isdisjoint(cols), name
+
+
+def test_backtest_never_sets_the_non_eu_cap():
+    """A backtest Spec must not read the scrape-date citizenship through the cap."""
+    for path in sorted((settings.root / "backend/backtest").rglob("*.py")):
+        assert "max_non_eu" not in path.read_text(), path
 
 
 def test_grep_catches_aliases(tmp_path):

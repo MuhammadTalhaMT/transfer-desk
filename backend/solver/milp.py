@@ -9,12 +9,21 @@ Formulation (x_i binary, one per candidate whose sub_position is in a requested 
                foot:          sum_{i with the wrong foot} x_i = 0
                exclusions:    sum_{i excluded} x_i = 0
                max_over_29:   sum_{i aged 30+} x_i <= m
+               max_non_eu:    sum_{i not EU/EEA/Swiss at as_of, or unknown} x_i <= k
 
 The fit term is scaled to EUR by price, so lam = 1 values a certain fit at the fee paid.
 
 Semantics and assumptions:
 - Age is compared in completed years (floor of the `age` column). "Over 29" means 30 or older.
   A missing age fails any age bound and counts as over 29 when max_over_29 is set.
+- max_non_eu is a league's non-EU registration cap (LaLiga: three per squad), here the number of
+  non-EU places the club has left for these signings. A player counts as EU when the `is_eu` column
+  (EU/EEA/Swiss on the decision date, `backend/data/eu.py`) is True; False and unknown (None or
+  NaN, a player with no recorded citizenship) count against the cap, since the solver cannot show
+  he is EU. Dual nationals are invisible: one citizenship per player. The column is required only
+  when the cap is set.
+- max_over_29 and max_non_eu are quotas (`_Pool.quotas`): a "<=" row, not a filter. A swap that
+  keeps a quota's count (one non-EU player for another) is not blocked by it.
 - foot="left" admits left- and two-footed players; "right" likewise; "both" admits only
   two-footed players. A missing foot fails a foot requirement.
 - `target_league` is the buying club's league (it drives the fit model upstream) and
@@ -51,7 +60,8 @@ from backend.solver.solution import Pick, Solution
 
 LAM_GRID = (0.0, 0.5, 1.0, 2.0)
 KAPPA_GRID = (0.0, 0.5, 1.0)
-FILTERS = ("age", "foot", "exclusions", "max_over_29")
+QUOTAS = ("max_over_29", "max_non_eu")
+FILTERS = ("age", "foot", "exclusions", *QUOTAS)
 REQUIRED = [
     "player_id", "name", "sub_position", "foot", "age", "price_eur", "ev_eur", "downside_eur",
     "p_fit", "p_beat_pool", "growth_q10", "growth_q50", "growth_q90",
@@ -84,7 +94,7 @@ class _Pool:
     spec: Spec
     slots: dict[str, int]  # position -> count (sign_one: the single pick counts against all)
     masks: dict[str, pd.Series] = field(default_factory=dict)  # filter -> rows that violate it
-    over_29: pd.Series | None = None
+    quotas: dict[str, tuple[pd.Series, int]] = field(default_factory=dict)  # quota -> (rows it counts, cap)
 
 
 def _age_years(df: pd.DataFrame) -> pd.Series:
@@ -115,8 +125,18 @@ def _prepare(spec: Spec, scored: pd.DataFrame) -> _Pool:
     if c.exclude_player_ids:
         pool.masks["exclusions"] = df["player_id"].isin(c.exclude_player_ids)
     if c.max_over_29 is not None:
-        pool.over_29 = ~(age < 30)
+        pool.quotas["max_over_29"] = (~(age < 30), c.max_over_29)
+    if c.max_non_eu is not None:
+        if "is_eu" not in df.columns:
+            raise ValueError("max_non_eu is set but the scored frame has no is_eu column")
+        non_eu = pd.Series([not (pd.notna(v) and bool(v)) for v in df["is_eu"]], index=df.index, dtype=bool)
+        pool.quotas["max_non_eu"] = (non_eu, c.max_non_eu)
     return pool
+
+
+def _present(pool: _Pool) -> list[str]:
+    """Filters and quotas this Spec sets, in FILTERS order."""
+    return [f for f in FILTERS if f in pool.masks or f in pool.quotas]
 
 
 def _coef(df: pd.DataFrame, lam: float, kappa: float) -> pd.Series:
@@ -183,10 +203,10 @@ def _solve_once(
         bad = [i for i, m in zip(ids, mask) if m]
         if name not in relax and bad:
             prob += pulp.lpSum(x[i] for i in bad) == 0, name
-    if pool.over_29 is not None and "max_over_29" not in relax:
-        old = [i for i, m in zip(ids, pool.over_29) if m]
-        if old:
-            prob += pulp.lpSum(x[i] for i in old) <= spec.constraints.max_over_29, "max_over_29"
+    for name, (members, cap) in pool.quotas.items():
+        counted = [i for i, m in zip(ids, members) if m]
+        if name not in relax and counted:
+            prob += pulp.lpSum(x[i] for i in counted) <= cap, name
     for k, cut in enumerate(cuts):
         prob += pulp.lpSum(x[i] for i in cut) <= len(cut) - 1, f"exclude_solution_{k + 1}"
 
@@ -263,11 +283,11 @@ def _eur(v: float) -> str:
     return f"EUR {v:,.0f}"
 
 
-def _violations(pool: _Pool, i: int, headroom: float, over_29_room: int | None = None) -> list[str]:
+def _violations(pool: _Pool, i: int, headroom: float, room: dict[str, int] | None = None) -> list[str]:
     """Constraints that keep candidate row i out, given the budget left for its slot.
 
-    `over_29_room` is how many over-29 players the slot may still take (the cap less the other picks'
-    over-29 count); it defaults to the whole cap, as for a single pick.
+    `room[q]` is how many players quota q may still take for this slot (the cap less the other picks it
+    counts); it defaults to the whole cap, as for a single pick.
     """
     out = []
     row = pool.df.iloc[i]
@@ -276,10 +296,24 @@ def _violations(pool: _Pool, i: int, headroom: float, over_29_room: int | None =
     for name, mask in pool.masks.items():
         if bool(mask.iloc[i]):
             out.append(name)
-    room = pool.spec.constraints.max_over_29 if over_29_room is None else over_29_room
-    if pool.over_29 is not None and room < 1 and bool(pool.over_29.iloc[i]):
-        out.append("max_over_29")
+    for name, (members, cap) in pool.quotas.items():
+        r = cap if room is None else room[name]
+        if r < 1 and bool(members.iloc[i]):
+            out.append(name)
     return out
+
+
+def _fails(pool: _Pool, name: str, row: pd.Series, room: dict[str, int] | None) -> str:
+    """How a candidate fails a filter or quota, as a clause after "but"."""
+    if name == "max_non_eu":
+        cap = pool.quotas[name][1]
+        free = max(0, cap if room is None else room[name])
+        cit = row.get("citizenship")
+        who = str(cit) if isinstance(cit, str) and cit.strip() else "citizenship unknown, counted as non-EU"
+        if cap == 0:
+            return f"needs a non-EU place ({who}) and the non-EU cap is 0"
+        return f"needs a non-EU place ({who}) and {free} of the {cap} are free"
+    return f"fails the {name} constraint"
 
 
 def _deciding(pool: _Pool, picks: list[Pick], runner_up: Pick | None, lam: float, kappa: float, binding: list[str]) -> str:
@@ -287,6 +321,7 @@ def _deciding(pool: _Pool, picks: list[Pick], runner_up: Pick | None, lam: float
 
     Each higher-scoring candidate at a picked position is tested as a swap for that pick: the budget
     left for the slot, the filters, and the over-29 quota left once the other picks are counted.
+    The over-29 and non-EU quotas each count the other picks the same way.
     1. If some are kept out by exactly one constraint, that constraint decides. Among those, prefer the
        one closest to admissible: the smallest overspend for budget, else the lowest score above the pick.
     2. Else, if some are kept out by several constraints at once, name the closest of them (fewest
@@ -300,16 +335,12 @@ def _deciding(pool: _Pool, picks: list[Pick], runner_up: Pick | None, lam: float
     coef = _coef(df, lam, kappa)
     total = sum(p.price_eur for p in picks)
     picked = {q.player_id for q in picks}
-    old_ids = set()
-    if pool.over_29 is not None:
-        old_ids = {int(pid) for pid, m in zip(df["player_id"], pool.over_29) if m}
-    old_picked = sum(q.player_id in old_ids for q in picks)
+    counted = {q: {int(pid) for pid, m in zip(df["player_id"], members) if m} for q, (members, _) in pool.quotas.items()}
+    used = {q: sum(p.player_id in ids for p in picks) for q, ids in counted.items()}
     blocked, joint = [], []
     for p in picks:
         headroom = pool.spec.constraints.budget_eur - (total - p.price_eur)
-        room = None
-        if pool.over_29 is not None:
-            room = pool.spec.constraints.max_over_29 - (old_picked - (p.player_id in old_ids))
+        room = {q: cap - (used[q] - (p.player_id in counted[q])) for q, (_, cap) in pool.quotas.items()}
         for i in range(len(df)):
             row = df.iloc[i]
             if row["sub_position"] != p.sub_position or int(row["player_id"]) in picked:
@@ -319,28 +350,28 @@ def _deciding(pool: _Pool, picks: list[Pick], runner_up: Pick | None, lam: float
             v = _violations(pool, i, headroom, room)
             over = row["price_eur"] - headroom if "budget" in v else 0.0
             if len(v) == 1:
-                blocked.append((v[0], over, coef.iloc[i], i, p, headroom))
+                blocked.append((v[0], over, coef.iloc[i], i, p, headroom, room))
             elif len(v) > 1:
-                joint.append((v, over, coef.iloc[i], i, p, headroom))
+                joint.append((v, over, coef.iloc[i], i, p, headroom, room))
     if blocked:
         n_by: dict[str, set[int]] = {}
         for b in blocked:
             n_by.setdefault(b[0], set()).add(int(df.iloc[b[3]]["player_id"]))
-        name, over, score, i, p, headroom = min(blocked, key=lambda b: (b[1], b[2], int(df.iloc[b[3]]["player_id"])))
+        name, over, score, i, p, headroom, room = min(blocked, key=lambda b: (b[1], b[2], int(df.iloc[b[3]]["player_id"])))
         row = df.iloc[i]
         counts = ", ".join(f"{k} {len(v)}" for k, v in sorted(n_by.items()))
         head = f"{name}: {row['name']} scores {_eur(score)} against {_eur(p.objective_contrib)} for {p.name}"
         if name == "budget":
             head += f" but costs {_eur(row['price_eur'])}, {_eur(over)} over the {_eur(headroom)} available"
         else:
-            head += f" but fails the {name} constraint"
+            head += f" but {_fails(pool, name, row, room)}"
         return f"{head}. Higher-scoring candidates kept out by one constraint: {counts}."
     if joint:
-        v, over, score, i, p, headroom = min(joint, key=lambda b: (len(b[0]), b[1], b[2], int(df.iloc[b[3]]["player_id"])))
+        v, over, score, i, p, headroom, room = min(joint, key=lambda b: (len(b[0]), b[1], b[2], int(df.iloc[b[3]]["player_id"])))
         row = df.iloc[i]
         names = " and ".join(v) if len(v) == 2 else ", ".join(v[:-1]) + f" and {v[-1]}"
         fails = [f"costs {_eur(row['price_eur'])}, {_eur(over)} over the {_eur(headroom)} available"] if "budget" in v else []
-        fails += [f"fails the {n} constraint" for n in v if n != "budget"]
+        fails += [_fails(pool, n, row, room) for n in v if n != "budget"]
         n_joint = len({int(df.iloc[b[3]]["player_id"]) for b in joint})
         # A one-for-one swap needs every constraint relaxed; a wider reshuffle may need only one (`binding`).
         alone = (
@@ -390,11 +421,13 @@ def _relaxation_text(pool: _Pool, name: str, run: _Run, slots: dict[str, int] | 
     if name == "exclusions":
         back = [f"{n} ({i})" for i, n in zip(rows.index, rows["name"]) if i in c.exclude_player_ids]
         return f"exclusions: re-admit {', '.join(back)}"
-    if name == "max_over_29":
-        old = dict(zip(pool.df["player_id"].astype(int), pool.over_29.astype(float)))
-        fewest = _solve_once(pool, 0.0, 0.0, relax=frozenset({"max_over_29"}), minimise=old)
-        k = int(sum(old[i] for i in fewest.ids))
-        return f"max_over_29: raise from {c.max_over_29} to {k}"
+    if name in pool.quotas:
+        members, cap = pool.quotas[name]
+        w = dict(zip(pool.df["player_id"].astype(int), members.astype(float)))
+        fewest = _solve_once(pool, 0.0, 0.0, relax=frozenset({name}), minimise=w)
+        k = int(sum(w[i] for i in fewest.ids))
+        note = " (players with unknown citizenship count as non-EU)" if name == "max_non_eu" else ""
+        return f"{name}: raise from {cap} to {k}{note}"
     if name.startswith("slot:"):
         p = name.split(":", 1)[1]
         return f"{name}: fill {p} x{slots[p]} instead of x{pool.slots[p]}"
@@ -443,7 +476,7 @@ def _diagnose(pool: _Pool, lam: float, kappa: float) -> tuple[list[str], str]:
     spec = pool.spec
     if spec.problem_type == "sign_one" and len(pool.df) == 0:
         return [f"slot:{p}" for p in pool.slots], f"slot: the candidate pool has no {', '.join(pool.slots)}"
-    present = ["budget"] + [f for f in FILTERS if f in pool.masks or (f == "max_over_29" and pool.over_29 is not None)]
+    present = ["budget", *_present(pool)]
     found: list[tuple[str, _Run, dict | None]] = []
     for name in present:
         run = _solve_once(pool, lam, kappa, relax=frozenset({name}))
@@ -517,11 +550,10 @@ def solve(spec: Spec, scored: pd.DataFrame) -> Solution:
     objective = float(sum(p.objective_contrib for p in picks))
 
     binding = []
-    for name in ["budget", *FILTERS]:
-        if name == "budget" or name in pool.masks or (name == "max_over_29" and pool.over_29 is not None):
-            run = _solve_once(pool, lam, kappa, relax=frozenset({name}))
-            if run.feasible and run.objective > objective + TOL * max(1.0, abs(objective)):
-                binding.append(name)
+    for name in ["budget", *_present(pool)]:
+        run = _solve_once(pool, lam, kappa, relax=frozenset({name}))
+        if run.feasible and run.objective > objective + TOL * max(1.0, abs(objective)):
+            binding.append(name)
 
     base_ids = sorted(p.player_id for p in picks)
     sensitivity = []

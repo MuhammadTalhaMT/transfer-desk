@@ -57,7 +57,7 @@ ParseFn = Callable[[str, date, list[str]], tuple[Spec, Usage]]
 ExplainFn = Callable[[Spec, dict], tuple[str, Usage]]
 ExplanationCheck = Literal["pending", "running", "passed", "failed", "unavailable", "skipped"]
 DEFER: Literal["defer"] = "defer"
-ExplainWhen = Callable[[Solution], "bool | Literal['defer']"]
+ExplainWhen = Callable[[Solution], "bool | Literal['defer', 'not_requested']"]
 # A claimed explanation older than this (two full explain deadlines) ended without storing its result: its
 # request died or its writes failed. It is marked "unavailable" without a model call, never retaken.
 CLAIM_STALE_S = int(2 * llm.EXPLAIN_TIMEOUT_S)
@@ -65,6 +65,15 @@ STALE_ISSUE = ("No explanation: the explanation call was interrupted before its 
                "The decision above stands; Retry the explanation to try once more.")  # fmt: skip
 UNSAVED_ISSUE = ("No explanation: the explanation was written but could not be saved. "
                  "The decision above stands; Retry the explanation to try once more.")  # fmt: skip
+
+
+NOT_REQUESTED: Literal["not_requested"] = "not_requested"
+# A re-solve (`resolve_run`) stores its explanation as "unavailable" with this issue and
+# `explanation_requested: False`, so the page never fires the explain call on load (a "pending" state would).
+# The existing Retry (`reopen_explanation`, POST /explain/{id}/retry) moves it to pending: one call, on request.
+NOT_REQUESTED_ISSUE = ("No explanation was requested for this re-solve, so no model call was made. "
+                       "Ask for one to have it written from the solver output.")  # fmt: skip
+RESOLVE_OVERRIDES = frozenset({"max_non_eu"})
 
 
 def defer_explain(sol: Solution) -> Literal["defer"]:
@@ -95,6 +104,7 @@ class RunResult:
     data_version: str | None = None
     issues: list[str] = field(default_factory=list)  # degraded steps after the solver
     parsed_spec: Spec | None = None  # the Spec as parsed, before memory was applied
+    source_run_id: int | None = None  # set by resolve_run: the run whose Spec was re-solved
 
 
 @dataclass
@@ -188,6 +198,17 @@ def _r(v: Any, nd: int = 3) -> float | None:
     return None if v is None or pd.isna(v) else round(float(v), nd)
 
 
+def _str(v: Any) -> str | None:
+    """A display string, or None when missing or blank (a whitespace-only citizenship is unknown, as in is_eu)."""
+    if v is None or (not isinstance(v, str) and pd.isna(v)):
+        return None
+    return str(v).strip() or None
+
+
+def _bool(v: Any) -> bool | None:
+    return None if v is None or pd.isna(v) else bool(v)
+
+
 def _pick_json(p: Pick, row: pd.Series | None) -> dict:
     d: dict[str, Any] = {
         "name": p.name,
@@ -214,6 +235,8 @@ def _pick_json(p: Pick, row: pd.Series | None) -> dict:
             "adaptation_rate": _r(row["adaptation_rate"]),
             "adaptation_sample_n": _int(row["adaptation_n"]),
             "days_since_valuation": _int(row["days_since_valuation"]),
+            "citizenship": _str(row.get("citizenship")),
+            "eu_eea_swiss_on_decision_date": _bool(row.get("is_eu")),
         })  # fmt: skip
     return d
 
@@ -277,6 +300,7 @@ def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: 
         "age_max": c.age_max,
         "foot": c.foot,
         "max_over_29": c.max_over_29,
+        "max_non_eu": c.max_non_eu,
         "min_prev_minutes": c.min_prev_minutes,
         "fit_threshold_minutes": FIT_THRESHOLD_MINUTES,
         "weights": {"lam": spec.weights.lam, "kappa": spec.weights.kappa},
@@ -302,7 +326,7 @@ def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: 
 
 # ---------------------------------------------------------------- what the run page draws
 
-VIEW_VERSION = 1
+VIEW_VERSION = 2  # 2: per-player league, citizenship, is_eu, minutes and adaptation keys
 
 
 def _eligible(spec: Spec, scored: pd.DataFrame) -> pd.DataFrame:
@@ -323,7 +347,18 @@ def _eligible(spec: Spec, scored: pd.DataFrame) -> pd.DataFrame:
 def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: str | None) -> dict:
     """Everything the run page draws besides the Solution, frozen at run time so a later page view never
     rescores the pool with another bundle or snapshot: the pool scatter (`pool_points`, the same price and
-    EV columns the solver used), the model bundle line, and club, age and foot for every listed player."""
+    EV columns the solver used), the model bundle line, and for every listed player (picks, alternatives,
+    runner-up), keyed by str(player_id):
+    - club_name (str | None), age (int | None, completed years), foot (str | None);
+    - league_id (str | None, the as-of league, e.g. "FR1"), league_name (str | None, `memory.LEAGUE_NAMES`,
+      else the id);
+    - citizenship (str | None, Transfermarkt country_of_citizenship), is_eu (bool | None: EU/EEA/Swiss on
+      the decision date, None when citizenship is unknown);
+    - prev_minutes (int: minutes in all recorded competitions in the 365 days before the decision date);
+    - adaptation_rate (float | None) and adaptation_n (int | None): shrunk share of past movers from the
+      player's league into the target league who became regulars, and how many movers; None when the
+      player already plays in the target league or no target league was given.
+    Frames scored before these columns existed give None for the missing keys."""
     picks = {p.player_id for p in sol.picks}
     ru = sol.runner_up.player_id if sol.runner_up else None
     points = [
@@ -337,12 +372,21 @@ def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: s
     ]  # fmt: skip
     listed = {p.player_id for p in [*sol.picks, *sol.top_alternatives, *([sol.runner_up] if sol.runner_up else [])]}
     players = {}
-    for r in scored.drop_duplicates("player_id").itertuples():
-        if int(r.player_id) in listed:
-            players[str(int(r.player_id))] = {
-                "club_name": None if pd.isna(r.club_name) else str(r.club_name),
-                "age": None if pd.isna(r.age) else int(math.floor(float(r.age))),
-                "foot": None if pd.isna(r.foot) else str(r.foot),
+    for _, r in scored.drop_duplicates("player_id").iterrows():
+        if int(r["player_id"]) in listed:
+            lid = _str(r.get("league_id"))
+            rate = _r(r.get("adaptation_rate"), 4)
+            players[str(int(r["player_id"]))] = {
+                "club_name": _str(r.get("club_name")),
+                "age": None if pd.isna(r.get("age")) else int(math.floor(float(r["age"]))),
+                "foot": _str(r.get("foot")),
+                "league_id": lid,
+                "league_name": (agent_memory.LEAGUE_NAMES.get(lid) or lid) if lid else None,
+                "citizenship": _str(r.get("citizenship")),
+                "is_eu": _bool(r.get("is_eu")),
+                "prev_minutes": _int(r.get("prev_minutes")),
+                "adaptation_rate": rate,
+                "adaptation_n": _int(r.get("adaptation_n")) if rate is not None else None,
             }
     return {"version": VIEW_VERSION, "data_version": scored.attrs.get("data_version"), "model_bundle": model_bundle,
             "pool_points": points, "players": players}  # fmt: skip
@@ -458,6 +502,7 @@ def run_request(
     db=None,
     vocab: Vocab | None = None,
     explain_when: ExplainWhen | None = None,
+    link: dict | None = None,
 ) -> RunResult:
     """Run one request and store it. `parse`/`explain` default to the live LLM calls; tests inject fakes.
 
@@ -474,6 +519,9 @@ def run_request(
     explain's own span when `explain_run` finishes (not the wall-clock gap between the two requests).
     Each billed LLM call is also a `tool_calls` row (`parse_request`, `explain`) with its own
     `duration_ms`, which records parse and explain latency separately without a schema change.
+
+    `link` is set by `resolve_run` only: {"source_run_id": int, "overrides": dict}. It is stored in the
+    solution payload and logged as a `resolve_run` tool call in place of the parse row.
     """
     parse = parse or llm.parse_request
     explain = explain or llm.explain
@@ -497,9 +545,10 @@ def run_request(
 
     meter = _Meter()
     res = RunResult(run_id=run_id, spec=None, solution=None, explanation=None, rigor=None, error=None,
-                    status="error", data_version=dv)  # fmt: skip
+                    status="error", data_version=dv,
+                    source_run_id=(link or {}).get("source_run_id"))  # fmt: skip
     try:
-        _pipeline(res, text, as_of, parse, explain, db, vocab, meter, explain_when)
+        _pipeline(res, text, as_of, parse, explain, db, vocab, meter, explain_when, link)
     except llm.LLMError as exc:
         meter.add(exc.usage)
         res.status, res.error = "error", _llm_message(exc)
@@ -535,7 +584,7 @@ def _degrade(res: RunResult, step: str, exc: Exception) -> None:
 
 def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, explain: ExplainFn, db,
               vocab: Vocab | None, meter: _Meter,
-              explain_when: ExplainWhen | None = None) -> None:  # fmt: skip
+              explain_when: ExplainWhen | None = None, link: dict | None = None) -> None:  # fmt: skip
     """Fills `res`; raises on failures up to and including the solver, degrades after it."""
     run_id = res.run_id
     vocab = vocab or registry.vocab()
@@ -554,6 +603,15 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
     if usage is not None:  # a watch re-solve reuses its stored Spec: no model call, no row
         _log_llm(db, run_id, "parse_request", usage, round((time.perf_counter() - t_parse) * 1000),
                  {"status": spec.status}, spec.model_dump(mode="json"))  # fmt: skip
+    link_extra: dict = {}
+    if link:  # a re-solve: the decision log names its source run and the changed constraint, no model call
+        link_extra = {"source_run_id": link.get("source_run_id"), "overrides": link.get("overrides"),
+                      "explanation_requested": False}  # fmt: skip
+        try:
+            repo.insert_tool_call(db, run_id, "resolve_run", {k: link_extra[k] for k in ("source_run_id", "overrides")},
+                                  registry.result_hash(spec.model_dump(mode="json")), None, [], 0)  # fmt: skip
+        except Exception:
+            log.exception("run %s: logging the re-solve link failed", run_id)
     res.parsed_spec = spec
     spec = agent_memory.apply(spec, db=db)  # before validate: a club-profile league fills target_league
     spec = validate(spec, vocab)  # idempotent; guards an injected parser
@@ -578,15 +636,22 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
 
         # The answer exists from here on: store it, then add what the later steps can.
         res.solution = sol
-        res.explanation_check = "pending"
+        # A re-solve is stored as not requested from the start: a "pending" row, even for the moment before
+        # the final write (or forever if that write fails), would let the page auto-fire a billed explain.
+        if link:
+            res.explanation_check, res.explanation_issue = "unavailable", NOT_REQUESTED_ISSUE
+        else:
+            res.explanation_check = "pending"
         parsed = res.parsed_spec.model_dump(mode="json") if res.parsed_spec else None
         view = None
         try:
             view = view_extras(spec, sol, scored.data, _bundle_label(scored.citations))
         except Exception as exc:
             _degrade(res, "pool chart data", exc)
-        solution_id = repo.insert_solution(db, spec_id, sol, {"explanation": None, "explanation_check": "pending",
-                                                              "parsed_spec": parsed, "view": view})  # fmt: skip
+        first = {"explanation": None, "explanation_check": res.explanation_check, "parsed_spec": parsed, "view": view}
+        if link:
+            first["explanation_issue"] = res.explanation_issue
+        solution_id = repo.insert_solution(db, spec_id, sol, {**first, **link_extra})
         res.status = "ok"
 
         histories = {}
@@ -637,6 +702,8 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         res.explanation_check, res.explanation_issue = "unavailable", NO_PAYLOAD
     elif wanted == DEFER:
         res.explanation_check, res.explanation_issue = "pending", None
+    elif wanted == NOT_REQUESTED:
+        res.explanation_check, res.explanation_issue = "unavailable", NOT_REQUESTED_ISSUE
     elif not wanted:
         res.explanation_check, res.explanation_issue = "skipped", None
     else:
@@ -653,9 +720,119 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
             "issues": list(res.issues),
             "parsed_spec": parsed,
             "view": view,
+            **link_extra,
         })  # fmt: skip
     except Exception as exc:
         _degrade(res, "storing the explanation and rigor block", exc)
+
+
+# ---------------------------------------------------------------- re-solve with a changed constraint
+
+
+def _override(overrides: dict) -> dict:
+    """Check `overrides` before any run is written. Only `max_non_eu` (int >= 0, or None for no cap)."""
+    if not isinstance(overrides, dict) or not overrides:
+        raise ValueError("overrides must be a non-empty dict, e.g. {'max_non_eu': 1}")
+    unknown = sorted(set(overrides) - RESOLVE_OVERRIDES)
+    if unknown:
+        raise ValueError(f"cannot override {unknown}; supported: {sorted(RESOLVE_OVERRIDES)}")
+    v = overrides["max_non_eu"]
+    if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v < 0):
+        raise ValueError(f"max_non_eu must be an integer >= 0 or None (no cap), not {v!r}")
+    return {"max_non_eu": v}
+
+
+def _no_explain(spec: Spec, payload: dict) -> tuple[str, Usage]:
+    raise AssertionError("resolve_run never calls the explainer; the explanation is written only on request")
+
+
+def _with_cap(spec: Spec, cap: int | None, note: str) -> Spec:
+    """The Spec with the cap replaced; earlier re-solve notes are dropped so a chain of re-solves keeps one."""
+    c = spec.constraints.model_copy(update={"max_non_eu": cap})
+    stale = ("Non-EU cap set to ", llm.NON_EU_DROPPED_NOTE)  # an earlier re-solve, or a parse-side drop
+    assumptions = [a for a in spec.assumptions if not a.startswith(stale)] + [note]
+    return spec.model_copy(deep=True, update={"constraints": c, "assumptions": assumptions})
+
+
+def _drift(before: Spec, after: Spec) -> list[str]:
+    """What re-applying memory changed in the constraints since the source run, in plain words."""
+    b, a = before.constraints, after.constraints
+    out = []
+    added = [p for p in a.exclude_player_ids if p not in b.exclude_player_ids]
+    if added:
+        out.append(f"{len(added)} more player{'s' if len(added) != 1 else ''} excluded")
+    if a.age_max != b.age_max:
+        out.append(f"maximum age {a.age_max} (was {'none' if b.age_max is None else b.age_max})")
+    if a.target_league != b.target_league:
+        out.append(f"target league {a.target_league} (was {b.target_league or 'none'})")
+    rest = [k for k in type(a).model_fields
+            if k not in {"exclude_player_ids", "age_max", "target_league", "max_non_eu"} and getattr(a, k) != getattr(b, k)]
+    out += [f"{k} changed" for k in rest]
+    return out
+
+
+def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
+    """Re-solve a stored run's Spec with changed constraints, with no LLM call, and store it as a new run.
+
+    `overrides` supports one key, `max_non_eu`: an int >= 0, or None for no cap. Anything else raises
+    ValueError before a run is written; an unknown run, or one with no stored Spec, raises KeyError; a
+    source Spec that is not "ok" (it asked a question or was unsupported) raises ValueError.
+
+    The new run goes through `run_request` with a parse function that returns the stored Spec with the
+    override applied and no usage, so no parse call is made or billed. Memory is applied again, as for a
+    watch re-solve (`apply` is idempotent): a player rejected since the source run stays out. The
+    override is noted in the Spec's assumptions, and the same note says when memory changed the other
+    constraints since the source run or the data snapshot differs from the one the source run used. Nothing is parsed, so the stored `parsed_spec` is the
+    source Spec with the override, before memory is applied again. The stored solution carries `source_run_id`, `overrides` and
+    `explanation_requested: False`, and the decision log gets a `resolve_run` row before the data tools.
+
+    The explanation is not written: it is stored as "unavailable" with `NOT_REQUESTED_ISSUE`, so the run
+    page does not fire the explain call on load. The user's Retry (`reopen_explanation`, POST
+    /explain/{id}/retry) moves it to pending, and `explain_run` then makes the one billed call.
+    No proposal is filed here (`run_request` files none; the Ask route queues the shortlist itself).
+    """
+    ov = _override(overrides)
+    own_db = db is None
+    db = db if db is not None else connect()
+    try:
+        run = repo.get_run(db, run_id)
+        spec = repo.get_spec(db, run.spec_id) if run is not None and run.spec_id else None
+        if spec is None:
+            raise KeyError(run_id)
+        if spec.status != "ok":
+            raise ValueError(f"run {run_id} has no solved Spec to re-solve (its Spec is {spec.status})")
+
+        old, new = spec.constraints.max_non_eu, ov["max_non_eu"]
+
+        def cap_text(v: int | None) -> str:
+            return "no cap" if v is None else f"{v} non-EU place{'s' if v != 1 else ''}"
+
+        note = f"Non-EU cap set to {cap_text(new)} (was {cap_text(old)}) on a re-solve of run R-{run_id:04d}; no new parse."
+        # Memory is applied again in the pipeline; say so when that changes more than the cap (review W1-5).
+        changed = _drift(spec, agent_memory.apply(spec, db=db))
+        if changed:
+            note += f" Memory changed since run R-{run_id:04d}: {', '.join(changed)}, so the pool differs too."
+        try:
+            dv_now = registry.data_version()
+        except Exception:
+            dv_now = None
+        if run.data_version and dv_now and dv_now != run.data_version:
+            note += (f" The data snapshot changed since run R-{run_id:04d} ({run.data_version} to {dv_now}), "
+                     "so values and prices may differ too.")
+        target = _with_cap(spec, new, note)
+
+        def same_spec(text: str, a: date, mem: list[str]):
+            return target.model_copy(deep=True), None  # no usage: no parse row, nothing billed
+
+        return run_request(target.source_text, target.as_of, "user", parse=same_spec, explain=_no_explain, db=db,
+                           explain_when=lambda sol: NOT_REQUESTED,
+                           link={"source_run_id": run_id, "overrides": ov})  # fmt: skip
+    finally:
+        if own_db:
+            try:
+                db.close()
+            except Exception:
+                pass
 
 
 # ---------------------------------------------------------------- the deferred explanation
@@ -755,6 +932,8 @@ def explain_run(run_id: int, *, explain: ExplainFn | None = None, db=None) -> Ex
         if called:
             _bill(db, run_id, row, ms)
         fields = {"explanation": text, "explanation_check": check, "explanation_issue": issue}
+        if "explanation_requested" in srow.payload:  # a re-solve: the user has now asked for it
+            fields["explanation_requested"] = True
         written = _store_terminal(db, srow.id, token, fields, run_id)
         if written is None:
             written = _store_terminal(db, srow.id, token, {"explanation": None, "explanation_check": "unavailable",

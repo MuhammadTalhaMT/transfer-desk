@@ -7,6 +7,7 @@ import sys
 from collections import Counter
 from datetime import date
 
+from backend.agent import llm
 from backend.agent.spec import Constraints, PositionSlot, Spec
 from backend.agent.validator import load_vocab
 from backend.config import settings
@@ -17,10 +18,10 @@ CASES = settings.root / "evals" / "nl_to_spec.jsonl"
 
 def test_eval_set_shape():
     cases = load_cases(CASES)
-    assert len(cases) == 25
+    assert len(cases) == 30
     tags = Counter(c["tag"] for c in cases)
     assert tags == {"pdf": 1, "sign_one": 6, "squad_fill": 5, "ambiguous": 3, "style": 3, "out_of_scope": 2,
-                    "source_league": 3, "memory": 2}
+                    "source_league": 3, "memory": 2, "non_eu": 5}
     vocab = load_vocab()
     for c in cases:
         exp = c["expected"]
@@ -36,8 +37,27 @@ def test_eval_set_shape():
             assert "source_leagues" in exp, c["text"]  # a spurious source league must cost a field
             assert exp.get("target_league"), c["text"]  # ok needs the club's league, from text or memory
     statuses = Counter(c["expected"]["status"] for c in cases)
-    assert statuses == {"ok": 16, "needs_clarification": 4, "unsupported": 5}
+    assert statuses == {"ok": 21, "needs_clarification": 4, "unsupported": 5}
     assert "\u2014" not in CASES.read_text()
+
+
+def test_non_eu_cases_score_the_cap_and_include_a_league_only_ask():
+    """A cap only when the text states one: "fits LaLiga" alone, or non-EU wording without a number, is null."""
+    cases = [c for c in load_cases(CASES) if c["tag"] == "non_eu"]
+    assert all("max_non_eu" in c["expected"] for c in cases)
+    assert {c["expected"]["max_non_eu"] for c in cases} == {None, 0, 1, 2}
+    league_only = [c for c in cases if c["expected"]["max_non_eu"] is None and "LaLiga" in c["text"]
+                   and "non-EU" not in c["text"]]
+    assert league_only
+    vocab = load_vocab()
+    for c in cases:
+        exp = c["expected"]
+        spec = Spec(problem_type=exp["problem_type"], status="ok", as_of=date(2022, 7, 1), source_text=c["text"],
+                    constraints=Constraints(slots=[PositionSlot(**s) for s in exp["slots"]], budget_eur=exp["budget_eur"],
+                                            target_league=exp["target_league"], max_non_eu=exp["max_non_eu"]))
+        assert score_case(exp, spec)["max_non_eu"] is True
+        if exp["max_non_eu"] is not None:  # the parse-side check keeps a cap the text states
+            assert llm.check_parsed(spec, [], vocab).constraints.max_non_eu == exp["max_non_eu"], c["text"]
 
 
 def test_pdf_case_expected_values():

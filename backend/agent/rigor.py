@@ -40,6 +40,14 @@ OBJECTIVE = (
     "x_i binary"
 )
 
+NON_EU_ASSUMPTION = {
+    "text": "Non-EU status is the player's Transfermarkt citizenship checked against EU, EEA and Swiss membership on "
+            "the decision date (UK nations count as EU before 2021-01-01); one citizenship per player, and a player "
+            "with none recorded counts as non-EU.",
+    "breaks_if": "the player holds a second, EU passport, or the league exempts him (LaLiga's Cotonou-agreement "
+                 "nationals, homegrown rules).",
+}  # fmt: skip
+
 SYSTEM_ASSUMPTIONS = [
     {
         "text": "Price is the as-of market value times the median fee/value ratio of fee-paid transfers before as_of.",
@@ -100,6 +108,9 @@ def _formulation(spec: Spec, solution: Solution | None, pool: pd.DataFrame | Non
         cons.append(f"foot: {c.foot}")
     if c.max_over_29 is not None:
         cons.append(f"max_over_29: at most {c.max_over_29} players aged 30 or more")
+    if c.max_non_eu is not None:
+        cons.append(f"max_non_eu: at most {c.max_non_eu} players without an EU/EEA/Swiss citizenship on "
+                    f"{spec.as_of.isoformat()} (unknown citizenship counts as non-EU)")  # fmt: skip
     if c.exclude_player_ids:
         cons.append(f"exclusions: {len(c.exclude_player_ids)} player(s) excluded")
     pool_def = [f"min_prev_minutes: {c.min_prev_minutes} minutes in the 365 days before {spec.as_of.isoformat()}"]
@@ -181,6 +192,10 @@ def _beat_disagreement(solution: Solution) -> list[dict]:
     }]  # fmt: skip
 
 
+def _unknown(v: object) -> bool:
+    return v is None or (not isinstance(v, bool) and pd.isna(v))
+
+
 def _open_questions(spec: Spec, solution: Solution | None, pool: pd.DataFrame | None) -> list[str]:
     q: list[str] = []
     if spec.status == "needs_clarification" and spec.clarification_question:
@@ -214,6 +229,12 @@ def _open_questions(spec: Spec, solution: Solution | None, pool: pd.DataFrame | 
                 q.append(f"{p.name}'s latest market value is {int(d)} days old at as_of. Has his value moved since?")
             if pd.isna(r.get("foot")) and spec.constraints.foot:
                 q.append(f"{p.name}'s preferred foot is not recorded. Confirm it.")
+        cap = spec.constraints.max_non_eu
+        if cap is not None:  # blank citizenship gives is_eu None (backend.data.eu); the MILP counts it as non-EU
+            for p in [*solution.picks, *([solution.runner_up] if solution.runner_up else [])]:
+                if p.player_id in by_id.index and _unknown(by_id.loc[p.player_id].get("is_eu")):
+                    q.append(f"{p.name}'s citizenship is not recorded, so he was counted as non-EU against the cap of "
+                             f"{cap}. Confirm his passports: an EU one frees a non-EU place.")  # fmt: skip
     q.append("Wages, contract length and medical history are outside the data. Are they acceptable for the pick?")
     return q
 
@@ -240,6 +261,8 @@ def build(
     assumptions = [{"text": a, "breaks_if": "the request meant something else; correct the Spec and re-run.",
                     "source": "parse"} for a in spec.assumptions]  # fmt: skip
     assumptions += [{**a, "source": "system"} for a in SYSTEM_ASSUMPTIONS]
+    if spec.constraints.max_non_eu is not None:
+        assumptions.append({**NON_EU_ASSUMPTION, "source": "system"})
     return {
         "formulation": _formulation(spec, solution, pool),
         "sources": _sources(solution, [*(extra_sources or []), *(c for d in disagreements for c in d["citations"])]),

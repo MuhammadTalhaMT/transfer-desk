@@ -11,7 +11,8 @@ What is real (as of 2022-07-01, nothing on or after that date is read):
 - mv slopes: mv_eur over the latest valuation before as_of minus 6, 12 and 24
   months, minus 1 (NaN when no earlier valuation exists);
 - prev_minutes, ga_per90, cards_per90 from `appearances` dated
-  2021-07-01 to 2022-06-30.
+  2021-07-01 to 2022-06-30;
+- citizenship from `players.country_of_citizenship`, is_eu from `backend.data.eu` at 2022-07-01.
 
 What is a fixture stand-in (documented, deterministic, not a model):
 - price_eur = PRICE_RATIO * mv_eur, PRICE_RATIO = 0.9;
@@ -39,6 +40,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
+from backend.data.eu import is_eu
 from backend.data.schema import SCORED_COLUMNS
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -111,10 +113,11 @@ apps as (
     group by player_id
 ),
 pl as (
-    select player_id, name, sub_position, foot, height_in_cm as height_cm, date_of_birth
+    select player_id, name, sub_position, foot, height_in_cm as height_cm, date_of_birth,
+           country_of_citizenship as citizenship
     from read_csv_auto('{RAW / "players.csv.gz"}')
 )
-select pl.player_id, pl.name, pl.sub_position, pl.foot, pl.height_cm, pl.date_of_birth,
+select pl.player_id, pl.name, pl.sub_position, pl.foot, pl.height_cm, pl.date_of_birth, pl.citizenship,
        l.date as valuation_date, l.mv as mv_eur, l.club_id, c.name as club_name, l.league_id,
        m.mv_6m, m.mv_12m, m.mv_24m,
        a.prev_minutes, a.prev_starts_share, a.ga, a.cards
@@ -161,6 +164,8 @@ def build() -> pd.DataFrame:
     scores = pd.DataFrame([fixture_scores(float(mv), int(a)) for mv, a in zip(df.mv_eur, df.age)])
     df = pd.concat([df.reset_index(drop=True), scores], axis=1)
     df["data_version"] = DATA_VERSION
+    df["citizenship"] = df.citizenship.astype(object).where(df.citizenship.notna(), None)
+    df["is_eu"] = pd.Series([is_eu(c, as_of.date()) for c in df.citizenship], dtype=object)
     df["mv_eur"] = df.mv_eur.astype(float)
     df["prev_minutes"] = df.prev_minutes.astype(int)
     return df[SCORED_COLUMNS + ["valuation_date", "data_version"]]

@@ -35,6 +35,10 @@ Candidate pool, one row per player, columns exactly `CANDIDATE_COLUMNS`:
 - adaptation_rate, adaptation_n: shrunk rate of movers from the player's league into
   `league_hint` (see adaptation.py); `league_hint` is the target league, not a filter. NaN and
   0 when `league_hint` is None or the player already plays in it (no move, nothing to adapt to).
+- citizenship: `players.country_of_citizenship` (one value per player, the scrape-date value, assumed
+  stable over a career). Missing when unknown. Passthrough for the non-EU cap, not a model feature.
+- is_eu: `eu.is_eu(citizenship, as_of)`: EU/EEA/Swiss on the decision date (the UK's nations count
+  as EU before 2021-01-01); None when citizenship is unknown.
 """
 
 from __future__ import annotations
@@ -48,6 +52,7 @@ import pandas as pd
 from backend.data.adaptation import NONE_LEAGUE, adaptation_table, shrunk_lookup
 from backend.data.citation import Citation
 from backend.data.duck import data_version_of
+from backend.data.eu import is_eu
 from backend.data.price import fee_value_ratio, price_eur
 from backend.data.schema import CANDIDATE_COLUMNS
 
@@ -176,7 +181,8 @@ select c.player_id, p.name, p.sub_position, p.foot,
        app.starts / nullif(app.n_covered, 0) as prev_starts_share,
        app.ga * 90.0 / nullif(app.prev_minutes, 0) as ga_per90,
        app.cards * 90.0 / nullif(app.prev_minutes, 0) as cards_per90,
-       cs.club_strength, ls.league_strength
+       cs.club_strength, ls.league_strength,
+       p.country_of_citizenship as citizenship
 from cur c
 join players p using (player_id)
 left join past pa using (player_id)
@@ -217,6 +223,7 @@ def candidate_pool(
         df.loc[movers, "adaptation_rate"] = source[movers].map(lambda s: rates[s][0]).astype(float)
         df.loc[movers, "adaptation_n"] = source[movers].map(lambda s: rates[s][1]).astype(int)
     df["adaptation_n"] = df["adaptation_n"].astype(int)
+    df["is_eu"] = pd.Series([is_eu(c, as_of) for c in df["citizenship"]], index=df.index, dtype=object)
     return df[CANDIDATE_COLUMNS].reset_index(drop=True)
 
 

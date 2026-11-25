@@ -62,6 +62,8 @@ def brute_force(rows: pd.DataFrame, s: Spec) -> float | None:
                 continue
             if c.max_over_29 is not None and sum(r.age >= 30 for r in combo) > c.max_over_29:
                 continue
+            if c.max_non_eu is not None and sum(r.is_eu is not True for r in combo) > c.max_non_eu:
+                continue
             if any(r.player_id in c.exclude_player_ids for r in combo):
                 continue
             val = sum(objective(r, w.lam, w.kappa) for r in combo)
@@ -112,6 +114,8 @@ def _bf_subset(pool):
         (6_000_000, (("Left-Back", 2),), {"age_max": 25}),
         (8_000_000, (("Left-Back", 2), ("Centre-Forward", 1)), {"age_min": 25}),
         (8_000_000, (("Left-Back", 1), ("Centre-Forward", 1)), {"age_max": 27, "exclude_player_ids": [478365]}),
+        (5_000_000, (("Left-Back", 1), ("Centre-Forward", 1)), {"max_non_eu": 0}),
+        (8_000_000, (("Left-Back", 2), ("Centre-Forward", 1)), {"max_non_eu": 0, "max_over_29": 0}),
     ],
 )
 def test_matches_bruteforce(pool, budget, slots, kw):
@@ -125,6 +129,13 @@ def test_matches_bruteforce(pool, budget, slots, kw):
     assert expected < brute_force(rows, spec("squad_fill", 10**9, slots)) - 1
     assert sol.status == "optimal"
     assert sol.objective_value == pytest.approx(expected, rel=1e-9)
+
+
+def test_bruteforce_non_eu_cap_actually_binds(pool):
+    rows = _bf_subset(pool)
+    slots = (("Left-Back", 1), ("Centre-Forward", 1))
+    capped = brute_force(rows, spec("squad_fill", 5_000_000, slots, max_non_eu=0))
+    assert capped < brute_force(rows, spec("squad_fill", 5_000_000, slots)) - 1
 
 
 def test_bruteforce_budget_actually_binds(pool):
@@ -174,6 +185,8 @@ def feasible_bf(rows: pd.DataFrame, s: Spec) -> bool:
         if c.age_min is not None and any(r.age < c.age_min for r in combo):
             continue
         if c.max_over_29 is not None and sum(r.age >= 30 for r in combo) > c.max_over_29:
+            continue
+        if c.max_non_eu is not None and sum(r.is_eu is not True for r in combo) > c.max_non_eu:
             continue
         return True
     return False
@@ -359,3 +372,86 @@ def test_no_constraint_excludes_only_when_none_binds(pool, budget, slots, kw):
         assert sol.binding_constraints == []
     if sol.binding_constraints:
         assert any(b in sol.deciding_constraint for b in sol.binding_constraints)
+
+
+# ---------------------------------------------------------------- non-EU registration cap (max_non_eu)
+
+
+def _frame_eu(pool: pd.DataFrame, rows: list[tuple]) -> pd.DataFrame:
+    """(player_id, name, citizenship, is_eu, price, ev), all Left-Backs aged 24; score = ev - price."""
+    out = _frame(pool, [(pid, name, 24, price, ev) for pid, name, _, _, price, ev in rows])
+    out["citizenship"] = pd.Series([r[2] for r in rows], dtype=object)
+    out["is_eu"] = pd.Series([r[3] for r in rows], dtype=object)
+    return out
+
+
+def test_non_eu_cap_binds_and_switches_the_pick(pool):
+    rows = _frame_eu(pool, [(1, "Kouassi", "Cote d'Ivoire", False, 1_000_000, 9_000_000),
+                            (2, "Garcia", "Spain", True, 1_000_000, 5_000_000)])  # fmt: skip
+    free = solve(spec(budget=3_000_000), rows)
+    assert [p.name for p in free.picks] == ["Kouassi"]
+    capped = solve(spec(budget=3_000_000, max_non_eu=0), rows)
+    assert capped.status == "optimal" and [p.name for p in capped.picks] == ["Garcia"]
+    assert capped.binding_constraints == ["max_non_eu"]
+    text = capped.deciding_constraint
+    assert text.startswith("max_non_eu: Kouassi")
+    assert "needs a non-EU place (Cote d'Ivoire) and the non-EU cap is 0" in text
+    assert "max_non_eu" in capped.lp_text
+    assert [p.name for p in capped.top_alternatives] == []  # Kouassi is not a feasible alternative
+    assert len(capped.sensitivity) == 12 and all(c["pick_ids"] == [2] for c in capped.sensitivity)
+
+
+def test_unknown_citizenship_counts_as_non_eu(pool):
+    rows = _frame_eu(pool, [(1, "Nobody", None, None, 1_000_000, 9_000_000),
+                            (2, "Garcia", "Spain", True, 1_000_000, 5_000_000)])  # fmt: skip
+    sol = solve(spec(budget=3_000_000, max_non_eu=0), rows)
+    assert [p.name for p in sol.picks] == ["Garcia"]
+    assert "citizenship unknown, counted as non-EU" in sol.deciding_constraint
+
+
+def test_none_cap_is_a_no_op(pool):
+    rows = _frame_eu(pool, [(1, "Kouassi", "Cote d'Ivoire", False, 1_000_000, 9_000_000),
+                            (2, "Garcia", "Spain", True, 1_000_000, 5_000_000)])  # fmt: skip
+    a = solve(spec(budget=3_000_000), rows)
+    b = solve(spec(budget=3_000_000), rows.drop(columns=["citizenship", "is_eu"]))  # old frames still solve
+    assert [p.name for p in a.picks] == [p.name for p in b.picks] == ["Kouassi"]
+    assert "max_non_eu" not in a.lp_text and a.binding_constraints == []
+
+
+def test_cap_needs_the_is_eu_column(pool):
+    rows = _frame(pool, [(1, "A", 24, 1_000_000, 2_000_000)]).drop(columns=["is_eu"])
+    with pytest.raises(ValueError, match="is_eu"):
+        solve(spec(max_non_eu=1), rows)
+
+
+def test_squad_quota_room_counts_the_other_picks(pool):
+    """One non-EU place, used by BestNonEU: the second non-EU player is kept out by the cap, room 0 of 1."""
+    rows = _frame_eu(pool, [(1, "BestNonEU", "Brazil", False, 1_000_000, 9_000_000),
+                            (2, "NextNonEU", "Brazil", False, 1_000_000, 8_000_000),
+                            (3, "Eu1", "France", True, 1_000_000, 3_000_000),
+                            (4, "Eu2", "Italy", True, 1_000_000, 2_000_000)])  # fmt: skip
+    sol = solve(spec("squad_fill", 10_000_000, (("Left-Back", 2),), max_non_eu=1), rows)
+    assert sorted(p.name for p in sol.picks) == ["BestNonEU", "Eu1"]
+    assert sol.binding_constraints == ["max_non_eu"]
+    assert sol.deciding_constraint.startswith("max_non_eu: NextNonEU")
+    assert "0 of the 1 are free" in sol.deciding_constraint
+
+
+def test_infeasible_non_eu_cap_suggests_the_smallest_cap(pool):
+    rows = _frame_eu(pool, [(1, "B1", "Brazil", False, 1_000_000, 9_000_000),
+                            (2, "B2", "Brazil", False, 1_000_000, 8_000_000),
+                            (3, "Eu1", "France", True, 1_000_000, 3_000_000)])  # fmt: skip
+    sol = solve(spec("squad_fill", 10_000_000, (("Left-Back", 2),), max_non_eu=0), rows)
+    assert sol.status == "infeasible" and "max_non_eu" in sol.binding_constraints
+    assert "max_non_eu: raise from 0 to 1" in sol.deciding_constraint
+
+
+def test_uk_player_flips_at_the_end_of_the_brexit_transition(pool):
+    """is_eu comes from the pool at its own date; the solver only reads the column."""
+    from backend.data.eu import is_eu
+
+    for d, ok in ((date(2020, 12, 31), True), (date(2021, 1, 1), False)):
+        rows = _frame_eu(pool, [(1, "Kane", "England", is_eu("England", d), 1_000_000, 9_000_000),
+                                (2, "Garcia", "Spain", True, 1_000_000, 5_000_000)])  # fmt: skip
+        sol = solve(spec(budget=3_000_000, max_non_eu=0), rows)
+        assert (sol.picks[0].name == "Kane") is ok

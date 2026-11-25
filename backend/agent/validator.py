@@ -100,6 +100,8 @@ def _issues(spec: Spec, vocab: Vocab) -> list[str]:
 
     if c.max_over_29 is not None and c.max_over_29 < 0:
         out.append("The limit on players over 29 cannot be negative. What limit did you mean?")
+    if c.max_non_eu is not None and c.max_non_eu < 0:
+        out.append("The number of non-EU places cannot be negative. How many non-EU places are free?")
     if c.min_prev_minutes < 0:
         out.append("The minimum previous-season minutes cannot be negative. What threshold did you mean?")
     return out

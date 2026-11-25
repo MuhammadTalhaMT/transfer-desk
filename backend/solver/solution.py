@@ -30,7 +30,7 @@ class Solution(BaseModel):
     status: "optimal" or "infeasible". An infeasible Solution has no picks,
         objective_value 0.0, and an empty sensitivity sweep.
     binding_constraints: names from {"budget", "slot:<position>", "age", "foot",
-        "max_over_29", "exclusions"}. When optimal, a constraint is listed if dropping it
+        "max_over_29", "max_non_eu", "exclusions"}. When optimal, a constraint is listed if dropping it
         alone strictly improves the objective (slots are never listed: dropping one
         changes the question). When infeasible, a constraint is listed if relaxing it
         alone restores feasibility.

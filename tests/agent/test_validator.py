@@ -136,3 +136,15 @@ def test_ok_requires_club_league_even_without_source_leagues():
     out = validate(pdf_spec(constraints={"target_league": None}), VOCAB)
     assert out.status == "needs_clarification"
     assert out.clarification_question == "Which league does your club play in?"
+
+
+def test_non_eu_cap_negative_asks():
+    out = validate(pdf_spec(constraints={"max_non_eu": -1}), VOCAB)
+    assert out.status == "needs_clarification"
+    assert "non-EU" in out.clarification_question
+
+
+def test_non_eu_cap_zero_or_none_passes():
+    for cap in (None, 0, 3):
+        out = validate(pdf_spec(constraints={"max_non_eu": cap}), VOCAB)
+        assert out.status == "ok" and out.constraints.max_non_eu == cap
