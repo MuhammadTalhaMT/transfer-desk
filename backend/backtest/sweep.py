@@ -496,7 +496,7 @@ def render_markdown(payload: dict, parts: dict) -> str:
     L += [""]
     if capped:
         L.append(
-            f"Excluded by the left-share cap ({len(capped)} of {len(W['grid'])} cells, more than {100 * LEFT_MARGIN:.0f} points above the default's "
+            f"Excluded by the left-share cap ({len(capped)} of {len(W['grid'])} cells, more than {100 * LEFT_MARGIN:.0f} points above the prior's "
             f"{_pct(d_share)}): " + ", ".join(f"({r['lam']:g}, {r['kappa']:g}) at {_pct(r['tune_beat'])}" for r in capped) + "."
         )
         L.append("")
@@ -504,9 +504,9 @@ def render_markdown(payload: dict, parts: dict) -> str:
         L.append(f"Choice: keep lam {d['lam']:g}, kappa {d['kappa']:g}. Among the cells inside the left-share cap it has the highest tune beat rate ({_pct(d['tune_beat'])}) or ties for it, so the rule keeps the default.")
     else:
         L.append(
-            f"Choice by the rule: lam {c['lam']:g}, kappa {c['kappa']:g} ({_pct(c['tune_beat'])} on tune against {_pct(d['tune_beat'])} for the default, "
-            f"a gap of {100 * gap:.1f} points; one standard error of the default's rate is about {100 * se:.1f} points). "
-            "Its holdout rate is in the table for honesty and played no part in the choice. If it is adopted, the 2020 and 2021 holdout windows "
+            f"Choice by the rule: lam {c['lam']:g}, kappa {c['kappa']:g} ({_pct(c['tune_beat'])} on tune against {_pct(d['tune_beat'])} for the prior, "
+            f"a gap of {100 * gap:.1f} points; one standard error of the prior's rate is about {100 * se:.1f} points). "
+            "Its holdout rate is in the table for honesty and played no part in the choice. The 2020 and 2021 holdout windows "
             "are not strictly out of time for it (see Leakage)."
         )
     a = W.get("adopted")
@@ -575,10 +575,10 @@ def render_markdown(payload: dict, parts: dict) -> str:
         "## Leakage and limits",
         "",
         "- Every variant decides through the same `decide_window`, which reads only rows dated before each window's as_of; outcomes are read through the evaluation connection only.",
-        "- The choices read 2018 and 2019 outcomes, realised up to 29 September 2021 at 24 months. A chosen value that differs from the default is therefore not strictly out of time for the 2020 and 2021 holdout windows; 2022 and 2023 are clean. Keeping the default has no such issue: it was fixed before the sweep.",
+        "- The choices read 2018 and 2019 outcomes, realised up to 29 September 2021 at 24 months. A chosen value that differs from the prior is therefore not strictly out of time for the 2020 and 2021 holdout windows; 2022 and 2023 are clean. Keeping the prior would have had no such issue: it was fixed before the sweep.",
         "- The trainer needs at least two training cohorts; the bundle list above shows how many each horizon had.",
         "- The 36-month row changes more than the horizon: its calibration cohort must sit 3 years back, so it also trains on fewer and older cohorts (for 2018, 2013 and 2014 against 2013 to 2015 at 24 months). Read a gap between the 24 and 36-month rows as the two effects together.",
-        f"- The tune years hold {m_def.get('questions', 'n/a')} priced questions and {_int(d['tune_n'])} labelled default picks: one standard error of the default's beat rate is about {100 * se:.1f} points, so gaps of that size between cells are noise.",
+        f"- The tune years hold {m_def.get('questions', 'n/a')} priced questions and {_int(d['tune_n'])} labelled prior picks: one standard error of the prior's beat rate is about {100 * se:.1f} points, so gaps of that size between cells are noise.",
         "- Each non-default weight cell takes the solver's raw optimum; the lowest-player_id tie-break the agent's own pick gets is not applied to it. Exact objective ties were measured at zero in the 2021 pool.",
         "- Squad_fill is not swept.",
         "",
