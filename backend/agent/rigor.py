@@ -67,7 +67,7 @@ SYSTEM_ASSUMPTIONS = [
         "breaks_if": "the player leaves the covered leagues, which the backtest counts as its own outcome.",
     },
     {
-        "text": "Weights lam and kappa are stated, not learned; the sensitivity sweep shows whether the pick survives other values.",
+        "text": "Weights lam and kappa are tuned on the 2018 and 2019 backtest windows (reports/sweep.md), not set for this club; the sensitivity sweep shows whether the pick survives other values.",
         "breaks_if": "the club's risk appetite sits outside the swept grid (lam 0 to 2, kappa 0 to 1).",
     },
     {

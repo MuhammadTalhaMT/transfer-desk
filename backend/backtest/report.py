@@ -32,6 +32,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from backend.agent.spec import Weights
 from backend.backtest import baselines as bl
 from backend.backtest import stats as st
 from backend.backtest.run import (
@@ -61,6 +62,12 @@ EARLY, LATE = (2018, 2020), (2021, 2023)
 
 # ---------------------------------------------------------------- formatting
 
+
+_W = Weights()
+WEIGHTS_TUNED_NOTE = (
+    f"The objective weights (lam {_W.lam:g}, kappa {_W.kappa:g}) were tuned on the 2018 and 2019 windows (reports/sweep.md). "
+    "Those outcomes were realised up to 2021-09-29, so 2022 and 2023 are strictly out of time for that choice; 2020 and 2021 are not."
+)
 
 def _nan(v) -> bool:
     return v is None or (isinstance(v, float) and math.isnan(v))
@@ -582,6 +589,8 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
     # Headline
     L.append(f"## Headline ({a} to {b})")
     L.append("")
+    L.append(WEIGHTS_TUNED_NOTE)
+    L.append("")
     if head:
         h = an["headline"]["sign_one"]
         pm = pooled(head)
@@ -935,6 +944,7 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
         "valued (left is NaN, not 0), and p_fit ships uncalibrated (isotonic made 2022 worse). The ECE table above splits 2018 to 2020 from 2021 to 2023 so "
         "the reader can see whether those choices hold outside the years used to make them."
     )
+    cav.append("- " + WEIGHTS_TUNED_NOTE)
     cav.append("- 2020: the summer window ran to 5 October because of COVID; only signings to 31 August are questions, so 2020 has fewer of them.")
     cav.append(
         "- The agent's pool is players with 900+ minutes in covered competitions in the prior year; most real signings come from outside it "

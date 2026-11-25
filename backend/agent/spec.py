@@ -59,9 +59,13 @@ class Constraints(BaseModel):
 
 
 class Weights(BaseModel):
-    """Objective weights. Stated assumptions, swept for sensitivity by the solver."""
+    """Objective weights. Stated assumptions, swept for sensitivity by the solver.
 
-    lam: float = 1.0
+    Defaults tuned on the 2018 and 2019 backtest windows by the rule in reports/sweep.md (the hand-set
+    starting value was lam 1.0, kappa 0.5). Every run still shows its own 4 x 3 sensitivity grid.
+    """
+
+    lam: float = 0.5
     kappa: float = 0.5
 
 

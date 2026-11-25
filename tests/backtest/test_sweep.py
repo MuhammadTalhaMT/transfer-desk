@@ -14,6 +14,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from backend.agent.spec import Weights
+
 from backend.backtest import run as bt_run
 from backend.backtest import sweep as sw
 from backend.backtest.run import WEIGHT_CELLS, cell_key, run_window, strategy_metrics, weight_grid_rates
@@ -67,16 +69,16 @@ def test_default_cell_is_the_agent(window):
     c = window.cases
     ok = c["status"] == "optimal"
     assert ok.any()
-    d = cell_key(1.0, 0.5)
+    d = cell_key(*sw.ADOPTED_WEIGHTS)  # the agent runs at the Weights() default
     assert (c.loc[ok, f"{d}_id"].astype(int) == c.loc[ok, "agent_id"].astype(int)).all()
     assert _same(c.loc[ok, f"{d}_beat"], c.loc[ok, "agent_beat"])
-    row = next(r for r in window.weight_grid if (r["lam"], r["kappa"]) == (1.0, 0.5))
+    row = next(r for r in window.weight_grid if (r["lam"], r["kappa"]) == sw.ADOPTED_WEIGHTS)
     m = strategy_metrics(c[ok], "agent")
     assert row["n"] == sw.beat_counts([window])["n"] == int(c.loc[ok, "agent_beat"].notna().sum())
     if row["n"]:
         assert math.isclose(row["beats"] / row["n"], m["beat_rate"], rel_tol=0, abs_tol=1e-12)
     pooled = weight_grid_rates([window, window])
-    pd_row = next(r for r in pooled if (r["lam"], r["kappa"]) == (1.0, 0.5))
+    pd_row = next(r for r in pooled if (r["lam"], r["kappa"]) == sw.ADOPTED_WEIGHTS)
     assert pd_row["n"] == 2 * row["n"] and pd_row["beats"] == 2 * row["beats"]
 
 
@@ -201,9 +203,11 @@ def test_cache_keys_differ_by_parameter(con):
 
 
 def _fake_parts(w_best=(1.0, 0.5), m_best=900) -> dict:
+    """The prior (1.0, 0.5) and the adopted cell both beat 0.80, so the rule keeps the prior (ties go to it)
+    and the adopted cell agrees with the minutes and horizon default rows."""
     rows = []
     for lam, kappa in WEIGHT_CELLS:
-        b = 0.80 if (lam, kappa) == (1.0, 0.5) else 0.75
+        b = 0.80 if (lam, kappa) in {(1.0, 0.5), sw.ADOPTED_WEIGHTS} else 0.75
         if (lam, kappa) == w_best and w_best != (1.0, 0.5):
             b = 0.82
         rows.append({"lam": lam, "kappa": kappa, "tune_beat": b, "tune_n": 1400, "holdout_beat": 0.8, "holdout_n": 3018,
@@ -220,8 +224,9 @@ def test_sweep_json_schema():
     p = sw.assemble_payload(_fake_parts(), "2026-06-12-c629edba", generated="2026-11-25T00:00:00+00:00")
     assert list(p) == ["generated", "data_version", "tune_years", "holdout_years", "weights", "min_minutes", "horizon_months"]
     assert p["tune_years"] == [2018, 2019] and p["holdout_years"] == [2020, 2021, 2022, 2023]
-    assert set(p["weights"]) == {"default", "chosen", "rule", "grid"}
+    assert set(p["weights"]) == {"default", "chosen", "adopted", "rule", "grid"}
     assert p["weights"]["default"] == {"lam": 1.0, "kappa": 0.5} == p["weights"]["chosen"]
+    assert p["weights"]["adopted"] == {"lam": Weights().lam, "kappa": Weights().kappa}
     assert len(p["weights"]["grid"]) == 12
     assert all(
         list(r) == ["lam", "kappa", "tune_beat", "tune_n", "holdout_beat", "holdout_n", "tune_left", "holdout_left"] for r in p["weights"]["grid"]
@@ -292,7 +297,7 @@ def test_parts_to_assemble_on_real_windows(con, window, window_450, tmp_path, mo
         sw.run_part(part, con=con, log=lambda *_: None)
     js, md = sw.assemble(con, out_dir=tmp_path, log=lambda *_: None)
     got = json.loads(js.read_text())
-    d = next(r for r in got["weights"]["grid"] if (r["lam"], r["kappa"]) == (1.0, 0.5))
+    d = next(r for r in got["weights"]["grid"] if (r["lam"], r["kappa"]) == sw.ADOPTED_WEIGHTS)
     m = next(r for r in got["min_minutes"]["grid"] if r["value"] == 900)
     h = next(r for r in got["horizon_months"]["grid"] if r["value"] == 24)
     assert d["tune_n"] == m["tune_n"] == h["n"] > 0
@@ -352,7 +357,29 @@ def test_none_values_do_not_crash():
     assert "n/a" in text and p["weights"]["chosen"] == {"lam": 1.0, "kappa": 0.5}
     # a default row with no labelled picks is a clear error, not a traceback
     for r in parts["weights"]["rows"]:
-        if (r["lam"], r["kappa"]) == (1.0, 0.5):
+        if (r["lam"], r["kappa"]) == sw.ADOPTED_WEIGHTS:
             r["tune_beat"] = None
     with pytest.raises(ValueError, match="no labelled picks"):
         sw.assemble_payload(parts, "dv")
+
+
+def test_adopted_weights_are_the_spec_default_and_the_md_says_so():
+    """The backtest runs at Weights(); the sweep records the prior it was tuned from and whether the choice was adopted."""
+    assert sw.ADOPTED_WEIGHTS == (Weights().lam, Weights().kappa) == (0.5, 0.5)
+    assert sw.PRIOR_WEIGHTS == (1.0, 0.5)
+    # the rule picks the adopted cell: the md says it is adopted and names the out-of-time caveat
+    parts = _fake_parts(w_best=sw.ADOPTED_WEIGHTS)
+    for r in parts["weights"]["rows"]:
+        if (r["lam"], r["kappa"]) == sw.ADOPTED_WEIGHTS:
+            r["tune_beat"] = 0.82
+    for v in sw.MINUTES_GRID:
+        if v == 900:
+            parts["minutes"][v]["rows"][0]["tune_beat"] = 0.82
+    parts["horizon"][24]["rows"][0]["agent_beat"] = 0.82
+    p = sw.assemble_payload(parts, "dv")
+    assert p["weights"]["chosen"] == p["weights"]["adopted"] == {"lam": 0.5, "kappa": 0.5}
+    text = sw.render_markdown(p, parts)
+    assert "Adopted: lam 0.5, kappa 0.5" in text and "2020 and 2021 are not" in text and "(prior)" in text
+    # the rule keeps the prior: the md says the Spec default differs
+    p = sw.assemble_payload(_fake_parts(), "dv")
+    assert "Not adopted" in sw.render_markdown(p, _fake_parts())

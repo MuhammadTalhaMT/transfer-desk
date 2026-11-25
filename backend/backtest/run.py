@@ -11,7 +11,7 @@ Decide (reads dated strictly before as_of, through `con`):
 - the real signing's price: `proxy_price(con, [player], as_of)`, the same proxy that prices the pool.
   budget_eur = ceil(that price), so the signing is affordable to himself.
 - sign_one: `solve` over the pool at the signing's sub_position under that budget, excluding the
-  buying club's own players. Default weights (lam 1, kappa 0.5). `solve` also re-solves on its
+  buying club's own players. Default weights `Weights()` (lam 0.5, kappa 0.5, tuned in sweep.py). `solve` also re-solves on its
   4 x 3 (lam, kappa) grid; each cell's pick is stored as `w<lam>_<kappa>_id` and evaluated as
   `w<lam>_<kappa>_beat` with the agent's own rules, so one run also yields the weight sweep.
 - squad_fill: each club with 2 or more priced signings in the window; slots are their positions,
@@ -1080,10 +1080,12 @@ def run_window(
 
 
 def checkpoint_source() -> str:
-    """Hash of the code a window result depends on: data and models, the harness, and the solver."""
+    """Hash of the code a window result depends on: data and models, the harness, the solver, and the Spec
+    contract (its defaults, such as the objective weights, decide every pick)."""
     return _source_hash() + hashlib.sha256(
         b"".join((settings.root / "backend" / "backtest" / f).read_bytes() for f in ("run.py", "windows.py", "baselines.py"))
         + (settings.root / "backend" / "solver" / "milp.py").read_bytes()
+        + (settings.root / "backend" / "agent" / "spec.py").read_bytes()
     ).hexdigest()[:8]
 
 

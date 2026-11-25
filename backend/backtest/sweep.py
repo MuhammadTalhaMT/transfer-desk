@@ -1,7 +1,7 @@
 """Sweep of the backtest's fixed numbers: tune on 2018 and 2019, report once on 2020 to 2023.
 
 The fixed numbers and what is tried:
-- objective weights (lam, kappa), default (1.0, 0.5): the solver's own 4 x 3 grid, lam in
+- objective weights (lam, kappa), hand-set prior (1.0, 0.5): the solver's own 4 x 3 grid, lam in
   {0, 0.5, 1, 2} and kappa in {0, 0.5, 1}. `solve` re-solves every sign_one question at each cell, so
   the default backtest already holds every cell's pick (`run.cell_key`); this part only pools them.
 - pool threshold min_prev_minutes, default 900: 450, 900, 1350, 1800. Only the pool the agent picks
@@ -16,6 +16,11 @@ The fixed numbers and what is tried:
 Rules: the chosen weights and threshold are the highest pooled beat rate on the tune years (sum of
 beats over sum of valued picks); ties go to the default. Holdout beat rates are reported for every
 weight cell, never used to choose.
+
+Weights: prior and adopted. The weight rule measures every cell against PRIOR_WEIGHTS, the hand-set
+value it was tuned from, so the record of the choice never moves. The chosen cell (0.5, 0.5) was then
+adopted as the `Weights()` default in spec.py, so the backtest, and the default rows of the minutes and
+horizon parts, run at ADOPTED_WEIGHTS; `check_defaults_agree` compares those rows with the adopted cell.
 
 Leakage. Decisions in every variant read only rows dated before the window's as_of, through the same
 `decide_window`. The choice itself reads 2018 and 2019 outcomes, realised up to 2021-09-29 (as_of +
@@ -52,13 +57,15 @@ from backend.backtest.run import (
     run_window,
     weight_grid_rates,
 )
+from backend.agent.spec import Weights
 from backend.backtest.windows import HEADLINE_YEARS, TUNE_YEARS, window_as_of
 from backend.config import settings
 from backend.models.cohorts import GROWTH_HORIZON_DAYS, data_version, horizon_days_of
 
 TUNE = list(range(TUNE_YEARS[0], TUNE_YEARS[1] + 1))
 HOLDOUT = list(range(HEADLINE_YEARS[0], HEADLINE_YEARS[1] + 1))
-DEFAULT_WEIGHTS = (1.0, 0.5)
+PRIOR_WEIGHTS = (1.0, 0.5)  # hand-set before the sweep; the weight rule measures every cell against it
+ADOPTED_WEIGHTS = (float(Weights().lam), float(Weights().kappa))  # what the backtest and every live run use
 MINUTES_GRID = (450, 900, 1350, 1800)
 DEFAULT_MINUTES = POOL_MIN_MINUTES
 HORIZON_GRID = (12, 24, 36)
@@ -187,18 +194,18 @@ def choose_weights(rows: list[dict]) -> tuple[float, float]:
     survivors alone; the left-share cap keeps such a cell out of the choice.
     """
     by_key = {(float(r["lam"]), float(r["kappa"])): r for r in rows}
-    d = by_key.get(DEFAULT_WEIGHTS)
+    d = by_key.get(PRIOR_WEIGHTS)
     d_share = left_share(d.get("tune_left", 0), d.get("tune_picks", 0)) if d else None
     if d_share is None:
-        return DEFAULT_WEIGHTS
+        return PRIOR_WEIGHTS
     qualified = []
     for r in rows:
         share = left_share(r.get("tune_left", 0), r.get("tune_picks", 0))
         if share is not None and share <= d_share + LEFT_MARGIN + TIE_TOL:
             qualified.append(r | {"key": (float(r["lam"]), float(r["kappa"]))})
     if not qualified:
-        return DEFAULT_WEIGHTS
-    return choose(qualified, "key", DEFAULT_WEIGHTS, "tune_beat")
+        return PRIOR_WEIGHTS
+    return choose(qualified, "key", PRIOR_WEIGHTS, "tune_beat")
 
 
 def choose(rows: list[dict], key: str, default, score: str) -> object:
@@ -369,8 +376,9 @@ def assemble_payload(parts: dict, data_version_: str, generated: str | None = No
         "tune_years": TUNE,
         "holdout_years": HOLDOUT,
         "weights": {
-            "default": {"lam": DEFAULT_WEIGHTS[0], "kappa": DEFAULT_WEIGHTS[1]},
+            "default": {"lam": PRIOR_WEIGHTS[0], "kappa": PRIOR_WEIGHTS[1]},
             "chosen": {"lam": chosen_w[0], "kappa": chosen_w[1]},
+            "adopted": {"lam": ADOPTED_WEIGHTS[0], "kappa": ADOPTED_WEIGHTS[1]},
             "rule": WEIGHTS_RULE,
             "grid": grid,
         },
@@ -385,8 +393,9 @@ def assemble_payload(parts: dict, data_version_: str, generated: str | None = No
 
 
 def check_defaults_agree(wgrid: list[dict], mgrid: list[dict], hgrid: list[dict]) -> None:
-    """The default cell of each part is the same agent on the same windows: same beat rate and n."""
-    wd = next(r for r in wgrid if (r["lam"], r["kappa"]) == DEFAULT_WEIGHTS)
+    """The default row of each part is the same agent on the same windows: same beat rate and n. The weight
+    grid's row for it is the adopted cell, since the backtest and the other parts run at `Weights()`."""
+    wd = next(r for r in wgrid if (r["lam"], r["kappa"]) == ADOPTED_WEIGHTS)
     md = next(r for r in mgrid if r["value"] == DEFAULT_MINUTES)
     hd = next(r for r in hgrid if r["value"] == DEFAULT_HORIZON)
     got = {"weights": (wd["tune_beat"], wd["tune_n"]), "minutes": (md["tune_beat"], md["tune_n"]), "horizon": (hd["agent_beat"], hd["n"])}
@@ -458,7 +467,7 @@ def render_markdown(payload: dict, parts: dict) -> str:
     L += ["## Objective weights lam and kappa", ""]
     L += [
         "lam prices the fit probability (lam = 1 values a certain fit at the fee), kappa prices the downside (q50 minus q10 value). "
-        "Default lam 1.0, kappa 0.5. Tried: the solver's 4 x 3 grid, lam in {0, 0.5, 1, 2}, kappa in {0, 0.5, 1}. Every cell is a "
+        "Hand-set prior lam 1.0, kappa 0.5 (the default the rule measures from). Tried: the solver's 4 x 3 grid, lam in {0, 0.5, 1, 2}, kappa in {0, 0.5, 1}. Every cell is a "
         "re-solve of the same questions over the same as-of pool, scored with the agent's own outcome rules.",
         "",
         "Beat rate drops picks that left the covered leagues, so a cell that loses many picks could win on its survivors alone. "
@@ -477,7 +486,7 @@ def render_markdown(payload: dict, parts: dict) -> str:
         h_share = left_share(full.get("holdout_left", 0), full.get("holdout_picks", 0))
         if d_share is not None and t_share is not None and t_share > d_share + LEFT_MARGIN + TIE_TOL:
             capped.append(r)
-        mark = " (default)" if r is d else ""
+        mark = " (prior)" if r is d else ""
         L.append(
             f"| {r['lam']:g}{mark} | {r['kappa']:g} | {_pct(r['tune_beat'])} | {_int(r['tune_n'])} | {_int(r.get('tune_left'))} ({_pct(t_share)}) "
             f"| {_pct(r['holdout_beat'])} | {_int(r['holdout_n'])} | {_int(r.get('holdout_left'))} ({_pct(h_share)}) |"
@@ -500,6 +509,16 @@ def render_markdown(payload: dict, parts: dict) -> str:
             "Its holdout rate is in the table for honesty and played no part in the choice. If it is adopted, the 2020 and 2021 holdout windows "
             "are not strictly out of time for it (see Leakage)."
         )
+    a = W.get("adopted")
+    if a:
+        if (a["lam"], a["kappa"]) == (W["chosen"]["lam"], W["chosen"]["kappa"]):
+            adopted_note = (f"Adopted: lam {a['lam']:g}, kappa {a['kappa']:g} is the `Weights()` default in backend/agent/spec.py, so the backtest "
+                            "headline and the default rows of the two parts below use it.")
+            if c is not d:
+                adopted_note += " Of its holdout years, 2022 and 2023 are strictly out of time for this choice; 2020 and 2021 are not (see Leakage)."
+            L += ["", adopted_note]
+        else:
+            L += ["", f"Not adopted: the `Weights()` default in backend/agent/spec.py is lam {a['lam']:g}, kappa {a['kappa']:g}, which the backtest and the parts below use."]
     L.append("")
 
     # minutes
