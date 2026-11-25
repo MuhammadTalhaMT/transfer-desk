@@ -1,0 +1,279 @@
+{%- extends "base.html" -%}
+{%- import "partials/macros.html" as m -%}
+{%- set page = "replay" -%}
+{%- block title %}Replay · Transfer Decision Agent{% endblock -%}
+{#- Context: backend/api/replay.py (module docstring lists the keys). Every story number comes from one row of
+    reports/backtest_cases.parquet or from dated player_valuations rows in the pinned snapshot (stories.py);
+    the headline strip prints reports/backtest.json. Nothing here computes a verdict. -#}
+{%- block main %}
+<link rel="stylesheet" href="{{ static_url }}/replay.css">
+<script src="{{ static_url }}/js/replay.js" defer></script>
+{%- set _mo = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] -%}
+{%- macro d(x) -%}{%- set s = m.date(x) -%}{%- if s == "n/a" -%}n/a{%- else -%}{{ s[8:10]|int }} {{ _mo[s[5:7]|int - 1] }} {{ s[:4] }}{%- endif -%}{%- endmacro -%}
+{%- macro sp(x, digits=0) -%}{%- if x is none -%}n/a{%- else -%}{{ "+" if x >= 0 else "−" }}{{ ("%." ~ digits ~ "f")|format((x * 100)|abs) }}%{%- endif -%}{%- endmacro -%}
+{%- macro surname(n) -%}{{ (n or "").split(" ")[-1] }}{%- endmacro -%}
+{%- macro rpill(r) -%}
+{%- if r == "agent" %}<span class="pill ok"><i></i>Agent did better</span>
+{%- elif r == "club" %}<span class="pill warn"><i></i>Club did better</span>
+{%- elif r == "same" %}<span class="pill idle"><i></i>Same player</span>
+{%- elif r == "tie" %}<span class="pill idle"><i></i>Level</span>
+{%- else %}<span class="pill idle"><i></i>No outcome</span>{% endif -%}
+{%- endmacro -%}
+{%- set cases_src = "reports/backtest_cases.parquet" -%}
+{%- set h = headline -%}
+{%- set gen = h.generated if h else none -%}
+{%- set bprov = {"as_of": gen, "data_version": (h.data_version if h else data_version), "model_bundle": none, "solver": none} -%}
+
+<div class="rp">
+<header class="rp-intro">
+  <h1>Replay a real transfer</h1>
+  <p class="rp-lede">Pick a real signing from a past summer. On the left is what the club did. On the right is what the agent would have bought with the same money on 1 July, using only what was known that day. Then jump two years ahead and see how both players' market values turned out.</p>
+  <p class="small muted">These are the backtest's past summers and their outcomes. This page does not follow the decision date in the menu.</p>
+</header>
+
+{%- if h %}
+{%- set hsrc = "reports/backtest.json" ~ (", written " ~ m.date(gen) if gen else "") ~ ", data " ~ (h.data_version or "unknown") -%}
+<section class="panel rp-strip" aria-labelledby="rpStripH">
+  <div class="rp-strip-hd">
+    <h2 id="rpStripH" class="hd">Every summer {{ h.years }}: the agent against the clubs {{ m.q("Agent against the clubs", "For each real paid signing in the summers " ~ h.years ~ ", the agent was given the same money and the same position on 1 July and picked its own player. Two years later we looked at both. These are the totals over all " ~ m.int(h.questions) ~ " signings, not just the stories below.", hsrc ~ ", headline.sign_one and panel.comparison.agent_vs_actual",
+      expert=["Questions: " ~ m.int(h.questions) ~ " sign_one rows, windows as of 1 July " ~ h.years ~ ", outcomes at +24 months.",
+              "Interval method: " ~ h.method ~ ".",
+              "A verdict says ahead or behind only when the 95% interval of the difference excludes 0 (backend/backtest/stats.py)."]) }}</h2>
+    <p class="small muted">{{ m.int(h.questions) }} real signings, checked two years later. 2018 and 2019 tuned the agent's settings and are left out of these totals.</p>
+  </div>
+  <div class="rp-cmp">
+    {%- set gd = h.growth_diff -%}
+    {%- set gmax = [h.agent_growth, h.actual_growth, 0.01]|max -%}
+    <div class="rp-metric">
+      <h3 class="hd">Value growth of the middle signing, against a typical player {{ m.q("Value growth against a typical player", "Take every signing, measure how much his market value changed in two years, and compare it with the typical player in that summer's pool. Then take the middle result: half did better, half worse. +" ~ ("%.0f"|format(h.agent_growth * 100)) ~ "% means the middle agent pick grew that much more than a typical player did.", hsrc ~ ", headline.sign_one.agent.growth and .actual.growth",
+        expert=[{"f": "growth = exp(median over valued picks of (ln(mv_24m / mv_as_of) − season median)) − 1"},
+                "season median: median 24-month log growth over every valued player in the window's 900-minute pool.",
+                "mv_24m: latest valuation dated as_of + 640 to as_of + 820 days; none means the player left the covered leagues and is out of this figure (backend/backtest/run.py).",
+                "Not the same number as a single story's growth below, which is the player's own change in value, not compared with anyone."]) }}</h3>
+      <div class="bar-row agent"><span class="nm">The agent's picks</span><span class="tr"><span class="bf" data-w="{{ h.agent_growth / gmax }}" style="width:{{ (h.agent_growth / gmax * 100) if h.agent_growth > 0 else 0 }}%"></span></span><span class="v">{{ sp(h.agent_growth) }}</span></div>
+      <div class="bar-row club"><span class="nm">Clubs' real signings</span><span class="tr"><span class="bf" data-w="{{ h.actual_growth / gmax }}" style="width:{{ (h.actual_growth / gmax * 100) if h.actual_growth > 0 else 0 }}%"></span></span><span class="v">{{ sp(h.actual_growth) }}</span></div>
+      <p class="rp-diff">Difference {{ "%+.0f"|format(gd.difference * 100) }} points, 95% interval {{ "%+.0f"|format(gd.lo * 100) }} to {{ "%+.0f"|format(gd.hi * 100) }}: the agent is <b>{{ gd.verdict }}</b>.{{ m.cite(none, (), "Growth difference and its interval", ("backtest", "panel.comparison.agent_vs_actual.growth: difference " ~ ("%.4f"|format(gd.difference)) ~ ", interval " ~ ("%.4f"|format(gd.lo)) ~ " to " ~ ("%.4f"|format(gd.hi)) ~ ". " ~ h.method ~ "."), bprov) }}</p>
+    </div>
+    {%- set bd = h.beat_diff -%}
+    <div class="rp-metric">
+      <h3 class="hd">Beat a typical player at the same position {{ m.q("Beat a typical player", "The share of signings whose value grew more in two years than the middle player at the same position in that summer's pool. Picks that left the covered leagues are left out.", hsrc ~ ", headline.sign_one.agent.beat_rate and .actual.beat_rate",
+        expert=["beat: 24-month log growth above the median of the same sub_position in the window's pool, valued players only (backend/models/beat.py).",
+                "Valued picks: agent " ~ m.int(h.agent_valued) ~ ", clubs " ~ m.int(h.actual_valued) ~ "."]) }}</h3>
+      <div class="bar-row agent"><span class="nm">The agent's picks</span><span class="tr"><span class="bf" data-w="{{ h.agent_beat }}" style="width:{{ h.agent_beat * 100 }}%"></span></span><span class="v">{{ m.pct(h.agent_beat) }}</span></div>
+      <div class="bar-row club"><span class="nm">Clubs' real signings</span><span class="tr"><span class="bf" data-w="{{ h.actual_beat }}" style="width:{{ h.actual_beat * 100 }}%"></span></span><span class="v">{{ m.pct(h.actual_beat) }}</span></div>
+      <p class="rp-diff">Difference {{ "%+.0f"|format(bd.difference * 100) }} points, 95% interval {{ "%+.0f"|format(bd.lo * 100) }} to {{ "%+.0f"|format(bd.hi * 100) }}: the agent is <b>{{ bd.verdict }}</b>.{{ m.cite(none, (), "Beat-rate difference and its interval", ("backtest", "panel.comparison.agent_vs_actual.beat_rate. " ~ h.method ~ "."), bprov) }}</p>
+    </div>
+  </div>
+  <p class="rp-src small muted">Source: {{ hsrc }}. Intervals: {{ h.method }}.</p>
+</section>
+{%- endif %}
+
+{%- if not available %}
+<section class="panel rp-empty">
+  <h2>No backtest cases to replay yet</h2>
+  <p class="muted">The replay reads {{ cases_path }}, which the backtest writes. Run it once; it reads the pinned snapshot, so the numbers reproduce.</p>
+  <pre>uv run tda backtest</pre>
+</section>
+{%- else %}
+
+<section class="rp-feat" aria-labelledby="rpFeatH">
+  <div class="rp-feat-hd">
+    <h2 id="rpFeatH" class="hd">Six summers, one rule {{ m.q("How these six were chosen", "One rule, set before looking at any result: the most expensive real signing of each summer, 2018 to 2023, by the fee actually paid. Wins and losses stay in.", cases_src ~ ", fee_check, sign_one rows",
+      expert=["Per window (as_of 1 July): the sign_one row with the highest fee_check; ties go to the lowest player_id, then to_club_id (backend/backtest/stories.py, featured).",
+              "The rule reads fees only, never an outcome: shuffling the rows gives the same six (tests/backtest/test_stories.py)."]) }}</h2>
+    <p class="small muted">The most expensive real signing of each summer, whatever happened afterwards. 2018 and 2019 were used to tune the agent.</p>
+  </div>
+  <ol class="rp-tix" id="rpTix">
+    {%- for f in featured %}
+    <li><a class="rp-tik{{ ' is-tune' if f.year < 2020 else '' }}" href="/replay?story={{ f.key }}" hx-get="/replay?story={{ f.key }}" hx-select="#story" hx-target="#story" hx-swap="outerHTML" hx-push-url="true" data-key="{{ f.key }}"{% if story and story.key == f.key %} aria-current="true"{% endif %}>
+      <span class="tk-yr">Summer {{ f.year }}{% if f.year < 2020 %} <span class="tk-tune">tuning year</span>{% endif %}</span>
+      <span class="tk-club">{{ f.to_club_name }}, {{ m.money(f.fee_check) }}</span>
+      <span class="tk-names"><span class="tk-c">{{ f.name }}</span><span class="tk-a">{% if f.result == "same" %}Agent: same player{% elif f.agent_name %}Agent: {{ f.agent_name }}{% else %}Agent: no pick{% endif %}</span></span>
+      <span class="tk-res">{% if f.result != "same" %}<span class="tk-after">Two years later</span>{% endif %}{{ rpill(f.result) }}</span>
+    </a></li>
+    {%- endfor %}
+  </ol>
+</section>
+
+{%- if not_found %}
+<article id="story" class="panel rp-story rp-missing" data-key="">
+  <h2>No replay for that link</h2>
+  <p class="muted">No real signing in the backtest matches it. Pick one of the six summers above or search below.</p>
+  <p><a class="btn btn-ghost btn-sm" href="/replay">Start from the first summer</a></p>
+</article>
+{%- elif story %}
+{%- set s = story -%}
+{%- set c = s.club -%}
+{%- set a = s.agent -%}
+{%- set asof = d(s.as_of) -%}
+{%- set dprov = {"as_of": s.as_of, "data_version": s.data_version, "model_bundle": none, "solver": none} -%}
+{%- set rowkey = "as_of=" ~ m.date(s.as_of) ~ ";player_id=" ~ c.player_id ~ ";to_club_id=" ~ s.to_club_id -%}
+{%- set later = "valuations dated " ~ m.date(s.as_of) ~ " up to " ~ m.date(s.window_hi) ~ " (exclusive)" -%}
+<article id="story" class="panel rp-story" data-key="{{ s.key }}" data-asof="{{ m.date(s.as_of) }}" aria-labelledby="rpStoryH">
+  <header class="rp-q">
+    <div class="rp-q-txt">
+      <h2 id="rpStoryH">{{ s.to_club_name }} need a {{ s.sub_position|lower }}, {{ asof }}</h2>
+      <p class="rp-q-meta">{% if league_name %}{{ league_name }}, {% endif %}summer {{ s.year }}{% if s.year < 2020 %}, a tuning year{% endif %}. The club signed {{ c.name }} on {{ d(s.transfer_date) }}.{{ m.cite(none, (), "The real signing", ("data", "transfers row: player_id=" ~ c.player_id ~ ", to_club_id=" ~ s.to_club_id ~ ", transfer_date " ~ s.transfer_date ~ ", fee paid (backend/backtest/windows.py, real_signings)."), dprov) }}</p>
+      <div class="rp-budget">
+        <span class="rp-b-lbl">Budget {{ m.q("The budget", "The money the agent was given: what " ~ c.name ~ " cost by our price estimate on " ~ asof ~ ". That way both sides spend the same. The fee the club really paid sits beside it as a check, and is never used to price anyone.", cases_src ~ ", budget_eur and fee_check, " ~ rowkey,
+          expert=[{"f": "budget_eur = ceil(mv_as_of × fee/value ratio fitted on paid transfers before as_of)"},
+                  "mv_as_of: latest player_valuations row strictly before " ~ m.date(s.as_of) ~ " (backend/data/price.py, proxy_price).",
+                  "fee_check is the transfers fee, reported beside the proxy and never priced with (.claude/rules/data-leakage.md)."]) }}</span>
+        <span class="rp-b-v">{{ m.money(s.budget_eur) }}{{ m.cite(none, (), "Budget", ("backtest", "budget_eur in " ~ cases_src ~ ", " ~ rowkey ~ ": ceil of the real signing's proxied price."), bprov) }}</span>
+        <span class="rp-b-fee">what {{ surname(c.name) }} cost by our price estimate, so both sides spend the same. Real fee paid: <b>{{ m.money(s.fee_eur) }}</b>{{ m.cite(none, (), "Real fee", ("data", "transfers.transfer_fee for player_id=" ~ c.player_id ~ ", to_club_id=" ~ s.to_club_id ~ ", dated " ~ s.transfer_date ~ "; stored as fee_check in " ~ cases_src ~ "."), dprov) }}</span>
+      </div>
+    </div>
+    {%- if pitch %}
+    <svg class="pitch rp-pitch" viewBox="0 0 420 260" role="img" aria-label="{{ s.sub_position }} marked on a pitch">
+      <rect class="turf" x="1" y="1" width="418" height="258" rx="8"/>
+      <g class="ln"><rect x="14" y="14" width="392" height="232"/><line x1="210" y1="14" x2="210" y2="246"/><circle cx="210" cy="130" r="30"/><rect x="14" y="72" width="52" height="116"/><rect x="354" y="72" width="52" height="116"/><rect x="14" y="104" width="18" height="52"/><rect x="388" y="104" width="18" height="52"/></g>
+      <rect class="zone" x="{{ pitch.zone[0] }}" y="{{ pitch.zone[1] }}" width="{{ pitch.zone[2] }}" height="{{ pitch.zone[3] }}" rx="10"/>
+      {%- for o in pitch.others %}<circle class="other" cx="{{ o[0] }}" cy="{{ o[1] }}" r="9"/>{% endfor %}
+      <circle class="tok" cx="{{ pitch.tok[0] }}" cy="{{ pitch.tok[1] }}" r="17"/>
+    </svg>
+    {%- endif %}
+  </header>
+
+  {#- The two shirts on one rail. Shirt number: the summer, so both read as the same window. -#}
+  <div class="rp-rail{{ ' is-same' if s.same_player else '' }}">
+    <span class="rp-rail-bar" aria-hidden="true"></span>
+    <section class="rp-hanger rp-club" aria-labelledby="rpClubH">
+      <div class="rp-peg" aria-hidden="true"><span class="peg-dot"></span><span class="peg-hook"></span></div>
+      {{ m.shirt(surname(c.name), s.year % 100, "shirt rp-shirt") }}
+      <h3 id="rpClubH" class="rp-who-lbl"><span class="rp-key club" aria-hidden="true"></span>What the club did</h3>
+      <p class="rp-nm">{{ c.name }}</p>
+      <p class="rp-from muted">{% if c.club_then %}From {{ c.club_then }}{% endif %}</p>
+      <dl class="rp-facts">
+        <div><dt>Paid</dt><dd>{{ m.money(s.fee_eur) }}</dd></div>
+        <div><dt>Our price estimate</dt><dd>{{ m.money(c.price_eur) }}{{ m.cite(none, (), "Proxied price of " ~ c.name, ("proxy", "actual_price_eur in " ~ cases_src ~ ": value before " ~ m.date(s.as_of) ~ " times the fee/value ratio fitted on paid transfers before it."), dprov) }}</dd></div>
+      </dl>
+    </section>
+    <div class="rp-mid"{% if not s.same_player %} aria-hidden="true"{% endif %}>
+      {%- if s.same_player %}<p class="rp-same"><b>Same player.</b> The agent picked the same player as the club.</p>{% else %}<span class="rp-vs">vs</span>{% endif %}
+    </div>
+    <section class="rp-hanger rp-agent" aria-labelledby="rpAgentH">
+      <div class="rp-peg" aria-hidden="true"><span class="peg-dot"></span><span class="peg-hook"></span></div>
+      {%- if a %}
+      {{ m.shirt(surname(a.name), s.year % 100, "shirt rp-shirt") }}
+      <h3 id="rpAgentH" class="rp-who-lbl"><span class="rp-key agent" aria-hidden="true"></span>What the agent picked</h3>
+      <p class="rp-nm">{{ a.name }}</p>
+      <p class="rp-from muted">{% if a.club_then %}At {{ a.club_then }}{% endif %}{% if s.n_affordable %}, one of {{ m.int(s.n_affordable) }} {{ s.sub_position|lower }}s the budget could buy{% endif %}</p>
+      <dl class="rp-facts">
+        <div><dt>Our price estimate</dt><dd>{{ m.money(a.price_eur) }}{{ m.cite(none, (), "Proxied price of " ~ a.name, ("proxy", "agent_price_eur in " ~ cases_src ~ ", " ~ rowkey ~ ": the pool's price on " ~ m.date(s.as_of) ~ ", within the budget."), dprov) }}</dd></div>
+        <div><dt class="hd">Chance to beat a typical player {{ m.q("Chance to beat a typical player", "On " ~ asof ~ " the agent gave this player a " ~ m.pct(a.p_beat) ~ " chance of growing in value more than the middle " ~ s.sub_position|lower ~ " over the next two years. It was worked out from earlier summers only.", cases_src ~ ", agent_p_beat, " ~ rowkey,
+            expert=["agent_p_beat: P(24-month log growth above the window pool's sub_position median), isotonic-calibrated on cohorts whose outcomes were realised before " ~ m.date(s.as_of) ~ " (backend/models/beat.py).",
+                    "The pick maximises expected value created minus price, with fit and downside terms, under the budget (backend/solver/milp.py)."]) }}</dt><dd>{{ m.pct(a.p_beat) }}</dd></div>
+        <div><dt class="hd">Expected range, two years {{ m.q("Expected range", "The agent's honest range for this player's value change over two years: it expected the result to land between these two numbers eight times in ten.", cases_src ~ ", agent_q10 and agent_q90, " ~ rowkey,
+            expert=["q10 and q90 of 24-month log growth from the conformalised quantile model (CQR), shown here as exp(q) − 1.",
+                    "Trained on outcomes realised before " ~ m.date(s.as_of) ~ "."]) }}</dt><dd>{{ sp(a.q10) }} to {{ sp(a.q90) }}</dd></div>
+      </dl>
+      {%- else %}
+      <h3 id="rpAgentH" class="rp-who-lbl">What the agent picked</h3>
+      <p class="rp-nm">No pick</p>
+      <p class="muted">No {{ s.sub_position|lower }} in the as-of pool fitted this budget.</p>
+      {%- endif %}
+    </section>
+  </div>
+
+  <p class="rp-honest">{{ m.icon("warn") }}<span><b>Affordable is not the same as available:</b> the agent's pick was within budget on price; whether his club would sell is not modelled. Wages, injuries and the player's wishes are not modelled either.</span></p>
+
+  {%- if a %}
+  <section class="rp-tm" aria-labelledby="rpTmH">
+    <h3 id="rpTmH" class="sr">Two years later</h3>
+    <div class="rp-tm-top">
+      <div class="rp-clock">
+        <span class="rp-clock-lbl" id="rpClockLbl">Decision day</span>
+        <span class="rp-clock-v kit" id="rpClock" aria-live="off">{{ d(s.as_of)|upper }}</span>
+      </div>
+      <div class="rp-tm-ctl">
+        <button type="button" class="btn btn-primary" id="rpJump" aria-controls="rpAfter">{{ m.icon("arrow") }}<span class="lbl">Jump 2 years</span></button>
+        <button type="button" class="btn btn-ghost btn-sm" id="rpBack" hidden>Back to {{ asof }}</button>
+      </div>
+    </div>
+    <figure class="rp-chart" id="rpChart" aria-describedby="rpChartCap">
+      <div class="rp-legend" aria-hidden="true">
+        {%- if s.same_player %}<span><i class="ln agent"></i>{{ c.name }} (both)</span>
+        {%- else %}<span><i class="ln club"></i>{{ c.name }}, the club's signing</span><span><i class="ln agent"></i>{{ a.name }}, the agent's pick</span>{% endif %}
+      </div>
+      <svg class="rp-svg" id="rpSvg" role="img" aria-label="Market value of {{ c.name }}{% if not s.same_player %} and {{ a.name }}{% endif %} from {{ asof }} to two years later"></svg>
+      <figcaption id="rpChartCap" class="small muted">Market value, one point per real valuation{{ m.cite(none, (), "Value lines", ("data", "player_valuations rows for player_id=" ~ c.player_id ~ (" and " ~ a.player_id if not s.same_player else "") ~ ": the latest before " ~ m.date(s.as_of) ~ ", then " ~ later ~ ", read through backend/data/asof.py player_history."), dprov) }}. The value holds between valuations. Left of the line is what the agent could see; right of it is what happened afterwards, shown for checking and never used to choose.</figcaption>
+      <noscript><p class="small muted">The chart needs JavaScript; every number it draws is listed below.</p></noscript>
+    </figure>
+
+    <div class="rp-after" id="rpAfter">
+      <h3 class="hd rp-after-h">What happened afterwards {{ m.q("What happened afterwards", "These rows are dated after " ~ asof ~ ". The agent never saw them: they are here only to check its choice against the club's.", "player_valuations and appearances after " ~ m.date(s.as_of) ~ ", via " ~ cases_src,
+        expert=["Value two years later: the latest valuation dated " ~ m.date(s.window_lo) ~ " to " ~ d(s.window_hi) ~ " (exclusive), the backtest's rule (backend/models/cohorts.py, growth_window). None: he left the covered leagues.",
+                "Growth: exp(ln(value later / value then)) − 1, equal to *_log_growth in " ~ cases_src ~ " (tests/backtest/test_stories.py).",
+                "This is the player's own change, not compared with a typical player as in the strip at the top."]) }}</h3>
+      {%- set sides = [("club", c)] if s.same_player else [("club", c), ("agent", a)] -%}
+      <div class="rp-out{{ ' is-one' if s.same_player else '' }}">
+        {%- for kind, x in sides %}
+        {%- set p = x.path -%}
+        <section class="rp-o rp-o-{{ kind }}" aria-label="{{ x.name }}">
+          <p class="rp-o-who"><span class="rp-key {{ 'agent' if s.same_player else kind }}" aria-hidden="true"></span>{{ x.name }}{% if s.same_player %}, both picks{% elif kind == "club" %}, the club's signing{% else %}, the agent's pick{% endif %}</p>
+          <div class="rp-o-grid">
+            <div><span class="rp-o-l">Value then</span><span class="rp-o-v">{{ m.money(p.start.value) if p.start else "n/a" }}{{ m.cite(none, (), "Value then, " ~ x.name, ("data", "Latest player_valuations row before " ~ m.date(s.as_of) ~ " for player_id=" ~ x.player_id ~ (", dated " ~ m.date(p.start.date) if p.start else "") ~ "."), dprov) }}</span><span class="rp-o-m">valued {{ d(p.start.date) if p.start else "n/a" }}</span></div>
+            <div><span class="rp-o-l">Two years later</span>
+              {%- if p.end %}<span class="rp-o-v">{{ m.money(p.end.value) }}{{ m.cite(none, (), "Value two years later, " ~ x.name, ("data", "Latest player_valuations row before " ~ m.date(s.window_hi) ~ " for player_id=" ~ x.player_id ~ ", dated " ~ m.date(p.end.date) ~ " (inside " ~ m.date(s.window_lo) ~ " to " ~ m.date(s.window_hi) ~ ")."), dprov) }}</span><span class="rp-o-m">valued {{ d(p.end.date) }}{% if x.club_after %}, at {{ x.club_after }}{% endif %}</span>
+              {%- else %}<span class="rp-o-v">None</span><span class="rp-o-m">left the covered leagues</span>{% endif %}</div>
+            <div class="rp-o-g"><span class="rp-o-l">Change in value</span><span class="rp-o-v rp-big">{% if x.left %}Left{% else %}<span class="rp-num" data-v="{{ x.growth }}">{{ sp(x.growth) }}</span>{% endif %}{{ m.cite(none, (), "Growth, " ~ x.name, ("backtest", ("actual" if kind == "club" else "agent") ~ "_log_growth = " ~ ("%.4f"|format(x.log_growth) if x.log_growth is not none else "none") ~ " in " ~ cases_src ~ ", " ~ rowkey ~ "; shown as exp(g) − 1."), bprov) }}</span><span class="rp-o-m">{% if x.left %}no value two years later; the backtest counts it as a loss{% else %}change in his own market value{% endif %}</span></div>
+            <div><span class="rp-o-l hd">League minutes, {{ s.season }} {{ m.q("Share of league minutes", "How much he played in his first season after the summer: his league minutes divided by all the league minutes his club played. 100% means every minute of every league game.", cases_src ~ ", " ~ ("actual" if kind == "club" else "agent") ~ "_minutes_share",
+              expert=[{"f": "minutes_share = league minutes in season " ~ s.year ~ " / (90 × league games of his main club), capped at 1"},
+                      "Main club: the club he played most league minutes for that season; 0 when he played no covered league minutes (backend/backtest/run.py, _minutes_share)."]) }}</span><span class="rp-o-v">{{ m.pct(x.minutes_share) }}</span><span class="rp-o-m">first season after the summer</span></div>
+          </div>
+        </section>
+        {%- endfor %}
+      </div>
+      <p class="rp-verdict" id="rpVerdict">
+        {%- if s.winner == "same" %}<b>Same player, same outcome.</b> {% if c.left %}{{ c.name }} left the covered leagues within two years.{% else %}{{ c.name }}'s value changed {{ sp(c.growth) }} in two years.{% endif %}
+        {%- elif s.winner == "agent" %}<b>The agent's pick grew more.</b> {{ a.name }} {% if a.left %}left{% else %}{{ sp(a.growth) }}{% endif %}, {{ c.name }} {% if c.left %}left the covered leagues (a loss){% else %}{{ sp(c.growth) }}{% endif %}.
+        {%- elif s.winner == "club" %}<b>The club's signing grew more.</b> {{ c.name }} {% if c.left %}left{% else %}{{ sp(c.growth) }}{% endif %}, {{ a.name }} {% if a.left %}left the covered leagues (a loss){% else %}{{ sp(a.growth) }}{% endif %}. A loss for the agent.
+        {%- elif s.winner == "tie" %}<b>Level.</b> Both changed {{ sp(c.growth) }}.
+        {%- else %}<b>No outcome to compare.</b> Both players left the covered leagues.{% endif %}
+      </p>
+    </div>
+    <p class="rp-leak small muted">{{ m.icon("check") }}<span>The agent decided with rows dated before {{ asof }} only: prices, values, minutes and models. A test checks every read the decision makes: <code>{{ s.leak_test }}</code>.</span></p>
+  </section>
+  <script type="application/json" id="storyData">{{ story_json|tojson }}</script>
+  {%- endif %}
+</article>
+{%- endif %}
+
+<section class="rp-search" aria-labelledby="rpSearchH">
+  <div class="rp-feat-hd">
+    <h2 id="rpSearchH" class="hd">Find any signing {{ m.q("Which signings are here", "Every real paid signing from the summers 2018 to 2023 that the agent answered: " ~ m.int(n_answered) ~ " in all. Picks that later left the covered leagues are kept in.", cases_src ~ ", sign_one rows with status optimal",
+      expert=["Filters: buying club and player (the real signing or the agent's pick) match ignoring case and accents; summer and position match exactly.",
+              "Sorted by the real fee, highest first; the first " ~ search_limit ~ " are listed."]) }}</h2>
+  </div>
+  <form class="rp-form" id="rpForm" action="/replay" method="get" hx-get="/replay?part=results" hx-select="#results" hx-target="#results" hx-swap="outerHTML" hx-trigger="input changed delay:300ms from:input, change from:select, submit" role="search">
+    <label><span>Player</span><input type="search" name="player" value="{{ filters.player }}" placeholder="Rodri, Werner" autocomplete="off"></label>
+    <label><span>Buying club</span><input type="search" name="club" value="{{ filters.club }}" placeholder="Real Betis" autocomplete="off"></label>
+    <label><span>Summer</span><select name="window"><option value="">All</option>{% for y in windows %}<option value="{{ y }}"{% if filters.window == y %} selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
+    <label><span>Position</span><select name="position"><option value="">All</option>{% for p in positions %}<option value="{{ p }}"{% if filters.position == p %} selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
+    <button type="submit" class="btn btn-ghost btn-sm rp-go">Search</button>
+  </form>
+  <div id="results" class="rp-results">
+    <p class="small muted rp-count" role="status">{% if total %}{{ m.int(total) }} signing{{ "s" if total != 1 else "" }}{% if total > results|length %}, showing the {{ results|length }} with the highest fees{% endif %}.{% else %}No answered question matches. Try fewer words or another summer.{% endif %}</p>
+    {%- if results %}
+    <table class="rp-tbl">
+      <thead><tr><th scope="col">Summer</th><th scope="col">Club and position</th><th scope="col">Club signed</th><th scope="col">Agent picked</th><th scope="col" class="num">Change in value, 2 years</th><th scope="col"><span class="sr">Replay</span></th></tr></thead>
+      <tbody>
+      {%- for r in results %}
+        <tr>
+          <td data-l="Summer">{{ r.year }}</td>
+          <td data-l="Club">{{ r.to_club_name }}<span class="muted small"> {{ r.sub_position }}</span></td>
+          <td data-l="Club signed">{{ r.name }}<span class="muted small"> {{ m.money(r.fee_check) }}</span></td>
+          <td data-l="Agent picked">{% if r.result == "same" %}Same player{% else %}{{ r.agent_name or "No pick" }}{% endif %}</td>
+          <td data-l="Change" class="num">{% if r.result == "same" %}{{ "Left" if r.club_left else sp(r.club_growth) }}{% else %}<span class="rp-g club">{{ "Left" if r.club_left else sp(r.club_growth) }}</span> <span class="muted">vs</span> <span class="rp-g agent">{{ "Left" if r.agent_left else sp(r.agent_growth) }}</span>{% endif %}</td>
+          <td class="go"><a href="/replay?story={{ r.key }}" hx-get="/replay?story={{ r.key }}" hx-select="#story" hx-target="#story" hx-swap="outerHTML" hx-push-url="true" data-key="{{ r.key }}" aria-label="Replay {{ r.name }} to {{ r.to_club_name }}, {{ r.year }}">Replay {{ m.icon("r") }}</a></td>
+        </tr>
+      {%- endfor %}
+      </tbody>
+    </table>
+    {%- endif %}
+    <p class="small muted rp-src">Source: {{ cases_src }}{% if bprov.data_version %}, data {{ bprov.data_version }}{% endif %}. Change in value: the club's signing first, the agent's pick second.</p>
+  </div>
+</section>
+{%- endif %}
+</div>
+{%- endblock %}
