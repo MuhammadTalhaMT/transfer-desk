@@ -169,8 +169,12 @@
           {%- set _nb = [loop.previtem.observed if loop.previtem is defined else none, loop.nextitem.observed if loop.nextitem is defined else none]|reject("none")|list %}
           {%- set _dip = _nb and c.observed < _nb|min %}
           {%- set _r = 3 + (c.n ** 0.5) / 4 %}
-          <text class="t" x="{{ L + c.predicted * (W - L - R) }}" y="{{ H - B - c.observed * (H - B - T) + ((_r + 14) if _dip else -(_r + 6)) }}" text-anchor="middle">only {{ c.n }} picks</text>{% endif %}
-        <circle class="dt" cx="{{ L + c.predicted * (W - L - R) }}" cy="{{ H - B - c.observed * (H - B - T) }}" r="{{ 3 + (c.n ** 0.5) / 4 }}"><title>{{ m.pct(c.predicted) }} said, {{ m.pct(c.observed) }} happened, {{ c.n }} picks</title></circle>
+          {#- A dip near the floor would put its label on the x-axis ticks; put it above and to the left there instead. -#}
+          {%- set _floor = _dip and c.observed < 0.12 %}
+          {%- set _x = L + c.predicted * (W - L - R) %}
+          {%- set _y = H - B - c.observed * (H - B - T) %}
+          <text class="t" x="{{ (_x - _r - 3) if _floor else _x }}" y="{{ (_y - _r - 4) if _floor else (_y + ((_r + 14) if _dip else -(_r + 6))) }}" text-anchor="{{ 'end' if _floor else 'middle' }}">only {{ c.n }} pick{{ "" if c.n == 1 else "s" }}</text>{% endif %}
+        <circle class="dt" cx="{{ L + c.predicted * (W - L - R) }}" cy="{{ H - B - c.observed * (H - B - T) }}" r="{{ 3 + (c.n ** 0.5) / 4 }}"><title>{{ m.pct(c.predicted) }} said, {{ m.pct(c.observed) }} happened, {{ c.n }} pick{{ "" if c.n == 1 else "s" }}</title></circle>
         {%- endfor %}
       </svg>
       {%- endif %}
