@@ -201,6 +201,12 @@
     if (lbl && want) { if (animate) easeText(lbl, want); else lbl.textContent = want; }
     el.inert = !open;
     var was = el.classList.contains("is-open");
+    /* On Ask the working sits below the pitch and the club rules, off screen: a click that opens it brings it up,
+       so the button visibly does something. Skipped when the panel's top is already on screen. */
+    if (animate && open && !was) {
+      var top = el.getBoundingClientRect().top;
+      if (top > window.innerHeight * 0.7 || top < 0) el.scrollIntoView({ behavior: RM.matches ? "auto" : "smooth", block: "start" });
+    }
     if (!animate || !G || was === open) {
       el.classList.toggle("is-open", open);
       if (open) drawExpert(el);
