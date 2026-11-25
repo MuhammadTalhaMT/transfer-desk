@@ -5,7 +5,12 @@
         shirts (surnames for the mini rail), reason (optional, last decision's reason), excluded (rejected
         only: [{name, active}], the exclusions the rejection put in memory)}. Context: data_version (current).
     Approve and Reject open an inline confirm: a reason is required to reject, a note is optional to approve.
-    Approve then Send stay two steps; there is no undo. -#}
+    Approve then Send stay two steps; there is no undo.
+    p.noticed (optional, backend/api/proactive.py `noticed_view`): a watch filed this proposal. The row then
+    reads "The agent noticed": the old pick's shirt greyed ("Was"), an arrow, the new pick's shirt ("Now"),
+    the dated rows that started the re-solve in plain words with their sources, and each pick's stored score
+    in both runs. The new shirts keep the .mshirt class, so app.js swings and sends them as on any row;
+    the old shirt and the swap are proactive.js's. -#}
 {%- import "partials/macros.html" as m -%}
 {%- set pl = p.payload if (p.payload is defined and p.payload) else {} -%}
 {%- set st = p.status -%}
@@ -21,14 +26,126 @@
     them approving is sending; other kinds wait for Send. -#}
 {%- set sends_on_approve = p.kind in ("shortlist_to_club", "send_shortlist") -%}
 {%- set sent_now = st == "sent" and acted in ("send", "approve") -%}
-<article class="panel prop prop-{{ st }}{{ ' is-sent' if st == 'sent' and not sent_now else '' }}{{ ' is-rejected' if st == 'rejected' else '' }}" id="prop-{{ p.id }}" aria-labelledby="prop-{{ p.id }}-h"{% if acted %} data-acted="{{ acted }}"{% endif %}>
+{%- set nt = p.noticed if (p.noticed is defined and p.noticed) else none -%}
+<article class="panel prop prop-{{ st }}{{ ' is-sent' if st == 'sent' and not sent_now else '' }}{{ ' is-rejected' if st == 'rejected' else '' }}{{ ' nt-prop' if nt else '' }}" id="prop-{{ p.id }}" aria-labelledby="prop-{{ p.id }}-h"{% if acted %} data-acted="{{ acted }}"{% endif %}{% if nt %} data-noticed="{{ p.id }}"{% endif %}>
+  {%- if nt %}
+  {%- set before_txt = nt.before.names|join(", ") if nt.before.names else "no pick" %}
+  {%- set after_txt = nt.after.names|join(", ") if nt.after.names else "no pick" %}
+  {#- Was and Now are words, not only grey and colour: the swap reads without motion and without colour. -#}
+  <div class="nt-swap" role="img" aria-label="Was {{ before_txt }}, now {{ after_txt }}">
+    <div class="nt-side nt-was">
+      <div class="nt-shirts">{%- for s in nt.before.shirts %}{{ m.shirt(s, loop.index, "nt-old") }}{% else %}{{ m.shirt("", "?", "nt-old") }}{% endfor %}</div>
+      <span class="nt-lbl">Was</span>
+    </div>
+    <svg class="nt-arrow" viewBox="0 0 48 24" aria-hidden="true"><path class="nt-arrow-ln" d="M3 12h38" pathLength="1"/><path class="nt-arrow-hd" d="M33 4.5L42 12 33 19.5" pathLength="1"/></svg>
+    <div class="nt-side nt-now">
+      <div class="nt-shirts">{%- for s in nt.after.shirts %}{{ m.shirt(s, loop.index, "mshirt") }}{% else %}{{ m.shirt("", "0", "nt-old nt-none") }}{% endfor %}</div>
+      <span class="nt-lbl">Now</span>
+      <span class="sent-tag">Sent to the club</span>
+    </div>
+  </div>
+  {%- else %}
   <div class="mini-rail" aria-hidden="true">
     {%- for s in shirts %}{{ m.shirt(s, loop.index, "mshirt") }}{% else %}{{ m.shirt("", "P", "mshirt") }}{% endfor %}
     <span class="sent-tag">Sent to the club</span>
   </div>
+  {%- endif %}
   <div class="prop-body">
+    {%- if nt %}
+    {%- set wtxt = m.catno("W", nt.watch_id) %}
+    <h3 id="prop-{{ p.id }}-h" class="nt-h">The agent noticed new data{{ m.q("The agent noticed",
+      "You asked the agent to watch this question. When new dated rows arrived for players it was weighing, it solved the same question again on its own. The best answer changed, so it filed this draft. Nothing goes to the club until you approve it.",
+      "Watch " ~ wtxt ~ ", re-solved by backend/scheduler/replay.py as of " ~ m.date(nt.as_of) ~ ", data " ~ (p.data_version or "n/a") ~ ".",
+      "About: the agent noticed",
+      expert=["A watch stores the Spec as parsed. On a clock advance, replay.advance reads the player_valuations and transfers rows dated from the old clock up to (not including) the new one, for the watch's picks and its candidate pool.",
+       "If there is at least one such row, the same Spec is solved again as of the new date (memory applied, no new parse).",
+       "A proposal is filed only when solution_hash changes: the solver status plus the sorted ids of the picks. Prices and scores move every day and are not hashed.",
+       "The rows listed are what the re-solve could newly see. They started it; they are not proven to be the only cause, since every player's features also move with the date."]) }}</h3>
+    <p class="nt-lede">
+      {%- if nt.kind == "alert" %}No candidate fits the problem any more. It held {{ before_txt }}.
+      {%- elif nt.kind == "renew" %}The pick is unchanged ({{ after_txt }}), but the data moved; re-confirm it on the new data.
+      {%- else %}The pick changed from <b>{{ before_txt }}</b> to <b>{{ after_txt }}</b>.{% endif %}</p>
+    <p class="muted small nt-sub">
+      {%- if nt.trigger == "schedule" %}On its scheduled check, watch {{ wtxt }} re-solved the question as of {{ m.date(nt.as_of) }}.
+      {%- elif nt.interval %}When the clock moved from {{ nt.interval[0] }} to {{ nt.interval[1] }}, watch {{ wtxt }} re-solved the question as of {{ m.date(nt.as_of) }}.
+      {%- else %}Watch {{ wtxt }} re-solved the question as of {{ m.date(nt.as_of) }}.{% endif %}
+      Proposal {{ m.catno("P", p.id) }} from {% if p.run_id %}run <a href="/runs?run_id={{ p.run_id }}">{{ m.catno("R", p.run_id) }}</a>{% else %}no stored run{% endif %}{% if nt.before.run_id %}; the earlier answer is run <a href="/runs?run_id={{ nt.before.run_id }}">{{ m.catno("R", nt.before.run_id) }}</a>{% endif %}.</p>
+    {%- if nt.events %}
+    <section class="nt-saw" aria-labelledby="nt-saw-{{ p.id }}">
+      <h4 id="nt-saw-{{ p.id }}">What the agent saw{{ m.q("Dated rows",
+        "New facts in the dataset with a date on them: a player's market value update, or a transfer between clubs. The agent re-solved because rows like these arrived for players it was weighing.",
+        "Tables player_valuations and transfers, transfermarkt-datasets snapshot " ~ (p.data_version or "n/a") ~ ".",
+        "About: dated rows",
+        expert=["Rows with interval[0] <= date < interval[1], for the watch's previous picks and its candidate pool at the old clock date (replay.find_events).",
+         "The picks' own rows are listed first. A valuation sentence names the player's previous player_valuations row, dated before it, so both values are real rows.",
+         "The picks' own rows are written out; the other stored rows are under the disclosure. The proposal stores up to 25 rows and counts all of them."]) }}</h4>
+      {%- set picks_rows = nt.events|rejectattr("role", "eq", "pool")|list %}
+      {%- set rest = nt.events_total - picks_rows|length %}
+      <p class="small nt-count">{{ nt.events_total }} dated {{ "row" if nt.events_total == 1 else "rows" }} arrived for players it was weighing{% if picks_rows %}: {{ picks_rows|length }} for the {{ "pick" if picks_rows|length == 1 else "picks" }}, {{ rest }} for other players in the pool{% endif %}.{{ m.cite(none, (), "Dated rows counted for watch " ~ wtxt, ("data", "Rows of player_valuations and transfers dated " ~ (nt.interval[0] ~ " <= date < " ~ nt.interval[1] if nt.interval else "since the earlier answer") ~ ", for the watch's picks and its candidate pool (replay.find_events), counted when proposal " ~ m.catno("P", p.id) ~ " was filed."), {"as_of": nt.as_of, "data_version": p.data_version, "model_bundle": none, "solver": none}) }}</p>
+      <ol class="nt-events">
+        {%- for e in nt.events %}
+        <li class="nt-ev nt-ev-{{ e.role }}">
+          <span class="nt-role">{{ {"old": "Old pick", "new": "New pick", "kept": "Kept pick"}.get(e.role, "In the pool") }}</span>
+          <span class="nt-txt">{{ e.text }}{{ m.cite(e.citations, (e.table,), e.name ~ ", " ~ e.date) }}</span>
+        </li>
+        {%- endfor %}
+      </ol>
+      {%- if nt.pool_events %}
+      <details class="nt-pool">
+        <summary>{{ "The other" if picks_rows else "More" }} rows for players in the pool{% set unshown = rest - (0 if picks_rows else nt.events|length) %}{% if nt.pool_events|length < unshown %} ({{ nt.pool_events|length }} listed of {{ unshown }}){% endif %}</summary>
+        <ol class="nt-events">
+          {%- for e in nt.pool_events %}
+          <li class="nt-ev nt-ev-pool"><span class="nt-role">In the pool</span><span class="nt-txt">{{ e.text }}{{ m.cite(e.citations, (e.table,), e.name ~ ", " ~ e.date) }}</span></li>
+          {%- endfor %}
+        </ol>
+      </details>
+      {%- endif %}
+    </section>
+    {%- elif nt.trigger == "schedule" %}
+    <p class="muted small nt-more">The scheduled check re-solves at the current clock without reading new rows first, so no dated rows are listed.</p>
+    {%- endif %}
+    {%- if nt.players %}
+    {%- set pv_b = {"as_of": nt.before.as_of, "data_version": nt.before.data_version, "model_bundle": none, "solver": none} %}
+    {%- set pv_a = {"as_of": nt.after.as_of, "data_version": nt.after.data_version or p.data_version, "model_bundle": none, "solver": none} %}
+    {#- A stored score with its source mark: "b" reads the earlier run, "a" this proposal's run. -#}
+    {%- macro score(r, side) -%}
+    {%- set val = r.before if side == "b" else r.after -%}
+    {%- set own = (r.role == "old") if side == "b" else (r.role == "new") -%}
+    {%- set rid = nt.before.run_id if side == "b" else p.run_id -%}
+    {%- set at = nt.before.as_of if side == "b" else nt.after.as_of -%}
+    {{ m.eur(val) }}{{ m.cite(none, (), "Score of " ~ r.name ~ " as of " ~ m.date(at), ("solver", "Objective term stored with run " ~ m.catno("R", rid) ~ (" (his own, as its pick)" if own else " (score_eur of the pool, or a stored alternative)") ~ "."), pv_b if side == "b" else pv_a) }}
+    {%- endmacro %}
+    <section class="nt-did" aria-labelledby="nt-did-{{ p.id }}">
+      <h4 id="nt-did-{{ p.id }}">What it did to the answer{{ m.q("Score",
+        "The solver's number for how good a signing is, in euros: the value it expects the player to have in two years, minus the part of the fee at risk, minus a cushion for the downside. The highest score that fits the budget and the rules is the pick.",
+        "Stored with each run's solution (solutions.json): the pick's objective_contrib, or score_eur for other players in the pool.",
+        "About: score",
+        expert=[{"f": "score = EV24 - price * (1 - lam * p_fit) - kappa * (EV24 - value_lo)"},
+         "Read from the two stored runs, never recomputed here. 'Not stored' means that run kept no score for the player: a run stores the pick, the top alternatives and the chart's points, not every candidate.",
+         "'Left the pool' means a club paid a fee for him in the 90 days before that date, so the live pool leaves him out (registry.RECENT_MOVE_DAYS); the mark names that transfers row."]) }}</h4>
+      <table class="nt-scores">
+        <thead><tr><th scope="col">Player</th><th scope="col" class="r">Score as of {{ m.date(nt.before.as_of) }}</th><th scope="col" class="r">Score as of {{ m.date(nt.after.as_of) }}</th></tr></thead>
+        <tbody>
+        {%- for r in nt.players %}
+          <tr class="nt-r-{{ r.role }}">
+            <th scope="row"><span class="nt-pn">{{ r.name }}</span> <span class="nt-tag">{{ "old pick" if r.role == "old" else "new pick" }}</span></th>
+            <td class="r">{% if r.before is not none %}{{ score(r, "b") }}{% else %}<span class="muted">not stored</span>{% endif %}</td>
+            <td class="r">{% if r.after is not none %}{{ score(r, "a") }}{% elif r.left is defined and r.left %}<span class="muted">Left the pool</span>{{ m.cite(r.left.citations, ("transfers",), r.name ~ ", " ~ r.left.date ~ ": paid move, out of the pool for 90 days") }}{% else %}<span class="muted">not stored</span>{% endif %}</td>
+          </tr>
+        {%- endfor %}
+        </tbody>
+      </table>
+      {%- set olds = nt.players|selectattr("role", "eq", "old")|list %}
+      {%- set news = nt.players|selectattr("role", "eq", "new")|list %}
+      {%- if olds|length == 1 and news|length == 1 and olds[0].after is not none and news[0].after is not none %}
+      <p class="small nt-verdict">As of {{ m.date(nt.after.as_of) }}, {{ news[0].name }} scores {{ score(news[0], "a") }} against {{ score(olds[0], "a") }} for {{ olds[0].name }}{% if olds[0].before is not none and news[0].before is not none %} (it was {{ score(news[0], "b") }} against {{ score(olds[0], "b") }}){% endif %}.</p>
+      {%- endif %}
+    </section>
+    {%- endif %}
+    {%- else %}
     <h3 id="prop-{{ p.id }}-h">{{ pl.title if pl.title is defined else p.kind|replace("_", " ")|capitalize }}</h3>
     <p class="muted small" style="margin-top:4px">{% if pl.reason is defined and pl.reason %}{{ pl.reason }} {% endif %}Proposal {{ m.catno("P", p.id) }} from {% if p.run_id %}run <a href="/runs?run_id={{ p.run_id }}">{{ m.catno("R", p.run_id) }}</a>{% else %}no stored run{% endif %}.</p>
+    {%- endif %}
     {%- if picks|length > 1 %}
     <table class="prop-picks" aria-label="Picks in {{ m.catno('P', p.id) }}">
       <thead><tr><th scope="col">Pick</th><th scope="col">Position</th><th scope="col" class="r">Price</th><th scope="col" class="r">Beats pool</th></tr></thead>

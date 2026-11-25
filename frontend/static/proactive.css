@@ -1,0 +1,108 @@
+/* The agent's proactive moment (backend/api/proactive.py, partials/proposal_row.html, js/proactive.js):
+   the Queue row a watch filed ("The agent noticed"), the toast after a clock advance that filed proposals,
+   and the one-time Queue badge pulse. Tokens come from app.css; red trim stays on the badge only. */
+
+/* ---- the row: the swap beside the words, the actions under the words (the Queue column is too narrow for
+   three columns once the rows and scores are written out) */
+.prop.nt-prop{grid-template-columns:auto minmax(0,1fr);align-items:start;gap:18px 28px}
+.nt-prop .acts{grid-column:2;justify-content:flex-start}
+
+/* ---- the swap: Was (greyed shirt) -> Now (kit shirt) */
+.nt-swap{display:flex;align-items:flex-start;gap:6px;position:relative;padding-top:6px;min-width:120px}
+.nt-side{display:flex;flex-direction:column;align-items:center;gap:6px}
+.nt-shirts{display:flex;gap:4px;position:relative;padding:6px 4px 2px}
+.nt-shirts::before{content:"";position:absolute;left:-4px;right:-4px;top:4px;height:3px;border-radius:2px;background:var(--rail)}
+.nt-shirts svg{width:64px;flex:none;position:relative}
+.nt-shirts svg:nth-child(n+2){width:46px}
+.nt-old{fill:var(--rail);color:var(--panel);opacity:.62;transform:translateY(5px) rotate(-3deg);transform-origin:50% 0}
+.nt-old text{fill:var(--panel)}
+.nt-old.nt-none{opacity:.3}
+/* proactive.js starts a just-noticed row's old shirt in kit colour, then drops this class so it greys. */
+.nt-old.nt-fresh{fill:var(--kit);opacity:1;transform:none;transition:none}
+.nt-old.nt-fresh text{fill:var(--kit-trim)}
+.nt-old{transition:fill .6s cubic-bezier(.65,0,.35,1),opacity .6s cubic-bezier(.65,0,.35,1),transform .7s cubic-bezier(.16,1,.3,1)}
+.nt-now .mshirt{filter:var(--shirt-shadow)}
+.nt-lbl{font-size:12.5px;font-weight:600;color:var(--muted);letter-spacing:.02em}
+.nt-now .nt-lbl{color:var(--ink);font-weight:700}
+.nt-arrow{width:40px;height:20px;margin-top:34px;flex:none;fill:none;stroke:var(--mark);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.nt-now{position:relative}
+/* On send app.css hides the new shirt (it left the rail); the tag takes its slot on the Now rail. */
+.nt-swap .sent-tag{top:30px;width:88px;white-space:normal;text-align:center;line-height:1.25}
+.prop.is-sent .nt-now .nt-lbl{visibility:hidden}
+
+/* ---- the words */
+.nt-h{display:flex;align-items:center;gap:6px}
+.nt-lede{margin-top:6px;font-size:17px;font-weight:500;line-height:1.35;max-width:62ch;text-wrap:balance}
+.nt-lede b{font-weight:700}
+.nt-sub{margin-top:6px;max-width:72ch}
+.nt-saw,.nt-did{margin-top:18px}
+.nt-saw h4,.nt-did h4{display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:700}
+.nt-events{list-style:none;padding:0;margin-top:8px;display:grid;gap:2px}
+.nt-ev{display:grid;grid-template-columns:84px minmax(0,1fr);gap:12px;align-items:baseline;padding:6px 0;border-top:1px solid var(--line-2);font-size:14px;line-height:1.45}
+.nt-ev:first-child{border-top:0}
+.nt-role{font-size:12px;font-weight:600;color:var(--muted);white-space:nowrap}
+.nt-ev-old .nt-role,.nt-ev-new .nt-role,.nt-ev-kept .nt-role{display:inline-block;justify-self:start;padding:1px 8px;border-radius:12px;border:1px solid var(--line)}
+.nt-ev-new .nt-role{background:var(--mark);border-color:var(--mark);color:var(--mark-ink)}
+.nt-txt{max-width:68ch}
+.nt-more{margin-top:6px}
+.nt-count{margin-top:4px;color:var(--muted);max-width:68ch}
+.nt-pool{margin-top:6px}
+.nt-pool summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--ink);padding:4px 0;width:max-content;max-width:100%;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}
+.nt-pool summary:hover{text-decoration-color:currentColor}
+.nt-pool .nt-events{margin-top:4px}
+.nt-pool .nt-ev{font-size:13.5px}
+.nt-scores{margin-top:8px;border-collapse:collapse;font-size:13.5px}
+.nt-scores th,.nt-scores td{padding:5px 18px 5px 0;text-align:left;font-weight:500;border-top:1px solid var(--line-2)}
+.nt-scores thead th{border-top:0;color:var(--muted);font-size:12.5px;font-weight:600}
+.nt-scores .r{text-align:right}
+.nt-scores td:last-child,.nt-scores th:last-child{padding-right:0}
+.nt-r-old .nt-pn{color:var(--muted)}
+.nt-r-new .nt-pn{font-weight:700}
+.nt-tag{font-size:12px;color:var(--muted);font-weight:500;white-space:nowrap}
+.nt-verdict{margin-top:8px;color:var(--muted);max-width:68ch}
+
+/* ---- the watch's last check (Queue aside) */
+.nt-check{display:flex;gap:6px;align-items:flex-start;margin-top:6px;font-size:13px;color:var(--muted)}
+.nt-check .ico{width:14px;height:14px;margin-top:3px;flex:none;color:var(--ok)}
+.nt-check.is-changed .ico{color:var(--mark)}
+
+/* ---- the toast (made by proactive.js; fixed bottom centre, DESIGN.md Toast) */
+.nt-toast{position:fixed;left:50%;bottom:24px;z-index:80;display:flex;align-items:center;gap:12px;width:max-content;max-width:min(640px,calc(100vw - 32px));
+  padding:12px 12px 12px 16px;border-radius:10px;background:var(--ink);color:var(--ground);box-shadow:var(--shadow);font-size:14px;
+  transform:translateX(-50%)}
+.nt-toast[hidden]{display:none}
+.nt-toast svg.nt-tshirt{width:22px;height:24px;flex:none;fill:var(--ground);color:var(--ink)}
+.nt-toast .nt-tmsg{flex:1;min-width:0}
+.nt-toast .nt-tmsg b{font-weight:700}
+.nt-toast .nt-nw{white-space:nowrap}
+.nt-toast a{color:inherit;font-weight:700;white-space:nowrap;text-decoration:underline;text-underline-offset:3px}
+.nt-toast a:focus-visible,.nt-toast button:focus-visible{outline-color:var(--ground)}
+.nt-toast button{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:inherit;flex:none}
+.nt-toast button:hover{background:color-mix(in srgb,var(--ground) 14%,transparent)}
+.nt-toast button svg{width:14px;height:14px}
+
+/* ---- the badge pulses once when a replay filed proposals */
+.badge.nt-pulse{animation:nt-pulse 1.4s cubic-bezier(.16,1,.3,1) 1}
+@keyframes nt-pulse{
+  0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--trim) 70%,transparent);transform:scale(1)}
+  25%{transform:scale(1.3)}
+  60%{transform:scale(1)}
+  100%{box-shadow:0 0 0 12px color-mix(in srgb,var(--trim) 0%,transparent);transform:scale(1)}
+}
+
+@media (max-width:760px){
+  .prop.nt-prop{grid-template-columns:minmax(0,1fr);gap:16px}
+  .nt-prop .acts{grid-column:1}
+  .nt-swap{justify-content:flex-start}
+  .nt-lede{font-size:16px}
+  .nt-ev{grid-template-columns:1fr;gap:4px}
+  .nt-scores{width:100%}
+  .nt-scores th,.nt-scores td{padding-right:10px}
+  .nt-toast{left:16px;right:16px;bottom:16px;width:auto;transform:none;max-width:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:12px;row-gap:4px;align-items:start}
+  .nt-toast a{grid-column:2;grid-row:2;justify-self:start;padding:4px 0}
+  .nt-toast button{grid-column:3;grid-row:1;margin-top:-6px}
+}
+@media (prefers-reduced-motion:reduce){
+  .badge.nt-pulse{animation:none}
+  .nt-old{transition:none}
+}

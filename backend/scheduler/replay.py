@@ -15,16 +15,23 @@ even when the decision is the same. The run-level keys the orchestrator adds to 
 Per-watch state lives in `meta` under `watch.<id>` (JSON), because `run_request` writes a new spec row
 on every run and the `watches` row only holds the base spec id and the last hash:
 {"base_spec_id", "base_spec", "spec_id", "run_id", "as_of", "solution_hash", "pick_ids", "pick_names",
-"status", "last_error", "last_run_id"}. `base_spec` is the Spec as parsed, before memory, so each
+"status", "last_error", "last_run_id", "last_check"}. `last_check` records the latest re-solve (its date, trigger,
+interval, how many dated rows started it, and whether the answer changed), so the Queue can say "checked, no change". `base_spec` is the Spec as parsed, before memory, so each
 re-solve applies the memory active at that moment: removing a preference reaches the watch.
 
-A re-solve never calls the model when the pick set is unchanged, including the re-confirm proposal
-after a data_version change (`run_request(explain_when=...)` returns False). When the picks changed, a
-replay step (trigger "event", started by a click on the panel) explains inline; the background job
-(trigger "schedule") stores the explanation as pending (`DEFER`), and it is made once, when someone
-opens the run (`orchestrator.explain_run`). So the six-hour job never spends the API key on its own
-(review B-I6). A new proposal for a watch marks that watch's older pending proposals
-`stale`, so two contradictory answers can never both be approved.
+A re-solve never calls the model. When the pick set is unchanged (the re-confirm proposal after a
+data_version change included) nothing is explained (`run_request(explain_when=...)` returns False). When
+the picks changed, both a replay step (trigger "event", the panel's "+30 d") and the background job
+(trigger "schedule") store the explanation as pending (`DEFER`), made once, when someone opens the run
+(`orchestrator.explain_run`), as on the Ask page. So neither the six-hour job nor a clock advance spends
+the API key on its own (review B-I6), and "+30 d" answers at once.
+
+Setting the clock back does not touch watch state. Before a watch is compared at a date earlier than the
+answer it holds, `_baseline` reseeds it with a solve as of that date (no proposal, no model call), so a
+replay after a rewind starts from "before" as of the new start, never from an answer made with later
+data, and the demo can be repeated.
+
+A new proposal for a watch marks that watch's older pending proposals `stale`, so two contradictory answers can never both be approved.
 
 `advance(days)` moves the clock from `start` to `end` (capped at the snapshot's last valuation date)
 and reads only real dated rows with start <= date < end: `player_valuations` and `transfers` rows of
@@ -36,6 +43,7 @@ counted now, and a row dated exactly `end` is left to the next advance, whose re
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import sqlite3
@@ -180,6 +188,40 @@ def _event_summary(events: list[dict]) -> str:
     return f"{len(events)} dated rows ({vals} valuation updates, {moves} transfers)"
 
 
+def _baseline(w: repo.WatchRow, at: date, *, db: sqlite3.Connection) -> tuple[repo.WatchRow | None, dict]:
+    """The watch ready to be compared at `at`: when its stored answer is dated after `at` (the clock was set
+    back), it is reseeded with a baseline solve as of `at` first. The baseline files no proposal and calls no
+    model (its explanation waits, as on the Ask page), so a later answer never stands in for "before".
+    Returns (None, state) when the baseline solve failed; that watch is skipped until a solve succeeds."""
+    state = watch_state(w.id, db=db)
+    held = state.get("as_of")
+    if not held or date.fromisoformat(held) <= at:
+        return w, state
+    base_json = state.get("base_spec")
+    base = Spec.model_validate(base_json) if base_json else repo.get_spec(db, w.spec_id)
+    base_json = base_json or base.model_dump(mode="json")
+
+    def same_spec(text: str, a: date, mem: list[str]):
+        return base.model_copy(update={"as_of": a}, deep=True), None
+
+    res = run_request(base.source_text, at, "event", parse=same_spec, explain=_no_call, db=db,
+                      explain_when=lambda sol: DEFER)  # fmt: skip
+    if res.status != "ok" or res.solution is None:
+        state |= {"last_error": res.error or res.status, "last_run_id": res.run_id}
+        _save_state(db, w.id, state)
+        return None, state
+    spec_id = repo.get_run(db, res.run_id).spec_id
+    state = _state_from(w.spec_id, base_json, spec_id, res.run_id, at, res.solution)
+    _save_state(db, w.id, state)
+    new_hash = solution_hash(res.solution)
+    repo.set_watch_hash(db, w.id, new_hash)
+    return dataclasses.replace(w, last_solution_hash=new_hash), state
+
+
+def _no_call(spec, payload):  # the baseline defers its explanation, so this is never reached
+    raise RuntimeError("a reseed never calls the model")
+
+
 def resolve_watch(
     w: repo.WatchRow,
     as_of: date,
@@ -199,7 +241,9 @@ def resolve_watch(
     stamped with the new data_version, so the human re-confirms on fresh data and the queue does not lose
     the draft. Within one data_version a proposal is created only when the answer changed.
     """
-    state = watch_state(w.id, db=db)
+    w, state = _baseline(w, interval[0] if interval else as_of, db=db)
+    if w is None:
+        return None
     mine = [p for p in repo.list_proposals(db) if isinstance(p.payload, dict) and p.payload.get("watch_id") == w.id]
     latest = max(mine, key=lambda p: p.id) if mine else None
     renew = latest is not None and latest.id in set(refresh) and latest.status == "stale"
@@ -216,7 +260,9 @@ def resolve_watch(
     def explain_when(sol: Solution):
         if solution_hash(sol) == w.last_solution_hash:
             return False  # same picks (a re-confirm included): no model call
-        return DEFER if trigger == "schedule" else True  # nobody is at the keyboard for the six-hour job
+        # Stored as pending and written when someone opens the run (orchestrator.explain_run), as on the Ask
+        # page: the six-hour job never spends the key, and a clock advance answers at once, under ADVANCE_LOCK.
+        return DEFER
 
     res = run_request(base.source_text, as_of, trigger, parse=same_spec, explain=explain, db=db,
                       explain_when=explain_when)  # fmt: skip
@@ -226,8 +272,16 @@ def resolve_watch(
         return None
     sol = res.solution
     new_hash = solution_hash(sol)
-    spec_id = repo.get_run(db, res.run_id).spec_id
+    run = repo.get_run(db, res.run_id)
+    spec_id = run.spec_id
     new_state = _state_from(w.spec_id, base_json, spec_id, res.run_id, as_of, sol)
+    # What this re-solve looked at, for the Queue's "checked, no change" line (backend/api/proactive.py).
+    new_state["last_check"] = {
+        "as_of": as_of.isoformat(), "trigger": trigger, "changed": False,
+        "events_total": len(events) if events is not None else None,
+        "interval": [interval[0].isoformat(), interval[1].isoformat()] if interval else None,
+        "run_id": res.run_id, "data_version": run.data_version,
+    }  # fmt: skip
     if not changed(sol):
         _save_state(db, w.id, new_state)
         return None
@@ -267,6 +321,10 @@ def resolve_watch(
         "solution_hash": new_hash,
         "previous_solution_hash": w.last_solution_hash,
         "previous_pick": before,
+        # The answer the watch held before this re-solve, so the Queue can show before and after from the stored
+        # runs (backend/api/proactive.py). Proposals made before these keys existed fall back to `previous_pick`.
+        "previous_run_id": state.get("run_id"),
+        "previous_pick_ids": [int(i) for i in state.get("pick_ids") or []],
     }
     if renewed is not None:
         payload["renews"] = renewed.id
@@ -282,6 +340,7 @@ def resolve_watch(
             repo.mark_proposal_stale(db, old.id)
     pid = ToolLog(db, res.run_id).call("propose_action", registry.propose_action, res.run_id, kind, payload, db=db).data["proposal_id"]
     repo.set_watch_hash(db, w.id, new_hash)
+    new_state["last_check"] |= {"changed": True, "proposal_id": int(pid)}
     _save_state(db, w.id, new_state)
     return int(pid)
 
@@ -307,9 +366,12 @@ def advance(days: int, *, db: sqlite3.Connection | None = None, explain: Explain
         created: list[int] = []
         for w in repo.list_watches(con):
             spec = repo.get_spec(con, w.spec_id)
+            w, state = _baseline(w, start, db=con)  # set back before the watch's answer: reseed it at `start`
+            if w is None:
+                continue
             cur = registry.duck()
             try:
-                events = find_events(cur, _watch_players(cur, spec, watch_state(w.id, db=con), start), start, end)
+                events = find_events(cur, _watch_players(cur, spec, state, start), start, end)
             finally:
                 cur.close()
             if not events:

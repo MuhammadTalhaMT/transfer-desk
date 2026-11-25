@@ -121,7 +121,7 @@ def test_replay_creates_proposal_on_change(watched):
     counting = CountingExplain()
     ids = replay.advance(365, db=con, explain=counting)
     end = clock.get(db=con)
-    assert counting.calls == len(ids)  # explained only because the pick changed
+    assert counting.calls == 0  # the explanation waits until the run is opened (no call inside the advance)
     assert (start, end) == (AS_OF, AS_OF + timedelta(days=365))
     assert len(ids) >= 1
     for pid in ids:

@@ -7,7 +7,8 @@
 <div class="q-grid">
   <section class="props" aria-label="Proposals">
     {%- for group in ["pending", "approved", "stale", "sent", "rejected"] %}
-      {%- for p in proposals|sort(attribute="id", reverse=true) if p.status == group %}
+      {#- Within a status, what a watch just noticed leads (`lead`, backend/api/proactive.py), newest first. -#}
+      {%- for p in proposals|sort(attribute="lead,id", reverse=true) if p.status == group %}
         {% include "partials/proposal_row.html" %}
       {%- endfor %}
     {%- endfor %}
@@ -27,6 +28,14 @@
         <div class="wq">{{ m.catno("W", w.id) }}: {{ w.position if w.position is defined and w.position else "Problem" }}{% if w.budget_eur is defined and w.budget_eur %}, max {{ m.eur(w.budget_eur) }}{% endif %}</div>
         {%- if w.query is defined and w.query %}<p class="small" style="margin-top:4px">{{ w.query }}</p>{% endif %}
         <div class="wm"><span>Holder: {{ w.current_pick if w.current_pick is defined and w.current_pick else "not solved yet" }}</span><span>Last re-solve {{ m.date(w.last_solved_at if w.last_solved_at is defined and w.last_solved_at else w.created_at) }}</span><span>{{ "Watching" if w.active else "Paused" }}</span></div>
+        {#- Only a watch that was actually re-solved has a check (one with no new rows is skipped, not checked). -#}
+        {%- set ck = checks.get(w.id) if (checks is defined and checks) else none %}
+        {%- if ck %}
+        <p class="nt-check{{ ' is-changed' if ck.changed else '' }}">{{ m.icon("check" if not ck.changed else "arrow") }}<span>
+          {%- if ck.changed %}Changed {{ ck.as_of }}{% if ck.proposal_id is defined and ck.proposal_id %}: see <a href="#prop-{{ ck.proposal_id }}">{{ m.catno("P", ck.proposal_id) }}</a>{% endif %}.
+          {%- elif ck.trigger == "schedule" %}Checked {{ ck.as_of }} on the scheduled re-solve: no change.
+          {%- else %}Checked {{ ck.as_of }} after {{ ck.events_total }} new dated {{ "row" if ck.events_total == 1 else "rows" }}{{ m.cite(none, (), "Dated rows for watch " ~ m.catno("W", w.id), ("data", "Rows of player_valuations and transfers dated " ~ (ck.interval[0] ~ " <= date < " ~ ck.interval[1] if ck.interval else "before the check") ~ ", for the watch's picks and its candidate pool (replay.find_events)" ~ ("; the re-solve is run " ~ m.catno("R", ck.run_id) if ck.run_id is defined and ck.run_id else "") ~ "."), {"as_of": ck.as_of, "data_version": ck.data_version if ck.data_version is defined else none, "model_bundle": none, "solver": none}) }}{% if ck.interval %} ({{ ck.interval[0] }} to {{ ck.interval[1] }}){% endif %}: no change.{% endif %}</span></p>
+        {%- endif %}
       </article>
       {%- else %}
       <div class="watch-empty" style="margin-top:12px">

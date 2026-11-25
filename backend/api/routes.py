@@ -396,9 +396,12 @@ def remove_preference(request: Request, pref_id: int, con=Depends(get_db)):
 
 @router.get("/queue", response_class=HTMLResponse)
 def queue(request: Request, con=Depends(get_db)):
-    proposals = [cx.proposal_view(con, p) for p in repo.list_proposals(con)]
+    from backend.api import proactive
+
+    proposals = proactive.proposal_views(con)
     return _render(request, "queue.html", base_ctx(con, "queue") | {
         "proposals": proposals, "watches": cx.watch_views(con), "club": cx.club_view(con),
+        "checks": proactive.watch_checks(con),
     })  # fmt: skip
 
 
@@ -411,6 +414,7 @@ def proposal_action(
     reason: str = Form(""),
     con=Depends(get_db),
 ):
+    from backend.api import proactive
     from backend.approvals import approvals
 
     cfg = request.app.state.cfg
@@ -442,7 +446,7 @@ def proposal_action(
         raise HTTPException(409, message)
     # The header badge travels with the row as an out-of-band swap, so it counts down as decisions land.
     return _render(request, "partials/proposal_row.html", {
-        "p": cx.proposal_view(con, after), "data_version": _current_dv(con),
+        "p": proactive.with_noticed(con, after, cx.proposal_view(con, after)), "data_version": _current_dv(con),
         "pending_count": len(repo.list_proposals(con, "pending")), "oob_badge": True,
         "acted": action,
     })  # fmt: skip
@@ -469,9 +473,10 @@ def set_clock(
 
     if not ADVANCE_LOCK.acquire(blocking=False):
         raise HTTPException(409, "A replay is already running. Wait for it to finish; the page reloads when it does.")
+    noticed = None
     try:
         if advance_days.strip():
-            _advance(request, con, advance_days)
+            noticed = _advance(request, con, advance_days)
         else:
             try:
                 raw = date_.strip()
@@ -489,12 +494,20 @@ def set_clock(
     except Exception:
         log.exception("could not start the model warm-up after a clock change")
     if _is_htmx(request):
-        return Response(status_code=200, headers={"HX-Refresh": "true"})
+        headers = {"HX-Refresh": "true"}
+        if noticed:
+            # The proposals this replay filed, from its own result: proactive.js keeps them across the reload
+            # and shows "The agent noticed something" with a link to the Queue. No proposal, no event.
+            import json
+
+            headers["HX-Trigger"] = json.dumps({"tda:noticed": noticed})
+        return Response(status_code=200, headers=headers)
     return RedirectResponse(request.headers.get("referer") or "/", status_code=303)
 
 
-def _advance(request: Request, con, advance_days: str) -> None:
-    """The "+30 d" replay. Every refusal is a sentence; a failure part-way says where the clock now is."""
+def _advance(request: Request, con, advance_days: str) -> dict | None:
+    """The "+30 d" replay. Every refusal is a sentence; a failure part-way says where the clock now is.
+    Returns {count, proposal_ids, from, to} when the replay filed proposals, else None."""
     from backend.scheduler import clock, replay
 
     try:
@@ -509,7 +522,7 @@ def _advance(request: Request, con, advance_days: str) -> None:
                                  "for example 2022-07-01. Nothing changed.")  # fmt: skip
     start = clock.get(db=con)
     try:
-        replay.advance(days, db=con, explain=request.app.state.cfg.explain)
+        ids = replay.advance(days, db=con, explain=request.app.state.cfg.explain)
     except Exception as exc:
         log.exception("the replay from %s failed", start)
         now = clock.get(db=con)
@@ -519,6 +532,10 @@ def _advance(request: Request, con, advance_days: str) -> None:
     if clock.get(db=con) == start:
         raise HTTPException(400, f"The clock did not move: the data ends on {start.isoformat()}, so there is nothing "
                                  "after it to replay. Set an earlier date to replay again. Nothing changed.")  # fmt: skip
+    if not ids:
+        return None
+    return {"count": len(ids), "proposal_ids": [int(i) for i in ids], "from": start.isoformat(),
+            "to": clock.get(db=con).isoformat()}  # fmt: skip
 
 
 # ---------------------------------------------------------------- Runs
