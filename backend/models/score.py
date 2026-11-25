@@ -1,9 +1,10 @@
 """Train the value, fit and beat-pool models for one test date, and score an as-of pool.
 
-Windows for `train_models(con, test_as_of)`:
-- calibration cohort: 1 July of the latest year Y with 1 July Y <= test_as_of minus 2 years;
+Windows for `train_models(con, test_as_of)` at the default 24-month horizon (`horizon_days` moves
+the offset k = `calibration_offset_years`: 2 up to 24 months, 3 at 36 months):
+- calibration cohort: 1 July of the latest year Y with 1 July Y <= test_as_of minus k years;
 - training cohorts: 1 July of every year from the data start (2013) to Y - 1, so every training
-  as_of is <= test_as_of minus 3 years;
+  as_of is <= test_as_of minus (k + 1) years;
 - every cohort is built with `outcome_before=test_as_of`: no outcome dated on or after the test date
   is read. Training windows end about 9 months before it anyway; the calibration cohort's growth
   window is clipped at it (see cohorts.py for the censoring rule).
@@ -30,7 +31,7 @@ import pandas as pd
 
 from backend.config import settings
 from backend.data.schema import CANDIDATE_COLUMNS, SCORE_COLUMNS, SCORED_COLUMNS
-from backend.models.cohorts import build_cohort
+from backend.models.cohorts import GROWTH_HORIZON_DAYS, build_cohort
 from backend.models.cohorts import data_version as cohort_data_version
 from backend.models.fit import CalibratedHGB, fit_rows, oof_isotonic_brier, reliability
 from backend.models.value import (
@@ -61,9 +62,20 @@ def _years_back(d: date, years: int) -> date:
         return d.replace(year=d.year - years, day=28)
 
 
-def cohort_dates(test_as_of: date) -> tuple[list[date], date]:
-    """(training cohort dates, calibration cohort date) for a test date."""
-    t2 = _years_back(test_as_of, 2)
+def calibration_offset_years(horizon_days: int = GROWTH_HORIZON_DAYS) -> int:
+    """Years between the calibration cohort and the test date: at least 2, and at least the horizon.
+
+    The calibration cohort's outcomes must be realised before the test date (its growth window is
+    clipped there). 2 years is the floor even for shorter horizons: with 1 year, the fit label's
+    season (to 1 September) would end after a 1 July test date and the fit calibration rows would
+    all be clipped away.
+    """
+    return max(2, -(-int(horizon_days) // 365))
+
+
+def cohort_dates(test_as_of: date, horizon_days: int = GROWTH_HORIZON_DAYS) -> tuple[list[date], date]:
+    """(training cohort dates, calibration cohort date) for a test date and outcome horizon (default 24 months)."""
+    t2 = _years_back(test_as_of, calibration_offset_years(horizon_days))
     y_cal = t2.year if t2 >= date(t2.year, *COHORT_MONTH_DAY) else t2.year - 1
     first = date.fromisoformat(settings.data_start).year
     train = [date(y, *COHORT_MONTH_DAY) for y in range(first, y_cal)]
@@ -73,14 +85,15 @@ def cohort_dates(test_as_of: date) -> tuple[list[date], date]:
 
 
 def training_cohorts(
-    con: duckdb.DuckDBPyConnection, test_as_of: date, *, cache: bool = True
+    con: duckdb.DuckDBPyConnection, test_as_of: date, *, cache: bool = True, horizon_days: int = GROWTH_HORIZON_DAYS
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(training rows, calibration rows), every outcome strictly before `test_as_of`."""
-    train_dates, cal_date = cohort_dates(test_as_of)
+    train_dates, cal_date = cohort_dates(test_as_of, horizon_days)
     train = pd.concat(
-        [build_cohort(con, d, outcome_before=test_as_of, cache=cache) for d in train_dates], ignore_index=True
+        [build_cohort(con, d, outcome_before=test_as_of, cache=cache, horizon_days=horizon_days) for d in train_dates],
+        ignore_index=True,
     )
-    cal = build_cohort(con, cal_date, outcome_before=test_as_of, cache=cache)
+    cal = build_cohort(con, cal_date, outcome_before=test_as_of, cache=cache, horizon_days=horizon_days)
     return train, cal
 
 
@@ -198,12 +211,15 @@ def load(path: str | Path) -> ModelBundle:
     return ModelBundle.load(path)
 
 
-def train_models(con: duckdb.DuckDBPyConnection, test_as_of: date, *, cache: bool = True) -> ModelBundle:
-    """Train on cohorts with as_of <= test_as_of - 3 years, calibrate on test_as_of - 2 years."""
+def train_models(
+    con: duckdb.DuckDBPyConnection, test_as_of: date, *, cache: bool = True, horizon_days: int = GROWTH_HORIZON_DAYS
+) -> ModelBundle:
+    """Train on cohorts with as_of <= test_as_of - (k + 1) years, calibrate on test_as_of - k years, where
+    k = calibration_offset_years(horizon_days): 2 at the default 24 months, 3 at 36 months."""
     t0 = time.perf_counter()
-    train, cal = training_cohorts(con, test_as_of, cache=cache)
+    train, cal = training_cohorts(con, test_as_of, cache=cache, horizon_days=horizon_days)
     t_cohorts = time.perf_counter() - t0
-    train_dates, cal_date = cohort_dates(test_as_of)
+    train_dates, cal_date = cohort_dates(test_as_of, horizon_days)
     cats = category_lists(train)
 
     # value model + CQR

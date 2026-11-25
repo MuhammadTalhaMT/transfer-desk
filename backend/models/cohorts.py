@@ -57,7 +57,7 @@ from backend.data.duck import data_version_of
 from backend.models.beat import beat_label
 
 COHORT_MIN_PREV_MINUTES = 900  # the Spec default pool definition
-GROWTH_HORIZON_DAYS = 730
+GROWTH_HORIZON_DAYS = 730  # the default outcome horizon (24 months); `horizon_days` arguments override it per call
 GROWTH_WINDOW_DAYS = 90
 TRACKED_LOOKBACK_DAYS = 185  # censoring check: valued within ~6 months before the window opens
 FIT_SEASON_END = (9, 1)  # month, day in Y+1: exclusive end of the minutes window
@@ -83,10 +83,17 @@ def season_after(as_of: date) -> int:
     return as_of.year if as_of.month >= 7 else as_of.year - 1
 
 
-def growth_window(as_of: date, outcome_before: date | None) -> tuple[date, date, bool]:
-    """[lo, hi_excl) for mv_24m, and whether `outcome_before` clipped it."""
-    lo = as_of + timedelta(days=GROWTH_HORIZON_DAYS - GROWTH_WINDOW_DAYS)
-    hi_excl = as_of + timedelta(days=GROWTH_HORIZON_DAYS + GROWTH_WINDOW_DAYS + 1)
+def horizon_days_of(months: int) -> int:
+    """Outcome horizon in days for a horizon in months: 12 -> 365, 24 -> 730, 36 -> 1095."""
+    return int(round(months * 365 / 12))
+
+
+def growth_window(
+    as_of: date, outcome_before: date | None, horizon_days: int = GROWTH_HORIZON_DAYS
+) -> tuple[date, date, bool]:
+    """[lo, hi_excl) for the horizon value (mv_24m at the default horizon), and whether `outcome_before` clipped it."""
+    lo = as_of + timedelta(days=horizon_days - GROWTH_WINDOW_DAYS)
+    hi_excl = as_of + timedelta(days=horizon_days + GROWTH_WINDOW_DAYS + 1)
     clipped = outcome_before is not None and outcome_before < hi_excl
     if clipped:
         if outcome_before <= lo:
@@ -95,13 +102,20 @@ def growth_window(as_of: date, outcome_before: date | None) -> tuple[date, date,
     return lo, hi_excl, clipped
 
 
-def _growth(con: duckdb.DuckDBPyConnection, ids: pd.DataFrame, as_of: date, outcome_before: date | None) -> pd.DataFrame:
+def _growth(
+    con: duckdb.DuckDBPyConnection,
+    ids: pd.DataFrame,
+    as_of: date,
+    outcome_before: date | None,
+    horizon_days: int = GROWTH_HORIZON_DAYS,
+) -> pd.DataFrame:
     """mv_24m through the data layer's `mv_as_of`: the latest valuation strictly before the window's end.
 
     It is the window's value when dated on or after the window's start. A non-positive latest value
-    counts as no value.
+    counts as no value. With a non-default `horizon_days` the columns keep their names (mv_24m,
+    mv_24m_date) but hold the value at that horizon.
     """
-    lo, hi_excl, clipped = growth_window(as_of, outcome_before)
+    lo, hi_excl, clipped = growth_window(as_of, outcome_before, horizon_days)
     track_lo = lo - timedelta(days=TRACKED_LOOKBACK_DAYS)
     latest = mv_as_of(con, ids["player_id"].tolist(), hi_excl)[["player_id", "valuation_date", "mv_eur"]]
     df = ids.merge(latest, on="player_id", how="left", validate="one_to_one")
@@ -177,11 +191,13 @@ def _fit_minutes(con: duckdb.DuckDBPyConnection, targets: pd.DataFrame, as_of: d
         cur.close()
 
 
-def _build(con: duckdb.DuckDBPyConnection, as_of: date, outcome_before: date | None) -> pd.DataFrame:
+def _build(
+    con: duckdb.DuckDBPyConnection, as_of: date, outcome_before: date | None, horizon_days: int = GROWTH_HORIZON_DAYS
+) -> pd.DataFrame:
     pool = candidate_pool(con, as_of, [], None, COHORT_MIN_PREV_MINUTES)
     ids = pool[["player_id"]].astype({"player_id": "int64"})
 
-    g = _growth(con, ids, as_of, outcome_before)
+    g = _growth(con, ids, as_of, outcome_before, horizon_days)
     df = pool.merge(g, on="player_id", how="left", validate="one_to_one")
     df["y_growth"] = np.log(df["mv_24m"] / df["mv_eur"])
 
@@ -250,25 +266,36 @@ def cohort_cache_dir(con: duckdb.DuckDBPyConnection) -> Path:
     return settings.state_dir / "models" / "cohorts" / f"{data_version(con)}-{_source_hash()}"
 
 
+def cohort_cache_path(
+    con: duckdb.DuckDBPyConnection, as_of: date, outcome_before: date | None, horizon_days: int = GROWTH_HORIZON_DAYS
+) -> Path:
+    """Cache file of one cohort. The default horizon keeps the historical name; any other adds `__h<days>`."""
+    tag = outcome_before.isoformat() if outcome_before else "open"
+    suffix = "" if horizon_days == GROWTH_HORIZON_DAYS else f"__h{int(horizon_days)}"
+    return cohort_cache_dir(con) / f"{as_of.isoformat()}__{tag}{suffix}.parquet"
+
+
 def build_cohort(
     con: duckdb.DuckDBPyConnection,
     as_of: date,
     *,
     outcome_before: date | None = None,
     cache: bool = False,
+    horizon_days: int = GROWTH_HORIZON_DAYS,
 ) -> pd.DataFrame:
     """Candidate rows at `as_of` (`CANDIDATE_COLUMNS`) plus `OUTCOME_COLUMNS`. See the module docstring.
 
-    `cache=True` stores the frame under `state/models/cohorts/<data_version>-<source hash>/`.
-    A poisoned or modified connection that reports the same data_version must use `cache=False`.
+    `horizon_days` moves the growth window (default 730, the 24-month definition); the fit label is
+    season Y whatever the horizon. `cache=True` stores the frame under
+    `state/models/cohorts/<data_version>-<source hash>/` (`cohort_cache_path`). A poisoned or modified
+    connection that reports the same data_version must use `cache=False`.
     """
     path = None
     if cache:
-        tag = outcome_before.isoformat() if outcome_before else "open"
-        path = cohort_cache_dir(con) / f"{as_of.isoformat()}__{tag}.parquet"
+        path = cohort_cache_path(con, as_of, outcome_before, horizon_days)
         if path.exists():
             return pd.read_parquet(path)
-    df = _build(con, as_of, outcome_before)
+    df = _build(con, as_of, outcome_before, horizon_days)
     if path is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")

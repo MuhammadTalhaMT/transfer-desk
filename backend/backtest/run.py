@@ -11,7 +11,9 @@ Decide (reads dated strictly before as_of, through `con`):
 - the real signing's price: `proxy_price(con, [player], as_of)`, the same proxy that prices the pool.
   budget_eur = ceil(that price), so the signing is affordable to himself.
 - sign_one: `solve` over the pool at the signing's sub_position under that budget, excluding the
-  buying club's own players. Default weights (lam 1, kappa 0.5).
+  buying club's own players. Default weights (lam 1, kappa 0.5). `solve` also re-solves on its
+  4 x 3 (lam, kappa) grid; each cell's pick is stored as `w<lam>_<kappa>_id` and evaluated as
+  `w<lam>_<kappa>_beat` with the agent's own rules, so one run also yields the weight sweep.
 - squad_fill: each club with 2 or more priced signings in the window; slots are their positions,
   budget is ceil(sum of their proxied prices).
 - baselines over the same affordable pool (see baselines.py).
@@ -41,7 +43,9 @@ Metrics (per strategy, over questions where the agent's affordable pool is non-e
 from __future__ import annotations
 
 import hashlib
+import itertools
 import math
+import os
 import time
 import warnings
 from collections import Counter
@@ -62,13 +66,19 @@ from backend.data.asof import candidate_pool
 from backend.data.schema import CANDIDATE_COLUMNS
 from backend.data.price import proxy_price
 from backend.models.beat import beat_label
-from backend.models.cohorts import _growth, build_cohort, data_version
+from backend.models.cohorts import GROWTH_HORIZON_DAYS, _growth, build_cohort, data_version
 from backend.models.fit import reliability as ece_reliability
 from backend.models.score import ModelBundle, train_models
-from backend.solver.milp import solve
+from backend.solver.milp import KAPPA_GRID, LAM_GRID, solve
 
 POOL_MIN_MINUTES = 900  # the Spec default and the training cohort's pool definition
 N_BINS = 5
+WEIGHT_CELLS: list[tuple[float, float]] = [(float(a), float(b)) for a, b in itertools.product(LAM_GRID, KAPPA_GRID)]
+
+
+def cell_key(lam: float, kappa: float) -> str:
+    """Column prefix of one (lam, kappa) cell of the solver's sensitivity grid, e.g. w1_0.5."""
+    return f"w{float(lam):g}_{float(kappa):g}"
 
 
 # ---------------------------------------------------------------- results
@@ -92,6 +102,8 @@ class WindowResult:
     season_median_log_growth: float
     random_seed: int = bl.RANDOM_SEED
     seconds: float = 0.0
+    # per (lam, kappa) cell of the solver grid: {lam, kappa, beats, n, left, picks}, summed over optimal questions
+    weight_grid: list = field(default_factory=list)
 
 
 @dataclass
@@ -122,19 +134,22 @@ def _source_hash() -> str:
     return h.hexdigest()[:12]
 
 
-def bundle_path(con: duckdb.DuckDBPyConnection, as_of: date) -> Path:
-    return settings.state_dir / "models" / "bundles" / f"{data_version(con)}-{_source_hash()}" / f"{as_of.isoformat()}.joblib"
+def bundle_path(con: duckdb.DuckDBPyConnection, as_of: date, horizon_days: int = GROWTH_HORIZON_DAYS) -> Path:
+    """The default horizon keeps the historical file name; any other horizon adds `__h<days>`."""
+    suffix = "" if horizon_days == GROWTH_HORIZON_DAYS else f"__h{int(horizon_days)}"
+    return settings.state_dir / "models" / "bundles" / f"{data_version(con)}-{_source_hash()}" / f"{as_of.isoformat()}{suffix}.joblib"
 
 
-def bundle_for(con: duckdb.DuckDBPyConnection, as_of: date) -> ModelBundle:
-    """The window's model bundle, trained once per (data_version, model source, as_of) and cached."""
-    path = bundle_path(con, as_of)
+def bundle_for(con: duckdb.DuckDBPyConnection, as_of: date, horizon_days: int = GROWTH_HORIZON_DAYS) -> ModelBundle:
+    """The window's model bundle, trained once per (data_version, model source, as_of, horizon) and cached."""
+    path = bundle_path(con, as_of, horizon_days)
     if path.exists():
         b = ModelBundle.load(path)
         if b.test_as_of == as_of:
             return b
-    b = train_models(con, as_of, cache=True)
-    tmp = path.with_name(f"{path.name}.tmp")
+    b = train_models(con, as_of, cache=True, horizon_days=horizon_days)
+    # pid in the temp name: parallel sweep processes may train the same bundle at once
+    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
     b.save(tmp)
     tmp.replace(path)
     return b
@@ -163,13 +178,24 @@ class Decisions:
     counts: dict
     bundle_info: dict
     bundle: ModelBundle | None = None
+    # agent (and weight-cell) picks outside `scored`, possible only when the agent's pool uses another
+    # min_prev_minutes: player_id, sub_position, mv_eur, price_eur, so evaluation can value them
+    extra_pool: pd.DataFrame | None = None
 
 
 def _league(v) -> str | None:
     return None if v is None or (not isinstance(v, str) and pd.isna(v)) else str(v)
 
 
-def _spec(problem: str, as_of: date, budget: int, slots: dict[str, int], league: str | None, exclude: list[int]) -> Spec:
+def _spec(
+    problem: str,
+    as_of: date,
+    budget: int,
+    slots: dict[str, int],
+    league: str | None,
+    exclude: list[int],
+    min_prev_minutes: int = POOL_MIN_MINUTES,
+) -> Spec:
     return Spec(
         problem_type=problem,
         as_of=as_of,
@@ -177,7 +203,7 @@ def _spec(problem: str, as_of: date, budget: int, slots: dict[str, int], league:
             budget_eur=int(budget),
             slots=[PositionSlot(position=p, count=n) for p, n in slots.items()],
             target_league=league,
-            min_prev_minutes=POOL_MIN_MINUTES,
+            min_prev_minutes=int(min_prev_minutes),
             exclude_player_ids=sorted(int(i) for i in exclude),
         ),
         weights=Weights(),
@@ -192,24 +218,40 @@ def decide_window(
     *,
     limit: int | None = None,
     squad_limit: int | None = None,
+    agent_min_minutes: int = POOL_MIN_MINUTES,
+    horizon_days: int = GROWTH_HORIZON_DAYS,
 ) -> Decisions:
-    """Agent and baseline picks for every question in the window. Reads only rows dated before as_of."""
-    bundle = bundle_for(con, as_of)
+    """Agent and baseline picks for every question in the window. Reads only rows dated before as_of.
+
+    Sweep parameters (defaults reproduce the backtest):
+    - `agent_min_minutes`: the min_prev_minutes of the pool the agent solves over. The questions,
+      baselines, random draws and the beat benchmark stay on the 900-minute pool (`scored`), so a
+      variant changes only what the agent may pick.
+    - `horizon_days`: the outcome horizon the bundle is trained on (`bundle_for`).
+    """
+    bundle = bundle_for(con, as_of, horizon_days)
     dv = data_version(con)
     base_pool = candidate_pool(con, as_of, [], None, POOL_MIN_MINUTES)
     scored = _score(bundle, base_pool, as_of, dv)
     league_of = club_league_map(candidate_pool(con, as_of, [], None, 0))
-    by_league: dict[str | None, pd.DataFrame] = {None: scored}
+    variant_pool = int(agent_min_minutes) != POOL_MIN_MINUTES
+    by_league: dict[str | None, pd.DataFrame] = {} if variant_pool else {None: scored}
 
     def scored_for(league: str | None) -> pd.DataFrame:
         if league not in by_league:
-            by_league[league] = _score(bundle, candidate_pool(con, as_of, [], league, POOL_MIN_MINUTES), as_of, dv)
+            by_league[league] = _score(bundle, candidate_pool(con, as_of, [], league, int(agent_min_minutes)), as_of, dv)
         return by_league[league]
 
+    agent_base = scored_for(None)
+    # a club's own players are excluded from every pool; with a variant pool its roster may hold
+    # players outside the 900-minute pool, so rosters come from both
     club_players: dict[int, set[int]] = {}
-    for cid, pid in zip(scored["club_id"], scored["player_id"]):
-        if pd.notna(cid):
-            club_players.setdefault(int(cid), set()).add(int(pid))
+    for frame in (scored, agent_base) if variant_pool else (scored,):
+        for cid, pid in zip(frame["club_id"], frame["player_id"]):
+            if pd.notna(cid):
+                club_players.setdefault(int(cid), set()).add(int(pid))
+    in_scored = set(scored["player_id"].astype(int))
+    extra_rows: dict[int, dict] = {}
 
     sig = signings.copy()
     n_questions = len(sig)
@@ -262,11 +304,20 @@ def decide_window(
         if aff.empty:
             row["status"] = "empty_pool"
         else:
-            spec = _spec("sign_one", as_of, budget, {pos: 1}, league, list(exclude))
+            spec = _spec("sign_one", as_of, budget, {pos: 1}, league, list(exclude), agent_min_minutes)
             pool = scored_for(league)
-            sol = solve(spec, pool[pool["sub_position"] == pos])
+            pos_pool = pool[pool["sub_position"] == pos]
+            sol = solve(spec, pos_pool)
             row["status"] = sol.status
             if sol.status == "optimal":
+                for cell in sol.sensitivity:
+                    ids = cell.get("pick_ids") or []
+                    row[f"{cell_key(cell['lam'], cell['kappa'])}_id"] = int(ids[0]) if ids else np.nan
+                if variant_pool:
+                    picked = {int(sol.picks[0].player_id)} | {int(c["pick_ids"][0]) for c in sol.sensitivity if c.get("pick_ids")}
+                    for r in pos_pool[pos_pool["player_id"].isin(picked - in_scored)].itertuples():
+                        extra_rows[int(r.player_id)] = {"player_id": int(r.player_id), "sub_position": r.sub_position,
+                                                        "mv0": float(r.mv_eur), "price_eur": float(r.price_eur)}
                 p = sol.picks[0]
                 row |= {
                     "agent_id": p.player_id,
@@ -280,8 +331,9 @@ def decide_window(
                     "agent_q90": p.growth_q90,
                     "agent_citation_dv": p.citations[0].data_version if p.citations else "unknown",
                 }
-                if "p_left" in scored.columns:  # additive Task 5 column, used when present
-                    row["agent_p_left"] = float(by_id.loc[p.player_id, "p_left"])
+                if "p_left" in pos_pool.columns:  # additive Task 5 column, used when present
+                    # from the pool the agent solved over (a variant pool's pick may be outside `scored`)
+                    row["agent_p_left"] = float(pos_pool.loc[pos_pool["player_id"] == p.player_id, "p_left"].iloc[0])
             for rule in bl.DETERMINISTIC:
                 row[f"{rule}_id"] = bl.pick(aff, rule)
         rows.append(row)
@@ -338,6 +390,9 @@ def decide_window(
         "actual_in_pool": int(all_sig["actual_in_pool"].sum()),
         "club_windows": int(len(squads)),
         "pool_size": int(len(scored)),
+        "agent_min_minutes": int(agent_min_minutes),
+        "agent_pool_size": int(len(agent_base)),
+        "horizon_days": int(horizon_days),
     }
     info = {
         "test_as_of": bundle.test_as_of.isoformat(),
@@ -364,6 +419,7 @@ def decide_window(
         counts=counts,
         bundle_info=info,
         bundle=bundle,
+        extra_pool=pd.DataFrame(list(extra_rows.values()), columns=["player_id", "sub_position", "mv0", "price_eur"]),
     )
 
 
@@ -411,11 +467,18 @@ def _minutes_share(con: duckdb.DuckDBPyConnection, ids: list[int], as_of: date) 
     return out
 
 
-def outcome_table(future_con: duckdb.DuckDBPyConnection, as_of: date, scored: pd.DataFrame, extra: pd.DataFrame) -> tuple[pd.DataFrame, float]:
+def outcome_table(
+    future_con: duckdb.DuckDBPyConnection,
+    as_of: date,
+    scored: pd.DataFrame,
+    extra: pd.DataFrame,
+    horizon_days: int = GROWTH_HORIZON_DAYS,
+) -> tuple[pd.DataFrame, float]:
     """Per player: mv0, price, 24-month value, log growth, left, beat, minutes share.
 
     `extra`: players outside the pool (real signings) with player_id, sub_position, mv0, price_eur.
     Returns the table (indexed by player_id) and the season median log growth over the pool.
+    `horizon_days` moves the value window (default 24 months); the columns keep their names.
     """
     base = scored[["player_id", "sub_position", "mv_eur", "price_eur"]].rename(columns={"mv_eur": "mv0"})
     base["in_pool"] = True
@@ -423,7 +486,7 @@ def outcome_table(future_con: duckdb.DuckDBPyConnection, as_of: date, scored: pd
     extra = extra.assign(in_pool=False)[["player_id", "sub_position", "mv0", "price_eur", "in_pool"]]
     t = pd.concat([base, extra], ignore_index=True)
     t["player_id"] = t["player_id"].astype("int64")
-    g = _growth(future_con, t[["player_id"]], as_of, None)
+    g = _growth(future_con, t[["player_id"]], as_of, None, horizon_days)
     t = t.merge(g[["player_id", "mv_24m", "y_left"]], on="player_id", how="left", validate="one_to_one")
     t["log_growth"] = np.log(t["mv_24m"].astype(float) / t["mv0"].astype(float))
     t["left"] = t["y_left"].astype(bool)
@@ -465,7 +528,13 @@ def _strategy_cols(cases: pd.DataFrame, out: pd.DataFrame, season_median: float,
     cases[f"{prefix}_regret_ll"] = (cases["hindsight_value"].to_numpy(dtype=float) - vc_ll) / cases["budget_eur"].to_numpy(dtype=float)
 
 
-def evaluate_window(future_con: duckdb.DuckDBPyConnection, dec: Decisions, seconds: float = 0.0) -> WindowResult:
+def evaluate_window(
+    future_con: duckdb.DuckDBPyConnection,
+    dec: Decisions,
+    seconds: float = 0.0,
+    *,
+    horizon_days: int = GROWTH_HORIZON_DAYS,
+) -> WindowResult:
     as_of, scored = dec.as_of, dec.scored
     cases = dec.cases.copy()
     extra = pd.DataFrame(
@@ -483,7 +552,9 @@ def evaluate_window(future_con: duckdb.DuckDBPyConnection, dec: Decisions, secon
             for pid, pos, mv, pr in zip(r.actual_ids, r.slot_positions, r.actual_mv_eur, r.actual_price_eur):
                 sx.append({"player_id": pid, "sub_position": pos, "mv0": mv, "price_eur": pr})
         extra = pd.concat([extra, pd.DataFrame(sx)], ignore_index=True)
-    out, season_median = outcome_table(future_con, as_of, scored, extra)
+    if dec.extra_pool is not None and len(dec.extra_pool):
+        extra = pd.concat([extra, dec.extra_pool], ignore_index=True)
+    out, season_median = outcome_table(future_con, as_of, scored, extra, horizon_days)
 
     club_players: dict[int, set[int]] = {}
     for cid, pid in zip(scored["club_id"], scored["player_id"]):
@@ -499,6 +570,7 @@ def evaluate_window(future_con: duckdb.DuckDBPyConnection, dec: Decisions, secon
     for s, col in id_cols.items():
         ids = cases[col].where(ok) if col in cases else pd.Series(np.nan, index=cases.index)
         _strategy_cols(cases, out, season_median, s, ids)
+    weight_grid = _weight_cells(cases, out, ok)
 
     # random: (cases x draws) matrices over the same questions
     rid = dec.random_ids
@@ -544,7 +616,7 @@ def evaluate_window(future_con: duckdb.DuckDBPyConnection, dec: Decisions, secon
         "picks": metrics["agent"]["coverage"],
         "picks_n": metrics["agent"]["coverage_n"],
     }
-    ece_data = _ece_data(future_con, dec, scored, out, sel)
+    ece_data = _ece_data(future_con, dec, scored, out, sel, horizon_days)
     counts = dict(dec.counts)
     counts |= {
         "optimal": int(ok.sum()) if len(cases) else 0,
@@ -570,10 +642,58 @@ def evaluate_window(future_con: duckdb.DuckDBPyConnection, dec: Decisions, secon
         squad_random=squad_rnd,
         season_median_log_growth=season_median,
         seconds=seconds,
+        weight_grid=weight_grid,
     )
 
 
-def _ece_data(future_con: duckdb.DuckDBPyConnection, dec: Decisions, scored: pd.DataFrame, out: pd.DataFrame, sel: pd.DataFrame) -> dict:
+def _weight_cells(cases: pd.DataFrame, out: pd.DataFrame, ok: pd.Series) -> list[dict]:
+    """Evaluate every (lam, kappa) cell's sign_one pick exactly as the agent's: `w<lam>_<kappa>_beat` and
+    `_left` columns on `cases` (the agent's beat and left rules, same outcome table), and per-cell sums
+    over optimal questions. beats / n is the cell's beat rate; at the default cell it equals the agent's."""
+    rows = []
+    for lam, kappa in WEIGHT_CELLS:
+        k = cell_key(lam, kappa)
+        if not len(cases) or f"{k}_id" not in cases:
+            rows.append({"lam": lam, "kappa": kappa, "beats": 0, "n": 0, "left": 0, "picks": 0})
+            continue
+        ids = cases[f"{k}_id"].where(ok)
+        o = out.reindex(ids.astype("float").astype("Int64"))
+        cases[f"{k}_beat"] = o["beat"].to_numpy(dtype=float)
+        cases[f"{k}_left"] = o["left"].to_numpy(dtype=object)
+        beat = cases[f"{k}_beat"].to_numpy(dtype=float)
+        left = pd.Series(cases[f"{k}_left"]).astype(float).to_numpy()
+        rows.append(
+            {
+                "lam": lam,
+                "kappa": kappa,
+                "beats": int(np.nansum(beat == 1.0)),
+                "n": int((~np.isnan(beat)).sum()),
+                "left": int(np.nansum(left == 1.0)),
+                "picks": int(ids.notna().sum()),
+            }
+        )
+    return rows
+
+
+def weight_grid_rates(windows: list[WindowResult]) -> list[dict]:
+    """Pooled beat rate per (lam, kappa) cell over `windows`: sum of beats over sum of n."""
+    acc = {(lam, kappa): {"lam": lam, "kappa": kappa, "beats": 0, "n": 0, "left": 0, "picks": 0} for lam, kappa in WEIGHT_CELLS}
+    for w in windows:
+        for r in getattr(w, "weight_grid", None) or []:
+            a = acc[(float(r["lam"]), float(r["kappa"]))]
+            for k in ("beats", "n", "left", "picks"):
+                a[k] += int(r[k])
+    return [a | {"beat_rate": (a["beats"] / a["n"]) if a["n"] else np.nan} for a in acc.values()]
+
+
+def _ece_data(
+    future_con: duckdb.DuckDBPyConnection,
+    dec: Decisions,
+    scored: pd.DataFrame,
+    out: pd.DataFrame,
+    sel: pd.DataFrame,
+    horizon_days: int = GROWTH_HORIZON_DAYS,
+) -> dict:
     """(p, y) pairs for out-of-time ECE: the whole pool and the agent's picks.
 
     beat_pool: p_beat_pool against `beat_label`, valued pool players.
@@ -586,7 +706,7 @@ def _ece_data(future_con: duckdb.DuckDBPyConnection, dec: Decisions, scored: pd.
     res = {"beat_pool": beat.dropna().reset_index(drop=True)}
     fit = pd.DataFrame(columns=["p", "y"])
     if dec.bundle is not None:
-        cohort = build_cohort(future_con, dec.as_of, outcome_before=None, cache=True)
+        cohort = build_cohort(future_con, dec.as_of, outcome_before=None, cache=True, horizon_days=horizon_days)
         sc = dec.bundle.score(cohort[CANDIDATE_COLUMNS], dec.as_of, data_version=dec.data_version)
         fit = pd.DataFrame({"p": sc["p_fit"].to_numpy(dtype=float), "y": cohort["y_fit"].to_numpy(dtype=float)}).dropna()
     res["fit_pool"] = fit.reset_index(drop=True)
@@ -941,26 +1061,43 @@ def run_window(
     future_con: duckdb.DuckDBPyConnection | None = None,
     limit: int | None = None,
     squad_limit: int | None = None,
+    agent_min_minutes: int = POOL_MIN_MINUTES,
+    horizon_days: int = GROWTH_HORIZON_DAYS,
 ) -> WindowResult:
     """Decide with `con` (reads before as_of), then evaluate with `future_con` (default `con`).
 
     `future_con` carries the two reads dated on or after as_of: the question (real signings) and the
     outcomes. `limit` keeps the first n sign_one questions and `squad_limit` the first n club-windows
-    (by club id), for tests.
+    (by club id), for tests. `agent_min_minutes` and `horizon_days` are the sweep's variants (see
+    `decide_window`); the defaults are the backtest.
     """
     t0 = time.perf_counter()
     fcon = future_con if future_con is not None else con
     signings = real_signings(fcon, as_of)
-    dec = decide_window(con, as_of, signings, limit=limit, squad_limit=squad_limit)
-    return evaluate_window(fcon, dec, seconds=time.perf_counter() - t0)
+    dec = decide_window(con, as_of, signings, limit=limit, squad_limit=squad_limit,
+                        agent_min_minutes=agent_min_minutes, horizon_days=horizon_days)
+    return evaluate_window(fcon, dec, seconds=time.perf_counter() - t0, horizon_days=horizon_days)
 
 
-def checkpoint_path(con: duckdb.DuckDBPyConnection, as_of: date) -> Path:
-    src = _source_hash() + hashlib.sha256(
+def checkpoint_source() -> str:
+    """Hash of the code a window result depends on: data and models, the harness, and the solver."""
+    return _source_hash() + hashlib.sha256(
         b"".join((settings.root / "backend" / "backtest" / f).read_bytes() for f in ("run.py", "windows.py", "baselines.py"))
         + (settings.root / "backend" / "solver" / "milp.py").read_bytes()
     ).hexdigest()[:8]
-    return settings.state_dir / "backtest" / f"{data_version(con)}-{src}" / f"{as_of.isoformat()}.joblib"
+
+
+def checkpoint_path(con: duckdb.DuckDBPyConnection, as_of: date) -> Path:
+    """The default backtest's window checkpoint. Sweep variants never use it (see sweep.py)."""
+    return settings.state_dir / "backtest" / f"{data_version(con)}-{checkpoint_source()}" / f"{as_of.isoformat()}.joblib"
+
+
+def dump_atomic(obj, path: Path) -> None:
+    """joblib.dump through a per-process temp file, so parallel processes never read a half-written file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+    joblib.dump(obj, tmp)
+    os.replace(tmp, path)
 
 
 def run_backtest(
@@ -987,8 +1124,7 @@ def run_backtest(
                 log(f"{as_of}: checkpoint {path.relative_to(settings.root)}")
             else:
                 w = run_window(con, as_of)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                joblib.dump(w, path)
+                dump_atomic(w, path)
                 log(f"{as_of}: {w.counts['optimal']} sign_one, {len(w.squads)} squad_fill, {w.seconds:.0f}s, checkpoint {path.relative_to(settings.root)}")
             results.append(w)
         return BacktestReport(windows=results, data_version=data_version(con), seconds=time.perf_counter() - t0)
@@ -999,7 +1135,9 @@ def run_backtest(
 
 __all__ = [
     "BacktestReport",
+    "WEIGHT_CELLS",
     "WindowResult",
+    "cell_key",
     "bundle_for",
     "decide_window",
     "evaluate_window",

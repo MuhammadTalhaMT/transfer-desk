@@ -26,6 +26,9 @@ from backend.agent.spec import SubPosition
 WINDOW_END = (9, 1)  # exclusive: signings dated up to 31 August
 DEFAULT_YEARS = range(2018, 2024)
 HEADLINE_YEARS = (2020, 2023)
+# the windows before the headline: fixed numbers (weights, pool threshold) are tuned on these only,
+# and the headline years are the holdout (see sweep.py)
+TUNE_YEARS = (2018, 2019)
 SUB_POSITIONS: list[str] = list(get_args(SubPosition))
 
 

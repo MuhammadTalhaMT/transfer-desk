@@ -43,7 +43,9 @@ from backend.backtest.run import (
     pooled_coverage,
     pooled_squads,
     strategy_metrics,
+    weight_grid_rates,
 )
+from backend.backtest.windows import TUNE_YEARS
 from backend.data.citation import DATASET_URL
 
 LABELS = {
@@ -1090,6 +1092,7 @@ def report_json(report: BacktestReport, an: dict | None = None) -> dict:
                 "seconds": w.seconds,
                 "intervals": an["windows"].get(w.as_of.isoformat(), {}),
                 "positions": {"sign_one": position_aggregates(w.cases)},
+                "weight_grid": getattr(w, "weight_grid", []),
             }
         )
     return {
@@ -1107,6 +1110,20 @@ def report_json(report: BacktestReport, an: dict | None = None) -> dict:
             for s in (EARLY, LATE)
         },
         "windows": windows,
+        "weight_grid": weight_grid_block(report),
+    }
+
+
+def weight_grid_block(report: BacktestReport) -> dict:
+    """sign_one beat rate of every (lam, kappa) cell of the solver grid, pooled on the tune years and on the
+    headline (holdout) years. Each cell's pick is scored with the agent's rules; the default cell is the agent."""
+    a, b = report.headline_years
+    tune = [w for w in report.windows if TUNE_YEARS[0] <= w.as_of.year <= TUNE_YEARS[1]]
+    return {
+        "tune_years": [y for y in report.window_years() if TUNE_YEARS[0] <= y <= TUNE_YEARS[1]],
+        "holdout_years": [y for y in report.window_years() if a <= y <= b],
+        "tune": weight_grid_rates(tune),
+        "holdout": weight_grid_rates(report.headline()),
     }
 
 

@@ -77,6 +77,38 @@ def backtest(
 
 
 @app.command()
+def sweep(
+    part: str = typer.Option(None, help="weights | minutes | horizon: run one part and write its partial result"),
+    value: int = typer.Option(None, help="one grid value of the minutes or horizon part (450/900/1350/1800 or 12/24/36)"),
+    assemble: bool = typer.Option(False, "--assemble", help="merge the partial results into reports/sweep.json and reports/sweep.md"),
+    estimate: bool = typer.Option(False, "--estimate", help="print the expected runtime of each part and exit"),
+) -> None:
+    """Tune the fixed numbers on the 2018 and 2019 windows and report them on 2020 to 2023 (reports/sweep.json).
+
+    Run `tda backtest` first (the weight grid and every default row come from its window checkpoints), then
+    the parts, which may run as parallel processes, then `tda sweep --assemble`. With no option, runs every
+    part in this process and assembles."""
+    from backend.backtest import sweep as sw
+
+    typer.echo(sw.estimate_text())
+    if estimate:
+        return
+    try:
+        if part is not None:
+            sw.run_part(part, value, log=typer.echo)
+        elif value is not None:
+            raise ValueError("--value needs --part")
+        if assemble or (part is None and value is None):
+            if part is None and not assemble:
+                for p in sw.PARTS:
+                    sw.run_part(p, log=typer.echo)
+            sw.assemble(log=typer.echo)
+    except (ValueError, FileNotFoundError, RuntimeError) as exc:
+        typer.echo(f"tda sweep: {exc}", err=True)
+        raise typer.Exit(code=2) from None
+
+
+@app.command()
 def serve(
     host: str = typer.Option("127.0.0.1", help="interface to bind"),
     port: int = typer.Option(8000, help="port to listen on"),
