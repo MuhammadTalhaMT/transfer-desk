@@ -65,13 +65,24 @@ def _decision_date_or_none(con) -> date | None:
         return None
 
 
+def _data_end() -> date | None:
+    try:
+        from backend.tools import registry
+
+        return registry.vocab().data_end
+    except Exception:  # the date picker then leaves every past date open; the server still refuses bad ones
+        log.exception("cannot read the data end")
+        return None
+
+
 def base_ctx(con, page: str | None = None) -> dict:
-    """Base keys for every page: page, today, sim_clock, decision_date, simulated, data_version,
+    """Base keys for every page: page, today, sim_clock, decision_date, simulated, data_version, data_end,
     pending_count, static_url, preview_note."""
     from backend.scheduler import clock
 
     today = date.today()
     return {
+        "data_end": _data_end(),
         "page": page or "ask",
         "today": today,
         "sim_clock": clock.get(db=con),
@@ -111,7 +122,7 @@ def ask_page(request: Request, run_id: int | None = None, con=Depends(get_db)):
     ctx = dict(EMPTY_ASK)
     if run_id is not None:
         try:
-            ctx = cx.ask_context(con, run_id)
+            ctx = cx.ask_context(con, run_id, report_path=request.app.state.cfg.backtest_path)
         except KeyError:
             raise HTTPException(404, f"There is no run R-{run_id:04d}.") from None
     return _render(request, "ask.html", base_ctx(con, "ask") | ctx)
@@ -126,7 +137,7 @@ def ask(request: Request, query: str = Form(""), clarification: str = Form(""), 
     if not text:
         raise HTTPException(400, "Type a recruitment problem first, for example a position and a budget.")
     if clarification.strip():
-        text = f"{text}\n\nAnswer to your question: {clarification.strip()}"
+        text = f"{text}{cx.CLARIFY_MARKER} {clarification.strip()}"
     as_of = decision_date(con)
     warming = request.app.state.warmer.pending(as_of)
     if warming:
@@ -147,7 +158,7 @@ def ask(request: Request, query: str = Form(""), clarification: str = Form(""), 
             cx.queue_shortlist(con, res.run_id, text)
         except Exception:
             log.exception("run %s: queueing the shortlist proposal failed", res.run_id)
-    ctx = cx.ask_context(con, res.run_id)
+    ctx = cx.ask_context(con, res.run_id, report_path=cfg.backtest_path)
     # The fresh result carries what the store keeps as JSON in typed form (citations as objects).
     if res.rigor is not None:
         ctx["rigor"] = cx.rigor_view(res.rigor)
@@ -200,7 +211,63 @@ def reveal(request: Request, run_id: int, con=Depends(get_db)):
         outcome = cx.reveal_for(con, run_id, spec, sol)
     except cx.RevealRefused as exc:
         raise HTTPException(400, str(exc)) from None
-    return _ask_page(request, con, cx.ask_context(con, run_id, reveal=outcome))
+    return _ask_page(request, con, cx.ask_context(con, run_id, reveal=outcome, report_path=request.app.state.cfg.backtest_path))
+
+
+MAX_NON_EU = cx.MAX_NON_EU
+
+
+@router.post("/runs/{run_id}/resolve", response_class=HTMLResponse)
+def resolve(request: Request, run_id: int, max_non_eu: str = Form(""), con=Depends(get_db)):
+    """Re-solve a stored run with another non-EU cap ("" for no cap, else 0 to 5). No model call: the stored
+    Spec is re-solved as it stands, the new run is stored and linked to this one, and its explanation waits
+    for the user's "Write the explanation". Renders the Ask result for the new run."""
+    raw = max_non_eu.strip()
+    if raw == "":
+        cap = None
+    else:
+        try:
+            cap = int(raw)
+        except ValueError:
+            raise HTTPException(400, f"Not re-solved: {raw!r} is not a number of non-EU places. Nothing changed.") from None
+        if not 0 <= cap <= MAX_NON_EU:
+            raise HTTPException(400, f"Not re-solved: choose 0 to {MAX_NON_EU} non-EU places, or no cap. Nothing changed.")
+    if repo.get_run(con, run_id) is None:
+        raise HTTPException(404, f"There is no run R-{run_id:04d}.")
+    try:
+        from backend.agent.orchestrator import resolve_run
+    except ImportError:
+        raise HTTPException(501, "Re-solving with a non-EU cap needs the orchestrator's resolve_run, which is not "
+                                 "installed yet. Nothing changed.") from None  # fmt: skip
+    try:
+        res = resolve_run(run_id, {"max_non_eu": cap}, db=con)
+    except KeyError:
+        raise HTTPException(404, f"Run R-{run_id:04d} has no stored problem to re-solve.") from None
+    except ValueError as exc:
+        raise HTTPException(400, f"Not re-solved: {exc}. Nothing changed.") from None
+    new_id = getattr(res, "run_id", None)
+    if new_id is None:
+        raise HTTPException(500, f"The re-solve of R-{run_id:04d} stored no run ({getattr(res, 'error', None) or 'no reason given'}).")
+    ctx = cx.ask_context(con, new_id, report_path=request.app.state.cfg.backtest_path)
+    response = _ask_page(request, con, ctx)
+    if _is_htmx(request):
+        response.headers["HX-Push-Url"] = f"/?run_id={new_id}"
+    return response
+
+
+@router.post("/runs/{run_id}/queue")
+def queue_run(request: Request, run_id: int, con=Depends(get_db)):
+    """File this run's shortlist in the Queue as a pending draft, then go to the Queue. A re-solve files nothing
+    on its own, so its "Review in Queue" button posts here. One draft per run: a second post files nothing new.
+    Same-origin checked like every POST (backend/api/app.py)."""
+    run = repo.get_run(con, run_id)
+    if run is None:
+        raise HTTPException(404, f"There is no run R-{run_id:04d}.")
+    spec = repo.get_spec(con, run.spec_id) if run.spec_id else None
+    pid = cx.queue_shortlist(con, run_id, spec.source_text if spec else "") if spec else None
+    if pid is None:
+        raise HTTPException(400, f"Run R-{run_id:04d} has no shortlist to file: it has no solved answer with picks. Nothing was queued.")
+    return RedirectResponse("/queue", status_code=303)
 
 
 # ---------------------------------------------------------------- watches and memory
@@ -294,7 +361,8 @@ def proposal_action(
         elif action == "reject":
             approvals.decide(proposal_id, "reject", reason=reason.strip() or None, db=con, outbox_dir=cfg.outbox_dir)
         else:
-            approvals.decide(proposal_id, "approve", db=con, outbox_dir=cfg.outbox_dir)
+            approvals.decide(proposal_id, "approve", reason=note.strip() or reason.strip() or None, db=con,
+                             outbox_dir=cfg.outbox_dir)  # fmt: skip
     except approvals.UnknownProposal:
         raise HTTPException(404, f"There is no proposal P-{proposal_id:04d}.") from None
     except (approvals.StaleProposal, approvals.ProposalClosed) as exc:
@@ -305,7 +373,12 @@ def proposal_action(
     if message and after.status == before.status:
         # Nothing changed on the row, so re-rendering it would hide the reason; the flash shows it.
         raise HTTPException(409, message)
-    return _render(request, "partials/proposal_row.html", {"p": cx.proposal_view(con, after), "data_version": _current_dv(con)})
+    # The header badge travels with the row as an out-of-band swap, so it counts down as decisions land.
+    return _render(request, "partials/proposal_row.html", {
+        "p": cx.proposal_view(con, after), "data_version": _current_dv(con),
+        "pending_count": len(repo.list_proposals(con, "pending")), "oob_badge": True,
+        "acted": action,
+    })  # fmt: skip
 
 
 # ---------------------------------------------------------------- clock
@@ -385,8 +458,14 @@ def _advance(request: Request, con, advance_days: str) -> None:
 
 
 @router.get("/runs", response_class=HTMLResponse)
-def runs(request: Request, con=Depends(get_db)):
-    return _render(request, "runs.html", base_ctx(con, "runs") | {"runs": [cx.run_view(r) for r in repo.list_runs(con, 200)]})
+def runs(request: Request, run_id: int | None = None, con=Depends(get_db)):
+    """The run log with one run's trace under it: `run_id` when given, else the latest run."""
+    rows = [cx.run_view(r, con) for r in repo.list_runs(con, 200)]
+    sel = next((r for r in rows if r["id"] == run_id), None) if run_id is not None else (rows[0] if rows else None)
+    if run_id is not None and sel is None:
+        raise HTTPException(404, f"There is no run R-{run_id:04d}.")
+    trace = cx.trace_view([cx.tool_call_view(t) for t in repo.list_tool_calls(con, sel["id"])]) if sel else None
+    return _render(request, "runs.html", base_ctx(con, "runs") | {"runs": rows, "selected": sel, "trace": trace})
 
 
 @router.get("/runs/{run_id}", response_class=HTMLResponse)
@@ -395,7 +474,9 @@ def run_detail(request: Request, run_id: int, con=Depends(get_db)):
     if run is None:
         raise HTTPException(404, f"There is no run R-{run_id:04d}.")
     calls = [cx.tool_call_view(t) for t in repo.list_tool_calls(con, run_id)]
-    return _render(request, "run_detail.html", base_ctx(con, "run") | {"run": cx.run_view(run), "tool_calls": calls})
+    return _render(request, "run_detail.html", base_ctx(con, "run") | {
+        "run": cx.run_view(run, con), "tool_calls": calls, "trace": cx.trace_view(calls),
+    })  # fmt: skip
 
 
 # ---------------------------------------------------------------- Backtest
@@ -405,7 +486,11 @@ def run_detail(request: Request, run_id: int, con=Depends(get_db)):
 def backtest(request: Request, con=Depends(get_db)):
     base = base_ctx(con, "backtest")
     ctx = cx.backtest_context(request.app.state.cfg.backtest_path, base["data_version"])
-    return _render(request, "backtest.html", base | ctx)
+    try:
+        return _render(request, "backtest.html", base | ctx)
+    except Exception:  # a report value of an unexpected type: show the "could not be read" state, never a 500
+        log.exception("rendering %s failed", request.app.state.cfg.backtest_path)
+        return _render(request, "backtest.html", base | cx.backtest_empty(unreadable=True))
 
 
 # ---------------------------------------------------------------- favicon

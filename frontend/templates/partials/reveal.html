@@ -17,16 +17,16 @@
 {%- set pprov = {"as_of": c_pool[0].as_of if c_pool else none, "data_version": odv, "model_bundle": none, "solver": none} -%}
 {%- set then_txt = (" The as-of value was " ~ m.eur(reveal.mv_then_eur) ~ ".") if (reveal.mv_then_eur is defined and reveal.mv_then_eur is not none) else "" -%}
 {%- set pool_n = (" of the " ~ m.int(reveal.pool_valued_n) ~ " still-valued players") if (reveal.pool_valued_n is defined and reveal.pool_valued_n) else " of the still-valued players" -%}
-<section class="reveal {{ 'reveal-hit' if reveal.beat_pool else 'reveal-miss' }}" aria-labelledby="reveal-h-{{ n }}">
+<section class="panel reveal {{ 'reveal-hit' if reveal.beat_pool else 'reveal-miss' }}" aria-labelledby="reveal-h-{{ n }}">
   <h3 id="reveal-h-{{ n }}" class="reveal-h">
     {{ m.status_chip("hit" if reveal.beat_pool else "missed") }}
     <span>{{ "Beat the pool median" if reveal.beat_pool else "Did not beat the pool median" }}, outcome as of <span class="nowrap">{{ m.date(reveal.as_of_outcome_date) }}</span></span>
   </h3>
   <dl class="reveal-figs">
-    <div><dt>Actual market value</dt><dd class="num">{{ m.eur(reveal.actual_mv_eur) }}{% if c_value %}{{ m.cite(c_value, ("player_valuations",), "Outcome valuation") }}{% else %}<span class="src-inline">player_valuations, latest on or before {{ m.date(reveal.as_of_outcome_date) }}</span>{% endif %}</dd></div>
-    <div><dt>Realised value change</dt><dd class="num">{{ m.growth(reveal.realised_growth) }}{{ m.cite(c_value, ("player_valuations",), "Realised value change", ("outcome", "Actual market value divided by the market value on the as-of date, as a percent change (log growth " ~ ("%.2f"|format(reveal.realised_growth)) ~ ")." ~ then_txt), oprov) }}
+    <div><dt>Actual market value</dt><dd>{{ m.eur(reveal.actual_mv_eur) }}{% if c_value %}{{ m.cite(c_value, ("player_valuations",), "Outcome valuation") }}{% else %}<span class="src-note">player_valuations, latest on or before {{ m.date(reveal.as_of_outcome_date) }}</span>{% endif %}</dd></div>
+    <div><dt>Realised value change</dt><dd>{{ m.growth(reveal.realised_growth) }}{{ m.cite(c_value, ("player_valuations",), "Realised value change", ("outcome", "Actual market value divided by the market value on the as-of date, as a percent change (log growth " ~ ("%.2f"|format(reveal.realised_growth)) ~ ")." ~ then_txt), oprov) }}
       <span class="muted">{{ "inside" if inside else "outside" }} the 80% interval{% if reveal.pool_median_growth is defined and reveal.pool_median_growth is not none %}; pool median <span class="nowrap">{{ m.growth(reveal.pool_median_growth) }}{{ m.cite(c_pool, ("player_valuations",), "Pool median", ("outcome", "Median 24-month value change" ~ pool_n ~ " at this position in the as-of cohort. The beat-pool label compares the pick's growth with this median."), pprov) }}</span>{% endif %}</span></dd></div>
-    <div><dt>Minutes, next season</dt><dd class="num">{{ m.int(reveal.minutes_next_season) }}{% if c_min %}{{ m.cite(c_min, ("appearances",), "Minutes") }}{% else %}<span class="src-inline">appearances, season after the as-of date</span>{% endif %}</dd></div>
+    <div><dt>Minutes, next season</dt><dd>{{ m.int(reveal.minutes_next_season) }}{% if c_min %}{{ m.cite(c_min, ("appearances",), "Minutes") }}{% else %}<span class="src-note">appearances, season after the as-of date</span>{% endif %}</dd></div>
   </dl>
   {%- if odv %}
   <p class="reveal-src">Outcomes come from the active data snapshot <span class="mono">{{ odv }}</span>, which can be newer than a run's{% if rdv and rdv != odv %}; this run used <span class="mono">{{ rdv }}</span>{% elif rdv %}; here it is the one this run used{% endif %}.</p>

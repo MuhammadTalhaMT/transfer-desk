@@ -2,21 +2,11 @@
 {%- set page = "ask" -%}
 {%- block title %}Ask · Transfer Decision Agent{% endblock -%}
 {%- block main %}
-<section class="ask-bar" aria-label="Recruitment request">
-  <form class="ask-form" hx-post="/ask" hx-target="#result" hx-swap="outerHTML" hx-indicator="#ask-loading" hx-disabled-elt="find button" action="/ask" method="post">
-    <label class="ask-label" for="query">Describe the problem as you would to your head of recruitment</label>
-    <div class="ask-row">
-      <textarea id="query" name="query" rows="2" required placeholder="We need a left back under 3M EUR who fits LaLiga">{{ spec.source_text if spec and spec.source_text else "" }}</textarea>
-      <button type="submit" class="btn btn-primary">
-        <span class="btn-idle">Formalise and solve</span>
-        <span class="btn-busy">Solving</span>
-      </button>
-    </div>
-    <p class="ask-hint">The agent turns this into a typed problem, scores the as-of pool, and solves a MILP. It asks if something is ambiguous.</p>
-  </form>
-  <div id="ask-loading" class="ask-loading" aria-live="polite">
-    <span class="step">Parsing request</span><span class="step">Building as-of pool</span><span class="step">Scoring</span><span class="step">Solving</span>
-  </div>
-</section>
+{%- set _spec = spec if spec is defined else none -%}
+{%- set _q = ((_spec.source_text or "").split("\n\nAnswer to your question:")[0] if _spec else "") -%}
+<form class="qrow" id="askForm" hx-post="/ask" hx-target="#result" hx-swap="outerHTML" hx-indicator="#solveBtn" hx-disabled-elt="#solveBtn" action="/ask" method="post" aria-label="Recruitment question">
+  <label class="field"><span class="sr">Describe the problem as you would to your head of recruitment</span><textarea id="qInput" name="query" rows="1" required placeholder="We need a left-back aged 23 or younger. Budget is 15 million euros. Who should we sign?">{{ _q }}</textarea></label>
+  <button class="btn btn-primary" id="solveBtn" type="submit"><span class="lbl">Solve</span><span class="spin" aria-hidden="true"></span></button>
+</form>
 {% include "partials/result.html" %}
 {%- endblock %}

@@ -37,7 +37,9 @@ ORIGIN = "http://localhost"
 def client_for(app) -> TestClient:
     """A browser on the panel's own page: Host localhost, and Origin on every request."""
     return TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
-REPORT = settings.reports_dir / "backtest.json"
+# A frozen copy of reports/backtest.json (report.windows and report.all_windows dropped: the panel reads
+# neither), so a backtest rewriting the live report never changes what these tests see.
+REPORT = Path(__file__).parent / "fixtures" / "backtest.json"
 
 
 def pdf_spec(as_of: date) -> Spec:
@@ -104,7 +106,9 @@ def test_ask_renders_shortlist(env):
     assert name in html
     assert "Source" in html
     assert 'id="result"' in html and "<html" not in html  # the HTMX partial, not the page
-    assert "Shortlist" in html and "Formal problem" in html
+    # the rail of shirts, the plain verdict line and the formal problem behind Expert
+    assert 'class="hanger pick"' in html and "Review in Queue" in html and 'id="verdict"' in html
+    assert "The problem, written down" in html and 'id="askExpert"' in html
     assert "Watch this problem" in html
     # the scatter got the eligible pool, and the model bundle is named in derivations
     assert "test_as_of=2022-07-01" in html
@@ -209,10 +213,10 @@ def test_ask_page_rerenders_a_stored_run(env):
 def test_rigor_shows_text_not_python_reprs(env):
     """The runner-up Pick and the binding-constraint list are nested in rigor; they must render as text."""
     r = env["client"].get(f"/?run_id={env['run'].id}")
-    rigor = r.text[r.text.index('id="rg-h"'):]
+    rigor = r.text[r.text.index("Assumptions, disagreements and open questions"):]
     assert "{&#39;" not in rigor and "[&#39;" not in rigor
     assert "price EUR" in rigor  # the runner-up line
-    assert "LP file as sent to the solver" in rigor  # the LP text is pointed to, not printed twice
+    assert r.text.count("LP file as sent to the solver") == 1  # the LP text is printed once, in the formal card
     assert rigor.count("x_") < 50
 
 
@@ -264,15 +268,15 @@ def _dig(d, path):
 
 
 def _tile(html: str, tile_id: str) -> str:
-    """The HTML of one verdict tile, from its opening tag to the closing </article>."""
+    """The HTML of one verdict group: the <tbody> holding its headline row and its other measures."""
     start = html.index(f'id="vt-{tile_id}"')
-    return html[html.rindex("<article", 0, start) : html.index("</article>", start)]
+    return html[html.rindex("<tbody", 0, start) : html.index("</tbody>", start)]
 
 
-def _hero_verdict(tile_html: str) -> re.Match:
-    m = re.search(r'<span class="verdict v-(\w+) verdict-big" data-verdict="([^"]+)">', tile_html)
+def _hero_verdict(tile_html: str) -> str:
+    m = re.search(r'<tbody id="vt-[^"]+" data-verdict="([^"]+)">', tile_html)
     assert m, "tile has no headline verdict"
-    return m
+    return m.group(1)
 
 
 def test_backtest_verdict_tiles_show_the_reports_verdicts(env):
@@ -282,34 +286,23 @@ def test_backtest_verdict_tiles_show_the_reports_verdicts(env):
     for tile_id, path in VERDICT_TILES.items():
         cell = _dig(raw, path)
         t = _tile(html, tile_id)
-        cls, word = _hero_verdict(t).groups()
-        assert word == cell["verdict"], tile_id
-        assert f'data-verdict="{cell["verdict"]}"' in t
-        assert re.search(rf">\s*{cell['verdict']}</span>", t), f"{tile_id}: verdict word not printed"
+        assert _hero_verdict(t) == cell["verdict"], tile_id
+        hero = t.split("</tr>", 1)[0]
+        assert re.search(rf"<i></i>{cell['verdict']}</span>", hero), f"{tile_id}: verdict word not printed"
         diff = cell.get("difference", cell.get("value"))
-        assert f"{abs(diff) * 100:.1f}" in t, f"{tile_id}: difference missing"
-        assert f"{abs(cell['lo']) * 100:.1f}" in t and f"{abs(cell['hi']) * 100:.1f}" in t, f"{tile_id}: interval missing"
-        # Ties are neutral: the tile, its chip and its interval band never take the winning style.
-        if cell["verdict"] == "tie":
-            assert cls == "tie" and 'class="vt vt-tie"' in t and "ibar ib-tie ibar-hero" in t
-            assert "v-ahead" not in t.split('class="vt-rows"')[0] and "ib-ahead ibar-hero" not in t
-            # The verdict and the interval lead; the point estimate is demoted, not the hero figure.
-            hero = t.split('class="vt-rows"')[0]
-            assert 'class="vt-tie-h"' in hero and 'class="vt-tie-pt num"' in hero and 'class="vt-fig' not in hero
-        else:
-            assert 'class="vt-fig num"' in t
+        assert f"{abs(diff) * 100:.1f}" in hero, f"{tile_id}: difference missing"
+        assert f"{abs(cell['lo']) * 100:.1f}" in hero and f"{abs(cell['hi']) * 100:.1f}" in hero, f"{tile_id}: interval missing"
+        # Ties are neutral: the pill never takes the winning style.
+        pill = re.search(r'<span class="pill (\w+)"><i></i>' + cell["verdict"], hero).group(1)
+        assert pill == {"ahead": "ok", "behind": "bad"}.get(cell["verdict"], "idle"), tile_id
         # Each figure cites the interval method of its own problem type.
-        cluster = raw["report"]["intervals_method"]["cluster_squad_fill" if tile_id.startswith("squad") else "cluster_sign_one"]
         other = raw["report"]["intervals_method"]["cluster_sign_one" if tile_id.startswith("squad") else "cluster_squad_fill"]
         if tile_id.startswith("squad"):
-            assert escape(cluster) in t and escape(other) not in t, f"{tile_id}: wrong interval method in its sources"
+            assert escape(raw["report"]["intervals_method"]["cluster_squad_fill"]) in t and escape(other) not in t, tile_id
         else:
-            assert escape(raw["panel"]["comparison"]["method"]) in t and escape(other) not in t, f"{tile_id}: wrong interval method"
+            assert escape(raw["panel"]["comparison"]["method"]) in t and escape(other) not in t, tile_id
         # Every figure carries a source naming the report, its data version and the headline windows.
         assert "reports/backtest.json" in t and raw["data_version"] in t and "1 July 2020 to 2023" in t
-    # The tie styling exists, so a tie never looks like a win.
-    css = (Path(__file__).resolve().parents[2] / "frontend" / "static" / "app.css").read_text()
-    assert ".v-tie" in css and ".ib-tie .ib-band" in css and "var(--ok)" not in css.split(".v-tie")[1].split("}")[0]
 
 
 def test_backtest_verdicts_come_from_the_report_not_the_template(tmp_path):
@@ -323,11 +316,11 @@ def test_backtest_verdicts_come_from_the_report_not_the_template(tmp_path):
     app = create_app(tmp_path / "app.db", backtest_path=path, warm=False, scheduler=False)
     with client_for(app) as client:
         html = client.get("/backtest").text
-    assert _hero_verdict(_tile(html, "sign_one-actual")).groups() == ("tie", "tie")
-    assert 'class="vt vt-tie"' in _tile(html, "sign_one-actual")
-    assert _hero_verdict(_tile(html, "sign_one-youngest")).groups() == ("behind", "behind")
-    # The reading line states the interval as printed, so it never contradicts the numbers on screen.
-    assert "The 95% interval excludes zero." in _tile(html, "sign_one-actual")
+    assert _hero_verdict(_tile(html, "sign_one-actual")) == "tie"
+    assert '<span class="pill idle"><i></i>tie' in _tile(html, "sign_one-actual").split("</tr>", 1)[0]
+    assert _hero_verdict(_tile(html, "sign_one-youngest")) == "behind"
+    # The row states the interval as printed, so it never contradicts the numbers on screen.
+    assert "the interval excludes zero" in _tile(html, "sign_one-actual").split("</tr>", 1)[0]
 
 
 def test_backtest_without_comparison_still_renders(tmp_path):
@@ -509,7 +502,7 @@ def test_stored_run_page_never_rescores(env, monkeypatch):
     assert r.status_code == 200
     stored = repo.latest_solution_for_spec(env["con"], env["run"].spec_id).payload["view"]
     assert stored["pool_points"] and stored["model_bundle"].startswith("test_as_of=2022-07-01")
-    assert "Where the pick sits" in r.text and stored["model_bundle"] in r.text
+    assert 'id="scatter"' in r.text and stored["model_bundle"] in r.text
     pick = stored["players"][str(repo.latest_solution_for_spec(env["con"], env["run"].spec_id).solution.picks[0].player_id)]
     assert pick["club_name"] in r.text
 
@@ -681,7 +674,7 @@ def test_ask_shows_the_decision_before_the_explanation(deferred):
     r, run, con = deferred["ask"], deferred["run"], deferred["con"]
     assert r.status_code == 200, r.text[:500]
     assert deferred["explain"].calls == 0  # the answer came back without the explain call
-    assert pick_name(con, run) in r.text and "Shortlist" in r.text and "Formal problem" in r.text
+    assert pick_name(con, run) in r.text and 'class="hanger pick"' in r.text and "The problem, written down" in r.text
     assert f'hx-post="/explain/{run.id}"' in r.text and 'hx-trigger="load' in r.text
     assert "Writing the explanation" in r.text
     assert repo.latest_solution_for_spec(con, run.spec_id).payload["explanation_check"] == "pending"
@@ -693,7 +686,7 @@ def test_explain_route_fills_the_section_once_and_bills_the_run(deferred):
     r = client.post(f"/explain/{run.id}", headers=HX)
     assert r.status_code == 200 and explain.calls == 1
     html = r.text
-    assert 'id="explain"' in html and "<html" not in html and "Why this pick" in html
+    assert 'id="explain"' in html and "<html" not in html and "In the agent&#39;s words" in html
     name = pick_name(con, run)
     assert f"<strong>{escape(name)}</strong>" in html  # markdown bold rendered, not printed
     assert "**" not in html and "<ul" in html and "<li>Budget EUR 3,000,000</li>" in html
@@ -719,8 +712,8 @@ def test_explain_timeout_shows_the_failure_card(deferred):
         before = explain.calls
         r = client.post(f"/explain/{run.id}", headers=HX)
         assert r.status_code == 200 and explain.calls == before + 1  # a 200 fragment, so HTMX swaps it in
-        assert "did not answer in time" in r.text and "card-warn" in r.text and "hx-trigger" not in r.text
-        assert pick_name(con, run) not in r.text or "Why this pick" in r.text
+        assert "did not answer in time" in r.text and "explain-failed" in r.text and "hx-trigger" not in r.text
+        assert pick_name(con, run) not in r.text or "In the agent&#39;s words" in r.text
         assert repo.latest_solution_for_spec(con, run.spec_id).payload["explanation_check"] == "unavailable"
     finally:
         explain.mode = "markdown"
@@ -768,43 +761,31 @@ def test_explain_is_a_guarded_write(deferred):
     assert bare.post(f"/explain/{deferred['run'].id}", headers=HX).status_code == 403
 
 
-# ---------------------------------------------------------------- pool scatter labels at 390 px
+# ---------------------------------------------------------------- pool scatter labels stay inside the plot
 
 
-def _label_layout(html: str):
-    """(x percent, anchor, narrow text) for every pick and runner-up label in a rendered scatter."""
-    out = []
-    for m in re.finditer(r'<text class="pt-label" x="([\d.]+)%"[^>]*text-anchor="(start|end)">(.*?)</text>', html):
-        inner = re.sub(r'<tspan class="[^"]*\bpt-label-first\b[^"]*">.*?</tspan>', "", m.group(3))
-        out.append((float(m.group(1)), m.group(2), re.sub(r"<[^>]+>", "", inner)))
-    return out
-
-
-def test_scatter_labels_fit_a_phone_width_plot(env):
-    """Review I2: "Runner-up Eduardo Quaresma" ran off the card at 390 px (plot about 290 px wide)."""
-    tpl = env["client"].app.state.templates.from_string(
-        '{% import "partials/charts.html" as ch %}{{ ch.pool_scatter(points, 8000000, as_of, "dv") }}'
-    )
+def test_scatter_labels_stay_inside_the_plot():
+    """Review I2: "Runner-up Eduardo Quaresma" ran off the card at 390 px. The scatter is one viewBox that
+    scales with the card, so a label that fits the viewBox fits the phone: it flips sides at the edges."""
+    from backend.api.context import scatter_view
 
     def pt(pid, name, price, ev, pick=False, ru=False):
-        return {"player_id": pid, "name": name, "sub_position": "Centre-Back", "price_eur": price, "ev_eur": ev,
-                "p_beat_pool": 0.6, "is_pick": pick, "is_runner_up": ru}  # fmt: skip
+        return {"player_id": pid, "name": name, "price_eur": price, "ev_eur": ev, "is_pick": pick, "is_runner_up": ru}
 
     pool = [pt(i, f"P{i}", 2e5 * 1.6**i, 2.2e5 * 1.6**i) for i in range(12)]
     cases = [
-        [pt(90, "Eduardo Quaresma", 2.4e6, 3.1e6, ru=True), pt(91, "Radu Dragusin", 1.2e6, 1.9e6, pick=True),
-         pt(92, "Goncalo Inacio", 4.0e6, 5.0e6, pick=True)],
-        [pt(90, "Alexander Djiku-Wellington", 3.0e6, 3.3e6, ru=True), pt(91, "Ai Bo", 2.8e6, 2.9e6, pick=True)],
+        [pt(90, "Eduardo Quaresma", 2.4e6, 3.1e6, ru=True), pt(91, "Radu Dragusin", 1.2e6, 1.9e6, pick=True)],
+        [pt(90, "Alexander Djiku-Wellington", 2.1e5, 3.3e5, ru=True), pt(91, "Bo Verylongsurnameforthetest", 9.9e6, 2.9e7, pick=True)],
     ]  # fmt: skip
     for labelled in cases:
-        html = tpl.render(points=pool + labelled, as_of="2022-07-01")
-        layout = _label_layout(html)
-        assert len(layout) == len(labelled)
-        assert 'class="pt-label-first"' in html  # first names drop on phones
-        for x, anchor, text in layout:
-            w = 12 + 7.6 * len(text)  # 13 px bold Archivo, about 7.6 px a character
-            left = x / 100 * 290
-            assert (left + w <= 290) if anchor == "start" else (left - w >= 0), (x, anchor, text)
+        sc = scatter_view(pool + labelled, 8_000_000)
+        labels = [d["label"] for d in sc["dots"] if "label" in d]
+        assert len(labels) == len(labelled)
+        for lb in labels:
+            if lb["anchor"] == "start":
+                assert lb["x"] + lb["w"] <= sc["w"] - sc["r"], lb
+            else:
+                assert lb["x"] - lb["w"] >= sc["l"], lb
 
 
 def test_explain_request_failure_is_a_card_not_a_500(deferred, monkeypatch):
@@ -817,7 +798,7 @@ def test_explain_request_failure_is_a_card_not_a_500(deferred, monkeypatch):
     monkeypatch.setattr(orchestrator, "explain_run", boom)
     run = deferred["run"]
     r = deferred["client"].post(f"/explain/{run.id}", headers=HX)
-    assert r.status_code == 200 and "card-warn" in r.text and "RuntimeError" in r.text
+    assert r.status_code == 200 and "explain-failed" in r.text and "RuntimeError" in r.text
     assert f'hx-post="/explain/{run.id}/retry"' in r.text and "hx-trigger" not in r.text
 
 
@@ -945,9 +926,9 @@ def test_advance_failure_is_a_sentence_naming_the_clock(tmp_path, monkeypatch):
 
 def test_clock_form_disables_itself_while_a_request_runs(env):
     html = env["client"].get("/queue").text
-    form = re.search(r'<form class="clock"[^>]*>', html).group(0)
-    assert 'hx-disabled-elt=".clock button, .clock input"' in form
-    assert 'class="clock-busy"' in html
+    form = re.search(r'<form id="clockForm"[^>]*>', html).group(0)
+    assert 'hx-disabled-elt="#clockForm button"' in form and 'hx-indicator="#clockBusy"' in form
+    assert 'class="clock-busy" id="clockBusy"' in html
 
 
 def _reject_row(client, con, payload, dv=None):
@@ -955,7 +936,8 @@ def _reject_row(client, con, payload, dv=None):
     pid = repo.insert_proposal(con, run.id, "shortlist_to_club", payload, dv or approvals.current_data_version(db=con))
     if dv is None:  # the open reject form on a pending draft
         form = client.get("/queue").text.split(f'id="prop-{pid}"', 1)[1].split("</article>", 1)[0]
-        assert "Reason (kept with the decision)" in form and "remembered for later problems" not in form
+        assert "Why reject it? Required; it is kept with the decision" in form and 'name="reason"' in form and "required" in form
+        assert "remembered for later problems" not in form
     r = client.post(f"/proposals/{pid}/reject", data={"reason": "Too old for our model"}, headers=HX)
     assert r.status_code == 200, r.text[:300]
     return pid, r.text
@@ -996,5 +978,478 @@ def test_pending_explanation_carries_its_failure_card(deferred):
     assert f'hx-post="/explain/{run.id}/retry"' in fallback and 'class="explain-issue"' in fallback
     assert "about four minutes" not in html
     assert "240 s" in html and "480 s" in html
-    base = (settings.root / "frontend" / "templates" / "base.html").read_text()
-    assert "explain-fallback" in base and "htmx.process" in base
+    js = (settings.root / "frontend" / "static" / "js" / "app.js").read_text()
+    assert "explain-fallback" in js and "htmx.process" in js
+
+
+# ---------------------------------------------------------------- Dressing Room port: new routes and blocks
+
+
+def test_resolve_with_a_non_eu_cap_renders_a_linked_run_without_a_model_call(env):
+    client, con, run = env["client"], env["con"], env["run"]
+    before = len(repo.list_runs(con))
+    r = client.post(f"/runs/{run.id}/resolve", data={"max_non_eu": "0"}, headers=HX)
+    assert r.status_code == 200, r.text[:500]
+    new = repo.list_runs(con)[0]
+    assert len(repo.list_runs(con)) == before + 1 and new.id != run.id
+    assert r.headers.get("HX-Push-Url") == f"/?run_id={new.id}"
+    html = r.text
+    assert 'id="result"' in html and "<html" not in html
+    assert f"Re-solved from <a href=\"/?run_id={run.id}\">R-{run.id:04d}</a>" in html
+    # the cap is a hard rule in the formal problem, and the segmented control shows 0 pressed
+    assert "non-EU &le; 0" in html
+    assert re.search(r'<button type="button" aria-pressed="true"[^>]*>0</button>', html)
+    # a re-solve never spends on the explanation: the user asks for it
+    assert "Write the explanation" in html and f'hx-post="/explain/{new.id}/retry"' in html
+    assert f'hx-post="/explain/{new.id}"' not in html and "explain-failed" not in html
+    assert repo.get_run(con, new.id).cost_usd in (0, 0.0, None)
+    # the Runs page names the linked run and labels the tool row
+    runs = client.get(f"/runs?run_id={new.id}").text
+    assert f"Re-solve of R-{run.id:04d}" in runs and "Re-solve</span>" in runs
+    # back to no cap
+    assert client.post(f"/runs/{run.id}/resolve", data={"max_non_eu": ""}, headers=HX).status_code == 200
+
+
+def test_resolve_refuses_bad_caps_and_unknown_runs(env):
+    client, con, run = env["client"], env["con"], env["run"]
+    before = len(repo.list_runs(con))
+    for bad in ("abc", "-1", "9"):
+        r = client.post(f"/runs/{run.id}/resolve", data={"max_non_eu": bad}, headers=HX)
+        assert r.status_code == 400 and "Nothing changed" in r.json()["detail"], bad
+    assert client.post("/runs/999999/resolve", data={"max_non_eu": "1"}, headers=HX).status_code == 404
+    assert len(repo.list_runs(con)) == before
+    bare = TestClient(client.app, base_url=ORIGIN)  # no Origin header: the same-origin guard refuses it
+    assert bare.post(f"/runs/{run.id}/resolve", data={"max_non_eu": "1"}, headers=HX).status_code == 403
+
+
+def test_runs_page_lists_questions_and_traces_the_selected_run(env):
+    client, run = env["client"], env["run"]
+    r = client.get(f"/runs?run_id={run.id}")
+    assert r.status_code == 200
+    html = r.text
+    assert PDF_QUERY in html  # the Question column
+    row = html.split(f'data-href="/runs?run_id={run.id}"', 1)[0].rsplit("<tr", 1)[1]
+    assert 'aria-selected="true"' in row
+    # the Gantt: each tool call as a labelled bar with its own duration, and the cost row
+    assert 'class="gantt"' in html and "Find candidates" in html and "Solve" in html
+    rr = repo.get_run(env["con"], run.id)
+    assert "Reading the question" in html and f"{rr.input_tokens:,} / {rr.output_tokens:,}" in html
+    assert client.get("/runs?run_id=999999").status_code == 404
+
+
+def test_approve_keeps_the_note_and_moves_the_badge_out_of_band(env):
+    """A club shortlist is written to the outbox on approval (backend/approvals OUTBOX_KINDS); the row says so,
+    keeps the note, and the badge and Queue title travel out of band."""
+    client, con = env["client"], env["con"]
+    pid = repo.insert_proposal(con, env["run"].id, "shortlist_to_club", {"title": "Note draft", "player_id": 900010,
+                               "player_name": "Note Pick"}, approvals.current_data_version(db=con))  # fmt: skip
+    form = client.get("/queue").text.split(f'id="prop-{pid}"', 1)[1].split("</article>", 1)[0]
+    assert "Approve and send to the club" in form and "nothing leaves it" in form
+    pending = len(repo.list_proposals(con, "pending"))
+    r = client.post(f"/proposals/{pid}/approve", data={"note": "Agreed with the head coach"}, headers=HX)
+    assert r.status_code == 200, r.text[:300]
+    html = r.text
+    assert repo.get_proposal(con, pid).status == "sent"
+    assert [d.reason for d in repo.list_decisions(con, pid) if d.action == "approve"] == ["Agreed with the head coach"]
+    article = re.search(r"<article[^>]*>", html).group(0)
+    assert 'data-acted="approve"' in article and "is-sent" not in article  # app.js plays the leaving shirts
+    assert "Written to the outbox" in html and "Sent to the club" in html
+    badge = re.search(r'<span class="badge" id="qbadge"[^>]*>', html).group(0)
+    assert 'hx-swap-oob="true"' in badge
+    title = re.search(r'<h1 id="qTitle"[^>]*>(.*?)</h1>', html, re.S)
+    assert title and 'hx-swap-oob="true"' in title.group(0)
+    left = pending - 1
+    assert (f"{left} waiting for you" if left else "Nothing waiting") in title.group(1)
+    assert "undo" not in html.lower() and client.post(f"/proposals/{pid}/undo", headers=HX).status_code == 404
+    # a reload shows the row settled as sent, with no motion pending
+    q = client.get("/queue").text.split(f'id="prop-{pid}"', 1)[0].rsplit("<article", 1)[1]
+    assert "is-sent" in q and "data-acted" not in q
+
+
+def test_other_kinds_wait_for_send_after_approval(env):
+    client, con = env["client"], env["con"]
+    pid = repo.insert_proposal(con, env["run"].id, "watch_change", {"title": "Watch change", "player_id": 900011,
+                               "player_name": "Watch Pick"}, approvals.current_data_version(db=con))  # fmt: skip
+    r = client.post(f"/proposals/{pid}/approve", data={"note": ""}, headers=HX)
+    assert r.status_code == 200 and repo.get_proposal(con, pid).status == "approved"
+    assert "Send to the club" in r.text and f'hx-post="/proposals/{pid}/send"' in r.text
+    sent = client.post(f"/proposals/{pid}/send", headers=HX)
+    assert sent.status_code == 200 and repo.get_proposal(con, pid).status == "sent"
+    assert 'data-acted="send"' in sent.text and "is-sent" not in re.search(r"<article[^>]*>", sent.text).group(0)
+
+
+def _report_dir(tmp_path, sweep: dict | None):
+    d = tmp_path / "reports"
+    d.mkdir()
+    (d / "backtest.json").write_text(REPORT.read_text())
+    if sweep is not None:
+        (d / "sweep.json").write_text(json.dumps(sweep))
+    return d / "backtest.json"
+
+
+SWEEP = {
+    "generated": "2026-11-25T10:00:00", "data_version": "dv-test", "tune_years": [2018, 2019], "holdout_years": [2020, 2021, 2022, 2023],
+    "weights": {"default": {"lam": 1.0, "kappa": 0.5}, "chosen": {"lam": 0.5, "kappa": 0.5}, "rule": "best tune-years beat rate",
+                "grid": [{"lam": lam, "kappa": k, "tune_beat": 0.70 + 0.01 * i, "tune_n": 400, "holdout_beat": 0.80, "holdout_n": 900,
+                          "tune_left": 30 + i, "holdout_left": 70}
+                         for i, (lam, k) in enumerate((lam, k) for lam in (0.0, 0.5, 1.0, 2.0) for k in (0.0, 0.5, 1.0))]},
+    "min_minutes": {"default": 900, "chosen": 900, "rule": "best tune-years beat rate",
+                    "grid": [{"value": v, "tune_beat": 0.7, "tune_n": 400, "pool_size_mean": 60} for v in (450, 900, 1350, 1800)]},
+    "horizon_months": {"default": 24, "role": "robustness: the success definition, not tuned",
+                       "grid": [{"value": v, "agent_beat": 0.8, "actual_beat": 0.7, "n": 900} for v in (12, 24, 36)]},
+}  # fmt: skip
+
+
+def test_backtest_why_these_numbers_reads_the_sweep_when_present(tmp_path):
+    app = create_app(tmp_path / "app.db", backtest_path=_report_dir(tmp_path, SWEEP), warm=False, scheduler=False)
+    with client_for(app) as client:
+        html = client.get("/backtest").text
+    table = html.split("Why these numbers", 1)[1].split("</table>", 1)[0]
+    assert table.count("Backed by test") == 4 and "Sweep next" not in table  # 80% range, minutes, months, weights
+    assert "450, 900, 1,350, 1,800" in table and "12, 24, 36 months" in table and "&ldquo;best tune-years beat rate&rdquo;" in table
+    assert "&lambda; 0.5, &kappa; 0.5" in table and "2018 and 2019" in table
+    grid = html.split('class="sweep"', 1)[1].split("</div>", 1)[0]
+    assert grid.count('class="c run') == 12 and "chosen" in grid and "70.0%" in grid
+    assert "30 picks left the covered leagues" in grid and "70 left" in grid  # tune_left and holdout_left in the tooltip
+    assert "reports/sweep.json" in html
+
+
+def test_backtest_why_these_numbers_says_sweep_next_when_absent(tmp_path):
+    app = create_app(tmp_path / "app.db", backtest_path=_report_dir(tmp_path, None), warm=False, scheduler=False)
+    with client_for(app) as client:
+        html = client.get("/backtest").text
+    table = html.split("Why these numbers", 1)[1].split("</table>", 1)[0]
+    assert table.count("Sweep next") == 3 and table.count("Backed by test") == 1  # only the 80% range is tested
+    assert "Convention" in table and "1,000 resamples" in table
+    grid = html.split('class="sweep"', 1)[1].split("</div>", 1)[0]
+    assert "not run yet" in grid and 'class="c run' not in grid
+
+
+def test_backtest_bars_and_honest_read_come_from_the_report(env):
+    html = env["client"].get("/backtest").text
+    raw = json.loads(REPORT.read_text())
+    so = raw["headline"]["sign_one"]
+    bars = html.split('id="bars"', 1)[1].split("</section>", 1)[0]
+    for k in ("agent", "youngest", "actual", "random", "most_minutes", "max_mv"):
+        assert f"{100 * so[k]['beat_rate']:.1f}%" in bars, k
+    assert 'class="bar-row agent"' in bars and 'class="bar-row club"' in bars
+    yv = raw["panel"]["comparison"]["agent_vs_youngest"]["beat_rate"]["verdict"]
+    if yv == "tie":
+        assert "tied with &#34;sign the youngest player you can afford&#34;" in bars or 'tied with "sign the youngest' in bars
+
+
+# ---------------------------------------------------------------- fix round: squad labels, citations, record line
+
+
+SQUAD_Q = "Fill a centre-back and a striker with 8M EUR, nobody over 27"
+
+
+def infeasible_parse(text, as_of, mem):
+    c = Constraints(budget_eur=100_000, slots=[PositionSlot(position="Left-Back")], max_non_eu=0, target_league="ES1")
+    return Spec(problem_type="sign_one", as_of=as_of, constraints=c, source_text=text), Usage(MODEL, input_tokens=900, output_tokens=200)
+
+
+@pytest.fixture(scope="module")
+def squad_env(tmp_path_factory):
+    """Its own app and store: a squad ask with its explanation written, and one infeasible run."""
+    from backend.agent.orchestrator import run_request
+
+    tmp = tmp_path_factory.mktemp("squad")
+    db_path = tmp / "app.db"
+    app = create_app(db_path, parse=squad_parse, explain=squad_explain, outbox_dir=tmp / "outbox",
+                     backtest_path=REPORT, warm=False, scheduler=False)  # fmt: skip
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv("ANTHROPIC_API_KEY", raising=False)
+        with client_for(app) as client:
+            assert client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX).status_code == 200
+            assert client.post("/ask", data={"query": SQUAD_Q}, headers=HX).status_code == 200
+            con = connect(db_path)
+            run = repo.list_runs(con)[0]
+            assert client.post(f"/explain/{run.id}", headers=HX).status_code == 200
+            bad = run_request("A left-back for 100,000 euros, no non-EU places", AS_OF, parse=infeasible_parse, explain=None, db=con)
+            yield {"client": client, "con": con, "run": run, "infeasible": bad.run_id, "tmp": tmp, "db_path": db_path}
+            con.close()
+
+
+def _squad(squad_env):
+    con, run = squad_env["con"], squad_env["run"]
+    srow = repo.latest_solution_for_spec(con, run.spec_id)
+    return srow, squad_env["client"].get(f"/?run_id={run.id}").text
+
+
+def _rails(html: str) -> list[str]:
+    return html.split('<div class="rail-wrap">')[1:]
+
+
+def test_squad_labels_follow_each_picks_own_position(squad_env):
+    srow, html = _squad(squad_env)
+    picks = srow.solution.picks
+    order = [p.sub_position for p in picks]  # the solver's pick order; each rail follows its pick
+    assert sorted(order) == ["Centre-Back", "Centre-Forward"]
+    nouns = [o.lower() for o in order]
+    rails = _rails(html)
+    assert len(rails) == 2
+    for rail, noun, other in zip(rails, nouns, nouns[::-1]):
+        rail = rail.split('<div class="actions">', 1)[0]
+        n = rail.count('<article class="hanger')
+        assert rail.count(f"chance to beat a typical {noun}</span>") == n, noun
+        assert f"chance to beat a typical {other}" not in rail
+    # the pool chip is counted per position from the stored pool
+    pts = srow.payload["view"]["pool_points"]
+    chips = html.split('id="chips"', 1)[1].split("</div>", 1)[0]
+    for pos, plural in (("Centre-Back", "centre-backs"), ("Centre-Forward", "centre-forwards")):
+        mine = [p for p in pts if p["sub_position"] == pos]
+        reach = sum(1 for p in mine if p["price_eur"] <= 8_000_000)
+        assert f"{len(mine):,} {plural}, {reach:,} affordable" in chips, pos
+    # the scatter speaks of both positions
+    assert f"Each dot is one of the {nouns[0]}s and {nouns[1]}s in the pool" in html
+    # one record line per position, each from that position's headline row
+    raw = json.loads(REPORT.read_text())
+    lines = re.findall(r'<p class="record">(.*?)</p>', html, re.S)
+    assert len(lines) == 2
+    for line, pos in zip(lines, order):
+        key, noun = pos.lower().replace("-", "_"), pos.lower()
+        row = raw["headline"]["sign_one"]["by_position"][key]
+        assert f"{pos}, asked as a one-player question." in line
+        assert f"{row['questions']:,} past {noun} questions" in line
+        assert f"in {100 * row['agent']['beat_rate']:.0f}% of the {row['agent']['valued']:,} picks still in the data" in line
+
+
+def test_squad_sensitivity_counts_the_solvers_own_changed_flags(squad_env):
+    srow, html = _squad(squad_env)
+    sens = srow.solution.sensitivity
+    changed = sum(1 for c in sens if c["changed"])
+    assert f"{changed} of {len(sens)} settings change the picks" in html
+
+
+def test_sens_view_uses_changed_even_when_the_top_pick_is_the_same():
+    from backend.api import context as cx
+
+    sol = {"picks": [{"player_id": 1}, {"player_id": 2}], "runner_up": None,
+           "sensitivity": [{"lam": 1.0, "kappa": 0.5, "top_pick_id": 1, "top_pick_name": "A B", "changed": False},
+                           {"lam": 2.0, "kappa": 0.5, "top_pick_id": 1, "top_pick_name": "A B", "changed": True},
+                           {"lam": 0.0, "kappa": 0.5, "top_pick_id": 9, "top_pick_name": "C D", "changed": True}]}  # fmt: skip
+    v = cx.sens_view(sol, 1.0, 0.5, squad=True)
+    assert v["changed"] == 2 and v["total"] == 3
+    cls = {c["lam"]: c["cls"] for r in v["rows"] for c in r["cells"] if c}
+    assert cls == {0.0: "m", 1.0: "k", 2.0: "m"}
+    # a stored cell without the flag falls back to comparing the top pick
+    old = {"picks": [{"player_id": 1}], "runner_up": {"player_id": 9},
+           "sensitivity": [{"lam": 0.0, "kappa": 0.0, "top_pick_id": 9, "top_pick_name": "C D"}]}  # fmt: skip
+    assert cx.sens_view(old, 1.0, 0.5)["rows"][0]["cells"][0]["cls"] == "r"
+
+
+def test_squad_budget_ghost_sits_at_the_total_with_him_in_place():
+    from backend.api import context as cx
+
+    spec = Spec(problem_type="squad_fill", as_of=AS_OF, source_text="x",
+                constraints=Constraints(budget_eur=30_000_000, slots=[PositionSlot(position="Centre-Back"),
+                                        PositionSlot(position="Centre-Forward")]))  # fmt: skip
+    sol = {"picks": [{"name": "Ann Back", "sub_position": "Centre-Back", "price_eur": 23_330_000},
+                     {"name": "Cee Forward", "sub_position": "Centre-Forward", "price_eur": 6_000_000}],
+           "deciding_constraint": "budget: Dee Striker scores EUR 9,000,000 against EUR 8,000,000 for Cee Forward but costs "
+                                  "EUR 7,470,000, EUR 800,000 over the EUR 6,670,000 available. Higher-scoring candidates "
+                                  "kept out by one constraint: budget 2."}  # fmt: skip
+    pool = [{"name": "Dee Striker", "sub_position": "Centre-Forward", "price_eur": 7_470_000}]
+    v = cx.budget_view(spec, sol, pool)
+    g = v["ghost"]
+    assert g["total_with"] == 30_800_000 and g["replaces_surname"] == "Forward" and g["noun"] == "centre-forward"
+    assert g["available"] == 6_670_000 and g["sentence"].endswith("available.")
+    assert v["ghost_pct"] > v["cap_pct"]  # over the line on the total scale, as the text says
+    html = Path(__file__).parents[2] / "frontend" / "templates" / "partials" / "result.html"
+    assert "in {{ gh.replaces_surname }}'s place the total would be" in html.read_text()
+
+
+def test_every_number_on_every_shirt_cites_its_source(squad_env):
+    srow, html = _squad(squad_env)
+    hangers = [p for rail in _rails(html) for p in rail.split('<div class="actions">', 1)[0].split('<article class="hanger')[1:]]
+    assert len(hangers) >= 3
+    for h in hangers:
+        name = re.search(r'aria-label="Rank \d+, ([^"]+)"', '<article class="hanger' + h).group(1)
+        for label in (f"Price of {name}", f"Value in 2 years of {name}", f"Plays regularly, {name}",
+                      f"Chance to beat a typical"):  # fmt: skip
+            assert f"Source for {label}" in h, (name, label)
+        assert "no source" not in h
+
+
+def test_sign_one_verdict_and_hangers_cite_their_sources(env):
+    html = env["client"].get(f"/?run_id={env['run'].id}").text
+    verdict = html.split('id="verdict"', 1)[1].split("</div>", 1)[0]
+    assert re.search(r'Source for Why [^"]+ first', verdict) and "Solver output" in verdict
+    hangers = html.split('<div class="actions">', 1)[0].split('<article class="hanger')[1:]
+    assert len(hangers) > 1
+    for h in hangers[1:]:  # not only the first shirt
+        assert "Source for Price of " in h and "Source for Value in 2 years of " in h and "Source for Plays regularly, " in h
+
+
+def test_record_line_names_its_denominator_and_backtest_date(env):
+    html = env["client"].get(f"/?run_id={env['run'].id}").text
+    raw = json.loads(REPORT.read_text())
+    row = raw["headline"]["sign_one"]["by_position"]["left_back"]
+    n, valued = row["questions"], row["agent"]["valued"]
+    line = re.search(r'<p class="record">(.*?)</p>', html, re.S).group(1)
+    assert "<b>Backtest of 25 Nov 2026</b>" in line and raw["data_version"] in line
+    assert (f"beat the median left-back in {100 * row['agent']['beat_rate']:.0f}% of the {valued:,} picks still in the data "
+            f"({n - valued:,} of {n:,} left the covered leagues)") in line  # fmt: skip
+    assert "headline.sign_one.by_position.left_back" in line
+
+
+def test_record_note_when_the_report_is_newer_than_the_explanation(squad_env, tmp_path):
+    import os
+    import time
+
+    from backend.api import context as cx
+
+    con, run = squad_env["con"], squad_env["run"]
+    copy = tmp_path / "backtest.json"
+    copy.write_text(REPORT.read_text())
+    old = time.time() - 3 * 24 * 3600
+    os.utime(copy, (old, old))
+    assert cx.ask_context(con, run.id, report_path=copy)["record_stale"] is False
+    os.utime(copy, None)  # rewritten after the run: same generated date, newer file
+    ctx = cx.ask_context(con, run.id, report_path=copy)
+    assert ctx["record_stale"] is True and ctx["explanation"]
+    app = create_app(squad_env["db_path"], backtest_path=copy, warm=False, scheduler=False)
+    with client_for(app) as client:
+        html = client.get(f"/?run_id={run.id}").text
+    assert "The explanation below was written against an earlier backtest" in html
+    # rule 1: the run's stored backtest is on another snapshot
+    payload = {"backtest": {"data_version": "older", "generated": "2026-11-25"}}
+    assert cx.report_is_newer(json.loads(REPORT.read_text()), None, payload, "2099-01-01 00:00:00")
+    # rule 2: the run was created on an earlier day than the report
+    assert cx.report_is_newer({"report": {"generated": "2026-11-25"}}, None, {}, "2026-11-24 23:00:00")
+    assert not cx.report_is_newer({"report": {"generated": "2026-11-25"}}, None, {}, "2026-11-26 01:00:00")
+    assert not cx.report_is_newer(None, None, {}, "2026-11-24 23:00:00")
+
+
+def test_record_view_reads_denominators_and_falls_back_without_them():
+    from backend.api import context as cx
+
+    rep = {"data_version": "dv", "report": {"generated": "2026-11-05", "headline_years": [2020, 2021, 2023]},
+           "headline": {"sign_one": {"by_position": {"left_back": {"questions": 230, "agent": {"beat_rate": 0.865, "valued": 207},
+                                                                    "actual": {"beat_rate": 0.75, "valued": 225}}}}}}  # fmt: skip
+    r = cx.record_view(rep, {}, "Left-Back")
+    assert (r["n"], r["valued"], r["left"], r["label"], r["years"]) == (230, 207, 23, "5 Nov 2026", None)  # no raw list
+    stored = {"backtest": {"generated": "2026-11-01", "data_version": "dv",
+                           "positions": {"Left-Back": {"questions": 333, "agent_beat_rate": 0.84, "actual_beat_rate": 0.77}}}}  # fmt: skip
+    f = cx.record_view(None, stored, "Left-Back")
+    assert f["from_report"] is False and f["valued"] is None and f["n"] == 333 and f["label"] == "1 Nov 2026"
+
+
+# ---------------------------------------------------------------- fix round: re-solve to Queue, cap control
+
+
+def test_resolved_run_files_its_own_shortlist_once(squad_env):
+    client, con, run = squad_env["client"], squad_env["con"], squad_env["run"]
+    r = client.post(f"/runs/{run.id}/resolve", data={"max_non_eu": "0"}, headers=HX)
+    assert r.status_code == 200, r.text[:300]
+    new = repo.list_runs(con)[0]
+    html = r.text
+    assert f'<form class="to-queue" method="post" action="/runs/{new.id}/queue">' in html
+    assert "File in Queue and review" in html and "Not in the Queue until you file it" in html
+    # a normal run keeps the plain link
+    assert '<a class="btn btn-primary" href="/queue" id="toQueue">' in client.get(f"/?run_id={run.id}").text
+    before = len(repo.list_proposals(con))
+    bare = TestClient(client.app, base_url=ORIGIN)
+    assert bare.post(f"/runs/{new.id}/queue", follow_redirects=False).status_code == 403
+    q = client.post(f"/runs/{new.id}/queue", follow_redirects=False)
+    assert q.status_code == 303 and q.headers["location"] == "/queue"
+    mine = [p for p in repo.list_proposals(con) if p.run_id == new.id]
+    assert len(repo.list_proposals(con)) == before + 1 and len(mine) == 1
+    assert mine[0].kind == "shortlist_to_club" and mine[0].payload["source"] == "ask"
+    assert f"Re-solved from R-{run.id:04d} with at most 0 non-EU players." in mine[0].payload["reason"]
+    # idempotent: a second post files nothing new, and the page now names the draft
+    assert client.post(f"/runs/{new.id}/queue", follow_redirects=False).status_code == 303
+    assert len(repo.list_proposals(con)) == before + 1
+    page = client.get(f"/?run_id={new.id}").text
+    assert f"Filed in the Queue as P-{mine[0].id:04d}" in page and ">Review in Queue<" in page
+    assert client.post("/runs/999999/queue", follow_redirects=False).status_code == 404
+    assert client.post(f"/runs/{squad_env['infeasible']}/queue", follow_redirects=False).status_code == 400
+
+
+def test_cap_control_offers_every_cap_the_route_accepts(squad_env):
+    from backend.api import routes
+
+    html = squad_env["client"].get(f"/?run_id={squad_env['run'].id}").text
+    seg = html.split('id="euSeg"', 1)[1].split("</div>", 1)[0]
+    labels = re.findall(r"<button[^>]*>([^<]+)</button>", seg)
+    assert labels == ["No cap"] + [str(i) for i in range(routes.MAX_NON_EU + 1)]
+
+
+def test_infeasible_run_still_shows_the_cap_control(squad_env):
+    rid = squad_env["infeasible"]
+    html = squad_env["client"].get(f"/?run_id={rid}").text
+    assert "No player satisfies every rule" in html
+    seg = html.split('id="euSeg"', 1)[1].split("</div>", 1)[0]
+    assert seg.count(f'hx-post="/runs/{rid}/resolve"') == 6 and " disabled>" not in seg  # every cap but the current 0
+    assert "No selection meets every rule with 0 non-EU places free" in html
+
+
+def test_queue_reason_names_the_question_once_with_its_clarification():
+    from backend.api import context as cx
+
+    spec = Spec(problem_type="sign_one", as_of=AS_OF, source_text="x",
+                constraints=Constraints(budget_eur=15_000_000, slots=[PositionSlot(position="Left-Back")]))  # fmt: skip
+    q = f"a left back  under 3M who fits LaLiga{cx.CLARIFY_MARKER} 30M"
+    lead = cx.ask_lead(spec, q)
+    assert lead == 'Answer to "a left back under 3M who fits LaLiga" (clarified: 30M) as of 2022-07-01, budget EUR 15.0M.'
+    assert lead.count("Answer to") == 1
+    assert cx.ask_lead(spec, "plain question") == 'Answer to "plain question" as of 2022-07-01, budget EUR 15.0M.'
+
+
+# ---------------------------------------------------------------- fix round: unreadable reports never 500
+
+
+@pytest.mark.parametrize("sweep", [
+    "{not json",
+    {"weights": {"default": 1.0, "grid": []}},
+    {"weights": {"default": 1.0, "chosen": {"lam": 1.0, "kappa": 0.5}, "grid": [{"lam": 1.0, "kappa": 0.5, "tune_beat": 0.8}]}},
+    {"weights": {"chosen": [1.0, 0.5], "grid": [{"lam": 1.0, "kappa": 0.5, "tune_beat": 0.8}]}},
+    {"weights": {"chosen": {"lam": 1.0, "kappa": 0.5}}},
+    {"weights": {"chosen": {"lam": 1.0, "kappa": 0.5}, "grid": [{"lam": 1.0, "kappa": 0.5}]}, "min_minutes": {"grid": "x"}},
+    {"weights": {"chosen": {"lam": 1.0, "kappa": 0.5}, "grid": [{"lam": 1.0, "kappa": 0.5}]}, "tune_years": "2018"},
+    [1, 2],
+], ids=["garbage", "default-number", "default-number-full", "chosen-list", "no-grid", "bad-block", "bad-years", "list"])
+def test_malformed_sweep_falls_back_to_sweep_next_with_a_note(tmp_path, sweep):
+    path = _report_dir(tmp_path, None)
+    (path.parent / "sweep.json").write_text(sweep if isinstance(sweep, str) else json.dumps(sweep))
+    app = create_app(tmp_path / "app.db", backtest_path=path, warm=False, scheduler=False)
+    with client_for(app) as client:
+        r = client.get("/backtest")
+    assert r.status_code == 200
+    table = r.text.split("Why these numbers", 1)[1].split("</table>", 1)[0]
+    assert table.count("Sweep next") == 3
+    assert "reports/sweep.json is there but could not be read" in r.text
+
+
+def test_absent_sweep_has_no_unreadable_note_and_cites_the_code_constants(tmp_path):
+    app = create_app(tmp_path / "app.db", backtest_path=_report_dir(tmp_path, None), warm=False, scheduler=False)
+    with client_for(app) as client:
+        html = client.get("/backtest").text
+    assert "could not be read" not in html
+    table = html.split("Why these numbers", 1)[1].split("</table>", 1)[0]
+    assert "900 minutes" in table and "Source: backend/agent/spec.py, Constraints.min_prev_minutes default" in table
+    assert "24 months" in table and "Source: backend/agent/rigor.py, GROWTH_HORIZON_MONTHS" in table
+    assert "&lambda; 0.5, &kappa; 0.5" in table and "Source: backend/agent/spec.py, Weights defaults" in table
+    # the not-yet-run grid outlines the cell the code uses today
+    assert 'class="c cur" aria-label="λ 0.5, κ 0.5, not run yet"' in html
+
+
+@pytest.mark.parametrize("body", ["{half a report", json.dumps({"panel": [1]}), json.dumps({"panel": {"windows": [{}]}})],
+                         ids=["garbage", "panel-list", "missing-keys"])
+def test_unreadable_backtest_report_never_500(tmp_path, body):
+    path = tmp_path / "backtest.json"
+    path.write_text(body)
+    app = create_app(tmp_path / "app.db", backtest_path=path, warm=False, scheduler=False)
+    with client_for(app) as client:
+        r = client.get("/backtest")
+    assert r.status_code == 200 and "The backtest report could not be read" in r.text
+
+
+def test_settle_view_ignores_an_infinite_mover_count():
+    from backend.api import context as cx
+
+    for bad in (float("inf"), float("-inf"), float("nan")):
+        v = cx.settle_view({"adaptation_rate": 0.5, "adaptation_n": bad, "league_id": "NL1"}, "LaLiga", "ES1")
+        assert v["n"] is None
+    assert cx.settle_view({"adaptation_rate": 0.5, "adaptation_n": 19, "league_id": "NL1"}, "LaLiga", "ES1")["n"] == 19

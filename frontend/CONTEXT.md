@@ -50,6 +50,7 @@ Base keys, plus:
 | `explanation_blocks` | list[dict] or None | no | `explanation` parsed into a safe markdown subset by `backend/agent/prose.py`: `{kind: "p", runs}`, `{kind: "ul", items: [runs, ...]}` or `{kind: "ol", start, items}` (`start` is the first number the model wrote), each run `{text, style: None, "b" or "code"}`. Every run prints through autoescaping. |
 | `explanation_check` | str | no | `pending`, `running`, `passed`, `failed`, `unavailable` or `skipped`. `pending` and `running` render the waiting state of "Why this pick", which asks `POST /explain/{run_id}` on load. |
 | `explanation_issue` | str or None | no | Why there is no explanation (`failed` or `unavailable`), written for the user. Renders the warn card in place of "Why this pick". |
+| `explanation_requested` | bool | no | False only on a re-solve (`POST /runs/{id}/resolve`): no explanation was asked for, so "In the agent's words" shows a neutral "Write the explanation" card that posts `/explain/{run_id}/retry`. Never auto-loads, never styled as a warning. Missing reads as True. |
 | `rigor` | dict or None | yes | Values are str, list, mapping or Citation. |
 | `reveal` | dict or None | yes | See Reveal below. |
 | `error` | str or None | yes | Renders the error card. |
@@ -66,6 +67,36 @@ Base keys, plus:
 ```
 
 Use one item per eligible pool player at the Spec's positions and age range. Each item uses the same price and EV columns the solver used.
+
+### Ask display keys (Dressing Room)
+
+`backend/api/context.py` (`ask_context`, then `ask_display`) adds these for a stored `ok` run. Every value is read from the stored solution payload, its `view` block or `reports/backtest.json`; nothing is rescored. A missing key hides its element.
+
+| Key | Shape | Feeds |
+|---|---|---|
+| `rails` | `[{label: str or None, hangers: [pick, ...], position, noun, plural}]` | The peg rail. sign_one: one rail, the pick first. squad_fill: one rail per slot. `noun`/`plural` are the rail's own position words ("chance to beat a typical centre-forward"); every hanger on a rail shares its pick's position. Per-pick keys (`prev_minutes`, `is_eu`, `citizenship`, foot, league) come from `view.players`, merged by `solution_view`. |
+| `verdict` | dict or None | "Why X first" and the Close call chip. |
+| `budget_rule` | `{budget, used, total, used_pct, cap_pct, ghost, ghost_pct}` or None | Club rules budget bar. `ghost` (or None): `{name, surname, price, score, pick_score, over, total_with, replaces, replaces_surname, noun, available, sentence}` from the solver's budget sentence; the tick sits at `total_with` (budget plus overspend, the total with him in place of `replaces`), so on squad_fill it is measured against the money left for that pick's slot. `sentence` is cited. |
+| `score` | dict or None | Score breakdown under the formal problem (`ev`, `price`, `fit`, `lo`, `lam`, `kappa`, `total`, `ok`). |
+| `pitch` | `{zone, tok, others, initials}` or None | "Where X plays". |
+| `settle` | dict or None | "Will he settle in?" dots, from the pick's adaptation evidence. |
+| `scatter` | `{w, h, l, r, t, b, xt, yt, dots, n, ...}` or None | Price against value. Pick and runner-up dots carry `label: {x, y, anchor, w}`, already flipped to stay inside the plot. |
+| `sens` | `{kappas, rows, changed, total, squad}` or None | The sensitivity grid. `changed` counts the solver's own `changed` flags (the selected set differs from the one at the Spec's weights); cells carry `changed` and `cls` (`k` kept, `r` runner-up wins, `m` other). Old runs without the flag compare top picks. |
+| `records` | list of record dicts | One record line per picked position (sign_one: one). From the report: `{position, noun, plural, n, valued, left, agent, actual, actual_valued, years, generated, label ("25 Nov 2026"), data_version, source, from_report: True}`; `agent` is over `valued` picks still in the data, `left` = `n - valued`. Fallback, the run's stored `backtest_spec`: same keys with `valued`, `left`, `actual_valued` None and `from_report` False. |
+| `record` | dict or None | `records[0]`, kept for older callers. |
+| `record_stale` | bool | True when `reports/backtest.json` is newer than the run (stored backtest on another snapshot or an earlier date, run created before the report's date, or the file modified after the run). With an explanation present, a muted line says it was written against an earlier backtest. |
+| `sources` | list of citation dicts | Expert Sources list, deduplicated on (table, key). |
+| `formulation` | dict or None | The formal problem minus `lp_text`. |
+| `pos_noun`, `pos_plural`, `target_short` | str | Copy. squad_fill: `pos_noun` is "player" and `pos_plural` the pool label; per-pick words come from the rail. |
+| `pool_label`, `pool_noun` | str | "centre-backs and centre-forwards", "centre-back or centre-forward": the scatter caption and the pool help. |
+| `pool_by_position` | `[{position, noun, plural, n, in_reach}]` | The pool chips, one per position, counted from `view.pool_points`. |
+| `pool_n`, `pool_in_reach` | int or None | Pool totals (help text; the chip when `pool_by_position` is empty). |
+| `fit_minutes` | int or None | The "plays regularly" threshold: the run's stored `fit_threshold_minutes`, else the orchestrator constant. |
+| `source_run_id` | int or None | Set on a re-solve: "Re-solved from R-xxxx". The primary button then posts `/runs/{run_id}/queue`. |
+| `queued_proposal_id` | int or None | On a re-solve, the ask draft already filed for this run, if any ("Filed in the Queue as P-xxxx"). |
+| `cap_choices` | `[int]` | Non-EU cap buttons after "No cap": 0 to `MAX_NON_EU` (5), the range the resolve route accepts. Also set when the solve is infeasible, which shows the cap rule on its own. |
+
+`rigor` list items that are mappings with `text` print the text, then a muted line built from `breaks_if`, `source` and `citations`. Other mappings print as `key value` pairs.
 
 ### Why this pick: `partials/explain.html`
 
@@ -151,6 +182,12 @@ Proposal dict:
 - `title`, `reason`, `player_name`, `previous_pick`, `price_eur`, `p_beat_pool`, `note`, `as_of`, `total_price_eur`;
 - `picks`: list of `{name, sub_position, price_eur, p_beat_pool, citations}` (from `backend/approvals/payload.py`). With more than one pick the row shows a per-pick table (price and P(beat pool), each with a source mark) and a Total; with one pick its `citations` back the Price and Beats pool marks.
 
+Kinds `shortlist_to_club` and `send_shortlist` are written to the outbox when approved (`backend/approvals`, `OUTBOX_KINDS`), so for them the confirm reads "Approve and send to the club" and the row goes straight to `sent`. Other kinds go `approved`, then wait for Send. There is no undo route.
+
+`POST /proposals/{id}/{action}` also passes `acted` (the action that just landed: app.js plays its motion) and `oob_badge: True`, which renders the header badge and the Queue heading out of band.
+
+Queue also reads `club` (`club_view`: `{line, league_id, leagues, preferences}`) for the club profile and preferences forms.
+
 The outbox markdown (`outbox_markdown` in `backend/approvals/approvals.py`) lists each pick of a squad with its proxied price and P(beat pool), then one line naming both sources.
 
 Watch dict:
@@ -166,14 +203,26 @@ Base keys, plus `runs: list[dict]`. Each run:
 
 ```
 {id, trigger: "user"|"schedule"|"event", status, model (None when no model call), input_tokens,
- output_tokens, cache_read_tokens, cost_usd, latency_ms, data_version, error, created_at, spec_id}
+ output_tokens, cache_read_tokens, cost_usd, latency_ms, data_version, error, created_at, spec_id,
+ question (str or None: the Spec's source text, a clarification answer after "(answered: ...)"),
+ source_run_id (int or None: set on a re-solve)}
 ```
+
+Also `selected` (the run in `?run_id=`, else the newest; None when there are none) and `trace` (`trace_view` of its tool calls, or None):
+
+```
+trace: {bars: [{tool, label, ms, start (percent), width (percent), llm: bool, rows, summary}],
+        total_ms: int, cost: {parse: float, explain: float, other: float}}
+```
+
+`label` comes from `TOOL_LABEL` in `backend/api/context.py` (`resolve_run` reads "Re-solve"). Model calls (`parse_request`, `explain`) set `llm`.
 
 ## Run detail: `run_detail.html` (`GET /runs/{id}`)
 
 Base keys, plus:
 - `run: dict`, the same shape as one item of `runs`;
 - `tool_calls: list[dict]`, in call order.
+- `trace`: the same `trace_view` shape as on Runs.
 
 Each tool call:
 
@@ -201,6 +250,28 @@ Base keys, plus:
 | `verdicts` | dict or None | Optional. The verdict band at the top of the page. None or missing hides it. See Verdicts below. |
 | `beat_rates` | dict or None | Optional. `{agent, agent_ll, actual, actual_ll}`: pooled headline share beating the position median, picks still valued and with leavers counted as losses. Missing falls back to the mean of the headline windows' `beat_rate`. |
 | `coverage` | dict or None | Optional. `{pool, picks, all_windows_picks}`: 80% interval coverage over the headline windows for the whole pool and for agent picks, and agent picks over all windows (`panel.coverage_80`). Missing falls back to `coverage_80`. |
+| `strategies` | dict or None | Headline growth share per strategy (`agent`, `youngest`, `actual`, `random`, `most_minutes`, `max_mv`). `agent` is the one big figure. |
+| `headline_n` | float or None | Real signings in the headline years. |
+| `versus` | `{actual, youngest}` | Each `{verdict, difference, lo, hi}` or None: the notes under the bars. |
+| `minutes` | `{agent, youngest}` | Minutes share, for the honest-read note. |
+| `resamples`, `seed` | int or None | Bootstrap settings, for "Why these numbers". |
+| `sweep` | dict or None | `reports/sweep.json` (`sweep_read`), coerced to the shape below. None shows "Sweep next" rows and hatched "not run yet" cells. |
+| `sweep_unreadable` | bool | The sweep file exists but is unreadable, malformed or partial (no weights grid, a weight setting that is not `{lam, kappa}`, a malformed block). `sweep` is then None, plus a short note. |
+| `report_unreadable` | bool | `reports/backtest.json` exists but could not be read or has the wrong shape: the empty state says so instead of "No backtest report yet". The route also falls back to this state if rendering a report value fails. |
+| `constants` | `{min_minutes: {value, source}, horizon_months: {value, source}, weights: {lam, kappa, source}}` | The method constants with no sweep behind them, read from the code and cited by file and name. |
+
+`sweep`:
+
+```
+{generated, data_version, tune_years: [int], holdout_years: [int],
+ weights: {default: {lam, kappa}, chosen: {lam, kappa}, rule: str (quoted verbatim), kappas: [float],
+           rows: [{lam, cells: [{lam, kappa, tune_beat, tune_n, holdout_beat, holdout_n,
+                                 tune_left, holdout_left, shade (0 to 1), chosen: bool, default: bool}]}]},
+ min_minutes: {grid: [{value, tune_beat, tune_n, pool_size_mean}], rule, role, chosen?, default?} or None,
+ horizon_months: {grid: [{value, agent_beat, actual_beat, n}], rule, role, chosen?, default?} or None}
+```
+
+The verdicts table prints one `<tbody id="vt-{tile.id}" data-verdict="{hero verdict}">` per tile.
 
 ### Verdicts
 
@@ -252,8 +323,13 @@ Calibration bin:
 | POST | `/explain/{run_id}` | none | `partials/explain.html` (see Why this pick). Always 200 for a stored run, a timeout or a server error included; 404 for an unknown run. |
 | POST | `/explain/{run_id}/retry` | none | `partials/explain.html`. Moves a failed or unavailable explanation back to pending (the returned partial then posts `/explain/{run_id}`); the ask is not re-run. A passed or running explanation is returned as it stands. 404 for an unknown run. |
 | POST | `/reveal/{run_id}` | none | `partials/result.html` with `reveal` filled. 400 when the clock is today (see Errors). |
+| POST | `/runs/{id}/queue` | none | Files the run's shortlist as a pending `shortlist_to_club` draft (`queue_shortlist`, source "ask"), then 303 to `/queue`. One draft per run: a repeat files nothing. 404 for an unknown run, 400 when the run has no solved answer with picks. Same-origin checked. |
+| POST | `/runs/{id}/resolve` | `max_non_eu`: "" for no cap, else 0 to 5 | `partials/result.html` for the new, linked run, with `HX-Push-Url: /?run_id={new}`. No model call. 400 for a bad cap, 404 for an unknown run. |
+| POST | `/watches` | `run_id` | A short HTML note linking to Queue (HTMX), else a redirect to `/queue`. |
+| POST | `/preferences` | `kind`, `value` | `HX-Refresh: true`. 400 when the value is refused. |
+| POST | `/preferences/{id}/remove` | none | An empty 200 body. |
 | GET | `/queue` | none | `queue.html` |
-| POST | `/proposals/{id}/approve` | none | `partials/proposal_row.html` with `p` and `data_version` |
+| POST | `/proposals/{id}/approve` | `note` (optional) | `partials/proposal_row.html` with `p` and `data_version` |
 | POST | `/proposals/{id}/edit` | `note` | `partials/proposal_row.html` |
 | POST | `/proposals/{id}/reject` | `reason` | `partials/proposal_row.html` |
 | POST | `/proposals/{id}/send` | none | `partials/proposal_row.html`. 400 or 409 when stale. |

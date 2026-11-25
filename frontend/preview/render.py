@@ -10,8 +10,8 @@ What is real and what is not (the rendered pages say the same in a note under th
   and the scored pool. Its score columns (EV, growth quantiles, fit, beat-pool) are a documented
   hand-written stand-in, not the trained model. Extra states (squad_fill, infeasible) are solved
   here with backend.solver.milp.solve on that same fixture pool.
-- Synthetic, in the app-state shape: queue proposals, watches, runs and tool calls, and the
-  backtest figures on backtest-preview.html. Labelled as such on each page.
+- Synthetic, in the app-state shape: queue proposals, watches, runs and tool calls. Labelled as such
+  on each page. backtest-preview.html reads the real reports/backtest.json through the route's adapter.
 
 Templates render under StrictUndefined, once with plain dicts and once with Pydantic objects,
 so a key typo fails here rather than in the browser.
@@ -53,7 +53,6 @@ NOTE_FIXTURE = (
     "hand-written stand-in, not the trained model."
 )
 NOTE_SYNTHETIC = "Preview render. Proposals, watches, runs and tool calls are synthetic rows in the app-state shape; player names and prices are real."
-NOTE_BACKTEST = "Preview render. SYNTHETIC backtest figures for layout only. Run uv run tda backtest for the real report."
 
 
 # ---------------------------------------------------------------- real data
@@ -399,7 +398,8 @@ def cost(i, o, cr, cw, model="claude-opus-5-5"):
 def run(id, trig, status, i, o, cr, cw, lat, minutes_ago, err=None, model="claude-opus-5-5", spec_id=12):
     return {"id": id, "trigger": trig, "spec_id": spec_id, "model": model if i else None, "input_tokens": i, "output_tokens": o,
             "cache_read_tokens": cr, "cache_write_tokens": cw, "cost_usd": cost(i, o, cr, cw) if i else 0.0, "latency_ms": lat,
-            "status": status, "data_version": DATA_VERSION, "error": err, "created_at": (t0 - timedelta(minutes=minutes_ago)).isoformat(timespec="seconds")}
+            "status": status, "data_version": DATA_VERSION, "error": err, "created_at": (t0 - timedelta(minutes=minutes_ago)).isoformat(timespec="seconds"),
+            "question": None if trig != "user" else "We need a left back under 3M EUR who fits LaLiga", "source_run_id": None}
 
 
 runs = [
@@ -411,8 +411,7 @@ runs = [
     run(39, "user", "error", 0, 0, 0, 0, 140, 60 * 24 * 5, err="ANTHROPIC_API_KEY is not set; parse step skipped."),
     run(38, "user", "needs_clarification", 1460, 120, 5820, 0, 2380, 60 * 24 * 5 + 30),
 ]
-pages["runs.html"] = ("runs.html", base_ctx(runs=runs, preview_note=NOTE_SYNTHETIC, page="runs"))
-pages["runs-empty.html"] = ("runs.html", base_ctx(runs=[], preview_note=NOTE_SYNTHETIC, page="runs"))
+pages["runs-empty.html"] = ("runs.html", base_ctx(runs=[], selected=None, trace=None, preview_note=NOTE_SYNTHETIC, page="runs"))
 
 n_lb = int((pool.sub_position == "Left-Back").sum())
 tool_calls = [
@@ -425,30 +424,20 @@ tool_calls = [
     {"id": 306, "tool": "explain", "args": {"model": "claude-opus-5-5", "max_tokens": 700}, "args_json": "", "row_count": None, "result_hash": "c4e8f0a1b2d3", "duration_ms": 3410, "citation_json": None, "result_summary": "Explanation, 4 sentences, no new numbers"},
     {"id": 307, "tool": "propose_action", "args": {"kind": "send_shortlist", "run_id": 42}, "args_json": "", "row_count": 1, "result_hash": "19d2c7e0f8a6", "duration_ms": 22, "citation_json": None, "result_summary": "Proposal P-0007 queued for approval"},
 ]
-pages["run_detail.html"] = ("run_detail.html", base_ctx(run=runs[2], tool_calls=tool_calls, preview_note=NOTE_SYNTHETIC, page="run"))
+from backend.api.context import trace_view  # noqa: E402
 
-# Task 8 shape: WindowResult.metrics is {strategy: {growth, beat_rate, ...}}, strategies agent + baselines.
-windows = [
-    {"as_of": date(y, 7, 1), "metrics": {
-        "agent": {"growth": ag, "beat_rate": ab},
-        "actual": {"growth": a1, "beat_rate": b1}, "max_mv": {"growth": a2, "beat_rate": b2},
-        "youngest": {"growth": a3, "beat_rate": b3}, "most_minutes": {"growth": a4, "beat_rate": b4}, "random": {"growth": a5, "beat_rate": b5}}}
-    for y, ag, ab, a1, b1, a2, b2, a3, b3, a4, b4, a5, b5 in [
-        (2018, 0.06, 0.55, 0.02, 0.48, -0.04, 0.41, 0.09, 0.52, -0.02, 0.44, 0.00, 0.50),
-        (2019, 0.03, 0.53, -0.05, 0.45, -0.08, 0.38, 0.05, 0.51, -0.03, 0.46, 0.00, 0.50),
-        (2020, 0.11, 0.61, 0.01, 0.49, -0.06, 0.40, 0.07, 0.55, 0.02, 0.47, 0.00, 0.50),
-        (2021, 0.09, 0.59, 0.03, 0.50, -0.02, 0.43, 0.06, 0.54, 0.01, 0.49, 0.00, 0.50),
-        (2022, 0.14, 0.63, 0.04, 0.51, -0.05, 0.42, 0.10, 0.56, 0.03, 0.48, 0.00, 0.50),
-        (2023, -0.02, 0.47, -0.06, 0.44, -0.11, 0.36, 0.01, 0.49, -0.04, 0.45, 0.00, 0.50),
-    ]
-]
-# One window with a missing baseline, to show the explicit gap.
-del windows[1]["metrics"]["most_minutes"]
-calibration = [{"bin_mid": m, "predicted": p, "observed": o, "n": n} for m, p, o, n in
-               [(0.25, 0.27, 0.22, 41), (0.35, 0.36, 0.33, 118), (0.45, 0.45, 0.47, 263), (0.55, 0.55, 0.52, 301), (0.65, 0.64, 0.66, 187), (0.75, 0.74, 0.69, 74), (0.85, 0.83, 0.78, 19)]]
-pages["backtest-preview.html"] = ("backtest.html", base_ctx(available=True, windows=windows, calibration=calibration, coverage_80=0.783, headline_years=(2020, 2023), generated=TODAY,
-                                                          caveat="2018 and 2019 calibrate on thin cohorts (under 400 players each); read those windows with care.", preview_note=NOTE_BACKTEST, page="backtest"))
-pages["backtest.html"] = ("backtest.html", base_ctx(available=False, windows=[], calibration=[], coverage_80=None, headline_years=(2020, 2023), caveat="", generated=None, preview_note=None, page="backtest"))
+trace_42 = trace_view(tool_calls)
+pages["runs.html"] = ("runs.html", base_ctx(runs=runs, selected=runs[2], trace=trace_42, preview_note=NOTE_SYNTHETIC, page="runs"))
+pages["run_detail.html"] = ("run_detail.html", base_ctx(run=runs[2], tool_calls=tool_calls, trace=trace_42, preview_note=NOTE_SYNTHETIC, page="run"))
+
+# Backtest: the real report when it exists (backend.api.context.backtest_context, the route's own adapter),
+# and the empty state from a path that does not exist.
+from backend.api.context import backtest_context  # noqa: E402
+
+_REPORT = ROOT / "reports" / "backtest.json"
+if _REPORT.exists():
+    pages["backtest-preview.html"] = ("backtest.html", base_ctx(**backtest_context(_REPORT, DATA_VERSION), preview_note=None, page="backtest"))
+pages["backtest.html"] = ("backtest.html", base_ctx(**backtest_context(HERE / "no-report.json", DATA_VERSION), preview_note=None, page="backtest"))
 
 
 # ---------------------------------------------------------------- render

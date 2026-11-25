@@ -1,0 +1,3 @@
+{#- The Queue heading: how many proposals wait. Sent again out of band with each decision (oob_badge). -#}
+{%- set _n = pending_count if (pending_count is defined and pending_count) else 0 -%}
+<h1 id="qTitle"{% if oob_badge is defined and oob_badge %} hx-swap-oob="true"{% endif %}>{% if _n %}{{ _n }} waiting for you{% else %}Nothing waiting{% endif %}</h1>

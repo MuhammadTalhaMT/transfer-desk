@@ -3,83 +3,74 @@
 {%- set page = "queue" -%}
 {%- block title %}Queue · Transfer Decision Agent{% endblock -%}
 {%- block main %}
-{%- set ns = namespace(pending=0, stale=0, approved=0, done=0) -%}
-{%- for p in proposals -%}
-  {%- if p.status == "pending" %}{% set ns.pending = ns.pending + 1 %}{% elif p.status == "stale" %}{% set ns.stale = ns.stale + 1 %}{% elif p.status == "approved" %}{% set ns.approved = ns.approved + 1 %}{% else %}{% set ns.done = ns.done + 1 %}{% endif -%}
-{%- endfor %}
-<div class="page-head">
-  <h1 class="page-h">Approval queue</h1>
-  <p class="page-sub"><span class="num">{{ ns.pending }}</span> waiting for you, <span class="num">{{ ns.approved }}</span> approved and not sent, <span class="num">{{ ns.stale }}</span> stale, <span class="num">{{ ns.done }}</span> closed. Anything that would leave the club is a draft until approved here.</p>
-</div>
-<div class="queue-grid">
-  <section class="proposals" aria-label="Proposals">
+<div class="qhead">{% include "partials/qtitle.html" %}<span class="muted small">Only people approve. The agent and the MCP server can propose, never approve. Anything that would leave the club is a draft until it is approved and sent here.</span></div>
+<div class="q-grid">
+  <section class="props" aria-label="Proposals">
     {%- for group in ["pending", "approved", "stale", "sent", "rejected"] %}
       {%- for p in proposals|sort(attribute="id", reverse=true) if p.status == group %}
         {% include "partials/proposal_row.html" %}
       {%- endfor %}
     {%- endfor %}
     {%- if not proposals %}
-    <div class="empty empty-compact">
-      <div class="empty-slot" aria-hidden="true"><span class="slot-no">P</span><span>No drafts</span></div>
-      <div class="empty-copy">
-        <h2 class="empty-h">No proposals yet</h2>
-        <p>Proposals appear when you ask a question, or when a watch re-solves and its answer changes. Advance the clock to replay dated rows against your watches.</p>
-      </div>
+    <div class="panel empty">
+      <svg viewBox="0 0 220 70" aria-hidden="true"><rect x="0" y="14" width="220" height="5" rx="2.5" fill="var(--rail)"/><circle class="pg" cx="40" cy="16" r="8"/><circle class="pg" cx="110" cy="16" r="8"/><circle class="pg" cx="180" cy="16" r="8"/></svg>
+      <div><h3>No proposals yet</h3><p class="muted small" style="margin-top:4px;max-width:52ch">Proposals appear when you ask a question, or when a watch re-solves and its answer changes. Advance the clock to replay dated rows against your watches.</p></div>
     </div>
     {%- endif %}
   </section>
-  <aside class="watches" aria-labelledby="w-h">
-    <h2 id="w-h" class="sec-h">Watches</h2>
-    <p class="sec-note">Saved problems. Each re-solves on new dated rows and proposes only when the answer changes.</p>
-    {%- for w in watches %}
-    <article class="watch {{ '' if w.active else 'is-paused' }}">
-      <div class="watch-slot">
-        <span class="slot-no">{{ m.catno("W", w.id) }}</span>
-        <span class="watch-pos">{{ w.position if w.position is defined and w.position else "Problem" }}{% if w.budget_eur is defined and w.budget_eur %} · max {{ m.eur(w.budget_eur) }}{% endif %}</span>
+  <aside>
+    <section class="panel side" aria-labelledby="w-h">
+      <h3 id="w-h">Watches</h3>
+      <p class="muted small">Saved questions. Each re-solves when new dated rows land and files a proposal only when the answer changes.</p>
+      {%- for w in watches %}
+      <article class="watch {{ '' if w.active else 'is-paused' }}">
+        <div class="wq">{{ m.catno("W", w.id) }}: {{ w.position if w.position is defined and w.position else "Problem" }}{% if w.budget_eur is defined and w.budget_eur %}, max {{ m.eur(w.budget_eur) }}{% endif %}</div>
+        {%- if w.query is defined and w.query %}<p class="small" style="margin-top:4px">{{ w.query }}</p>{% endif %}
+        <div class="wm"><span>Holder: {{ w.current_pick if w.current_pick is defined and w.current_pick else "not solved yet" }}</span><span>Last re-solve {{ m.date(w.last_solved_at if w.last_solved_at is defined and w.last_solved_at else w.created_at) }}</span><span>{{ "Watching" if w.active else "Paused" }}</span></div>
+      </article>
+      {%- else %}
+      <div class="watch-empty" style="margin-top:12px">
+        <svg viewBox="0 0 220 40" aria-hidden="true" style="width:160px"><rect x="0" y="14" width="220" height="5" rx="2.5" fill="var(--rail)"/><circle cx="40" cy="16" r="8" fill="var(--navy-2)" stroke="var(--rail)" stroke-width="3"/><circle cx="110" cy="16" r="8" fill="var(--navy-2)" stroke="var(--rail)" stroke-width="3"/><circle cx="180" cy="16" r="8" fill="var(--navy-2)" stroke="var(--rail)" stroke-width="3"/></svg>
+        <h4 style="margin-top:6px">No watches yet</h4>
+        <p class="muted small">Watch a question from the Ask page and the agent re-solves it when new data lands, then files a proposal here only if the answer changes.</p>
       </div>
-      <p class="watch-q">{{ w.query if w.query is defined and w.query else "Spec " ~ w.spec_id }}</p>
-      <dl class="watch-facts">
-        <div><dt>Holder</dt><dd>{{ w.current_pick if w.current_pick is defined and w.current_pick else "not solved yet" }}</dd></div>
-        <div><dt>Last re-solve</dt><dd class="num">{{ m.date(w.last_solved_at if w.last_solved_at is defined and w.last_solved_at else w.created_at) }}</dd></div>
-        <div><dt>State</dt><dd>{{ "watching" if w.active else "paused" }}</dd></div>
-      </dl>
-    </article>
-    {%- else %}
-    <p class="muted">No watches. Ask a question, then save it as a watch from the Ask page.</p>
-    {%- endfor %}
+      {%- endfor %}
+    </section>
     {#- Club profile and remembered preferences. Optional key `club`: {line, league_id, leagues: [(id, label)],
         preferences: [{id, kind, text}]}. The parser reads the club line with every question. -#}
     {%- if club is defined and club %}
-    <h2 id="club-h" class="sec-h">Club profile</h2>
-    <p class="sec-note">{% if club.line %}Every question is read with: “{{ club.line }}”.{% else %}Not set. Questions that name no league are solved without a target league.{% endif %}</p>
-    <form class="club-form" action="/preferences" method="post">
-      <input type="hidden" name="kind" value="club_league">
-      <label class="field-label" for="club-league">League your club plays in</label>
-      <div class="reply-row">
-        <select id="club-league" name="value" required>
-          {%- if not club.league_id %}
-          <option value="" selected disabled>Not set: choose a league</option>
-          {%- endif %}
-          {%- for lid, label in club.leagues %}
-          <option value="{{ lid }}" {% if lid == club.league_id %}selected{% endif %}>{{ label }}</option>
-          {%- endfor %}
-        </select>
-        <button type="submit" class="btn">Save</button>
-      </div>
-    </form>
-    {%- if club.preferences %}
-    <h3 class="sub-h">Remembered</h3>
-    <ul class="memory-list">
-      {%- for pr in club.preferences %}
-      <li>
-        <span>{{ pr.text }}</span>
-        <form action="/preferences/{{ pr.id }}/remove" method="post">
-          <button type="submit" class="btn-x" aria-label="Forget: {{ pr.text }}"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
-        </form>
-      </li>
-      {%- endfor %}
-    </ul>
-    {%- endif %}
+    <section class="panel side" aria-labelledby="club-h">
+      <h3 id="club-h">Club profile</h3>
+      <p class="muted small">{% if club.line %}Every question is read with: "{{ club.line }}".{% else %}Not set. Questions that name no league are solved without a target league.{% endif %}</p>
+      <form class="club-form" action="/preferences" method="post" style="margin-top:12px">
+        <input type="hidden" name="kind" value="club_league">
+        <label class="field-label" for="club-league">League your club plays in</label>
+        <div class="row">
+          <select class="input" id="club-league" name="value" required style="flex:1;min-width:0">
+            {%- if not club.league_id %}
+            <option value="" selected disabled>Not set: choose a league</option>
+            {%- endif %}
+            {%- for lid, label in club.leagues %}
+            <option value="{{ lid }}" {% if lid == club.league_id %}selected{% endif %}>{{ label }}</option>
+            {%- endfor %}
+          </select>
+          <button type="submit" class="btn btn-ghost btn-sm">Save</button>
+        </div>
+      </form>
+      {%- if club.preferences %}
+      <h4 style="margin-top:16px">Remembered</h4>
+      <ul class="memlist">
+        {%- for pr in club.preferences %}
+        <li>
+          <span>{{ pr.text }}</span>
+          <form action="/preferences/{{ pr.id }}/remove" method="post">
+            <button type="submit" class="btn-x" aria-label="Forget: {{ pr.text }}">{{ m.icon("x") }}</button>
+          </form>
+        </li>
+        {%- endfor %}
+      </ul>
+      {%- endif %}
+    </section>
     {%- endif %}
   </aside>
 </div>

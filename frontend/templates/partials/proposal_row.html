@@ -1,24 +1,34 @@
-{#- One proposal. Returned on its own by POST /proposals/{id}/{action} (HTMX swaps this article).
+{#- One proposal. Returned on its own by POST /proposals/{id}/{action} (HTMX swaps this article), with the
+    header badge and the Queue heading out of band (oob_badge) and `acted` naming the action that just
+    landed, so app.js plays its motion ("send": the shirts leave the rail).
     p: {id, run_id, kind, payload (parsed payload_json), data_version, status, created_at, decided_at,
-        reason (optional, last decision's reason), excluded (rejected only: [{name, active}], the
-        exclusions the rejection put in memory)}. Context: data_version (current). -#}
+        shirts (surnames for the mini rail), reason (optional, last decision's reason), excluded (rejected
+        only: [{name, active}], the exclusions the rejection put in memory)}. Context: data_version (current).
+    Approve and Reject open an inline confirm: a reason is required to reject, a note is optional to approve.
+    Approve then Send stay two steps; there is no undo. -#}
 {%- import "partials/macros.html" as m -%}
 {%- set pl = p.payload if (p.payload is defined and p.payload) else {} -%}
 {%- set st = p.status -%}
-{#- Per-pick figures come from payload.picks (backend/approvals/payload.py): each pick carries its own
-    price, p_beat_pool and the dataset rows behind them. The beat-pool figure is model output, so its mark
-    shows the derivation; the price mark shows the derivation plus the player_valuations row. -#}
+{%- set acted = acted if acted is defined else none -%}
 {%- set prov = {"as_of": pl.as_of if pl.as_of is defined else none, "data_version": p.data_version, "model_bundle": none, "solver": none} -%}
 {%- set run_txt = m.catno("R", p.run_id) if p.run_id else "the proposing run" -%}
 {%- set d_beat = ("model", "Beat-pool classifier: P(24-month value growth beats the median of the eligible pool), isotonic-calibrated. Stored on this proposal from " ~ run_txt ~ ".") -%}
 {%- set d_price = ("proxy", "Latest market value before the as-of date times the fee/value ratio fitted on fee-paid transfers before that date. Stored on this proposal from " ~ run_txt ~ ".") -%}
 {%- set picks = pl.picks if (pl.picks is defined and pl.picks) else [] -%}
 {%- set one = picks[0] if picks|length == 1 else none -%}
-<article class="prop prop-{{ st }}" id="prop-{{ p.id }}" aria-labelledby="prop-{{ p.id }}-h">
-  <div class="prop-no num">{{ m.catno("P", p.id) }}</div>
+{%- set shirts = p.shirts if (p.shirts is defined and p.shirts) else [] -%}
+{#- Shortlists for the club are written to the outbox on approval (backend/approvals: OUTBOX_KINDS), so for
+    them approving is sending; other kinds wait for Send. -#}
+{%- set sends_on_approve = p.kind in ("shortlist_to_club", "send_shortlist") -%}
+{%- set sent_now = st == "sent" and acted in ("send", "approve") -%}
+<article class="panel prop prop-{{ st }}{{ ' is-sent' if st == 'sent' and not sent_now else '' }}{{ ' is-rejected' if st == 'rejected' else '' }}" id="prop-{{ p.id }}" aria-labelledby="prop-{{ p.id }}-h"{% if acted %} data-acted="{{ acted }}"{% endif %}>
+  <div class="mini-rail" aria-hidden="true">
+    {%- for s in shirts %}{{ m.shirt(s, loop.index, "mshirt") }}{% else %}{{ m.shirt("", "P", "mshirt") }}{% endfor %}
+    <span class="sent-tag">Sent to the club</span>
+  </div>
   <div class="prop-body">
-    <h2 id="prop-{{ p.id }}-h" class="prop-h">{{ pl.title if pl.title is defined else p.kind|replace("_", " ")|capitalize }}</h2>
-    {%- if pl.reason is defined and pl.reason %}<p class="prop-why">{{ pl.reason }}</p>{% endif %}
+    <h3 id="prop-{{ p.id }}-h">{{ pl.title if pl.title is defined else p.kind|replace("_", " ")|capitalize }}</h3>
+    <p class="muted small" style="margin-top:4px">{% if pl.reason is defined and pl.reason %}{{ pl.reason }} {% endif %}Proposal {{ m.catno("P", p.id) }} from {% if p.run_id %}run <a href="/runs?run_id={{ p.run_id }}">{{ m.catno("R", p.run_id) }}</a>{% else %}no stored run{% endif %}.</p>
     {%- if picks|length > 1 %}
     <table class="prop-picks" aria-label="Picks in {{ m.catno('P', p.id) }}">
       <thead><tr><th scope="col">Pick</th><th scope="col">Position</th><th scope="col" class="r">Price</th><th scope="col" class="r">Beats pool</th></tr></thead>
@@ -28,77 +38,74 @@
         <tr>
           <th scope="row">{{ k.name }}</th>
           <td>{{ k.sub_position if k.sub_position is defined else "" }}</td>
-          <td class="r num">{{ m.eur(k.price_eur) if k.price_eur is defined else "n/a" }}{% if k.price_eur is defined %}{{ m.cite(kc, ("player_valuations",), "Price of " ~ k.name, d_price, prov) }}{% endif %}</td>
-          <td class="r num">{% if k.p_beat_pool is defined and k.p_beat_pool is not none %}{{ m.pct(k.p_beat_pool) }}{{ m.cite(kc, ("model:beat", "beat_model"), "Beats pool, " ~ k.name, d_beat, prov) }}{% else %}<span class="muted">not stored</span>{% endif %}</td>
+          <td class="r">{{ m.eur(k.price_eur) if k.price_eur is defined else "n/a" }}{% if k.price_eur is defined %}{{ m.cite(kc, ("player_valuations",), "Price of " ~ k.name, d_price, prov) }}{% endif %}</td>
+          <td class="r">{% if k.p_beat_pool is defined and k.p_beat_pool is not none %}{{ m.pct(k.p_beat_pool) }}{{ m.cite(kc, ("model:beat", "beat_model"), "Beats pool, " ~ k.name, d_beat, prov) }}{% else %}<span class="muted">not stored</span>{% endif %}</td>
         </tr>
       {%- endfor %}
       </tbody>
     </table>
     {%- endif %}
-    <dl class="prop-facts">
-      {%- if pl.player_name is defined and picks|length <= 1 %}<div><dt>Player</dt><dd>{{ pl.player_name }}{% if pl.previous_pick is defined and pl.previous_pick %} <span class="muted">replaces {{ pl.previous_pick }}</span>{% endif %}</dd></div>{% endif %}
+    <dl class="meta2 prop-facts">
+      <div>{{ m.status_chip(st) }}</div>
+      {%- if pl.player_name is defined and picks|length <= 1 %}<div><dt class="sr">Player</dt><dd>{{ pl.player_name }}{% if pl.previous_pick is defined and pl.previous_pick %}, replaces {{ pl.previous_pick }}{% endif %}</dd></div>{% endif %}
       {%- set one_cits = one.citations if (one and one.citations is defined) else none %}
-      {%- if pl.price_eur is defined %}<div><dt>Price</dt><dd class="num">{{ m.eur(pl.price_eur) }}{{ m.cite(one_cits, ("player_valuations",), "Price, " ~ m.catno("P", p.id), d_price, prov) }}</dd></div>
-      {%- elif picks|length > 1 and pl.total_price_eur is defined %}<div><dt>Total</dt><dd class="num">{{ m.eur(pl.total_price_eur) }}{{ m.cite(none, (), "Total, " ~ m.catno("P", p.id), ("proxy", "Sum of the proxied prices of the picks listed above; each price carries its own source."), prov) }}</dd></div>
+      {%- if pl.price_eur is defined %}<div><dt>Price</dt><dd>{{ m.eur(pl.price_eur) }}{{ m.cite(one_cits, ("player_valuations",), "Price, " ~ m.catno("P", p.id), d_price, prov) }}</dd></div>
+      {%- elif picks|length > 1 and pl.total_price_eur is defined %}<div><dt>Total</dt><dd>{{ m.eur(pl.total_price_eur) }}{{ m.cite(none, (), "Total, " ~ m.catno("P", p.id), ("proxy", "Sum of the proxied prices of the picks listed above; each price carries its own source."), prov) }}</dd></div>
       {%- endif %}
-      {%- if pl.p_beat_pool is defined %}<div><dt>Beats pool</dt><dd class="num">{{ m.pct(pl.p_beat_pool) }}{{ m.cite(one_cits, ("model:beat", "beat_model"), "Beats pool, " ~ m.catno("P", p.id), d_beat, prov) }}</dd></div>{% endif %}
-      <div><dt>From run</dt><dd class="num">{% if p.run_id %}<a href="/runs/{{ p.run_id }}">{{ m.catno("R", p.run_id) }}</a>{% else %}n/a{% endif %}</dd></div>
-      <div><dt>Data</dt><dd class="num">{{ p.data_version }}</dd></div>
-      <div><dt>Proposed</dt><dd class="num">{{ m.date(p.created_at) }}</dd></div>
+      {%- if pl.p_beat_pool is defined %}<div><dt>Beats pool</dt><dd>{{ m.pct(pl.p_beat_pool) }}{{ m.cite(one_cits, ("model:beat", "beat_model"), "Beats pool, " ~ m.catno("P", p.id), d_beat, prov) }}</dd></div>{% endif %}
+      {%- if pl.as_of is defined %}<div><dt>As of</dt><dd>{{ m.date(pl.as_of) }}</dd></div>{% endif %}
+      <div><dt>Data</dt><dd>{{ p.data_version }}</dd></div>
     </dl>
-    <p class="fine">Figures from run {{ m.catno("R", p.run_id) if p.run_id else "n/a" }} at data {{ p.data_version }}; its tool calls carry the citations.</p>
-  </div>
-  <div class="prop-side">
+    {%- if pl.note is defined and pl.note %}<p class="note">Note sent with the draft: {{ pl.note }}</p>{% endif %}
     {%- if st == "stale" %}
-    {{ m.status_chip("stale") }}
-    <p class="prop-state-note">Stale, re-solve. The data moved from {{ p.data_version }}{% if data_version is defined and data_version %} to {{ data_version }}{% endif %}; this draft can no longer be sent.</p>
-    <details class="inline-form">
-      <summary class="btn btn-quiet">Reject</summary>
-      <form hx-post="/proposals/{{ p.id }}/reject" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML" action="/proposals/{{ p.id }}/reject" method="post">
-        <label class="field-label" for="rej-{{ p.id }}">Reason</label>
-        <input id="rej-{{ p.id }}" name="reason" type="text" value="Stale data">
-        <button type="submit" class="btn btn-danger">Reject</button>
-      </form>
-    </details>
-    {%- elif st == "pending" %}
-    {{ m.status_chip("pending") }}
-    <div class="prop-actions">
-      <button type="button" class="btn btn-primary" hx-post="/proposals/{{ p.id }}/approve" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML">Approve</button>
-      <details class="inline-form">
-        <summary class="btn">Edit</summary>
-        <form hx-post="/proposals/{{ p.id }}/edit" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML" action="/proposals/{{ p.id }}/edit" method="post">
-          <label class="field-label" for="edit-{{ p.id }}">Note sent with the draft</label>
-          <textarea id="edit-{{ p.id }}" name="note" rows="3">{{ pl.note if pl.note is defined else "" }}</textarea>
-          <button type="submit" class="btn">Save edit</button>
-        </form>
-      </details>
-      <details class="inline-form">
-        <summary class="btn btn-quiet">Reject</summary>
-        <form hx-post="/proposals/{{ p.id }}/reject" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML" action="/proposals/{{ p.id }}/reject" method="post">
-          <label class="field-label" for="rej-{{ p.id }}">Reason (kept with the decision)</label>
-          <input id="rej-{{ p.id }}" name="reason" type="text" required placeholder="Too old for our model">
-          <button type="submit" class="btn btn-danger">Reject</button>
-        </form>
-      </details>
-    </div>
+    <p class="note">Stale, re-solve. The data moved from {{ p.data_version }}{% if data_version is defined and data_version %} to {{ data_version }}{% endif %}; this draft can no longer be sent.</p>
     {%- elif st == "approved" %}
-    {{ m.status_chip("approved") }}
-    <div class="prop-actions">
-      <button type="button" class="btn btn-primary" hx-post="/proposals/{{ p.id }}/send" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML">Send to outbox</button>
-    </div>
-    <p class="prop-state-note">Approved {{ m.date(p.decided_at) }}. Sending writes a file to the outbox; nothing leaves the machine.</p>
+    <p class="note">Approved {{ m.date(p.decided_at) }}{% if p.reason is defined and p.reason %}: "{{ p.reason }}"{% endif %}. Sending writes a file to the outbox; nothing leaves the machine.</p>
     {%- elif st == "sent" %}
-    {{ m.status_chip("sent") }}
-    <p class="prop-state-note">Written to the outbox {{ m.date(p.decided_at) }}.</p>
-    {%- else %}
-    {{ m.status_chip(st) }}
+    <p class="note">Written to the outbox {{ m.date(p.decided_at) }}.</p>
+    {%- elif st == "rejected" %}
     {%- set ex = p.excluded if p.excluded is defined and p.excluded else [] %}
     {%- set ex_on = ex | selectattr("active") | map(attribute="name") | list %}
     {%- set ex_off = ex | rejectattr("active") | map(attribute="name") | list %}
-    <p class="prop-state-note">{% if p.reason is defined and p.reason %}“{{ p.reason }}”. {% endif %}Rejected {{ m.date(p.decided_at) }}.
+    <p class="note">{% if p.reason is defined and p.reason %}"{{ p.reason }}". {% endif %}Rejected {{ m.date(p.decided_at) }}.
       {%- if ex_on %} {{ ex_on | join(", ") }} {{ "is" if ex_on|length == 1 else "are" }} excluded from later problems; remove {{ "it" if ex_on|length == 1 else "them" }} under Remembered.{% endif %}
       {%- if ex_off %} {{ ex_off | join(", ") }} {{ "was" if ex_off|length == 1 else "were" }} excluded from later problems, then removed from memory.{% endif %}
       {%- if not ex %} Nothing was added to memory.{% endif %}</p>
     {%- endif %}
   </div>
+  <div class="acts">
+    {%- if st == "pending" %}
+    <button type="button" class="btn btn-danger" data-confirm="reject" aria-controls="rej-{{ p.id }}-c">Reject</button>
+    <details class="edit"><summary class="btn btn-ghost">Edit</summary>
+      <form class="edit-form" hx-post="/proposals/{{ p.id }}/edit" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML" action="/proposals/{{ p.id }}/edit" method="post">
+        <label class="field-label" for="edit-{{ p.id }}">Note sent with the draft</label>
+        <textarea class="input" id="edit-{{ p.id }}" name="note" rows="3">{{ pl.note if pl.note is defined else "" }}</textarea>
+        <button type="submit" class="btn btn-ghost btn-sm" style="margin-top:8px">Save edit</button>
+      </form>
+    </details>
+    <button type="button" class="btn btn-primary" data-confirm="approve" aria-controls="app-{{ p.id }}-c">Approve</button>
+    {%- elif st == "stale" %}
+    <button type="button" class="btn btn-danger" data-confirm="reject" aria-controls="rej-{{ p.id }}-c">Reject</button>
+    {%- elif st == "approved" %}
+    <button type="button" class="btn btn-primary" hx-post="/proposals/{{ p.id }}/send" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML"><span class="lbl">Send to the club</span><span class="spin" aria-hidden="true"></span></button>
+    {%- endif %}
+  </div>
+  {%- if st in ("pending", "stale") %}
+  <form class="confirm" id="rej-{{ p.id }}-c" data-kind="reject" hx-post="/proposals/{{ p.id }}/reject" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML" action="/proposals/{{ p.id }}/reject" method="post">
+    <label class="field-label" for="rej-{{ p.id }}">Why reject it? Required; it is kept with the decision{% if picks %} and the player is left out of later answers{% endif %}.</label>
+    <textarea class="input" id="rej-{{ p.id }}" name="reason" rows="2" required minlength="3" placeholder="For example: too old for our model">{{ "Stale data" if st == "stale" else "" }}</textarea>
+    <div class="row"><button type="submit" class="btn btn-danger" data-needs-reason>Confirm rejection</button><button type="button" class="btn btn-quiet" data-cancel>Cancel</button></div>
+  </form>
+  {%- endif %}
+  {%- if st == "pending" %}
+  <form class="confirm" id="app-{{ p.id }}-c" data-kind="approve" hx-post="/proposals/{{ p.id }}/approve" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML" action="/proposals/{{ p.id }}/approve" method="post">
+    <label class="field-label" for="app-{{ p.id }}">Note for the record (optional)</label>
+    <textarea class="input" id="app-{{ p.id }}" name="note" rows="2" placeholder="For example: agreed with the head coach"></textarea>
+    <div class="row"><button type="submit" class="btn btn-primary">{{ "Approve and send to the club" if sends_on_approve else "Confirm approval" }}</button><button type="button" class="btn btn-quiet" data-cancel>Cancel</button><span class="small muted">{% if sends_on_approve %}Approving writes it to the outbox, a file on this machine; nothing leaves it.{% else %}Approving does not send it. Send is the next step.{% endif %}</span></div>
+  </form>
+  {%- endif %}
 </article>
+{%- if oob_badge is defined and oob_badge %}
+{% include "partials/badge.html" %}
+{% include "partials/qtitle.html" %}
+{%- endif %}

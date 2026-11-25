@@ -1,0 +1,27 @@
+{#- One run's trace: tool calls laid end to end by duration_ms (trace_view), and the cost row.
+    Context: run (run_view row), trace ({bars, total_ms, cost}). Included by runs.html and run_detail.html. -#}
+{%- import "partials/macros.html" as m -%}
+<section class="panel trace" aria-labelledby="tr-h">
+  <h3 class="hd" id="tr-h">{{ m.catno("R", run.id) }}: what it did {{ m.q("The trace", "Each bar is one tool the agent called, in order, laid end to end by how long it took. Dark bars are model calls (reading the question, writing the explanation); the rest is data and solver work on this machine.", "tool_calls rows of run " ~ run.id ~ ", duration_ms") }}</h3>
+  {%- if run.question %}<p class="small muted question" style="margin-top:4px">{{ run.question }}</p>{% endif %}
+  {%- if trace.bars %}
+  <div class="gantt" id="gantt">
+  {%- for b in trace.bars %}
+    <span class="tn">{{ b.label }}</span>
+    <span class="tl"><span class="tb {{ 'llm' if b.llm else '' }}" style="left:{{ b.start|round(3) }}%;width:{{ b.width|round(3) }}%" title="{{ b.label }} ({{ b.tool }}): {{ m.int(b.ms) }} ms{% if b.summary %}, {{ b.summary }}{% endif %}. Source: tool_calls, duration_ms"></span></span>
+    <span class="td">{{ "%.1f s"|format(b.ms / 1000) if b.ms >= 1000 else m.int(b.ms) ~ " ms" }}</span>
+  {%- endfor %}
+  </div>
+  {%- else %}
+  <p class="muted" style="margin-top:10px">This run made no tool calls. A run that stops at a question back or a refusal never touches the data.</p>
+  {%- endif %}
+  <div class="cost-row">
+    <div><span class="small muted">Time in tools</span><b>{{ "%.1f s"|format(trace.total_ms / 1000) }}</b></div>
+    <div><span class="small muted">Cost</span><b>{{ m.usd(run.cost_usd) }}</b></div>
+    <div><span class="small muted">Reading the question</span><b class="sm">{{ m.usd(trace.cost.parse) }}</b></div>
+    <div><span class="small muted">Explanation</span><b class="sm">{{ m.usd(trace.cost.explain) }}</b></div>
+    <div><span class="small muted">Tokens in / out</span><b class="sm">{{ m.int(run.input_tokens) }} / {{ m.int(run.output_tokens) }}</b></div>
+    <div><span class="small muted">Model</span><b class="sm">{{ run.model or "No model call" }}</b></div>
+  </div>
+  <p class="src-note" style="margin-top:10px">Source: runs row {{ run.id }} and its tool_calls rows; cost is estimated from list prices in backend/config.py. {% if run.data_version %}Data {{ run.data_version }}. {% endif %}<a href="/runs/{{ run.id }}">Every call with its arguments</a></p>
+</section>

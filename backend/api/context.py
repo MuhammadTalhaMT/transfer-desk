@@ -18,15 +18,16 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import asdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 
 from backend.agent import prose
 from backend.agent.spec import Spec
-from backend.approvals.payload import eur, shortlist_payload, stored_answer
+from backend.approvals.payload import shortlist_payload, stored_answer
 from backend.approvals.payload import positions as _positions
 from backend.data.citation import Citation
 from backend.models.cohorts import growth_window
@@ -36,6 +37,7 @@ from backend.tools import registry
 from backend.tools.registry import ToolLog
 
 ASK_KIND = "shortlist_to_club"
+MAX_NON_EU = 5  # the largest non-EU cap POST /runs/{id}/resolve accepts; the Ask cap control offers 0 to this
 
 
 class RevealRefused(Exception):
@@ -53,14 +55,26 @@ def add_years(d: date, years: int) -> date:
 
 
 def solution_view(sol: Solution, players: dict | None) -> dict:
-    """The Solution as a dict, each listed player carrying club, age and foot as stored with the run."""
+    """The Solution as a dict, each listed player carrying every display key stored with the run (club_name,
+    age, foot, and on newer runs league_id, league_name, citizenship, is_eu, prev_minutes, adaptation_rate,
+    adaptation_n), plus derived display keys: `value_lo` and `value_hi` (the 80% range of the value in two
+    years, `ev / exp(q50) * exp(q10 or q90)`) and `surname` (the shirt lettering)."""
     out = sol.model_dump(mode="python")
     players = players or {}
 
     def enrich(p: dict | None) -> None:
-        d = players.get(str(p["player_id"])) if p else None
+        if not p:
+            return
+        d = players.get(str(p["player_id"]))
         if d:
-            p.update({k: d.get(k) for k in ("club_name", "age", "foot")})
+            p.update({k: v for k, v in d.items() if k not in p})
+        try:
+            base = float(p["ev_eur"]) / math.exp(float(p["growth_q50"]))
+            p["value_lo"] = base * math.exp(float(p["growth_q10"]))
+            p["value_hi"] = base * math.exp(float(p["growth_q90"]))
+        except (KeyError, TypeError, ValueError, OverflowError):
+            p["value_lo"] = p["value_hi"] = None
+        p["surname"] = surname(p.get("name") or "")
 
     for key in ("picks", "top_alternatives"):
         for p in out.get(key) or []:
@@ -108,6 +122,9 @@ def explanation_view(payload: dict) -> dict:
         "explanation_blocks": prose.blocks(text) if text else None,
         "explanation_check": check,
         "explanation_issue": payload.get("explanation_issue"),
+        # False only on a re-solve (orchestrator.resolve_run): no explanation was asked for, so the card offers
+        # "Write the explanation" (one billed call, on request) instead of a failure.
+        "explanation_requested": payload.get("explanation_requested") is not False,
     }
 
 
@@ -129,12 +146,14 @@ def explain_failed_context(run_id: int, exc: Exception) -> dict:
             "explanation_issue": issue}  # fmt: skip
 
 
-def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None) -> dict:
-    """Ask keys for a stored run (frontend/CONTEXT.md, Ask)."""
+def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None, report_path: Path | None = None) -> dict:
+    """Ask keys for a stored run (frontend/CONTEXT.md, Ask). `report_path` is reports/backtest.json, read for
+    the record line under the why band."""
     run, spec, srow = _stored(con, run_id)
     ctx: dict[str, Any] = {
         "spec": spec, "solution": None, "explanation": None, "rigor": None, "reveal": reveal,
         "error": run.error if run.status == "error" else None, "run_id": run.id,
+        "cap_choices": list(range(MAX_NON_EU + 1)),
     }  # fmt: skip
     if spec is None:
         if not ctx["error"]:
@@ -161,6 +180,9 @@ def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None
     if view.get("pool_points"):
         ctx["pool_points"] = view["pool_points"]
     ctx["solution"] = solution_view(srow.solution, view.get("players"))
+    ctx |= ask_display(spec, ctx["solution"], ctx.get("pool_points"), srow.payload, report_path,
+                       target_league_name=ctx.get("target_league_name"), run_created_at=run.created_at)  # fmt: skip
+    ctx["queued_proposal_id"] = ask_proposal_id(con, run.id) if ctx.get("source_run_id") else None
     return ctx
 
 
@@ -186,7 +208,7 @@ def _plain(v: Any) -> Any:
 
 
 def rigor_view(rigor: Any) -> dict | None:
-    """Rigor block for partials/rigor.html: top-level lists keep their items (the macro renders strings,
+    """Rigor block for the Expert assumptions card in partials/result.html: top-level lists keep their items (the macro renders strings,
     Citations and flat mappings), but every value nested inside a mapping becomes plain text. Empty
     sections become None so the page says "None recorded." instead of showing an empty list."""
     if not isinstance(rigor, dict):
@@ -214,6 +236,530 @@ def rigor_view(rigor: Any) -> dict | None:
         else:
             out[k] = v
     return out
+
+
+# ---------------------------------------------------------------- Ask display (Dressing Room)
+#
+# Shapes the stored run for the shirt rail, the verdict line, the why band and the Expert cards. Every
+# figure below is read from the stored solution, its pool points, its rigor block or reports/backtest.json;
+# nothing is rescored. Missing keys (runs stored before a field existed) give None, and the template
+# hides the element.
+
+POS_NOUN = {
+    "Goalkeeper": "goalkeeper", "Centre-Back": "centre-back", "Left-Back": "left-back", "Right-Back": "right-back",
+    "Defensive Midfield": "defensive midfielder", "Central Midfield": "central midfielder",
+    "Attacking Midfield": "attacking midfielder", "Left Midfield": "left midfielder",
+    "Right Midfield": "right midfielder", "Left Winger": "left winger", "Right Winger": "right winger",
+    "Second Striker": "second striker", "Centre-Forward": "centre-forward",
+}  # fmt: skip
+
+# Pitch slot (420 x 260 viewBox, own goal on the left, left flank at the top): zone rect and token centre.
+PITCH = {
+    "Goalkeeper": ((16, 92, 50, 76), (36, 130)), "Centre-Back": ((70, 80, 80, 100), (105, 130)),
+    "Left-Back": ((70, 18, 110, 58), (125, 44)), "Right-Back": ((70, 184, 110, 58), (125, 216)),
+    "Defensive Midfield": ((148, 92, 70, 76), (180, 130)), "Central Midfield": ((186, 80, 74, 100), (222, 130)),
+    "Attacking Midfield": ((252, 92, 66, 76), (285, 130)), "Left Midfield": ((180, 18, 110, 58), (235, 44)),
+    "Right Midfield": ((180, 184, 110, 58), (235, 216)), "Left Winger": ((280, 18, 104, 58), (330, 44)),
+    "Right Winger": ((280, 184, 104, 58), (330, 216)), "Second Striker": ((298, 92, 56, 76), (322, 130)),
+    "Centre-Forward": ((336, 92, 64, 76), (366, 130)),
+}  # fmt: skip
+XI = [(36, 130), (105, 104), (105, 156), (125, 44), (125, 216), (180, 130), (222, 96), (222, 164), (330, 44),
+      (330, 216), (366, 130)]  # fmt: skip
+
+
+LEAGUE_SHORT = {"GB1": "Premier League", "ES1": "LaLiga", "IT1": "Serie A", "L1": "Bundesliga", "FR1": "Ligue 1",
+                "NL1": "Eredivisie", "PO1": "Liga Portugal", "BE1": "Jupiler Pro League", "A1": "Austrian Bundesliga",
+                "SC1": "Scottish Premiership", "TR1": "Super Lig", "MLS1": "MLS", "SA1": "Saudi Pro League"}  # fmt: skip
+
+
+def league_short(league_id: str | None) -> str | None:
+    """"Premier League" for GB1; other leagues from the vocab slug ("eliteserien" reads "Eliteserien")."""
+    if not league_id:
+        return None
+    if league_id in LEAGUE_SHORT:
+        return LEAGUE_SHORT[league_id]
+    full = league_display(league_id)
+    if not full:
+        return league_id
+    slug = full.split(",")[-1].strip()
+    return " ".join(w.capitalize() if not w[:1].isdigit() else w for w in slug.split("-"))
+
+
+def surname(name: str) -> str:
+    parts = str(name or "").split()
+    return parts[-1] if parts else ""
+
+
+def pos_noun(position: str | None, plural: bool = False) -> str:
+    noun = POS_NOUN.get(position or "", (position or "player").lower())
+    return noun + "s" if plural else noun
+
+
+def money(v: Any) -> str:
+    """EUR 14.00M, EUR 850k: the panel's short money format."""
+    f = _num(v)
+    if f is None:
+        return "n/a"
+    a = abs(f)
+    sign = "-" if f < 0 else ""
+    if a >= 1e6:
+        return f"{sign}EUR {a / 1e6:.2f}M"
+    if a >= 1e3:
+        return f"{sign}EUR {a / 1e3:.0f}k"
+    return f"{sign}EUR {a:.0f}"
+
+
+def short_m(v: Any) -> str:
+    """14.00M, 850k: money without the currency, for bar labels."""
+    return money(v).replace("EUR ", "")
+
+
+def pct(v: Any) -> str:
+    f = _num(v)
+    return "n/a" if f is None else f"{round(f * 100)}%"
+
+
+def _shortlist(sol: dict) -> list[dict]:
+    """sign_one: the pick, the runner-up, then the remaining alternatives, at most five, best first."""
+    seen, out = set(), []
+    for p in [*(sol.get("picks") or [])[:1], sol.get("runner_up"), *(sol.get("top_alternatives") or [])]:
+        if p and p["player_id"] not in seen:
+            seen.add(p["player_id"])
+            out.append(p)
+    return out[:5]
+
+
+def rails_view(spec: Spec, sol: dict) -> list[dict]:
+    """The peg rails. sign_one: one rail, the pick first. squad_fill: one rail per pick, labelled by its
+    position, with that pick large and the alternatives at the same position after it."""
+    picks = sol.get("picks") or []
+    if not picks:
+        return []
+    def nouns(pos: str) -> dict:
+        return {"position": pos, "noun": pos_noun(pos), "plural": pos_noun(pos, True)}
+
+    if spec.problem_type == "sign_one":
+        return [{"label": None, "hangers": _shortlist(sol)} | nouns(picks[0]["sub_position"])]
+    alts = sol.get("top_alternatives") or []
+    picked = {p["player_id"] for p in picks}
+    rails = []
+    for i, p in enumerate(picks, 1):
+        same = [a for a in alts if a["sub_position"] == p["sub_position"] and a["player_id"] not in picked]
+        rails.append({"label": f"Slot {i}: {p['sub_position']}", "hangers": [p, *same[:4]]} | nouns(p["sub_position"]))
+    return rails
+
+
+def _cell_changed(c: dict, pick_id: Any) -> bool:
+    """The solver's own flag (the selected set differs from the one at the Spec's weights); runs stored before
+    the flag existed fall back to comparing the cell's top pick with the first pick."""
+    ch = c.get("changed")
+    return ch if isinstance(ch, bool) else c.get("top_pick_id") != pick_id
+
+
+def verdict_view(spec: Spec, sol: dict) -> dict | None:
+    """"Why X first": the reasons, each a difference between the pick and the runner-up as solved, and
+    the close call read from the sensitivity grid (sign_one only)."""
+    picks = sol.get("picks") or []
+    if spec.problem_type != "sign_one" or not picks:
+        return None
+    a, b = picks[0], sol.get("runner_up")
+    noun = pos_noun(a["sub_position"])
+    out: dict[str, Any] = {"pick": a["surname"], "runner": None, "reasons": [], "extra": None, "close": None}
+    if b:
+        out["runner"] = b["surname"]
+        B = b["surname"]
+        if a["ev_eur"] > b["ev_eur"]:
+            out["reasons"].append(f"worth {money(a['ev_eur'] - b['ev_eur'])} more in 2 years than {B}")
+        if a["p_fit"] > b["p_fit"] + 0.005:
+            out["reasons"].append(f"likelier to play regularly ({pct(a['p_fit'])} against {pct(b['p_fit'])})")
+        if a["price_eur"] < b["price_eur"] - 1:
+            out["reasons"].append(f"cheaper by {money(b['price_eur'] - a['price_eur'])}")
+        if not out["reasons"]:
+            out["reasons"].append(f"scores higher on the objective ({money(a['objective_contrib'])} against "
+                                  f"{money(b['objective_contrib'])} for {B})")  # fmt: skip
+        if b["p_beat_pool"] > a["p_beat_pool"] + 0.005:
+            out["extra"] = (f"{B} is a little likelier to beat a typical {noun} "
+                            f"({pct(b['p_beat_pool'])} against {pct(a['p_beat_pool'])}).")  # fmt: skip
+    sens = sol.get("sensitivity") or []
+    if sens:
+        other = [c for c in sens if _cell_changed(c, a["player_id"])]
+        out["sens_total"] = len(sens)
+        out["sens_keep"] = len(sens) - len(other)
+        if other:
+            counts: dict[str, int] = {}
+            for c in other:
+                counts[c.get("top_pick_name") or "another player"] = counts.get(c.get("top_pick_name") or "another player", 0) + 1
+            top = max(counts.items(), key=lambda kv: kv[1])
+            out["close"] = {"n": top[1], "total": len(sens), "name": surname(top[0]), "full": top[0],
+                            "split": ", ".join(f"{surname(k)} in {v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1]))}  # fmt: skip
+    return out
+
+
+_BUDGET_RX = re.compile(
+    r"^budget: (?P<name>.+?) scores EUR (?P<s1>[\d,]+) against EUR (?P<s2>[\d,]+) for (?P<pick>.+?) "
+    r"but costs EUR (?P<cost>[\d,]+), EUR (?P<over>[\d,]+) over(?: the EUR (?P<avail>[\d,]+) available)?"
+)
+
+
+def budget_view(spec: Spec, sol: dict, pool_points: list[dict] | None) -> dict | None:
+    """The budget rule: the picks' total price against the cap, and, when the budget decided the answer, the
+    best player it kept out (named by the solver's deciding sentence and checked against the pool).
+
+    The ghost's tick sits at the total the selection would cost with him in place of the pick he would replace:
+    the budget plus the sentence's overspend. On sign_one that is his price; on squad_fill the solver measures
+    the overspend against the money left for that pick's slot (the sentence's "available"), so the tick is
+    placed on the same total scale as the bar. `replaces` names that pick, `noun` his position, and
+    `sentence` is the solver's own wording, the figure's source."""
+    picks = sol.get("picks") or []
+    if not picks:
+        return None
+    budget = float(spec.constraints.budget_eur)
+    used = sum(float(p["price_eur"]) for p in picks)
+    ghost = None
+    sentence = sol.get("deciding_constraint") or ""
+    m = _BUDGET_RX.match(sentence)
+    if m:
+        name = m.group("name")
+        row = next((pt for pt in pool_points or [] if pt.get("name") == name), None)
+        if row is not None:
+            over = float(m.group("over").replace(",", ""))
+            pos = row.get("sub_position") or next((p["sub_position"] for p in picks if p["name"] == m.group("pick")), None)
+            ghost = {"name": name, "surname": surname(name), "price": float(row["price_eur"]),
+                     "score": float(m.group("s1").replace(",", "")), "pick_score": float(m.group("s2").replace(",", "")),
+                     "over": over, "total_with": budget + over, "replaces": m.group("pick"),
+                     "replaces_surname": surname(m.group("pick")), "noun": pos_noun(pos),
+                     "available": float(m.group("avail").replace(",", "")) if m.group("avail") else None,
+                     "sentence": sentence.split(". Higher-scoring", 1)[0] + "."}  # fmt: skip
+    top = max([budget, used] + ([ghost["total_with"]] if ghost else [])) * 1.12
+    return {
+        "budget": budget, "used": used, "total": spec.problem_type == "squad_fill",
+        "used_pct": min(100.0, used / top * 100), "cap_pct": budget / top * 100,
+        "ghost": ghost, "ghost_pct": (ghost["total_with"] / top * 100) if ghost else None,
+    }
+
+
+def score_view(spec: Spec, sol: dict) -> dict | None:
+    """The pick's objective term, split as backend/solver/milp.py `_coef` computes it:
+    ev - price + lam * p_fit * price - kappa * downside, with downside = ev - value_lo (score.py). Shown as
+    value minus fee at risk (price * (1 - lam * p_fit)) minus kappa * downside, only when the parts add up
+    to the stored objective contribution (older runs and squad terms may not)."""
+    picks = sol.get("picks") or []
+    if not picks or picks[0].get("value_lo") is None:
+        return None
+    p = picks[0]
+    lam, kappa = float(spec.weights.lam), float(spec.weights.kappa)
+    ev, price, fit, lo = float(p["ev_eur"]), float(p["price_eur"]), float(p["p_fit"]), float(p["value_lo"])
+    fee_risk = price * (1 - lam * fit)
+    down = kappa * (ev - lo)
+    total = ev - fee_risk - down
+    stored = float(p["objective_contrib"])
+    ok = abs(total - stored) <= max(1000.0, abs(stored) * 0.005)
+    return {"ok": ok, "total": stored, "ev": ev, "price": price, "fit": fit, "lo": lo, "lam": lam, "kappa": kappa,
+            "fee_risk": fee_risk, "downside": down}  # fmt: skip
+
+
+def pitch_view(position: str | None, name: str) -> dict | None:
+    if position not in PITCH:
+        return None
+    (x, y, w, h), (tx, ty) = PITCH[position]
+    others = [(ox, oy) for ox, oy in XI if (ox - tx) ** 2 + (oy - ty) ** 2 > 30**2]
+    if len(others) > 10:  # drop the one nearest the token so the room shows eleven players
+        others.sort(key=lambda o: (o[0] - tx) ** 2 + (o[1] - ty) ** 2)
+        others = others[1:]
+    ini = "".join(w[0] for w in str(name).split()[:2]).upper()
+    return {"zone": (x, y, w, h), "tok": (tx, ty), "others": others, "initials": ini}
+
+
+def settle_view(pick: dict, target_name: str | None, target_id: str | None) -> dict:
+    """The league move and how past movers did (adaptation_rate over adaptation_n movers)."""
+    rate, n = _num(pick.get("adaptation_rate")), pick.get("adaptation_n")
+    league_id = pick.get("league_id")
+    same = bool(target_id and league_id and target_id == league_id)
+    out = {"from": pick.get("league_name") or league_short(league_id), "to": target_name or target_id, "same": same,
+           "rate": rate, "n": int(n) if isinstance(n, (int, float)) and math.isfinite(n) else None, "dots": None, "each": 1}  # fmt: skip
+    if rate is not None and out["n"]:
+        n = out["n"]
+        if n <= 150:
+            on = round(rate * n)
+            out["dots"] = [i < on for i in range(n)]
+            out["on"] = on
+        else:  # one dot per percent of the movers
+            on = round(rate * 100)
+            out["dots"] = [i < on for i in range(100)]
+            out["on"] = on
+            out["each"] = None
+    return out
+
+
+def scatter_view(points: list[dict] | None, budget: float) -> dict | None:
+    """Price against value in 2 years, both on log scales, laid out in a 560 x 330 viewBox."""
+    pts = [p for p in points or [] if (_num(p.get("price_eur")) or 0) > 0 and (_num(p.get("ev_eur")) or 0) > 0]
+    if len(pts) < 2:
+        return None
+    W, H, L, R, T, B = 560, 330, 56, 18, 14, 42
+    lx = math.log10
+    xs, ys = [lx(p["price_eur"]) for p in pts], [lx(p["ev_eur"]) for p in pts]
+    x0, x1 = math.floor(min(xs + [lx(budget)]) * 2) / 2, math.ceil(max(xs + [lx(budget)]) * 2) / 2
+    y0, y1 = math.floor(min(ys) * 2) / 2, math.ceil(max(ys) * 2) / 2
+    if x1 == x0:
+        x1 += 0.5
+    if y1 == y0:
+        y1 += 0.5
+
+    def X(v: float) -> float:
+        return round(L + (lx(v) - x0) / (x1 - x0) * (W - L - R), 1)
+
+    def Y(v: float) -> float:
+        return round(H - B - (lx(v) - y0) / (y1 - y0) * (H - B - T), 1)
+
+    def fmt(t: float) -> str:
+        return f"{t / 1e6:g}M" if t >= 1e6 else f"{t / 1e3:g}k"
+
+    steps = [m * 10**e for e in range(3, 10) for m in (1, 3)]
+    xt = [{"x": X(t), "t": fmt(t)} for t in steps if x0 <= lx(t) <= x1]
+    yt = [{"y": Y(t), "t": fmt(t)} for t in steps if y0 <= lx(t) <= y1]
+    lo, hi = 10 ** max(x0, y0), 10 ** min(x1, y1)
+    dots = []
+    for p in pts:
+        kind = "pk" if p.get("is_pick") else "ru" if p.get("is_runner_up") else ("over" if p["price_eur"] > budget else "pt")
+        dots.append({"x": X(p["price_eur"]), "y": Y(p["ev_eur"]), "kind": kind, "name": p.get("name", ""),
+                     "surname": surname(p.get("name", "")), "price": money(p["price_eur"]), "ev": money(p["ev_eur"])})  # fmt: skip
+    for d in dots:  # labels for the pick and the runner-up, flipped to the other side when they would leave the plot
+        if d["kind"] not in ("pk", "ru"):
+            continue
+        w = 7.4 * len(d["surname"]) + 2  # 12 px bold, about 7.4 px a character
+        right = d["kind"] == "pk"
+        if right and d["x"] + 12 + w > W - R:
+            right = False
+        elif not right and d["x"] - 12 - w < L:
+            right = True
+        d["label"] = {"x": round(d["x"] + 12 if right else d["x"] - 12, 1), "y": round(d["y"] + 4 if d["kind"] == "pk" else d["y"] - 12, 1),
+                      "anchor": "start" if right else "end", "w": round(w, 1)}  # fmt: skip
+    dots.sort(key=lambda d: {"over": 0, "pt": 1, "ru": 2, "pk": 3}[d["kind"]])
+    return {"w": W, "h": H, "l": L, "r": R, "t": T, "b": B, "xt": xt, "yt": yt, "dots": dots, "n": len(pts),
+            "bud_x": X(budget), "par": (X(lo), Y(lo), X(hi), Y(hi)) if hi > lo else None,
+            "affordable": sum(1 for p in pts if p["price_eur"] <= budget)}  # fmt: skip
+
+
+def sens_view(sol: dict, lam: float, kappa: float, squad: bool = False) -> dict | None:
+    """The weight grid. A cell is kept ("k") when the solver's `changed` flag says the selected set is the same
+    as at the Spec's weights; on sign_one a changed cell is "r" when the runner-up wins it, else "m". On
+    squad_fill every changed cell is "m" (a different set; the cell names that set's top contributor).
+    `changed` counts the solver's own flags, not a recount of top picks."""
+    sens = sol.get("sensitivity") or []
+    picks = sol.get("picks") or []
+    if not sens or not picks:
+        return None
+    lams = sorted({float(c["lam"]) for c in sens})
+    kaps = sorted({float(c["kappa"]) for c in sens})
+    pick_id = picks[0]["player_id"]
+    ru = sol.get("runner_up")
+    ru_id = ru["player_id"] if ru else None
+    cells = {(float(c["lam"]), float(c["kappa"])): c for c in sens}
+    rows = []
+    for lv in lams:
+        row = []
+        for kv in kaps:
+            c = cells.get((lv, kv))
+            if c is None:
+                row.append(None)
+                continue
+            tid = c.get("top_pick_id")
+            changed = _cell_changed(c, pick_id)
+            cls = "k" if not changed else ("r" if tid == ru_id and not squad else "m")
+            row.append({"lam": lv, "kappa": kv, "name": c.get("top_pick_name") or "", "surname": surname(c.get("top_pick_name") or ""),
+                        "cls": cls, "changed": changed, "cur": abs(lv - lam) < 1e-9 and abs(kv - kappa) < 1e-9})  # fmt: skip
+        rows.append({"lam": lv, "cells": row})
+    return {"kappas": kaps, "rows": rows, "changed": sum(1 for c in sens if _cell_changed(c, pick_id)), "total": len(sens),
+            "squad": squad}  # fmt: skip
+
+
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def day_label(v: Any) -> str | None:
+    """"25 Nov 2026" from an ISO date or datetime string, else None."""
+    try:
+        d = date.fromisoformat(str(v)[:10])
+    except (TypeError, ValueError):
+        return None
+    return f"{d.day} {_MONTHS[d.month - 1]} {d.year}"
+
+
+def _years_text(v: Any) -> str | None:
+    if isinstance(v, str) and v.strip():
+        return v.strip()
+    if isinstance(v, (list, tuple)) and len(v) == 2 and all(_count(y) is not None for y in v):
+        return f"{_count(v[0])} to {_count(v[1])}"
+    return None
+
+
+def _read_report(report_path: Path | None) -> dict | None:
+    """reports/backtest.json as a dict, or None when absent, unreadable or not an object."""
+    if report_path is None:
+        return None
+    try:
+        raw = json.loads(Path(report_path).read_text())
+    except (OSError, ValueError):
+        return None
+    return raw if isinstance(raw, dict) else None
+
+
+def record_view(report: dict | None, payload: dict, position: str | None) -> dict | None:
+    """One record line for a position: reports/backtest.json headline.sign_one.by_position.<position> (the
+    headline years) with its denominators, else the run's own stored backtest_spec result.
+
+    From the report: `n` questions, `valued` picks still in the data at +24 months (the beat rate's denominator),
+    `left` = n - valued, `agent` and `actual` beat rates, `actual_valued`, `years`, `generated` and its
+    `label` ("25 Nov 2026"), `data_version`, `source`, `from_report` True. From the stored run: `n`, `agent`,
+    `actual`, `generated`, `label`, `data_version`, `source`, `from_report` False, and no denominators (the tool
+    does not store them)."""
+    if not position:
+        return None
+    key = position.lower().replace("-", "_").replace(" ", "_")
+    base = {"position": position, "noun": pos_noun(position), "plural": pos_noun(position, True)}
+    if report is not None:
+        row = _get(report, "headline", "sign_one", "by_position", key)
+        agent, actual = _num(_get(row, "agent", "beat_rate")), _num(_get(row, "actual", "beat_rate"))
+        n = _count(_get(row, "questions")) or _count(_get(row, "agent", "n"))
+        valued = _count(_get(row, "agent", "valued"))
+        if agent is not None and actual is not None and n and valued is not None and 0 < valued <= n:
+            gen = _get(report, "report", "generated") or report.get("generated")
+            years = _years_text(_get(report, "report", "headline_years")) or _years_text(_get(report, "panel", "headline_years"))
+            return base | {
+                "n": n, "valued": valued, "left": n - valued, "agent": agent, "actual": actual,
+                "actual_valued": _count(_get(row, "actual", "valued")), "years": years,
+                "generated": gen, "label": day_label(gen), "from_report": True,
+                "data_version": report.get("data_version") or _get(report, "report", "data_version"),
+                "source": f"reports/backtest.json headline.sign_one.by_position.{key}",
+            }  # fmt: skip
+    bt = payload.get("backtest") if isinstance(payload.get("backtest"), dict) else {}
+    row = _get(bt, "positions", position)
+    agent, actual, n = _num(_get(row, "agent_beat_rate")), _num(_get(row, "actual_beat_rate")), _count(_get(row, "questions"))
+    if agent is None or actual is None or not n:
+        return None
+    return base | {"n": n, "valued": None, "left": None, "agent": agent, "actual": actual, "actual_valued": None,
+                   "years": None, "generated": bt.get("generated"), "label": day_label(bt.get("generated")),
+                   "from_report": False, "data_version": bt.get("data_version"),
+                   "source": "backtest_spec tool, stored with this run"}  # fmt: skip
+
+
+def _utc(s: Any) -> datetime | None:
+    try:
+        d = datetime.fromisoformat(str(s).replace(" ", "T"))
+    except (TypeError, ValueError):
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def report_is_newer(report: dict | None, report_path: Path | None, payload: dict, run_created_at: Any) -> bool:
+    """True when reports/backtest.json was written after this run's explanation, so the explanation's figures
+    may differ from the record line. In order:
+    1. the run stored a backtest (backtest_spec) on another data snapshot, or generated on an earlier date;
+    2. the run was created on an earlier date than the report's `generated` date;
+    3. same day: the report file was modified after the run was created (file mtime against `runs.created_at`,
+       both UTC). `generated` is a date only, so this is the only way to see a same-day rewrite; it also fires
+       when the file is copied or touched without a new backtest."""
+    if report is None:
+        return False
+    gen = str(_get(report, "report", "generated") or report.get("generated") or "")[:10]
+    dv = report.get("data_version") or _get(report, "report", "data_version")
+    bt = payload.get("backtest") if isinstance(payload.get("backtest"), dict) else {}
+    if bt.get("data_version") and dv and bt["data_version"] != dv:
+        return True
+    if bt.get("generated") and gen and str(bt["generated"])[:10] < gen:
+        return True
+    created = _utc(run_created_at)
+    if created is None:
+        return False
+    if gen and created.date().isoformat() < gen:
+        return True
+    try:
+        mtime = datetime.fromtimestamp(Path(report_path).stat().st_mtime, tz=timezone.utc) if report_path else None
+    except OSError:
+        mtime = None
+    return bool(mtime and created < mtime)
+
+
+def _cite_dict(c: Any) -> dict | None:
+    if hasattr(c, "model_dump"):
+        c = c.model_dump(mode="json")
+    if isinstance(c, dict) and "table" in c and "key" in c:
+        return {"table": c["table"], "key": c["key"], "as_of": str(c.get("as_of", ""))[:10], "data_version": c.get("data_version")}
+    return None
+
+
+def _and(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def fit_minutes(payload: dict) -> int | None:
+    """The minutes behind "plays regularly": the run's stored fit threshold, else the orchestrator's constant."""
+    stored = _count(_get(payload, "solution_json", "fit_threshold_minutes"))
+    if stored is not None:
+        return stored
+    try:
+        from backend.agent.orchestrator import FIT_THRESHOLD_MINUTES
+    except Exception:
+        return None
+    return int(FIT_THRESHOLD_MINUTES)
+
+
+def ask_display(spec: Spec, sol: dict, pool_points: list[dict] | None, payload: dict, report_path: Path | None,
+                *, target_league_name: str | None = None, run_created_at: Any = None) -> dict:  # fmt: skip
+    """Display keys for the Dressing Room Ask page (frontend/CONTEXT.md, Ask display keys). Every position word
+    follows the pick it describes: each rail carries its own noun, the pool is counted per position, and the
+    record line is one line per picked position."""
+    picks = sol.get("picks") or []
+    pick = picks[0] if picks else None
+    rigor = payload.get("rigor") if isinstance(payload.get("rigor"), dict) else {}
+    srcs, seen = [], set()
+    for c in [*(rigor.get("sources") or []), *[c for p in picks for c in p.get("citations") or []]]:
+        d = _cite_dict(c)
+        if d and (d["table"], d["key"]) not in seen:
+            seen.add((d["table"], d["key"]))
+            srcs.append(d)
+    form = rigor.get("formulation") if isinstance(rigor.get("formulation"), dict) else None
+    budget = float(spec.constraints.budget_eur)
+    squad = spec.problem_type == "squad_fill"
+    positions: list[str] = []
+    for p in [*(x["sub_position"] for x in picks), *(s.position for s in spec.constraints.slots)]:
+        if p and p not in positions:
+            positions.append(p)
+    pool_by_pos = []
+    for p in [*positions, *sorted({pt.get("sub_position") for pt in pool_points or [] if pt.get("sub_position")} - set(positions))]:
+        pts = [pt for pt in pool_points or [] if pt.get("sub_position") == p]
+        if pts:
+            pool_by_pos.append({"position": p, "noun": pos_noun(p), "plural": pos_noun(p, True), "n": len(pts),
+                                "in_reach": sum(1 for pt in pts if (_num(pt.get("price_eur")) or 0) <= budget)})  # fmt: skip
+    pool_label = _and([pos_noun(p, True) for p in positions]) if positions else "players"
+    report = _read_report(report_path)
+    records = [r for r in (record_view(report, payload, p) for p in (positions if squad else positions[:1])) if r]
+    return {
+        "rails": rails_view(spec, sol),
+        "verdict": verdict_view(spec, sol),
+        "budget_rule": budget_view(spec, sol, pool_points),
+        "score": score_view(spec, sol),
+        "pitch": pitch_view(pick["sub_position"], pick["name"]) if pick else None,
+        "settle": settle_view(pick, league_short(spec.constraints.target_league), spec.constraints.target_league) if pick else None,
+        "target_short": league_short(spec.constraints.target_league),
+        "scatter": scatter_view(pool_points, budget),
+        "sens": sens_view(sol, float(spec.weights.lam), float(spec.weights.kappa), squad=squad),
+        "records": records,
+        "record": records[0] if records else None,
+        "record_stale": any(r["from_report"] for r in records) and report_is_newer(report, report_path, payload, run_created_at),
+        "sources": srcs,
+        "formulation": {k: v for k, v in (form or {}).items() if k != "lp_text"} or None,
+        "pos_noun": "player" if squad or not positions else pos_noun(positions[0]),
+        "pos_plural": pool_label,
+        "pool_label": pool_label,
+        "pool_noun": " or ".join(pos_noun(p) for p in positions) if positions else "player",
+        "pool_by_position": pool_by_pos,
+        "pool_n": len(pool_points) if pool_points else None,
+        "pool_in_reach": sum(1 for p in pool_points or [] if (_num(p.get("price_eur")) or 0) <= budget) if pool_points else None,
+        "fit_minutes": fit_minutes(payload),
+        "source_run_id": payload.get("source_run_id"),
+    }
 
 
 # ---------------------------------------------------------------- reveal
@@ -298,15 +844,60 @@ def reveal_for(con, run_id: int, spec: Spec, sol: Solution) -> dict:
 # ---------------------------------------------------------------- proposals from an ask
 
 
+# POST /ask joins a clarification to the question with this marker before parsing; the queue reason splits on it.
+CLARIFY_MARKER = "\n\nAnswer to your question:"
+
+
+def millions(v: Any) -> str:
+    """EUR 15.0M, EUR 850k: the money format of a proposal's reason."""
+    f = _num(v)
+    if f is None:
+        return "n/a"
+    return f"EUR {f / 1e6:.1f}M" if abs(f) >= 1e6 else f"EUR {f / 1e3:.0f}k"
+
+
+def question_parts(text: str) -> tuple[str, list[str]]:
+    """The original question and each clarification answer joined to it by POST /ask, whitespace collapsed."""
+    first, *answers = (text or "").split(CLARIFY_MARKER)
+    return " ".join(first.split()), [" ".join(a.split()) for a in answers if a.strip()]
+
+
+def ask_lead(spec: Spec, query: str, source_run_id: int | None = None) -> str:
+    """The proposal reason's opening sentence: the original question, any clarification, the decision date, the
+    budget, and for a re-solve the run it came from and its non-EU cap."""
+    q, answers = question_parts(query)
+    clar = "".join(f" (clarified: {a})" for a in answers)
+    lead = f"Answer to \"{q}\"{clar} as of {spec.as_of.isoformat()}, budget {millions(spec.constraints.budget_eur)}."
+    if source_run_id:
+        cap = spec.constraints.max_non_eu
+        rule = "no non-EU cap" if cap is None else f"at most {cap} non-EU player{'' if cap == 1 else 's'}"
+        lead += f" Re-solved from R-{int(source_run_id):04d} with {rule}."
+    return lead
+
+
+def ask_proposal_id(con, run_id: int) -> int | None:
+    """The id of the draft an ask filed for this run (kind shortlist_to_club, source "ask"), if any."""
+    for p in repo.list_proposals(con):
+        if p.run_id == run_id and p.kind == ASK_KIND and isinstance(p.payload, dict) and p.payload.get("source") == "ask":
+            return p.id
+    return None
+
+
 def queue_shortlist(con, run_id: int, query: str) -> int | None:
     """Queue the stored answer of `run_id` as a pending `shortlist_to_club` draft through the registry's
     `propose_action`, logged as the run's tool call. The payload comes from the shared builder
-    (`backend/approvals/payload.py`), the same one the MCP server and the watch replay use."""
+    (`backend/approvals/payload.py`), the same one the MCP server and the watch replay use.
+
+    One ask draft per run: when this run already filed one, its id is returned and nothing new is written.
+    Drafts from a watch or the MCP server do not count. None when the run has no optimal answer with picks."""
     found = stored_answer(con, run_id)
     if found is None:
         return None
-    spec = found[1]
-    lead = f"Answer to \"{' '.join(query.split())}\" as of {spec.as_of.isoformat()}, budget {eur(spec.constraints.budget_eur)}."
+    existing = ask_proposal_id(con, run_id)
+    if existing is not None:
+        return existing
+    spec, srow = found[1], found[2]
+    lead = ask_lead(spec, query or spec.source_text or "", srow.payload.get("source_run_id"))
     payload = shortlist_payload(con, run_id, source="ask", reason=lead)
     res = ToolLog(con, run_id).call("propose_action", registry.propose_action, run_id, ASK_KIND, payload, db=con)
     return int(res.data["proposal_id"])
@@ -330,6 +921,11 @@ def proposal_view(con, p: repo.ProposalRow) -> dict:
     }  # fmt: skip
     if reason:
         d["reason"] = reason
+    picks = payload.get("picks") if isinstance(payload.get("picks"), list) else []
+    names = [k.get("name") for k in picks if isinstance(k, dict) and k.get("name")]
+    if not names and payload.get("player_name"):
+        names = [payload["player_name"]]
+    d["shirts"] = [surname(n) for n in names][:5]
     if p.status == "rejected":  # what the rejection put in memory, so the row never promises more
         made = [r for r in repo.list_preferences(con, "exclude_player", active_only=False)
                 if isinstance(r.value, dict) and r.value.get("proposal_id") == p.id]  # fmt: skip
@@ -407,8 +1003,52 @@ def match_memory_note(con, note: str) -> list[int]:
 # ---------------------------------------------------------------- Runs
 
 
-def run_view(r: repo.RunRow) -> dict:
-    return asdict(r)
+def run_view(r: repo.RunRow, con=None) -> dict:
+    """One run row; with `con`, also `question`: the stored Spec's source text, the clarification answer
+    shown after a colon, and `source_run_id` when the run re-solved another one with a new cap."""
+    d = asdict(r)
+    d["question"] = None
+    d["source_run_id"] = None
+    if con is not None and r.spec_id:
+        try:
+            spec = repo.get_spec(con, r.spec_id)
+        except Exception:
+            spec = None
+        if spec is not None and spec.source_text:
+            text, _, answer = spec.source_text.partition("\n\nAnswer to your question:")
+            q = " ".join(text.split())
+            d["question"] = f"{q} (answered: {answer.strip()})" if answer.strip() else q
+        try:
+            srow = repo.latest_solution_for_spec(con, r.spec_id)
+            if srow is not None and isinstance(srow.payload, dict):
+                d["source_run_id"] = srow.payload.get("source_run_id")
+        except Exception:
+            pass
+    return d
+
+
+TOOL_LABEL = {"parse_request": "Read the question", "query_players": "Find candidates", "estimate_value": "Estimate values",
+              "solve_spec": "Solve", "player_history": "Player history", "backtest_spec": "Look up backtest",
+              "propose_action": "File proposal", "explain": "Write explanation", "realised_outcome": "Reveal outcome", "resolve_run": "Re-solve"}  # fmt: skip
+LLM_TOOLS = ("parse_request", "explain")
+
+
+def trace_view(calls: list[dict]) -> dict:
+    """The run trace: each tool call as a bar laid end to end by duration_ms, and the model cost split."""
+    total = sum(int(c.get("duration_ms") or 0) for c in calls) or 1
+    acc, bars = 0, []
+    cost = {"parse": 0.0, "explain": 0.0, "other": 0.0}
+    for c in calls:
+        ms = int(c.get("duration_ms") or 0)
+        args = c.get("args") if isinstance(c.get("args"), dict) else {}
+        bars.append({"tool": c["tool"], "label": TOOL_LABEL.get(c["tool"], c["tool"].replace("_", " ")), "ms": ms,
+                     "start": acc / total * 100, "width": max(0.4, ms / total * 100), "llm": c["tool"] in LLM_TOOLS,
+                     "rows": c.get("row_count"), "summary": c.get("result_summary")})  # fmt: skip
+        acc += ms
+        usd = _num(args.get("cost_usd"))
+        if usd is not None:
+            cost["parse" if c["tool"] == "parse_request" else "explain" if c["tool"] == "explain" else "other"] += usd
+    return {"bars": bars, "total_ms": acc, "cost": cost}
 
 
 def _cite_line(c: Citation) -> str:
@@ -442,16 +1082,189 @@ def tool_call_view(t: repo.ToolCallRow) -> dict:
 HEADLINE_YEARS = (2020, 2023)
 
 
-def backtest_context(path: Path, current_dv: str | None) -> dict:
-    """Adapt reports/backtest.json ("panel" plus report.generated and data_version) to backtest.html's keys."""
-    empty = {"available": False, "windows": [], "calibration": [], "coverage_80": None,
-             "headline_years": HEADLINE_YEARS, "caveat": "", "generated": None,
-             "verdicts": None, "beat_rates": None, "coverage": None}  # fmt: skip
+SWEEP_NAME = "sweep.json"
+
+
+class _Malformed(ValueError):
+    """A report file that exists but does not have the documented shape."""
+
+
+def _count(v: Any) -> int | None:
+    """A whole count, else None (a missing count reads as no figure)."""
+    f = _num(v)
+    return int(f) if f is not None else None
+
+
+def _text(v: Any) -> str | None:
+    return v if isinstance(v, str) else None
+
+
+def _years(v: Any) -> list[int]:
+    if v is None:
+        return []
+    if not isinstance(v, list) or any(_count(y) is None for y in v):
+        raise _Malformed("years must be a list of years")
+    return [_count(y) for y in v]
+
+
+def _lam_kappa(v: Any, *, required: bool) -> dict:
+    if not isinstance(v, dict) or _num(v.get("lam")) is None or _num(v.get("kappa")) is None:
+        if required or v is not None:
+            raise _Malformed("a weight setting must be {lam, kappa}")
+        return {}
+    return {"lam": _num(v["lam"]), "kappa": _num(v["kappa"])}
+
+
+def _value_block(b: Any, keys: tuple[str, ...]) -> dict | None:
+    """min_minutes or horizon_months: {chosen or default, rule or role, grid: [{value, ...}]}, or None when absent."""
+    if b is None:
+        return None
+    if not isinstance(b, dict) or not isinstance(b.get("grid"), list) or not b["grid"]:
+        raise _Malformed("a value block needs a non-empty grid")
+    grid = []
+    for g in b["grid"]:
+        if not isinstance(g, dict) or _num(g.get("value")) is None:
+            raise _Malformed("each grid row needs a numeric value")
+        v = _num(g["value"])
+        grid.append({"value": int(v) if v.is_integer() else v} | {k: _num(g.get(k)) for k in keys})
+    out = {"grid": grid, "rule": _text(b.get("rule")) or "", "role": _text(b.get("role")) or ""}
+    for k in ("chosen", "default"):
+        if b.get(k) is not None:
+            if _num(b[k]) is None:
+                raise _Malformed(f"{k} must be a number")
+            out[k] = _num(b[k])
+    return out
+
+
+def sweep_read(path: Path | None) -> tuple[dict | None, bool]:
+    """reports/sweep.json (contract: build-contract Shared interface 2) coerced to the exact shape backtest.html
+    reads, and whether the file exists but could not be used. Returns (None, False) when the file is absent and
+    (None, True) when it is unreadable, malformed or partial (no weights grid, or a weight setting that is not
+    {lam, kappa}); the page then shows the "Sweep next" state with a short note."""
+    if path is None or not Path(path).exists():
+        return None, False
+    try:
+        return _sweep(json.loads(Path(path).read_text())), False
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):  # _Malformed is a ValueError
+        return None, True
+
+
+def sweep_context(path: Path | None) -> dict | None:
+    """The sweep keys, or None when the file is absent or unreadable (`sweep_read` says which)."""
+    return sweep_read(path)[0]
+
+
+def _sweep(raw: Any) -> dict:
+    if not isinstance(raw, dict) or not isinstance(raw.get("weights"), dict):
+        raise _Malformed("no weights block")
+    w = raw["weights"]
+    if not isinstance(w.get("grid"), list) or not w["grid"]:
+        raise _Malformed("no weights grid")
+    grid = []
+    for g in w["grid"]:
+        lk = _lam_kappa(g, required=True)
+        grid.append(lk | {"tune_beat": _num(g.get("tune_beat")), "tune_n": _count(g.get("tune_n")),
+                          "holdout_beat": _num(g.get("holdout_beat")), "holdout_n": _count(g.get("holdout_n")),
+                          "tune_left": _count(g.get("tune_left")), "holdout_left": _count(g.get("holdout_left"))})  # fmt: skip
+    chosen = _lam_kappa(w.get("chosen"), required=True)
+    default = _lam_kappa(w.get("default"), required=False)
+    lams = sorted({g["lam"] for g in grid})
+    kaps = sorted({g["kappa"] for g in grid})
+    cells = {(g["lam"], g["kappa"]): g for g in grid}
+    vals = [g["tune_beat"] for g in grid if g["tune_beat"] is not None]
+    lo, hi = (min(vals), max(vals)) if vals else (0.0, 1.0)
+
+    def cell(lv: float, kv: float) -> dict | None:
+        g = cells.get((lv, kv))
+        if g is None:
+            return None
+        tb = g["tune_beat"]
+        return g | {"shade": ((tb - lo) / (hi - lo)) if (tb is not None and hi > lo) else 0.5,
+                    "chosen": chosen.get("lam") == lv and chosen.get("kappa") == kv,
+                    "default": default.get("lam") == lv and default.get("kappa") == kv}  # fmt: skip
+
+    gen = raw.get("generated")
+    return {
+        "generated": str(gen) if isinstance(gen, (str, int, float)) else None,
+        "data_version": _text(raw.get("data_version")),
+        "tune_years": _years(raw.get("tune_years")), "holdout_years": _years(raw.get("holdout_years")),
+        "weights": {"default": default, "chosen": chosen, "rule": _text(w.get("rule")) or "",
+                    "kappas": kaps, "rows": [{"lam": lv, "cells": [cell(lv, kv) for kv in kaps]} for lv in lams]},
+        "min_minutes": _value_block(raw.get("min_minutes"), ("tune_beat", "tune_n", "pool_size_mean")),
+        "horizon_months": _value_block(raw.get("horizon_months"), ("agent_beat", "actual_beat", "n")),
+    }  # fmt: skip
+
+
+def method_constants() -> dict:
+    """The fixed numbers on the Backtest page when no sweep backs them, each read from the code that uses it
+    and named by file and constant, so the page cites the code rather than repeating a figure."""
+    from backend.agent.spec import Constraints, Weights
+
+    return {
+        "min_minutes": {"value": Constraints.model_fields["min_prev_minutes"].default,
+                        "source": "backend/agent/spec.py, Constraints.min_prev_minutes default"},
+        "horizon_months": {"value": rigor_horizon_months(),
+                           "source": "backend/agent/rigor.py, GROWTH_HORIZON_MONTHS"},
+        "weights": {"lam": Weights.model_fields["lam"].default, "kappa": Weights.model_fields["kappa"].default,
+                    "source": "backend/agent/spec.py, Weights defaults"},
+    }  # fmt: skip
+
+
+def rigor_horizon_months() -> int:
+    from backend.agent import rigor
+
+    return int(rigor.GROWTH_HORIZON_MONTHS)
+
+
+def _headline_extras(raw: dict) -> dict:
+    """The Backtest page's bars and honest read: pooled headline beat rates per strategy, the question count,
+    the verdict words against the real signings and Youngest, minutes shares, and the bootstrap settings."""
+    h = _get(raw, "headline", "sign_one") or {}
+    strategies = {k: _num(_get(h, k, "beat_rate")) for k in ("agent", "youngest", "actual", "random", "most_minutes", "max_mv")}
+    comp = _get(raw, "panel", "comparison") or {}
+
+    def vs(b: str) -> dict | None:
+        cell = _get(comp, f"agent_vs_{b}", "beat_rate")
+        if not isinstance(cell, dict) or not isinstance(cell.get("verdict"), str):
+            return None
+        return {"verdict": cell["verdict"].strip().lower(), "difference": _num(cell.get("difference")),
+                "lo": _num(cell.get("lo")), "hi": _num(cell.get("hi"))}  # fmt: skip
+
+    method = _get(raw, "report", "intervals_method") or {}
+    return {
+        "strategies": strategies if strategies.get("agent") is not None else None,
+        "headline_n": _num(_get(h, "agent", "n")),
+        "versus": {"actual": vs("actual"), "youngest": vs("youngest")},
+        "minutes": {"agent": _num(_get(h, "agent", "minutes_share")), "youngest": _num(_get(h, "youngest", "minutes_share"))},
+        "resamples": method.get("resamples"), "seed": method.get("seed"),
+    }  # fmt: skip
+
+
+def backtest_empty(sweep: dict | None = None, sweep_bad: bool = False, *, unreadable: bool) -> dict:
+    """The Backtest keys with no report figures: the empty state, or with `unreadable` the "could not be read"
+    note. Also the route's last resort when rendering a report's figures fails."""
+    return {"available": False, "windows": [], "calibration": [], "coverage_80": None,
+            "headline_years": HEADLINE_YEARS, "caveat": "", "generated": None,
+            "verdicts": None, "beat_rates": None, "coverage": None, "sweep": sweep, "sweep_unreadable": sweep_bad,
+            "report_unreadable": unreadable, "constants": method_constants(),
+            "strategies": None, "headline_n": None, "versus": {"actual": None, "youngest": None},
+            "minutes": {"agent": None, "youngest": None}, "resamples": None, "seed": None}  # fmt: skip
+
+
+def backtest_context(path: Path, current_dv: str | None, sweep_path: Path | None = None) -> dict:
+    """Adapt reports/backtest.json ("panel" plus report.generated and data_version) to backtest.html's keys.
+    `sweep_path` defaults to reports/sweep.json next to the report.
+
+    Never raises on a report's content: a missing report gives the empty state, and a report that exists but
+    cannot be read or has the wrong shape gives the empty state with `report_unreadable` True. A malformed or
+    partial sweep.json gives `sweep` None with `sweep_unreadable` True."""
+    sweep, sweep_bad = sweep_read(sweep_path if sweep_path is not None else Path(path).parent / SWEEP_NAME)
+    empty = backtest_empty(sweep, sweep_bad, unreadable=Path(path).exists())
     try:
         raw = json.loads(Path(path).read_text())
         panel = raw["panel"]
         if not panel.get("available", True):
-            return empty
+            return empty | {"report_unreadable": False}
         windows = []
         for w in panel.get("windows") or []:
             metrics = {"agent": {"growth": w.get("agent_growth"), "beat_rate": w.get("agent_beat_rate")}}
@@ -475,7 +1288,11 @@ def backtest_context(path: Path, current_dv: str | None) -> dict:
             "verdicts": _verdicts(raw),
             "beat_rates": _beat_rates(raw),
             "coverage": _coverage(raw),
-        }
+            "sweep": sweep,
+            "sweep_unreadable": sweep_bad,
+            "report_unreadable": False,
+            "constants": empty["constants"],
+        } | _headline_extras(raw)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return empty
 

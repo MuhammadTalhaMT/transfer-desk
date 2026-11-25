@@ -2,13 +2,7 @@
     Every macro accepts dicts or objects: Jinja attribute access covers both. -#}
 
 {%- macro eur(n) -%}
-{%- if n is none -%}n/a
-{%- else -%}
-{%- set a = n|abs -%}
-{%- set sign = "−" if n < 0 else "" -%}
-{%- if a >= 1000000 -%}{{ sign }}€{{ "%.2f"|format(a / 1000000) }}M
-{%- elif a >= 1000 -%}{{ sign }}€{{ "%.0f"|format(a / 1000) }}k
-{%- else -%}{{ sign }}€{{ "%.0f"|format(a) }}{%- endif -%}
+{%- if n is none -%}n/a{%- else -%}{%- set a = n|abs -%}{{ "minus " if n < 0 else "" }}EUR {% if a >= 1000000 %}{{ "%.2f"|format(a / 1000000) }}M{% elif a >= 1000 %}{{ "%.0f"|format(a / 1000) }}k{% else %}{{ "%.0f"|format(a) }}{% endif %}
 {%- endif -%}
 {%- endmacro %}
 
@@ -61,11 +55,12 @@
 {%- endmacro %}
 
 {#- Derivation for a figure that no dataset row produces directly.
-    derive: (kind, how), kind one of "model", "solver", "proxy", "backtest", "outcome".
+    derive: (kind, how), kind one of "model", "solver", "proxy", "backtest", "outcome", "data" (dataset rows
+    read through an as-of query, e.g. minutes summed from appearances).
     prov: {as_of, data_version, model_bundle, solver}; every key present, values may be None. -#}
 {%- macro derived_body(derive, prov) -%}
 {%- set kind = derive[0] -%}{%- set how = derive[1] -%}
-{%- set src_from = {"model": "Model output", "solver": "Solver output", "proxy": "Price proxy", "backtest": "reports/backtest.json", "outcome": "realised_outcome tool"}.get(kind, kind) -%}
+{%- set src_from = {"model": "Model output", "solver": "Solver output", "proxy": "Price proxy", "backtest": "reports/backtest.json", "outcome": "realised_outcome tool", "data": "Dataset rows, as-of query"}.get(kind, kind) -%}
 <span class="cite-row"><span class="cite-k">From</span> <span class="cite-v">{{ src_from }}</span></span>
 <span class="cite-row"><span class="cite-k">How</span> <span class="cite-v cite-prose">{{ how }}</span></span>
 {%- if kind == "model" %}
@@ -102,23 +97,44 @@
 {%- macro bind_label(b) -%}
 {%- set parts = [] -%}
 {%- for x in (b|string).split("+") -%}
-{%- if x.startswith("slot:") %}{% set _ = parts.append(x[5:] ~ " slot") %}{% else %}{% set _ = parts.append({"max_over_29": "max over 29", "exclusions": "excluded players"}.get(x, x|replace("_", " "))) %}{% endif -%}
+{%- if x.startswith("slot:") %}{% set _ = parts.append(x[5:] ~ " slot") %}{% else %}{% set _ = parts.append({"max_over_29": "max over 29", "max_non_eu": "non-EU cap", "exclusions": "excluded players"}.get(x, x|replace("_", " "))) %}{% endif -%}
 {%- endfor -%}
 {{ parts|join(" with ") }}
 {%- endmacro %}
 
+{#- Status as a pill (DESIGN.md: ok, warn, idle, bad), with the stored word kept readable. -#}
 {%- macro status_chip(status) -%}
 {%- set s = (status or "unknown")|string|lower -%}
-{%- set cls = {"pending": "pending", "approved": "ok", "sent": "ok", "ok": "ok", "optimal": "ok", "succeeded": "ok", "done": "ok",
-               "rejected": "err", "error": "err", "failed": "err", "infeasible": "err",
-               "hit": "ok", "missed": "warn", "stale": "warn", "running": "run", "needs_clarification": "warn", "unsupported": "warn"}.get(s, "pending") -%}
-<span class="chip chip-{{ cls }}"><svg class="chip-glyph" viewBox="0 0 10 10" aria-hidden="true">
-{%- if cls == "ok" -%}<path d="M2 5.2 4.2 7.3 8 2.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-{%- elif cls == "err" -%}<path d="M2.6 2.6 7.4 7.4M7.4 2.6 2.6 7.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-{%- elif cls == "warn" -%}<path d="M5 2v3.6M5 7.6v.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-{%- elif cls == "run" -%}<circle cx="5" cy="5" r="3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="4 2"/>
-{%- else -%}<circle cx="5" cy="5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.5"/>{%- endif -%}
-</svg>{{ s|replace("_", " ") }}</span>
+{%- set cls = {"pending": "warn", "approved": "ok", "sent": "ok", "ok": "ok", "optimal": "ok", "succeeded": "ok", "done": "ok",
+               "rejected": "bad", "error": "bad", "failed": "bad", "infeasible": "bad",
+               "hit": "ok", "missed": "warn", "stale": "warn", "running": "idle", "needs_clarification": "warn", "unsupported": "warn"}.get(s, "idle") -%}
+{%- set word = {"pending": "Waiting", "ok": "Answered", "needs_clarification": "Asked a question", "unsupported": "Not measurable",
+                "hit": "Beat the pool", "missed": "Missed", "running": "Running"}.get(s, s|replace("_", " ")|capitalize) -%}
+<span class="pill {{ cls }}" data-status="{{ s }}"><i></i>{{ word }}</span>
+{%- endmacro %}
+
+{#- Money as the mock prints it: EUR 14.00M, EUR 850k. short: 14.00M. -#}
+{%- macro money(n) -%}
+{%- if n is none -%}n/a{%- else -%}{%- set a = n|abs -%}{{ "minus " if n < 0 else "" }}EUR {% if a >= 1000000 %}{{ "%.2f"|format(a / 1000000) }}M{% elif a >= 1000 %}{{ "%.0f"|format(a / 1000) }}k{% else %}{{ "%.0f"|format(a) }}{% endif %}
+{%- endif -%}
+{%- endmacro %}
+{%- macro short(n) -%}
+{%- if n is none -%}n/a{%- else -%}{%- set a = n|abs -%}{{ "-" if n < 0 else "" }}{% if a >= 1000000 %}{{ "%.2f"|format(a / 1000000) }}M{% elif a >= 1000 %}{{ "%.0f"|format(a / 1000) }}k{% else %}{{ "%.0f"|format(a) }}{% endif %}
+{%- endif -%}
+{%- endmacro %}
+
+{%- macro icon(name, cls="ico") -%}<svg class="{{ cls }}" aria-hidden="true"><use href="#i-{{ name }}"/></svg>{%- endmacro %}
+
+{#- The plain-English help leaf. Every technical term gets one: a title, the plain answer, and a source
+    line. All three are server-rendered from context, so the numbers in help match the page. -#}
+{%- macro q(title, body, source, label=none) -%}
+<button type="button" class="q" aria-expanded="false" aria-label="{{ label or ('About: ' ~ title) }}" data-h="{{ title }}" data-b="{{ body }}" data-s="{{ source }}"><svg aria-hidden="true"><use href="#i-q"/></svg></button>
+{%- endmacro %}
+
+{#- A kit shirt: the surname on the collar arc and the shirt number. Graduate is for these two only. -#}
+{%- macro shirt(name, num, cls="shirt") -%}
+{%- set nm = (name or "")|upper -%}
+<svg class="{{ cls }}" viewBox="0 0 200 216" aria-hidden="true"><use href="#shirt"/><text class="kit" font-size="{{ 13 if nm|length > 10 else (17 if nm|length > 7 else 20) }}" letter-spacing="1.5"><textPath href="#arc" startOffset="50%" text-anchor="middle">{{ nm }}</textPath></text><text class="kit num" x="100" y="182" font-size="96" text-anchor="middle">{{ num }}</text></svg>
 {%- endmacro %}
 
 {#- Rigor values come as strings, lists, mappings or Citation objects. -#}
@@ -133,6 +149,12 @@
 <ul class="rigor-list">{% for x in v %}<li>
 {%- if x is string %}{{ x }}
 {%- elif x.table is defined and x.key is defined %}<span class="cite-inline"><b>{{ x.table }}</b> <span class="mono">{{ x.key }}</span> <span class="muted">as of {{ date(x.as_of) }}, {{ x.data_version }}</span></span>
+{%- elif x is mapping and x.text is defined %}{{ x.text }}
+  {%- set _bits = [] %}
+  {%- if x.breaks_if is defined and x.breaks_if %}{% set _ = _bits.append("Breaks if " ~ x.breaks_if|trim|trim(".") ~ ".") %}{% endif %}
+  {%- if x.source is defined and x.source %}{% set _ = _bits.append("Source: " ~ x.source ~ ".") %}{% endif %}
+  {%- if x.citations is defined and x.citations %}{% set _ = _bits.append("Source: " ~ x.citations ~ ".") %}{% endif %}
+  {%- if _bits %}<span class="rg-note">{{ _bits|join(" ") }}</span>{% endif %}
 {%- elif x is mapping %}{% for k, y in x.items() %}<span class="kv-inline">{% if k != "text" %}<span class="muted">{{ k|replace("_", " ") }}</span> {% endif %}{% if y is number and y > 10000 %}{{ eur(y) }}{% else %}{{ y }}{% endif %}</span>{% endfor %}
 {%- else %}{{ x }}{% endif -%}
 </li>{% endfor %}</ul>

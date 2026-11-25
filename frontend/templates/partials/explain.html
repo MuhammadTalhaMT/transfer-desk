@@ -1,11 +1,14 @@
-{#- "Why this pick". Included by result.html; returned on its own by POST /explain/{run_id} (HTMX swaps #explain).
-    Context (all optional, see frontend/CONTEXT.md): explanation, explanation_blocks, explanation_check,
-    explanation_issue, run_id. Four states:
+{#- "In the agent's words". Included by result.html; returned on its own by POST /explain/{run_id} and
+    POST /explain/{run_id}/retry (HTMX swaps #explain). Context (all optional, see frontend/CONTEXT.md):
+    explanation, explanation_blocks, explanation_check, explanation_issue, explanation_requested, run_id.
+    States:
     - written: the explanation, printed from `explanation_blocks` (backend/agent/prose.py) through autoescaping;
     - pending or running: a status line that asks POST /explain/{run_id} on load (again after 3 s while
       another request holds the call). It carries the failed card in an inert <template>: when that POST
-      answers 4xx or 5xx, or the server does not answer, base.html swaps the card in with the reason, so
-      the spinner never stays up;
+      answers 4xx or 5xx, or the server does not answer, app.js swaps the card in with the reason, so the
+      spinner never stays up;
+    - not requested (a re-solve, explanation_requested false): a "Write the explanation" button, so a re-solve
+      never spends on a model call nobody asked for;
     - failed or unavailable: the warn card with `explanation_issue` and a Retry button (POST
       /explain/{run_id}/retry, which re-runs the explain step only);
     - skipped or nothing stored: no section. -#}
@@ -14,6 +17,7 @@
 {%- set _blocks = explanation_blocks if explanation_blocks is defined else none -%}
 {%- set _check = explanation_check if explanation_check is defined else none -%}
 {%- set _issue = explanation_issue if explanation_issue is defined else none -%}
+{%- set _asked = explanation_requested if explanation_requested is defined else true -%}
 {%- set _run = run_id if run_id is defined else none -%}
 {%- macro runs(rs) -%}
 {%- for r in rs -%}
@@ -21,19 +25,19 @@
 {%- endfor -%}
 {%- endmacro -%}
 {%- macro failed_card(run, issue) -%}
-<section id="explain" class="card card-warn explain-failed" aria-labelledby="exp-h">
-  <h2 id="exp-h" class="card-h">No written explanation for this run</h2>
+<section id="explain" class="panel words warn explain-failed" aria-labelledby="exp-h">
+  <h3 id="exp-h">In the agent's words</h3>
   <p class="explain-issue">{{ issue if issue else "" }}</p>
-  <p class="muted">The decision does not depend on it: the pick, runner-up, shortlist, formal problem and sources come from the solver and the data, and stay as shown.</p>
+  <p class="muted small" style="margin-top:8px">The decision does not depend on it: the shortlist, the rules, the formal problem and the sources come from the solver and the data, and stay as shown.</p>
   {%- if run is not none %}
-  <p class="explain-retry"><button type="button" class="btn" hx-post="/explain/{{ run }}/retry" hx-target="#explain" hx-swap="outerHTML">Retry the explanation</button>
-    <span class="muted">Runs the explanation step again for this run only; the ask is not re-run.</span></p>
+  <p class="row" style="margin-top:12px"><button type="button" class="btn btn-ghost btn-sm" hx-post="/explain/{{ run }}/retry" hx-target="#explain" hx-swap="outerHTML"><span class="lbl">Retry the explanation</span><span class="spin" aria-hidden="true"></span></button>
+    <span class="muted small">Runs the explanation step again for this run only; the question is not re-run.</span></p>
   {%- endif %}
 </section>
 {%- endmacro -%}
 {%- if _text %}
-<section id="explain" class="explain" aria-labelledby="exp-h">
-  <h2 id="exp-h" class="sec-h">Why this pick</h2>
+<section id="explain" class="panel words" aria-labelledby="exp-h">
+  <h3 id="exp-h">In the agent's words {{ m.q("In the agent's words", "Claude writes this from the solver's output. It adds no figures of its own: every number in it was checked against that output before it was shown.", "explain tool call, listed in Runs") }}</h3>
   <div class="prose">
   {%- if _blocks is not none %}
     {%- for b in _blocks %}
@@ -48,12 +52,19 @@
   <p class="fine">Written by the model from solver output. Every figure in it was checked against that output and comes from a tool call listed in Runs.</p>
 </section>
 {%- elif _check in ("pending", "running") and _run is not none %}
-<section id="explain" class="explain explain-pending" aria-labelledby="exp-h" aria-busy="true"
+<section id="explain" class="panel words waiting explain-pending" aria-labelledby="exp-h" aria-busy="true"
          hx-post="/explain/{{ _run }}" hx-trigger="load{{ ' delay:3s' if _check == 'running' else '' }}" hx-swap="outerHTML">
-  <h2 id="exp-h" class="sec-h">Why this pick</h2>
-  <p class="explain-status" role="status">{{ m.status_chip("running") }} <span>Writing the explanation from the solver output above.</span></p>
-  <p class="fine">The pick, shortlist, formal problem and sources are final. The explanation adds no figures of its own. The model gets 240 s; if it has not answered by then, this section says so. A call left running by a stopped server is given up after 480 s.</p>
+  <h3 id="exp-h">In the agent's words</h3>
+  <p class="status" role="status"><span class="dotspin" aria-hidden="true"></span><span>Writing the explanation from the solver output above.</span></p>
+  <p class="fine">The shortlist, the rules and the sources are final. The explanation adds no figures of its own. The model gets 240 s; if it has not answered by then, this section says so. A call left running by a stopped server is given up after 480 s.</p>
   <template class="explain-fallback">{{ failed_card(_run, none) }}</template>
+</section>
+{%- elif _check in ("failed", "unavailable") and not _asked and _run is not none %}
+<section id="explain" class="panel words explain-offer" aria-labelledby="exp-h">
+  <h3 id="exp-h">In the agent's words</h3>
+  <p class="muted">No explanation was written for this re-solve, so no model call was made. Ask for one and Claude writes it from the solver output above.</p>
+  <p class="row" style="margin-top:12px"><button type="button" class="btn btn-ghost btn-sm" hx-post="/explain/{{ _run }}/retry" hx-target="#explain" hx-swap="outerHTML"><span class="lbl">Write the explanation</span><span class="spin" aria-hidden="true"></span></button>
+    <span class="muted small">One model call, billed and logged in Runs.</span></p>
 </section>
 {%- elif _check in ("failed", "unavailable") and _issue %}
 {{ failed_card(_run, _issue) }}

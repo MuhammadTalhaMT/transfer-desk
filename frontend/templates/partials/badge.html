@@ -1,0 +1,4 @@
+{#- The Queue badge: pending proposals. base.html includes it in the tab; POST /proposals/{id}/{action}
+    sends it again as an out-of-band swap (oob_badge), so the count follows each decision. -#}
+{%- set _n = pending_count if (pending_count is defined and pending_count) else 0 -%}
+<span class="badge" id="qbadge" aria-label="{{ _n }} waiting"{% if oob_badge is defined and oob_badge %} hx-swap-oob="true"{% endif %}{% if not _n %} hidden{% endif %}>{{ _n }}</span>

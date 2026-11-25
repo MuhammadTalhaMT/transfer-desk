@@ -2,67 +2,43 @@
 {%- import "partials/macros.html" as m -%}
 {%- set page = "run" -%}
 {%- block title %}{{ m.catno("R", run.id) }} · Runs · Transfer Decision Agent{% endblock -%}
+{#- Context: run (run_view row), tool_calls (tool_call_view rows), trace (trace_view of them). -#}
 {%- block main %}
-{%- set ns = namespace(total=0) -%}
-{%- for t in tool_calls %}{% set ns.total = ns.total + (t.duration_ms or 0) %}{% endfor -%}
-{%- set span = [ns.total, run.latency_ms or 0]|max or 1 -%}
-<nav class="crumbs" aria-label="Breadcrumb"><a href="/runs">Runs</a> <span aria-hidden="true">/</span> <span>{{ m.catno("R", run.id) }}</span></nav>
-<div class="page-head">
-  <h1 class="page-h">{{ m.catno("R", run.id) }} <span class="trig trig-{{ run.trigger }}">{{ run.trigger }}</span> {{ m.status_chip(run.status) }}</h1>
-  <p class="page-sub">Started {{ run.created_at|string|replace("T", " ") }}{% if run.spec_id %}, spec {{ run.spec_id }}{% endif %}, data {{ run.data_version or "n/a" }}.</p>
+<div class="qhead">
+  <h1>{{ m.catno("R", run.id) }}</h1>
+  {{ m.status_chip(run.status) }}
+  <p class="muted small"><a href="/runs?run_id={{ run.id }}">Back to Runs</a>. Started {{ run.created_at|string|replace("T", " ") }}{% if run.spec_id %}, spec {{ run.spec_id }}{% endif %}, data {{ run.data_version or "n/a" }}.{% if run.source_run_id %} Re-solve of <a href="/runs/{{ run.source_run_id }}">{{ m.catno("R", run.source_run_id) }}</a>.{% endif %}</p>
 </div>
-<dl class="totals">
-  <div><dt>Estimated cost</dt><dd>{{ m.usd(run.cost_usd) }}</dd></div>
-  <div><dt>Latency</dt><dd>{{ "%.2f s"|format(run.latency_ms / 1000) if run.latency_ms is not none else "n/a" }}</dd></div>
-  <div><dt>Tool calls</dt><dd>{{ tool_calls|length }}</dd></div>
-  <div><dt>Tokens in / out</dt><dd>{{ m.int(run.input_tokens) }} / {{ m.int(run.output_tokens) }}</dd></div>
-  <div><dt>Cache read / write</dt><dd>{{ m.int(run.cache_read_tokens) }} / {{ m.int(run.cache_write_tokens) }}</dd></div>
-  <div><dt>Model</dt><dd class="small">{% if run.model %}<span class="mono">{{ run.model }}</span>{% else %}<span class="muted">no model call</span>{% endif %}</dd></div>
-</dl>
-<p class="fine">Source: runs row {{ run.id }} and its tool_calls rows in the app's SQLite state. Cost is estimated from list prices in backend/config.py.</p>
 {%- if run.error %}
-<section class="card card-err" role="alert"><h2 class="card-h">Run ended with an error</h2><p class="err-msg">{{ run.error }}</p></section>
+<section class="panel words warn" role="alert"><h3>Run ended with an error</h3><p class="err-msg">{{ run.error }}</p></section>
 {%- endif %}
+{%- include "partials/trace.html" %}
 
-<section class="timeline" aria-labelledby="tl-h">
-  <div class="sec-head">
-    <h2 id="tl-h" class="sec-h">Timeline</h2>
-    <p class="sec-note">Tool calls in order, laid end to end. {{ "%.2f s"|format(ns.total / 1000) }} in tools{% if run.latency_ms %} of {{ "%.2f s"|format(run.latency_ms / 1000) }} total; the rest is model time and overhead{% endif %}.</p>
-  </div>
-  <ol class="tl">
-    {%- set t0 = namespace(v=0) %}
+<section class="panel calls" aria-labelledby="tc-h">
+  <h3 id="tc-h" style="padding:14px 16px 4px">Tool calls</h3>
+  {%- if tool_calls %}
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Tool calls">
+  <table class="runs">
+    <thead><tr><th scope="col">#</th><th scope="col">Tool</th><th scope="col">Arguments</th><th scope="col">Result</th><th scope="col" class="r">Time</th></tr></thead>
+    <tbody>
     {%- for t in tool_calls %}
-    {%- set d = t.duration_ms or 0 %}
-    <li class="tl-row">
-      <span class="tl-name"><span class="tl-i num">{{ loop.index }}</span><span class="mono">{{ t.tool }}</span></span>
-      <span class="tl-track"><span class="tl-bar tl-{{ t.tool|replace('_', '-') }}" style="left: {{ (t0.v / span * 100)|round(3) }}%; width: {{ [d / span * 100, 0.4]|max|round(3) }}%" title="{{ t.tool }}: {{ d }} ms, starting at {{ t0.v }} ms. Source: tool_calls row {{ t.id }}"></span></span>
-      <span class="tl-ms num">{{ m.int(d) }} ms</span>
-    </li>
-    {%- set t0.v = t0.v + d %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td><b>{{ trace.bars[loop.index0].label if trace and trace.bars|length > loop.index0 else t.tool }}</b><div class="small muted mono">{{ t.tool }}</div></td>
+        <td class="args">{% if t.args is mapping %}{% for k, v in t.args.items() %}{{ k }} = {{ v }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}{{ t.args_json }}{% endif %}</td>
+        <td class="small">{% if t.result_summary is defined and t.result_summary %}{{ t.result_summary }}{% elif t.row_count is not none %}{{ m.int(t.row_count) }} rows{% else %}<span class="muted">No rows</span>{% endif %}
+          {%- if t.result_hash %}<div class="muted mono">{{ t.result_hash[:12] }}</div>{% endif %}
+          {%- set cit = t.citation if t.citation is defined else none %}
+          {%- if cit %}<div class="src-note">{{ m.cite_body(cit) }}</div>{% elif t.citation_json %}<div class="src-note" style="white-space:pre-line">{{ t.citation_json }}</div>{% endif %}</td>
+        <td class="r">{{ m.int(t.duration_ms) }} ms</td>
+      </tr>
     {%- endfor %}
-  </ol>
-</section>
-
-<section class="calls" aria-labelledby="tc-h">
-  <h2 id="tc-h" class="sec-h">Tool calls</h2>
-  {%- for t in tool_calls %}
-  <article class="call">
-    <header class="call-head">
-      <span class="call-i num">{{ loop.index }}</span>
-      <h3 class="call-name mono">{{ t.tool }}</h3>
-      <span class="call-meta num">{{ m.int(t.duration_ms) }} ms{% if t.row_count is not none %} · {{ m.int(t.row_count) }} {{ 'row' if t.row_count == 1 else 'rows' }}{% endif %}{% if t.result_hash %} · <span class="mono">{{ t.result_hash[:12] }}</span>{% endif %}</span>
-    </header>
-    <div class="call-body">
-      <div><h4 class="field-label">Arguments</h4><pre class="code">{% if t.args is defined and t.args is mapping %}{% for k, v in t.args.items() %}{{ k }} = {{ v }}
-{% endfor %}{% else %}{{ t.args_json }}{% endif %}</pre></div>
-      <div><h4 class="field-label">Result</h4><p class="call-result">{{ t.result_summary if t.result_summary is defined and t.result_summary else (m.int(t.row_count) ~ " rows, hash " ~ (t.result_hash or "none")[:12]) }}</p>
-      {%- set cit = t.citation if t.citation is defined else none %}
-      {%- if cit %}<p class="cite-line">{{ m.cite_body(cit) }}</p>{% elif t.citation_json %}<pre class="code small">{{ t.citation_json }}</pre>{% endif %}
-      </div>
-    </div>
-  </article>
+    </tbody>
+  </table>
+  </div>
   {%- else %}
-  <p class="muted">This run made no tool calls. A run that stops at clarification or refusal never touches the data.</p>
-  {%- endfor %}
+  <p class="muted" style="padding:6px 16px 14px">This run made no tool calls. A run that stops at clarification or refusal never touches the data.</p>
+  {%- endif %}
+  <p class="src-note" style="padding:4px 16px 14px">Source: runs row {{ run.id }} and its tool_calls rows in the app's SQLite state.</p>
 </section>
 {%- endblock %}

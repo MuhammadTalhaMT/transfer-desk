@@ -1,106 +1,195 @@
 {%- extends "base.html" -%}
 {%- import "partials/macros.html" as m -%}
-{%- import "partials/charts.html" as ch -%}
-{%- import "partials/verdicts.html" as vd -%}
 {%- set page = "backtest" -%}
 {%- block title %}Backtest · Transfer Decision Agent{% endblock -%}
+{#- Context: frontend/CONTEXT.md, Backtest. Every figure comes from reports/backtest.json (backtest_context) or
+    reports/sweep.json (sweep); nothing on this page decides a verdict, it prints the report's words. -#}
 {%- block main %}
-<div class="page-head">
-  <h1 class="page-h">Backtest</h1>
-  <p class="page-sub">Walk-forward, as of 1 July each summer. For each real fee-paid signing, the agent picks from the same position and budget pool, then both are scored on 24-month value change.{% if available and headline_years %} Headline windows: {{ headline_years if headline_years is string else (headline_years|list|join(" to ")) }}.{% endif %}</p>
-</div>
+{%- set hy = headline_years -%}
+{%- set hy_text = hy if hy is string else (hy|list|join(" to ")) -%}
+{%- set hy_lo = (hy_text[:4]|int) if hy_text else 0 -%}
+{%- set hy_hi = (hy_text[-4:]|int) if hy_text else 9999 -%}
+{%- set sw = sweep if sweep is defined else none -%}
+{%- set sweep_bad = sweep_unreadable if sweep_unreadable is defined else false -%}
+{%- set k = constants if constants is defined else none -%}
 {%- if not available %}
-<div class="empty">
-  <div class="empty-slot" aria-hidden="true"><span class="slot-no">B</span><span>2018 to 2023</span></div>
-  <div class="empty-copy">
-    <h2 class="empty-h">No backtest report yet</h2>
-    <p>Run the walk-forward backtest once. It reads the pinned snapshot, so the numbers reproduce.</p>
-    <pre class="code cmd">uv run tda backtest</pre>
-  </div>
-</div>
+<section class="panel bt-empty">
+  {%- if report_unreadable is defined and report_unreadable %}
+  <h2>The backtest report could not be read</h2>
+  <p class="muted" style="margin-top:6px">reports/backtest.json is there but is unreadable or has an unexpected shape; a backtest may be writing it now. Reload in a minute, or run it again:</p>
+  {%- else %}
+  <h2>No backtest report yet</h2>
+  <p class="muted" style="margin-top:6px">Run the walk-forward backtest once. It reads the pinned snapshot, so the numbers reproduce.</p>
+  {%- endif %}
+  <pre>uv run tda backtest</pre>
+</section>
 {%- else %}
 {%- set generated = generated if generated is defined else none -%}
 {%- set bdv = backtest_data_version if backtest_data_version is defined and backtest_data_version else (data_version if data_version is defined else none) -%}
 {%- set bprov = {"as_of": generated, "data_version": bdv, "model_bundle": none, "solver": none} -%}
-{%- set hy = headline_years -%}
-{%- set hy_text = hy if hy is string else (hy|list|join(" to ")) -%}
 {%- set src = "reports/backtest.json" ~ (", written " ~ m.date(generated) if generated else "") ~ (", data " ~ bdv if bdv else "") -%}
 {%- set hw = "Windows as of 1 July " ~ hy_text ~ " (headline), outcomes at +24 months." -%}
-{%- set ns = namespace(beat=0.0, n=0, act=0.0, an=0) -%}
-{%- for w in windows if ch.year_in(w, hy)|trim -%}
-  {%- set b = ch.sval(w, "agent", "beat_rate")|trim -%}{% if b %}{% set ns.beat = ns.beat + b|float %}{% set ns.n = ns.n + 1 %}{% endif -%}
-  {%- set a = ch.sval(w, "actual", "beat_rate")|trim -%}{% if a %}{% set ns.act = ns.act + a|float %}{% set ns.an = ns.an + 1 %}{% endif -%}
-{%- endfor -%}
-{%- set verdicts = verdicts if verdicts is defined else none -%}
+{%- set st = strategies if (strategies is defined and strategies) else none -%}
 {%- set br = beat_rates if beat_rates is defined else none -%}
 {%- set cov = coverage if coverage is defined else none -%}
-{%- if verdicts and verdicts.groups %}{{ vd.band(verdicts, hy_text, bprov) }}{% endif %}
-<dl class="totals totals-lead bt-totals">
-  <div>
-    <dt>Agent picks beating their position median, {{ hy_text }}</dt>
-    {%- if br %}
-    <dd><span class="dd-pair">
-      <span class="dd-one">{{ m.pct(br.agent, 1) }}{{ m.cite(none, (), "Agent beat rate, picks still valued", ("backtest", "Pooled share of agent picks still valued at +24 months whose growth beat their position pool median. Picks that left the covered leagues are left out, which flatters this figure. " ~ hw ~ " Key: headline.sign_one.agent.beat_rate."), bprov) }}<span class="dd-sub">picks still valued</span></span>
-      {%- if br.agent_ll is not none %}
-      <span class="dd-one">{{ m.pct(br.agent_ll, 1) }}{{ m.cite(none, (), "Agent beat rate, leavers as losses", ("backtest", "Same share with every pick that left the covered leagues counted as a miss. " ~ hw ~ " Key: panel.comparison.leavers_lost.agent.beat_rate."), bprov) }}<span class="dd-sub">leavers counted as losses</span></span>
+{%- set vs = versus if versus is defined else {"actual": none, "youngest": none} -%}
+{%- set mins = minutes if minutes is defined else {"agent": none, "youngest": none} -%}
+{%- set agent_rate = st.agent if st else (br.agent if br else none) -%}
+<div class="bt-top">
+  <section class="panel bt-hero">
+    <div class="fig kit" id="btFig" data-v="{{ agent_rate if agent_rate is not none else '' }}">{{ m.pct(agent_rate) }}</div>
+    <p>of past questions, the agent's pick grew more than a typical player at that position {{ m.q("Beating a typical player", "For each past signing we asked: did the agent's pick grow in value more than the middle player of the same position it could have bought, 24 months later?", src ~ ", headline.sign_one.agent.beat_rate", "What does this mean?") }}</p>
+    <div class="vs">
+      {%- if headline_n %}{{ m.int(headline_n) }} real signings from summers {{ hy_text }}, checked 24 months later. {% endif %}
+      {%- if br %}Exactly {{ m.pct(br.agent, 1) }}{{ m.cite(none, (), "Agent beat rate, picks still valued", ("backtest", "Pooled share of agent picks still valued at +24 months whose growth beat their position pool median. Picks that left the covered leagues are left out, which flatters this figure. " ~ hw ~ " Key: headline.sign_one.agent.beat_rate."), bprov) }} of picks still valued; {% if br.agent_ll is not none %}{{ m.pct(br.agent_ll, 1) }}{{ m.cite(none, (), "Agent beat rate, leavers as losses", ("backtest", "Same share with every pick that left the covered leagues counted as a miss. " ~ hw ~ " Key: panel.comparison.leavers_lost.agent.beat_rate."), bprov) }} with leavers counted as losses. {% endif %}
+      {%- if br.actual is not none %}The clubs' own signings did this {{ m.pct(br.actual, 1) }}{{ m.cite(none, (), "Actual signing beat rate", ("backtest", "Pooled share of the clubs' real signings still valued at +24 months that beat their position pool median. " ~ hw ~ " Key: headline.sign_one.actual.beat_rate."), bprov) }} of the time{% if br.actual_ll is not none %} ({{ m.pct(br.actual_ll, 1) }} with leavers as losses){% endif %}.{% endif %}{% endif %}
+    </div>
+  </section>
+  <section class="panel bars">
+    <h3 class="hd" style="margin-bottom:10px">Against simple rules {{ m.q("Simple rules", "To show the agent adds something, it is compared with rules anyone could follow at the same price or lower: buy the most valuable, the youngest, the one who played most, or pick at random. The clubs' real signings are the bar that matters most.", src ~ ", headline.sign_one") }}</h3>
+    {%- if st %}
+    {%- set rows = [("agent", "The agent"), ("youngest", "Youngest you can afford"), ("actual", "Clubs' real signings"), ("random", "Random pick"), ("most_minutes", "Played the most"), ("max_mv", "Most valuable")] %}
+    <div id="bars">
+    {%- for k, label in rows if st[k] is not none %}
+      {%- set note = none %}
+      {%- if k == "agent" and vs.actual and vs.youngest %}{% set note = vs.actual.verdict ~ " of the real signings, " ~ vs.youngest.verdict ~ " with Youngest" %}
+      {%- elif k == "actual" and vs.actual %}{% set note = "agent " ~ vs.actual.verdict ~ (" by " ~ ("%.1f"|format(vs.actual.difference * 100)) ~ " points" if vs.actual.difference is not none else "") ~ (" (95% interval " ~ ("%+.1f"|format(vs.actual.lo * 100)) ~ " to " ~ ("%+.1f"|format(vs.actual.hi * 100)) ~ ")" if vs.actual.lo is not none else "") %}
+      {%- elif k == "youngest" and vs.youngest %}{% set note = vs.youngest.verdict ~ " with the agent" ~ (" (difference " ~ ("%+.1f"|format(vs.youngest.difference * 100)) ~ " points, 95% interval " ~ ("%+.1f"|format(vs.youngest.lo * 100)) ~ " to " ~ ("%+.1f"|format(vs.youngest.hi * 100)) ~ ")" if vs.youngest.lo is not none else "") %}
       {%- endif %}
-    </span>
-    {%- if br.actual is not none %}
-    <span class="dd-line">Actual signings: {{ m.pct(br.actual, 1) }}{{ m.cite(none, (), "Actual signing beat rate, still valued", ("backtest", "Pooled share of the clubs' real signings still valued at +24 months that beat their position pool median. " ~ hw ~ " Key: headline.sign_one.actual.beat_rate."), bprov) }} still valued{% if br.actual_ll is not none %}, {{ m.pct(br.actual_ll, 1) }}{{ m.cite(none, (), "Actual signing beat rate, leavers as losses", ("backtest", "Same share with real signings that left counted as misses. " ~ hw ~ " Key: panel.comparison.leavers_lost.actual.beat_rate."), bprov) }} with leavers as losses{% endif %}</span>
+      <div class="bar-row {{ 'agent' if k == 'agent' else ('club' if k == 'actual' else '') }}" title="Source: {{ src }}, headline.sign_one.{{ k }}.beat_rate"><span class="nm">{{ label }}</span><span class="tr"><span class="bf" style="width:{{ st[k] * 100 }}%"></span></span><span class="v">{{ "%.1f"|format(st[k] * 100) }}%</span>{% if note %}<span class="verdict">{{ note }}</span>{% endif %}</div>
+    {%- endfor %}
+    </div>
     {%- endif %}
-    </dd>
-    {%- else %}
-    <dd>{{ m.pct(ns.beat / ns.n if ns.n else none, 1) }}{{ m.cite(none, (), "Agent beat rate, headline", ("backtest", "Mean over the " ~ ns.n ~ " headline windows (" ~ hy_text ~ ") of the share of agent picks still valued that beat their position pool median"), bprov) }} <span class="dd-sub">picks still valued; actual signings {{ m.pct(ns.act / ns.an if ns.an else none, 1) }}</span></dd>
+    {%- if vs.youngest and vs.actual %}
+    <div class="note">{{ m.icon("warn") }}<span>Honest read:
+      {%- if vs.actual.verdict == "ahead" %} the agent is clearly ahead of the clubs' real signings{% else %} against the clubs' real signings the report says "{{ vs.actual.verdict }}"{% endif %},
+      {%- if vs.youngest.verdict == "tie" %} but tied with "sign the youngest player you can afford".{% elif vs.youngest.verdict == "ahead" %} and ahead of "sign the youngest player you can afford".{% else %} and {{ vs.youngest.verdict }} "sign the youngest player you can afford".{% endif %}
+      {%- if mins.agent is not none and mins.youngest is not none and vs.youngest.verdict != "ahead" %} Where it {{ "beats" if mins.agent > mins.youngest else "trails" }} that rule: its picks play {{ "more" if mins.agent > mins.youngest else "less" }} ({{ "%+.1f"|format((mins.agent - mins.youngest) * 100) }} points of minutes share, {{ m.pct(mins.agent, 1) }} against {{ m.pct(mins.youngest, 1) }}).{% endif %}</span></div>
     {%- endif %}
-  </div>
-  <div>
-    <dt>80% interval coverage{% if cov %}, {{ hy_text }}{% endif %}</dt>
-    {%- if cov %}
-    <dd><span class="dd-pair">
-      {%- if cov.pool is not none %}
-      <span class="dd-one">{{ m.pct(cov.pool, 1) }}{{ m.cite(none, (), "80% interval coverage, whole pool", ("backtest", "Share of the scored candidate pool, players still valued at +24 months, whose realised 24-month log growth fell inside the model's [q10, q90]. " ~ hw ~ " Key: headline.coverage_pool."), bprov) }}<span class="dd-sub">whole pool, still valued</span></span>
-      {%- endif %}
-      {%- if cov.picks is not none %}
-      <span class="dd-one">{{ m.pct(cov.picks, 1) }}{{ m.cite(none, (), "80% interval coverage, agent picks", ("backtest", "Same share for the agent's picks only. " ~ hw ~ " Key: headline.coverage_picks."), bprov) }}<span class="dd-sub">agent picks</span></span>
-      {%- endif %}
-    </span>
-    <span class="dd-line">Target 80%.{% if cov.all_windows_picks is not none %} Agent picks, all {{ windows|length }} windows: {{ m.pct(cov.all_windows_picks, 1) }}{{ m.cite(none, (), "80% interval coverage, agent picks, all windows", ("backtest", "Share of agent picks whose realised 24-month log growth fell inside [q10, q90], every window including 2018 and 2019. Key: panel.coverage_80."), bprov) }}{% endif %}</span>
-    </dd>
-    {%- else %}
-    <dd>{{ m.pct(coverage_80, 1) }}{{ m.cite(none, (), "80% interval coverage", ("backtest", "Share of agent picks whose realised 24-month log growth fell inside [q10, q90], all windows"), bprov) }} <span class="dd-sub">agent picks, all windows; target 80%</span></dd>
-    {%- endif %}
-  </div>
-  <div><dt>Windows</dt><dd>{{ ns.n }}{{ m.cite(none, (), "Windows", ("backtest", "Count of panel.windows with an agent beat rate, as of 1 July " ~ hy_text ~ " (headline), out of every window in the report."), bprov) }} <span class="dd-sub">headline, of {{ windows|length }} run</span></dd></div>
-</dl>
-<p class="fine">Source: {{ src }}, written by <span class="mono">uv run tda backtest</span> on the pinned snapshot. Outcomes are player_valuations at +24 months. Headline figures use {{ hy_text }} only.</p>
-{%- if caveat %}<p class="caveat"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5 11 10.5H1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M6 5v2.6M6 9v.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>{{ caveat }}</p>{% endif %}
-<div class="bt-grid">
-  <div class="bt-wide">
-    {{ ch.series_legend() }}
-    {{ ch.grouped_columns(windows, "growth", "Median 24-month value change", "Deflated by the season median. Agent against five baselines at the same price or lower.", src) }}
-    {{ ch.grouped_columns(windows, "beat_rate", "Share of picks that beat the pool median", "The event the confidence number predicts.", src) }}
-    <details class="tableview">
-      <summary>Table view</summary>
-      <div class="table-wrap" tabindex="0" role="region" aria-label="Backtest table">
-      <table class="data data-compact">
-        <thead><tr><th scope="col">Window</th>{% for k, label in ch.SERIES %}<th scope="col" class="r">{{ label }}</th>{% endfor %}</tr></thead>
-        <tbody>
-        {%- for w in windows %}
-          <tr><th scope="row" class="num">{{ m.date(w.as_of) }}</th>
-          {%- for k, label in ch.SERIES %}
-            {%- set g = ch.sval(w, k, "growth")|trim -%}
-            {%- set b = ch.sval(w, k, "beat_rate")|trim -%}
-            <td class="r num">{% if g %}{{ "%+.1f"|format(g|float * 100) }}%{% else %}<span class="muted">no data</span>{% endif %} <span class="muted">/ {% if b %}{{ m.pct(b|float) }}{% else %}no data{% endif %}</span></td>
-          {%- endfor %}</tr>
+  </section>
+</div>
+
+{%- set wins = windows or [] %}
+{%- if wins %}
+{%- set ns = namespace(lo=1.0, hi=0.0) %}
+{%- for w in wins %}{% for k in ("agent", "actual") %}{% set v = (w.metrics[k].beat_rate if (w.metrics is defined and k in w.metrics) else none) %}{% if v is not none %}{% set ns.lo = [ns.lo, v]|min %}{% set ns.hi = [ns.hi, v]|max %}{% endif %}{% endfor %}{% endfor %}
+{%- set ylo = ((ns.lo * 10)|round(0, "floor")) / 10 -%}
+{%- set yhi = ((ns.hi * 10)|round(0, "ceil")) / 10 -%}
+{%- if yhi <= ylo %}{% set yhi = ylo + 0.1 %}{% endif -%}
+{%- macro strip(cls, W, H, L, R, narrow) -%}
+{%- set T, B = 20, 40 -%}
+{%- set n = wins|length -%}
+{%- set step = (W - L - R) / ([n - 1, 1]|max) -%}
+<svg class="wstrip {{ cls }}" viewBox="0 0 {{ W }} {{ H }}" role="img" aria-label="Share beating a typical player, agent and real signings, by summer">
+  {%- set g = namespace(v=ylo) %}
+  {%- for i in range(((yhi - ylo) * 10 + 1.5)|int) %}{% set v = ylo + i / 10 %}{% set y = T + (1 - (v - ylo) / (yhi - ylo)) * (H - T - B) %}<line class="g" x1="{{ L }}" x2="{{ W - R }}" y1="{{ y }}" y2="{{ y }}"/><text class="t" x="{{ L - 10 }}" y="{{ y + 4 }}" text-anchor="end">{{ (v * 100)|round|int }}%</text>{% endfor %}
+  {#- One shaded block per run of consecutive practice years, so adjacent years read as one band. -#}
+  {%- set sh = namespace(start=none, runs=[]) %}
+  {%- for w in wins %}{% set yr = w.as_of|string %}{% set prac = (yr[:4]|int) < hy_lo or (yr[:4]|int) > hy_hi %}
+    {%- if prac and sh.start is none %}{% set sh.start = loop.index0 %}{% endif %}
+    {%- if sh.start is not none and (not prac or loop.last) %}{% set sh.runs = sh.runs + [(sh.start, loop.index0 if prac else loop.index0 - 1)] %}{% set sh.start = none %}{% endif %}
+  {%- endfor %}
+  {%- for a, b in sh.runs %}{% set x0 = L + a * step %}{% set x1 = L + b * step %}{% set rl = ([x0 - step / 2, 0]|max) if n > 1 else x0 - 24 %}{% set rr = ([x1 + step / 2, W]|min) if n > 1 else x0 + 24 %}<rect class="shade" x="{{ rl }}" y="{{ T - 8 }}" width="{{ rr - rl }}" height="{{ H - T - B + 16 }}" rx="8"/>{% endfor %}
+  {%- for w in wins %}{% set yr = w.as_of|string %}{% set x = L + loop.index0 * step %}
+    {%- set a = w.metrics.agent.beat_rate if (w.metrics is defined and "agent" in w.metrics) else none %}
+    {%- set c = w.metrics.actual.beat_rate if (w.metrics is defined and "actual" in w.metrics) else none %}
+    {%- if a is not none and c is not none %}<line class="cn" x1="{{ x }}" x2="{{ x }}" y1="{{ T + (1 - (a - ylo) / (yhi - ylo)) * (H - T - B) }}" y2="{{ T + (1 - (c - ylo) / (yhi - ylo)) * (H - T - B) }}"/>{% endif %}
+    {%- if c is not none %}<circle class="ac" cx="{{ x }}" cy="{{ T + (1 - (c - ylo) / (yhi - ylo)) * (H - T - B) }}" r="6"><title>{{ yr[:4] }}: clubs' real signings {{ m.pct(c, 1) }}</title></circle>{% endif %}
+    {%- if a is not none %}<circle class="ag" cx="{{ x }}" cy="{{ T + (1 - (a - ylo) / (yhi - ylo)) * (H - T - B) }}" r="7"><title>{{ yr[:4] }}: agent {{ m.pct(a, 1) }}</title></circle>{% endif %}
+    <text class="t" x="{{ x }}" y="{{ H - 14 }}" text-anchor="middle">{{ "" if narrow else "Summer " }}{{ yr[:4] }}</text>
+  {%- endfor %}
+</svg>
+{%- endmacro %}
+<section class="panel windows">
+  <h3 class="hd">Summer by summer {{ m.q("Summer by summer", "Each summer is tested on its own, with models trained only on earlier years. The shaded summers were used to make choices, so the headline counts only " ~ hy_text ~ ".", src ~ ", panel.windows") }}</h3>
+  {{ strip("wide", 900, 190, 70, 70, false) }}
+  {{ strip("narrow", 400, 220, 40, 18, true) }}
+  <div class="legend"><span><i class="lg-pk"></i>Agent</span><span><i class="lg-club"></i>Clubs' real signings</span><span><i class="lg-hatch"></i>Practice years, not in the headline</span></div>
+</section>
+{%- endif %}
+
+{#- Why these numbers: every fixed number, how it was chosen, and whether a test backs it (reports/sweep.json). -#}
+{%- set swm = sw.min_minutes if (sw and sw.min_minutes) else none -%}
+{%- set swh = sw.horizon_months if (sw and sw.horizon_months) else none -%}
+{%- set sww = sw.weights if (sw and sw.weights and sw.weights.rows) else none -%}
+{%- set tune_txt = (sw.tune_years|join(" and ")) if (sw and sw.tune_years) else "the practice years" -%}
+{%- set hold_txt = ((sw.holdout_years|first) ~ " to " ~ (sw.holdout_years|last)) if (sw and sw.holdout_years) else hy_text -%}
+{%- macro status(kind) -%}
+{%- if kind == "test" %}<span class="pill ok"><i></i>Backed by test</span>{% elif kind == "next" %}<span class="pill warn"><i></i>Sweep next</span>{% else %}<span class="pill idle"><i></i>Convention</span>{% endif -%}
+{%- endmacro %}
+<section class="panel ex-card whynums" style="margin-top:22px"><h3>Why these numbers {{ m.q("Why these numbers", "Every fixed number in the method is listed with how it was chosen. Each is either tested against alternatives or is a standard convention; the ones still waiting for their test say so.", src ~ (" and reports/sweep.json" if sw else "; reports/sweep.json not written yet")) }}</h3>
+  <table class="nums"><thead><tr><th>Number</th><th>What it means</th><th>How it was chosen</th><th>Status</th></tr></thead><tbody>
+    <tr><td>80% range</td><td>The value range is right 8 times in 10.</td><td>{% if cov and cov.pool is not none %}Checked on past seasons: held {{ m.pct(cov.pool, 1) }}{{ m.cite(none, (), "80% interval coverage, whole pool", ("backtest", "Share of the scored candidate pool, players still valued at +24 months, whose realised 24-month log growth fell inside the model's [q10, q90]. " ~ hw ~ " Key: headline.coverage_pool."), bprov) }} of the time across the pool{% if cov.picks is not none %}, {{ m.pct(cov.picks, 1) }}{{ m.cite(none, (), "80% interval coverage, agent picks", ("backtest", "Same share for the agent's picks only. " ~ hw ~ " Key: headline.coverage_picks."), bprov) }} on the agent's own picks{% endif %}.{% else %}Coverage is checked on past seasons by the backtest.{% endif %}</td><td>{{ status("test" if cov and cov.pool is not none else "next") }}</td></tr>
+    {%- set k_min = k.min_minutes.value if k else none %}
+    {%- set k_h = k.horizon_months.value if k else none %}
+    <tr><td>{{ m.int(swm.get("chosen", k_min) if swm else k_min) }} minutes{% if not swm and k %}<span class="src-note">Source: {{ k.min_minutes.source }}</span>{% endif %}</td><td>About ten full matches in the year before; proof a player actually plays.</td><td>{% if swm %}Tested {% for g in swm.get("grid") or [] %}{{ m.int(g.get("value")) }}{% if not loop.last %}, {% endif %}{% endfor %} on {{ tune_txt }}: {{ m.int(swm.get("chosen")) }} kept. Rule, from the file: &ldquo;{{ swm.get("rule", "") }}&rdquo;.{% else %}To test other thresholds on {{ tune_txt }}, then keep the best.{% endif %}</td><td>{{ status("test" if swm else "next") }}</td></tr>
+    <tr><td>{{ (swh.get("default") or k_h) if swh else k_h }} months{% if not swh and k %}<span class="src-note">Source: {{ k.horizon_months.source }}</span>{% endif %}</td><td>When we check whether a signing worked.</td><td>{% if swh %}Checked at {% for g in swh.get("grid") or [] %}{{ g.get("value") }}{% if not loop.last %}, {% endif %}{% endfor %} months; role, from the file: &ldquo;{{ swh.get("role", "") }}&rdquo;.{% else %}To compare shorter and longer horizons as a robustness check.{% endif %}</td><td>{{ status("test" if swh else "next") }}</td></tr>
+    <tr><td>&lambda; {{ sww.chosen.get("lam", "n/a") if sww else (k.weights.lam if k else "n/a") }}, &kappa; {{ sww.chosen.get("kappa", "n/a") if sww else (k.weights.kappa if k else "n/a") }}{% if not sww and k %}<span class="src-note">Source: {{ k.weights.source }}</span>{% endif %}</td><td>How much playing time and downside count.</td><td>{% if sww %}Weight sweep, tuned on {{ tune_txt }} and checked once on {{ hold_txt }}. Rule, from the file: &ldquo;{{ sww.rule }}&rdquo;. The Expert view shows the grid.{% else %}Weight sweep next: tune on {{ tune_txt }}, check once on {{ hold_txt }}. The Expert view shows the grid.{% endif %}</td><td>{{ status("test" if sww else "next") }}</td></tr>
+    <tr><td>{{ m.int(resamples) if resamples else "Bootstrap" }} resamples</td><td>How the uncertainty ranges are measured.</td><td>Standard bootstrap size{% if seed is not none %}; seed {{ seed }} so anyone gets the same result{% endif %}.</td><td>{{ status("convention") }}</td></tr>
+  </tbody></table>
+  <p class="src-note" style="margin-top:10px">Source: {{ src }}{% if sw %}; reports/sweep.json{% if sw.generated %}, written {{ m.date(sw.generated) }}{% endif %}{% elif k %}; numbers without a test are read from the code, as named under each{% endif %}. Written by <span class="mono">uv run tda backtest</span> on the pinned snapshot.</p>
+  {%- if sweep_bad %}<p class="src-note sweep-bad" style="margin-top:4px">reports/sweep.json is there but could not be read (unreadable, or missing the weights grid), so these rows show the untested state.</p>{% endif %}
+</section>
+
+<div class="expert" id="btExpert">
+  <div class="ex-grid">
+    {%- set cal = calibration or [] %}
+    <section class="panel ex-card"><h3>Do the chances mean what they say? {{ m.q("Do the chances mean what they say?", "When the agent says 70%, it should be right about 7 times in 10. Dots on the dotted line mean the chances are honest; bigger dots hold more picks.", src ~ ", panel.calibration") }}</h3>
+      {%- if cal %}
+      {%- set W, H, L, R, T, B = 420, 300, 58, 16, 14, 40 %}
+      <svg class="cal" id="cal" viewBox="0 0 {{ W }} {{ H }}" role="img" aria-label="Calibration: predicted chance against how often it happened">
+        <line class="ax" x1="{{ L }}" y1="{{ H - B }}" x2="{{ W - R }}" y2="{{ H - B }}"/><line class="ax" x1="{{ L }}" y1="{{ T }}" x2="{{ L }}" y2="{{ H - B }}"/>
+        <line class="diag" x1="{{ L }}" y1="{{ H - B }}" x2="{{ W - R }}" y2="{{ T }}"/>
+        {%- for v in [0, 0.25, 0.5, 0.75, 1] %}<text class="t" x="{{ L + v * (W - L - R) }}" y="{{ H - B + 16 }}" text-anchor="middle">{{ (v * 100)|int }}%</text><text class="t" x="{{ L - 8 }}" y="{{ H - B - v * (H - B - T) + 4 }}" text-anchor="end">{{ (v * 100)|int }}%</text>{% endfor %}
+        <text class="t" x="{{ (L + W - R) / 2 }}" y="{{ H - 6 }}" text-anchor="middle">What the agent said</text>
+        <text class="t" transform="translate(12 {{ (T + H - B) / 2 }}) rotate(-90)" text-anchor="middle">What happened</text>
+        <polyline class="ln" points="{% for c in cal %}{{ L + c.predicted * (W - L - R) }},{{ H - B - c.observed * (H - B - T) }} {% endfor %}"/>
+        {%- for c in cal %}
+        {%- if c.n < 20 %}
+          {#- Below a dip (lower than every neighbour), above anything else, so the label never sits on the line. -#}
+          {%- set _nb = [loop.previtem.observed if loop.previtem is defined else none, loop.nextitem.observed if loop.nextitem is defined else none]|reject("none")|list %}
+          {%- set _dip = _nb and c.observed < _nb|min %}
+          {%- set _r = 3 + (c.n ** 0.5) / 4 %}
+          <text class="t" x="{{ L + c.predicted * (W - L - R) }}" y="{{ H - B - c.observed * (H - B - T) + ((_r + 14) if _dip else -(_r + 6)) }}" text-anchor="middle">only {{ c.n }} picks</text>{% endif %}
+        <circle class="dt" cx="{{ L + c.predicted * (W - L - R) }}" cy="{{ H - B - c.observed * (H - B - T) }}" r="{{ 3 + (c.n ** 0.5) / 4 }}"><title>{{ m.pct(c.predicted) }} said, {{ m.pct(c.observed) }} happened, {{ c.n }} picks</title></circle>
         {%- endfor %}
-        </tbody>
-      </table>
+      </svg>
+      {%- endif %}
+      <p class="small muted" style="margin-top:8px">{% if cov %}Value ranges: the 80% range held {{ m.pct(cov.pool, 1) }} of the time across the whole pool, {{ m.pct(cov.picks, 1) }} on the agent's own picks, {{ hy_text }}.{% if cov.all_windows_picks is not none %} Agent picks, all {{ wins|length }} summers: {{ m.pct(cov.all_windows_picks, 1) }}{{ m.cite(none, (), "80% interval coverage, agent picks, all windows", ("backtest", "Share of agent picks whose realised 24-month log growth fell inside [q10, q90], every window including the practice years. Key: panel.coverage_80."), bprov) }}.{% endif %}{% elif coverage_80 is not none %}Agent picks inside their 80% range, all summers: {{ m.pct(coverage_80, 1) }}{{ m.cite(none, (), "80% interval coverage", ("backtest", "Share of agent picks whose realised 24-month log growth fell inside [q10, q90], all windows. Key: panel.coverage_80."), bprov) }}.{% endif %}</p>
+    </section>
+    <section class="panel ex-card"><h3>Weight sweep {{ m.q("Weight sweep", "Instead of picking λ and κ by hand, every combination is tested on past summers and the best one is kept. The final check uses summers the tuning never saw.", "reports/sweep.json" if sww else "Not run yet; reports/sweep.json is written by the sweep") }}</h3>
+      {%- if sww %}
+      <div class="sweep" style="--cols:{{ sww.kappas|length }}"><span></span>
+        {%- for k in sww.kappas %}<span class="h">&kappa; {{ k }}</span>{% endfor %}
+        {%- for row in sww.rows %}<span class="h rh">&lambda; {{ row.lam }}</span>
+          {%- for cell in row.cells %}{% if cell and cell.tune_beat is not none %}<span class="c run {{ 'hi' if cell.shade > 0.6 else '' }} {{ 'cur' if cell.chosen else '' }}" style="--s:{{ cell.shade }}" title="λ {{ cell.lam }}, κ {{ cell.kappa }}: {{ m.pct(cell.tune_beat, 1) }} on {{ tune_txt }} ({{ cell.tune_n }} picks){% if cell.tune_left is not none %}, {{ cell.tune_left }} picks left the covered leagues{% endif %}{% if cell.holdout_beat is not none %}; {{ m.pct(cell.holdout_beat, 1) }} on {{ hold_txt }} ({{ cell.holdout_n }} picks{% if cell.holdout_left is not none %}, {{ cell.holdout_left }} left{% endif %}){% endif %}">{{ m.pct(cell.tune_beat, 1) }}<small>{% if cell.chosen %}chosen{% elif cell.default %}old default{% elif cell.holdout_beat is not none %}{{ m.pct(cell.holdout_beat, 1) }} later{% endif %}</small></span>{% else %}<span class="c" aria-label="not run"></span>{% endif %}{% endfor %}
+        {%- endfor %}
       </div>
-      <p class="fine">Each cell: median value change / share beating the pool median. Source: {{ src }}.</p>
-    </details>
-  </div>
-  <div class="bt-side">
-    {{ ch.calibration(calibration, src) }}
+      <p class="small muted" style="margin-top:10px">Each cell: the beat rate on {{ tune_txt }}, with {{ hold_txt }} under it. Outlined: the chosen setting ({{ sww.rule }}).</p>
+      {%- else %}
+      {%- set lams, kaps = [0, 0.5, 1, 2], [0, 0.5, 1] %}
+      <div class="sweep" style="--cols:3"><span></span>
+        {%- for kv in kaps %}<span class="h">&kappa; {{ kv }}</span>{% endfor %}
+        {%- for l in lams %}<span class="h rh">&lambda; {{ l }}</span>{% for kv in kaps %}<span class="c {{ 'cur' if k and l == k.weights.lam and kv == k.weights.kappa else '' }}" aria-label="λ {{ l }}, κ {{ kv }}, not run yet"></span>{% endfor %}{% endfor %}
+      </div>
+      <p class="small muted" style="margin-top:10px">Not run yet. Each cell will show the beat rate for that setting, tuned on the practice years and then checked once on {{ hy_text }}. Outlined: today's setting.</p>
+      {%- endif %}
+    </section>
+    {%- if verdicts and verdicts.groups %}
+    <section class="panel ex-card wide"><h3>Verdicts, {{ hy_text }} {{ m.q("Verdicts", "Each line is the agent minus a comparison, with a 95% bootstrap interval. An interval that crosses zero is a tie, whatever the point difference says.", src ~ ", panel.comparison") }}</h3>
+      <table class="nums ivt"><thead><tr><th>Comparison</th><th>Measure</th><th>Difference, 95% interval</th><th>Verdict</th></tr></thead>
+      {%- for g in verdicts.groups %}{% for t in g.tiles %}
+      <tbody id="vt-{{ t.id }}" data-verdict="{{ t.hero.verdict }}">
+      {%- for r in [t.hero] + (t.rows or []) %}
+        {%- set unit = " pp" %}
+        <tr data-verdict="{{ r.verdict }}"><td>{{ t.title }}{% if loop.first %}<div class="small muted">{{ g.title }}, n = {{ m.int(g.n) }} {{ g.unit }}</div>{% endif %}</td><td>{{ r.label }}, {{ r.view_text }}</td><td>{{ "%+.1f"|format(r.difference * 100) }}{{ unit }} ({{ "%+.1f"|format(r.lo * 100) }} to {{ "%+.1f"|format(r.hi * 100) }}; the interval {{ r.interval_note }}){{ m.cite(none, (), t.title ~ ", " ~ r.label ~ ", " ~ r.view_text, ("backtest", "Agent minus " ~ t.base_name ~ "; 95% bootstrap interval: " ~ (g.method or "") ~ " " ~ hw ~ " Key: " ~ r.source ~ "."), bprov) }}</td><td><span class="pill {{ 'ok' if r.verdict == 'ahead' else ('bad' if r.verdict == 'behind' else 'idle') }}"><i></i>{{ r.verdict }}</span></td></tr>
+      {%- endfor %}
+      </tbody>
+      {%- endfor %}{% endfor %}
+      </table>
+      {%- if caveat %}<p class="small muted" style="margin-top:10px">{{ caveat }}</p>{% endif %}
+    </section>
+    {%- endif %}
   </div>
 </div>
 {%- endif %}

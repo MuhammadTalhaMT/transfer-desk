@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -15,7 +16,8 @@ class Settings:
     raw_dir: Path = ROOT / "data" / "raw"
     state_dir: Path = ROOT / "state"
     state_db: Path = ROOT / "state" / "app.db"
-    outbox_dir: Path = ROOT / "outbox"
+    # TDA_OUTBOX_DIR points approvals at a scratch folder for browser tests; read once at import.
+    outbox_dir: Path = Path(os.environ.get("TDA_OUTBOX_DIR") or ROOT / "outbox")
     reports_dir: Path = ROOT / "reports"
     upstream_base: str = "https://pub-e682421888d945d684bcae8890b0ec20.r2.dev/data/"
     parse_model: str = "claude-opus-5-5"
