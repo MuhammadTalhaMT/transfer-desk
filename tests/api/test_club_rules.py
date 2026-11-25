@@ -203,9 +203,78 @@ def test_source_league_chips_show_when_set(env):
     html = env["app"].state.templates.get_template("partials/result.html").render(**ctx)
     rules = html.split('<section aria-labelledby="w3">', 1)[1].split("</section>", 1)[0]
     assert "Only from these leagues" in rules
-    assert '<span class="chip">Premier League</span>' in rules and '<span class="chip">Eredivisie</span>' in rules
+    chips = re.findall(r'<span class="chip">(.*?)</span>', rules.split('class="lg-chips"', 1)[1])
+    assert [re.sub(r"<img[^>]*>", "", c) for c in chips] == ["Premier League", "Eredivisie"]
+    assert 'src="/static/vendor/flags/gb-eng.svg"' in chips[0] and 'src="/static/vendor/flags/nl.svg"' in chips[1]
     plain = env["client"].get(f"/?run_id={env['run'].id}").text
     assert "Only from these leagues" not in plain
+
+
+# ---- country flags (backend/api/flags.py)
+
+FLAG_IMG = re.compile(r'<img class="flag" src="/static/vendor/flags/([a-z-]+)\.svg" alt="" width="16" height="12"[^>]*>')
+
+
+def test_pick_card_flags_his_citizenship_and_league(env):
+    """The 2022 left-back pick is French and plays in Ligue 1: both flags are France's, written out here rather
+    than derived with the functions under test."""
+    con, rid = env["con"], env["run"].id
+    srow = repo.latest_solution_for_spec(con, repo.get_run(con, rid).spec_id)
+    d = srow.payload["view"]["players"][str(srow.solution.picks[0].player_id)]
+    assert (d.get("citizenship"), d.get("league_id")) == ("France", "FR1")
+    html = env["client"].get(f"/?run_id={rid}").text
+    card = html.split('class="hanger pick"', 1)[1].split("</article>", 1)[0]
+    badge = card.split('class="eu-badge', 1)[1].split("</span>", 1)[0]
+    assert FLAG_IMG.findall(badge) == ["fr"]
+    tagline = card.split('class="cl tagline"', 1)[1].split("</div>", 1)[0]
+    assert FLAG_IMG.findall(tagline) == ["fr"]
+    # the other hangers stay as they were: no flags on the smaller shirts
+    others = [a.split("</article>", 1)[0] for a in html.split('<article class="hanger ')[1:] if not a.startswith("pick")]
+    assert others and all('class="flag"' not in a for a in others)
+
+
+def test_settle_section_flags_the_move_and_each_league(env):
+    html = env["client"].get(f"/?run_id={env['run'].id}").text
+    w2 = html.split('<section aria-labelledby="w2">', 1)[1].split("</section>", 1)[0]
+    move = w2.split('class="move"', 1)[1].split("</div>", 1)[0]
+    assert FLAG_IMG.findall(move) == ["fr", "es"]  # from Ligue 1 into LaLiga
+    rows = re.findall(r'<li class="st-row[^"]*"><span class="st-lg hang">(.*?)</span><span class="st-tr"', w2)
+    assert rows, "the comparison rows are on the page, the names hung in one column"
+    for r in rows:
+        if "Lower or uncovered leagues" in r:
+            assert "<img" not in r and r.startswith('<span class="flag-gap" aria-hidden="true"></span>')
+        else:
+            assert len(FLAG_IMG.findall(r)) == 1, r
+
+
+def test_old_run_without_flag_keys_renders_without_flags(env):
+    ctx = cx.ask_context(env["con"], env["run"].id, report_path=REPORT)
+    for rl in ctx["rails"]:
+        for h in rl["hangers"]:
+            h.pop("league_flag", None)
+    for b in ctx["rules"]["badges"].values():
+        b.pop("flag", None)
+    for k in ("from_flag", "to_flag"):
+        ctx["settle"].pop(k, None)
+    for r in (ctx["settle"].get("compare") or {}).get("rows") or []:
+        r.pop("flag", None)
+    html = env["app"].state.templates.get_template("partials/result.html").render(**ctx)
+    assert 'class="flag"' not in html and "eu-badge" in html
+
+
+def test_clarification_league_answers_carry_flags(env):
+    ctx = cx.ask_context(env["con"], env["run"].id, report_path=REPORT)
+    spec = ctx["spec"].model_copy(update={"status": "needs_clarification", "clarification_question": "Which league?"})
+    ctx["spec"], ctx["solution"], ctx["rails"] = spec, None, []
+    opts = [{"value": f"{n} ({i})", "label": n} for i, n in
+            [("GB1", "Premier League"), ("ES1", "LaLiga"), ("SC1", "Scottish Premiership")] + [(f"X{k}", f"L{k}") for k in range(8)]]  # fmt: skip
+    ctx["clarify"] = cx.clarify_view({"slot": "league", "question": "Which league?", "options": opts}, spec)
+    html = env["app"].state.templates.get_template("partials/result.html").render(**ctx)
+    quick = html.split('class="quick"', 1)[1].split("</details>", 1)[0]
+    buttons = re.findall(r"<button type=\"submit\">(.*?)</button>", quick)
+    assert FLAG_IMG.findall(buttons[0]) == ["gb-eng"] and FLAG_IMG.findall(buttons[2]) == ["gb-sct"]
+    assert all("<img" not in b for b in buttons[3:])  # unknown ids: no flag, never a guess
+    assert re.sub(r"<img[^>]*>", "", buttons[1]) == "LaLiga"
 
 
 # ---- the re-solves

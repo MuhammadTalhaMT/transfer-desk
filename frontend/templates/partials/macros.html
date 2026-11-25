@@ -123,6 +123,10 @@
 {%- endif -%}
 {%- endmacro %}
 
+{#- A country flag beside a country or league name (backend/api/flags.py codes, SVGs vendored from flag-icons).
+    Decorative: the name is always printed next to it, so alt is empty. Nothing when the code is missing. -#}
+{%- macro flag(code, static="/static") -%}{%- if code -%}<img class="flag" src="{{ static or '/static' }}/vendor/flags/{{ code }}.svg" alt="" width="16" height="12" decoding="async">{%- endif -%}{%- endmacro %}
+
 {%- macro icon(name, cls="ico") -%}<svg class="{{ cls }}" aria-hidden="true"><use href="#i-{{ name }}"/></svg>{%- endmacro %}
 
 {#- The help leaf. Every technical term gets one: a title, the plain answer, and a source line, all

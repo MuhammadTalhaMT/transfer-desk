@@ -43,6 +43,7 @@
 {%- set squad_fit = squad_fit if squad_fit is defined else none -%}
 {%- set rules = rules if (rules is defined and rules) else none -%}
 {%- set _badges = (rules.badges if rules else none) or {} -%}
+{%- set _st = static_url if (static_url is defined and static_url) else "/static" -%}
 {%- set steps = steps if steps is defined else none -%}
 {%- import "partials/steps.html" as stp -%}
 {#- Reveal is offered only when the clock is in the past and the run is stored. -#}
@@ -168,7 +169,7 @@
   </form>
   <p class="ask-note">Nothing is solved until the problem is unambiguous. The pool, prices and scores are not touched yet.</p>
 {%- endset %}
-{%- macro quick(o, qtext) %}<form hx-post="/ask" hx-target="#result" hx-swap="outerHTML" hx-disabled-elt=".quick button, #clarBtn" action="/ask" method="post"><input type="hidden" name="query" value="{{ qtext }}"><input type="hidden" name="clarification" value="{{ o.value }}"><button type="submit">{{ o.label or o.value }}</button></form>{% endmacro %}
+{%- macro quick(o, qtext, st) %}<form hx-post="/ask" hx-target="#result" hx-swap="outerHTML" hx-disabled-elt=".quick button, #clarBtn" action="/ask" method="post"><input type="hidden" name="query" value="{{ qtext }}"><input type="hidden" name="clarification" value="{{ o.value }}"><button type="submit">{{ m.flag(o.get("flag"), st) }}{{ o.label or o.value }}</button></form>{% endmacro %}
 {%- if clarify %}
 {#- The clarification exchange: earlier answers, then the one question with its quick answers (each its own
     form, so it works without JS) and free text, beside what the agent already has with the missing slot open. -#}
@@ -183,9 +184,9 @@
     {%- if clarify.options %}
     <span class="qa-lbl" id="qa-l">Tap an answer</span>
     <div class="quick" role="group" aria-labelledby="qa-l">
-      {%- for o in clarify.options %}{{ quick(o, spec.source_text) }}{% endfor %}
+      {%- for o in clarify.options %}{{ quick(o, spec.source_text, _st) }}{% endfor %}
       {%- if clarify.more %}
-      <details class="more-opts"><summary>{{ clarify.more|length }} more</summary><div class="quick">{% for o in clarify.more %}{{ quick(o, spec.source_text) }}{% endfor %}</div></details>
+      <details class="more-opts"><summary>{{ clarify.more|length }} more</summary><div class="quick">{% for o in clarify.more %}{{ quick(o, spec.source_text, _st) }}{% endfor %}</div></details>
       {%- endif %}
     </div>
     {%- endif %}
@@ -292,8 +293,8 @@
       <div class="peg"><span class="peg-dot"></span><span class="peg-hook"></span>{{ m.shirt(sn, loop.index) }}</div>
       <div class="who"><div class="nm">{{ h.name }}</div>
         <div class="cl">{{ h.get("club_name") or "Club not on record" }}</div>
-        <div class="cl tagline">{{ h.sub_position }}{% if lg %}, {{ lg }}{% endif %}{% if h.get("age") is not none %}, age {{ h.age }}{% endif %}{% if h.get("foot") %}, {{ h.foot }} foot{% endif %}{% set _bd = _badges.get(h.player_id|string) if first else none %}{% if not _bd %}{% if cz %}, {{ cz }}{% endif %}{% if "is_eu" in h %}, {{ "EU" if h.is_eu is true else ("non-EU" if h.is_eu is false else "EU status unknown") }}{% endif %}{% endif %}{{ m.cite(h.get("citations"), ("players",), "Club, age, foot and citizenship of " ~ h.name, ("data", "Club on " ~ as_of ~ ": the latest transfer or appearance dated before it. Age in completed years on that date, from the date of birth. Foot and citizenship from the player row."), prov) }}</div>
-        {%- if _bd %}<div class="cl"><span class="eu-badge {{ _bd.kind }}">{{ _bd.text }}</span>{{ m.cite(h.get("citations"), ("players",), "Citizenship of " ~ h.name, ("data", "Citizenship from the player row (one value per player, recorded at the snapshot date). EU, EEA or Swiss on " ~ as_of ~ " by backend/data/eu.py; a missing citizenship counts as non-EU, as the solver counts it." ~ (" Places counted against this run's non-EU cap of " ~ cap ~ "." if cap is not none else " This run sets no non-EU cap.")), prov) }}</div>{% endif %}</div>
+        <div class="cl tagline">{{ h.sub_position }}{% if lg %}, {% if first and h.get("league_flag") %}<span class="fl-nw">{{ m.flag(h.get("league_flag"), _st) }}{{ lg }}</span>{% else %}{{ lg }}{% endif %}{% endif %}{% if h.get("age") is not none %}, age {{ h.age }}{% endif %}{% if h.get("foot") %}, {{ h.foot }} foot{% endif %}{% set _bd = _badges.get(h.player_id|string) if first else none %}{% if not _bd %}{% if cz %}, {{ cz }}{% endif %}{% if "is_eu" in h %}, {{ "EU" if h.is_eu is true else ("non-EU" if h.is_eu is false else "EU status unknown") }}{% endif %}{% endif %}{{ m.cite(h.get("citations"), ("players",), "Club, age, foot and citizenship of " ~ h.name, ("data", "Club on " ~ as_of ~ ": the latest transfer or appearance dated before it. Age in completed years on that date, from the date of birth. Foot and citizenship from the player row."), prov) }}</div>
+        {%- if _bd %}<div class="cl"><span class="eu-badge {{ _bd.kind }}">{{ m.flag(_bd.get("flag"), _st) }}{{ _bd.text }}</span>{{ m.cite(h.get("citations"), ("players",), "Citizenship of " ~ h.name, ("data", "Citizenship from the player row (one value per player, recorded at the snapshot date). EU, EEA or Swiss on " ~ as_of ~ " by backend/data/eu.py; a missing citizenship counts as non-EU, as the solver counts it." ~ (" Places counted against this run's non-EU cap of " ~ cap ~ "." if cap is not none else " This run sets no non-EU cap.")), prov) }}</div>{% endif %}</div>
       <div class="hl"><span class="fig kit" data-v="{{ pb if pb is not none else '' }}">{{ m.pct(pb) }}</span><span class="cap"><span class="cs">to beat the pool</span><span class="cl2">chance to beat a typical {{ rnoun }}</span>
         {%- if pb is not none %}{{ m.cite(none, (), "Chance to beat a typical " ~ rnoun ~ ", " ~ h.name, ("model", "Beat-pool classifier: the chance " ~ sn ~ "'s market value grows more over 24 months than the median " ~ rnoun ~ " of the whole position pool, scored on data before " ~ as_of ~ "."), prov) }}{% endif %}
         {%- if first and pb is not none %} {{ m.q("Chance to beat a typical " ~ rnoun, "Line up every " ~ rnoun ~ " in the pool, at any price. Will " ~ sn ~ "'s value grow more over two years than the one in the middle? " ~ m.pct(pb) ~ " means picks given this chance did that about " ~ ((pb * 10)|round|int) ~ " times in 10 in past seasons.", beat_help_src, "What does " ~ m.pct(pb) ~ " mean?",
@@ -467,7 +468,7 @@
       <li><span class="ck">{{ m.icon("check") }}</span><div><div class="t">Only from these leagues {{ m.q("Only from these leagues", "The question named where the signing must play now, so the pool holds only players at clubs in these leagues on the decision date.", "Club and league of each player on " ~ as_of ~ ", from transfers, appearances and league games before it",
             expert=["A pool filter (candidate_pool in backend/data/asof.py), not a solver row: the league is the one his club played in that season, from games.competition_id.",
                     "Set from the question only; there is no switch for it here."]) }}</div>
-        <div class="lg-chips">{% for lg in rules.leagues %}<span class="chip">{{ lg.name }}</span>{% endfor %}</div></div></li>
+        <div class="lg-chips">{% for lg in rules.leagues %}<span class="chip">{{ m.flag(lg.get("flag"), _st) }}{{ lg.name }}</span>{% endfor %}</div></div></li>
       {%- endif %}
       {%- if rules %}
       <li class="unchecked"><span class="ck off"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 6h6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><div><div class="t">Homegrown and wage-cap rules are not checked {{ m.q("Rules not checked", "Some leagues also require players trained at home and cap what a club spends on wages. The public data has no academy history and no wages, so this answer cannot respect those rules. Check them yourself before an offer.", "Transfermarkt datasets snapshot" ~ (" " ~ data_version if data_version else "") ~ ": no academy, registration or wage tables",
@@ -506,7 +507,7 @@
                   "k of n summer movers (transfers 1 June to 30 September) from his league into the target league reached 900 target-league minutes that season; p0 is the rate over every mover into the target league.",
                   "Only seasons finished before " ~ as_of ~ ". A club's league per season comes from its league games, not the static club table.",
                   "Shown: " ~ m.pct(settle.rate) ~ " over n = " ~ m.int(settle.n) ~ ". It feeds the fit model only, never the value model (backend/data/adaptation.py)."]) }}</h3>
-    <div class="move"><span>{{ settle["from"] or "His league" }}</span><svg viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true"><line x1="2" y1="7" x2="94" y2="7" stroke="currentColor" stroke-width="2" stroke-dasharray="{{ '0' if settle.same else '5 4' }}"/><path d="M90 2l6 5-6 5" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>{{ settle.to or "the target league" }}</span></div>
+    <div class="move"><span>{{ m.flag(settle.get("from_flag") if settle["from"] else none, _st) }}{{ settle["from"] or "His league" }}</span><svg viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true"><line x1="2" y1="7" x2="94" y2="7" stroke="currentColor" stroke-width="2" stroke-dasharray="{{ '0' if settle.same else '5 4' }}"/><path d="M90 2l6 5-6 5" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>{{ m.flag(settle.get("to_flag") if settle.to else none, _st) }}{{ settle.to or "the target league" }}</span></div>
     {%- set _mv = settle["from"] or "his league" %}{% set _tg = settle.to or "the target league" %}
     {%- if settle.dots %}
     <div class="dots" role="img" aria-label="{{ settle.k }} of {{ settle.n }} past mover{{ "" if settle.n == 1 else "s" }} became regulars">{% for d in settle.dots %}<i{% if d %} class="on"{% endif %}></i>{% endfor %}</div>
@@ -523,7 +524,7 @@
     {%- endif %}
     <p class="st-def">Regular = 900+ league minutes in his first season.</p>
     {%- if settle.compare is defined and settle.compare %}
-    {%- set sc = settle.compare %}{% set tgt = settle.to or "the target league" %}
+    {%- set sc = settle.compare %}{% set _fl = namespace(on=false) %}{% for r in sc.rows %}{% if r.get("flag") %}{% set _fl.on = true %}{% endif %}{% endfor %}{% set _sflag = _fl.on %}{% set tgt = settle.to or "the target league" %}
     <div class="st-cmp">
       <h4 class="st-h">Into {{ tgt }} from each league {{ m.q("Into " ~ tgt ~ " from each league", "The same share for players who moved into " ~ tgt ~ " from other leagues, so you can see if his move is an easy one or a hard one. Leagues with fewer than " ~ sc.min_n ~ " past moves are left out; his own is always shown.", "transfers and appearances before " ~ as_of ~ ", shrunk towards the overall rate",
             expert=[{"f": "rate_s = (k_s + 20 × p0) / (n_s + 20)"},
@@ -534,7 +535,7 @@
       <p class="st-lede">{% if sc.rank %}{{ settle["from"] or "His league" }} ranks {{ sc.rank_label }} of {{ sc.of }}.{% else %}Too few moves from {{ settle["from"] or "his league" }} to rank.{% endif %} All {{ m.int(sc.n_all) }} moves into {{ tgt }}: {{ m.pct(sc.p0) }}, the thin line.{{ m.cite(none, (), "Share of regulars by source league", ("data", "Summer movers into " ~ tgt ~ " whose season finished before " ~ as_of ~ ", per source league: (k + 20 × p0) / (n + 20), from transfers, games and appearances dated before it."), prov) }}</p>
       <ol class="st-bars">
         {%- for r in sc.rows %}
-        <li class="st-row{{ ' his' if r.his }}{{ ' few' if r.few }}"><span class="st-lg">{{ r.name }}{% if r.his %} <span class="st-tag">his league</span>{% endif %}</span><span class="st-tr" aria-hidden="true"><span class="st-fill" style="width:{{ r.pct }}%"></span><span class="st-p0" style="left:{{ (sc.p0 * 100)|round(1) }}%"></span></span><span class="st-v">{{ m.pct(r.rate) }} <span class="st-n">of {{ m.int(r.n) }}{% if r.few %}, few{% endif %}</span></span></li>
+        <li class="st-row{{ ' his' if r.his }}{{ ' few' if r.few }}"><span class="st-lg{{ ' hang' if _sflag }}">{% if r.get("flag") %}{{ m.flag(r.get("flag"), _st) }}{% elif _sflag %}<span class="flag-gap" aria-hidden="true"></span>{% endif %}{{ r.name }}{% if r.his %} <span class="st-tag">his league</span>{% endif %}</span><span class="st-tr" aria-hidden="true"><span class="st-fill" style="width:{{ r.pct }}%"></span><span class="st-p0" style="left:{{ (sc.p0 * 100)|round(1) }}%"></span></span><span class="st-v">{{ m.pct(r.rate) }} <span class="st-n">of {{ m.int(r.n) }}{% if r.few %}, few{% endif %}</span></span></li>
         {%- endfor %}
       </ol>
     </div>

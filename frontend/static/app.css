@@ -355,6 +355,18 @@ textarea.input{height:auto;min-height:76px;padding:10px 12px;resize:vertical}
 .eu-badge.non{border-color:var(--mark);color:var(--ink)}
 .eu-badge.unknown{border-style:dashed}
 .hanger .who .eu-badge+.cite{margin-left:2px}
+/* Country flags (backend/api/flags.py): 16 by 12, decorative beside the printed name, 2px corners and a hairline
+   ring so a white flag keeps its edge on a light panel. Sized in CSS and in the img attributes: no layout shift. */
+.flag{display:inline-block;flex:none;width:16px;height:12px;border-radius:2px;box-shadow:0 0 0 1px var(--line);margin-right:6px;vertical-align:-1.5px;object-fit:cover}
+.chip>.flag{margin-right:0}
+.fl-nw{white-space:nowrap}
+/* "Into X from each league": the flags hang in a 22px gutter so the league names form one column, wrapped lines
+   included; a row with no flag (lower or uncovered leagues) keeps the gutter empty. */
+.st-lg.hang{padding-left:22px;text-indent:-22px}
+.st-lg.hang .st-tag{text-indent:0}
+.flag-gap{display:inline-block;width:22px}
+/* A league quick answer that wraps on a phone wraps beside its flag, not under it. */
+.quick button:has(>.flag){display:inline-flex;align-items:center;justify-content:center}
 .record{margin-top:14px;font-size:13.5px;color:var(--muted)}
 .record b{color:var(--ink);font-weight:600}
 .record+.record{margin-top:6px}

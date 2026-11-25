@@ -27,6 +27,7 @@ from typing import Any
 
 from backend.agent import prose
 from backend.agent.spec import Constraints, Spec
+from backend.api import flags
 from backend.approvals.payload import shortlist_payload, stored_answer
 from backend.approvals.payload import positions as _positions
 from backend.data.citation import Citation
@@ -62,7 +63,8 @@ def solution_view(sol: Solution, players: dict | None) -> dict:
     """The Solution as a dict, each listed player carrying every display key stored with the run (club_name,
     age, foot, and on newer runs league_id, league_name, citizenship, is_eu, prev_minutes, adaptation_rate,
     adaptation_n), plus derived display keys: `value_lo` and `value_hi` (the 80% range of the value in two
-    years, `ev / exp(q50) * exp(q10 or q90)`) and `surname` (the shirt lettering)."""
+    years, `ev / exp(q50) * exp(q10 or q90)`), `surname` (the shirt lettering) and `league_flag` (the flag code
+    of his league's country, backend/api/flags.py; None on runs that stored no league_id)."""
     out = sol.model_dump(mode="python")
     players = players or {}
 
@@ -79,6 +81,7 @@ def solution_view(sol: Solution, players: dict | None) -> dict:
         except (KeyError, TypeError, ValueError, OverflowError):
             p["value_lo"] = p["value_hi"] = None
         p["surname"] = surname(p.get("name") or "")
+        p["league_flag"] = flags.league_flag(p.get("league_id"))
 
     for key in ("picks", "top_alternatives"):
         for p in out.get(key) or []:
@@ -261,7 +264,9 @@ def resolve_change(overrides: Any, constraints: Constraints | None = None) -> st
 
 
 def eu_badges(picks: list[dict], cap: int | None) -> dict[str, dict]:
-    """The pick card's citizenship badge, keyed by player_id (str): {text, kind ("eu", "non", "unknown")}.
+    """The pick card's citizenship badge, keyed by player_id (str): {text, kind ("eu", "non", "unknown"), flag}.
+    `flag` is the citizenship's flag code (backend/api/flags.py), None when no citizenship is recorded or the
+    name has no flag.
     A pick whose stored view has no `is_eu` key (runs before citizenship was kept) gets no badge.
     Unknown citizenship counts as non-EU, as the solver counts it. With one pick under a cap the badge reads
     "uses 1 of 3"; with several it names the places all picks use together."""
@@ -286,7 +291,7 @@ def eu_badges(picks: list[dict], cap: int | None) -> dict[str, dict]:
                 text = "Citizenship not recorded, counted as non-EU"
                 if cap is not None and len(picks) > 1:
                     text += f" ({using} of {cap} used)"
-        out[str(p["player_id"])] = {"text": text, "kind": kind}
+        out[str(p["player_id"])] = {"text": text, "kind": kind, "flag": flags.country_flag(cz) if kind != "unknown" else None}
     return out
 
 
@@ -302,7 +307,7 @@ def rules_view(con, run_id: int, spec: Spec, sol: dict | None, payload: dict) ->
     - squad: Off and 0 to SQUAD_CHOICES free places, plus the current value if larger. `locked` (with `reason`)
       when the run has no buying club: the rule reads the club's squad, so there is nothing to re-solve with.
     - eu_hint: LaLiga's commonly cited non-EU cap (rigor.LALIGA_NON_EU_CAP) when the target league is ES1.
-    - leagues: the source leagues as [{id, name}].
+    - leagues: the source leagues as [{id, name, flag}].
     - badges: `eu_badges` of the picks. `change`: `resolve_change` of this run's overrides."""
     from backend.agent.rigor import LALIGA_NON_EU_CAP
 
@@ -347,7 +352,7 @@ def rules_view(con, run_id: int, spec: Spec, sol: dict | None, payload: dict) ->
     return {
         "age": age, "foot": foot, "over29": over29, "squad": squad, "n_sign": n_sign,
         "eu_hint": hint,
-        "leagues": [{"id": lg, "name": league_short(lg) or lg} for lg in c.source_leagues],
+        "leagues": [{"id": lg, "name": league_short(lg) or lg, "flag": flags.league_flag(lg)} for lg in c.source_leagues],
         "badges": eu_badges(picks, c.max_non_eu),
         "change": resolve_change(payload.get("overrides") if isinstance(payload, dict) else None, c),
     }
@@ -664,6 +669,7 @@ def settle_view(pick: dict, target_name: str | None, target_id: str | None, *, a
     league_id = pick.get("league_id")
     same = bool(target_id and league_id and target_id == league_id)
     out = {"from": pick.get("league_name") or league_short(league_id), "to": target_name or target_id, "same": same,
+           "from_flag": flags.league_flag(league_id), "to_flag": flags.league_flag(target_id),
            "rate": rate, "n": int(n) if isinstance(n, (int, float)) and math.isfinite(n) else None, "dots": None, "each": 1,
            "lo": None, "hi": None, "k": None, "raw": None, "shifted": False, "compare": None, "examples": None}  # fmt: skip
     out["show"] = rate is not None and bool(out["n"])
@@ -706,6 +712,7 @@ def _settle_history(settle, target_id: str, as_of: date, data_version: str, sour
     shown = [{"source": r["source"], "n": r["n"], "k": r["k"], "rate": r["rate"], "pct": round(r["rate"] * 100, 1),
               "name": (from_name if r is mine and from_name else "Lower or uncovered leagues" if r["source"] == settle.NONE_LEAGUE
                        else league_short(r["source"]) or r["source"]),
+              "flag": None if r["source"] == settle.NONE_LEAGUE else flags.league_flag(r["source"]),
               "his": r is mine, "few": r["n"] < settle.COMPARE_MIN_N} for r in rows]  # fmt: skip
     ranked = [r for r in shown if not r["few"]]
     rank = next((i + 1 for i, r in enumerate(ranked) if r["his"]), None)
@@ -1332,6 +1339,12 @@ CLARIFY_WHY = {
 }  # fmt: skip
 
 
+def _trailing_id(value: Any) -> str | None:
+    """"ES1" from the league quick answer "LaLiga (ES1)", else None."""
+    m = re.search(r"\(([^()]+)\)\s*$", str(value))
+    return m.group(1).strip() if m else None
+
+
 def clarify_view(clarify: dict | None, spec: Spec) -> dict | None:
     """The clarification exchange: what was understood, the one missing slot, the question, and the quick
     answers the run stored (`repo.get_clarify`). None when the run stored none; the page then shows the plain
@@ -1340,6 +1353,8 @@ def clarify_view(clarify: dict | None, spec: Spec) -> dict | None:
         return None
     opts = [o for o in clarify.get("options") or [] if isinstance(o, dict) and o.get("value")]
     slot = clarify.get("slot") or ""
+    if slot == "league":  # "LaLiga (ES1)": the flag of the league in the trailing brackets; the posted value is unchanged
+        opts = [o | {"flag": flags.league_flag(_trailing_id(o["value"]))} for o in opts]
     first, answers = question_parts(spec.source_text or "")
     return {"slot": slot, "missing": CLARIFY_SLOT.get(slot, slot.replace("_", " ").capitalize() or "One detail"),
             "question": clarify["question"], "why": CLARIFY_WHY.get(slot), "options": opts[:8], "more": opts[8:],
