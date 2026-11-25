@@ -331,9 +331,41 @@ def query_players(spec: Spec, *, con: duckdb.DuckDBPyConnection | None = None) -
         pool = pool[pool["league_id"].isin(c.source_leagues)].reset_index(drop=True)
     if c.club_id is not None:
         pool = pool[pool["club_id"] != c.club_id].reset_index(drop=True)
+    recent = _recent_paid_moves(cur, spec.as_of, pool["player_id"].tolist()) if len(pool) else []
+    if recent:
+        gone = {r["player_id"] for r in recent}
+        pool = pool[~pool["player_id"].isin(gone)].reset_index(drop=True)
     pool.attrs["data_version"] = dv
+    pool.attrs["recent_moves"] = recent
     cites = _pool_citations(spec.as_of, dv, positions, c.target_league)
+    cites.append(asof.cite("transfers", f"recent paid move: transfer_fee>0 with transfer_date in [{spec.as_of.isoformat()} - "
+                                        f"{RECENT_MOVE_DAYS} days, {spec.as_of.isoformat()}) leaves the player out", spec.as_of, dv))  # fmt: skip
     return ToolResult(pool, cites, len(pool))
+
+
+# A club that paid a fee for a player in the last 90 days does not sell him on: the live pool leaves him out.
+# Backing: on the backtest (reports/backtest_cases.parquet, 4,874 picks, 1 July windows 2018 to 2023) a
+# 90-day rule removes none of the method's picks, so the published backtest figures hold with it; 180 days
+# would remove 32 and 365 days 99. The backtest itself builds pools with asof.candidate_pool and does not
+# apply it. Free moves and unrecorded fees (transfer_fee 0 or null, mostly loan returns) are not caught.
+RECENT_MOVE_DAYS = 90
+
+
+def _recent_paid_moves(cur: duckdb.DuckDBPyConnection, as_of: date, player_ids: list[int]) -> list[dict]:
+    """Players in `player_ids` with a fee-paid transfer in [as_of - RECENT_MOVE_DAYS, as_of): the latest such
+    move per player, as {player_id, transfer_date, from_club_name, to_club_name, transfer_fee}."""
+    rows = cur.execute(
+        """
+        select player_id, transfer_date, from_club_name, to_club_name, transfer_fee
+        from transfers
+        where transfer_fee > 0 and transfer_date < ? and transfer_date >= ? - (? * interval 1 day)
+          and player_id in (select unnest(?::bigint[]))
+        qualify row_number() over (partition by player_id order by transfer_date desc) = 1
+        """,
+        [as_of, as_of, RECENT_MOVE_DAYS, [int(p) for p in player_ids]],
+    ).fetchall()
+    return [{"player_id": int(p), "transfer_date": d.isoformat(), "from_club_name": f, "to_club_name": t, "transfer_fee": float(fee)}
+            for p, d, f, t, fee in rows]  # fmt: skip
 
 
 def player_history(player_id: int, as_of: date, *, con: duckdb.DuckDBPyConnection | None = None) -> ToolResult:

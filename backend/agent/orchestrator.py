@@ -654,7 +654,11 @@ class _Tap:
             leagues = int(data["league_id"].nunique()) if "league_id" in data else 0
             who = (_n(len(data), positions[0].lower(), PLURAL.get(positions[0])) if len(positions) == 1
                    else f"{_n(len(data), 'player')} at {_n(len(positions), 'position')}")  # fmt: skip
-            return f"{who} in {_n(leagues, 'league')}"
+            out = f"{who} in {_n(leagues, 'league')}"
+            recent = data.attrs.get("recent_moves") or []
+            if recent:  # registry.RECENT_MOVE_DAYS: bought for a fee in the last 90 days, so not for sale
+                out += f", {_n(len(recent), 'player')} bought in the last 90 days left out"
+            return out
         if tool == "estimate_value" and isinstance(data, pd.DataFrame):
             return f"{_n(len(data), 'player')} scored"
         if tool == "squad_as_of" and isinstance(data, pd.DataFrame):
