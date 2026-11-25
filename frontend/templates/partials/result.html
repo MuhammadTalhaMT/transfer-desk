@@ -490,7 +490,7 @@
           expert=[{"f": "slot: Σ x_i over sub_position = " ~ pick.sub_position ~ "  =  n"},
                   "sub_position is players.sub_position, the snapshot's value, assumed stable over a career: a winger retrained as a full-back carries the new position back in time (backend/data/asof.py).",
                   "The shaded zone is a drawing of that position, not tracking data; there is no event data in the snapshot."]) }}</h3>
-    <svg class="pitch" viewBox="0 0 420 260" aria-hidden="true">
+    <svg class="pitch" data-p3d viewBox="0 0 420 260" aria-hidden="true">
       <rect class="turf" x="1" y="1" width="418" height="258" rx="8"/>
       <g class="ln"><rect x="14" y="14" width="392" height="232"/><line x1="210" y1="14" x2="210" y2="246"/><circle cx="210" cy="130" r="30"/><rect x="14" y="72" width="52" height="116"/><rect x="354" y="72" width="52" height="116"/><rect x="14" y="104" width="18" height="52"/><rect x="388" y="104" width="18" height="52"/></g>
       {%- if pitch.zone %}<rect class="zone" x="{{ pitch.zone[0] }}" y="{{ pitch.zone[1] }}" width="{{ pitch.zone[2] }}" height="{{ pitch.zone[3] }}" rx="10"/>{% endif %}

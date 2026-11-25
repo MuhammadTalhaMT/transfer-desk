@@ -1,0 +1,75 @@
+/* The 3D pitch on the Ask answer ("Where <player> plays"). Paired with js/pitch3d.js, which wraps the flat
+   svg.pitch in .p3d and adds the markers. Without the script none of these selectors match and the flat SVG
+   from app.css stays as it is. The stage keeps the SVG's own box (max-width 420px, 10px under it), so the
+   section's height never changes; the tilt hinges on the near touchline, so the near edge keeps its width
+   and nothing can spill sideways. */
+
+:root{
+  --p3d-shadow:rgba(14,29,69,.34);--p3d-mow:rgba(21,41,94,.04);--p3d-far:rgba(21,41,94,.10);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --p3d-shadow:rgba(0,0,0,.6);--p3d-mow:rgba(245,239,221,.03);--p3d-far:rgba(0,0,0,.32);
+}}
+:root[data-theme="dark"]{
+  --p3d-shadow:rgba(0,0,0,.6);--p3d-mow:rgba(245,239,221,.03);--p3d-far:rgba(0,0,0,.32);
+}
+
+/* Stage: the same box the SVG had. --p3d-rx is the camera tilt (0 flat, 48 broadcast); --p3d-py and
+   --p3d-rz are the pointer parallax, a few degrees at most. */
+.p3d{--p3d-rx:0;--p3d-py:0;--p3d-rz:0;position:relative;max-width:420px;margin-bottom:10px;container-type:inline-size}
+.p3d.is-up{--p3d-rx:48}
+.p3d .pitch{margin:0}
+.p3d-cam{perspective:200cqw;perspective-origin:50% 30%}
+.p3d-plane{position:relative;transform-style:preserve-3d;transform-origin:50% 100%;
+  transform:rotateX(calc((var(--p3d-rx) + var(--p3d-py)) * 1deg)) translateY(-50%) rotateZ(calc(var(--p3d-rz) * 1deg)) translateY(50%)}
+.p3d-layer{position:absolute;inset:0;transform-style:preserve-3d;pointer-events:none}
+
+/* Grass: tonal mowing stripes and a darker far side, in the room's own palette (no broadcast green). */
+.p3d .p3d-turf{opacity:0}
+.p3d.is-up .p3d-turf{opacity:1}
+.p3d .p3d-mowband{fill:var(--p3d-mow)}
+.p3d .p3d-far0{stop-color:var(--p3d-far);stop-opacity:1}
+.p3d .p3d-far1{stop-color:var(--p3d-far);stop-opacity:0}
+/* Once tilted, the flat dots, token and zone give way to the standing players and the lit zone. */
+.p3d.is-up .pitch .other,.p3d.is-up .pitch .tokg,.p3d.is-up .pitch .zone{opacity:0}
+
+/* The asked zone, lit on the grass. Navy light in light mode, cream in dark (a data mark, not a fill). */
+.p3d-zone{position:absolute;border-radius:2.4cqw;opacity:0;transform:translateZ(.5px);
+  background:color-mix(in srgb,var(--mark) 17%,transparent);
+  box-shadow:0 0 0 1.5px color-mix(in srgb,var(--mark) 55%,transparent),0 0 3.5cqw .6cqw color-mix(in srgb,var(--mark) 30%,transparent),inset 0 0 2.4cqw color-mix(in srgb,var(--mark) 22%,transparent)}
+.p3d.is-up .p3d-zone{opacity:1}
+
+/* Shadows lie on the grass, so the tilt foreshortens them into ellipses by itself. */
+/* Centred with margins, not translate: GSAP scales these, and it would freeze a % translate into px. */
+.p3d-sh{position:absolute;width:7cqw;aspect-ratio:1;margin:-3.5cqw 0 0 -3.5cqw;border-radius:50%;opacity:0;
+  background:radial-gradient(closest-side,var(--p3d-shadow),transparent);transform:translateZ(.6px)}
+.p3d-sh.is-pick{width:11.5cqw;margin:-5.75cqw 0 0 -5.75cqw}
+.p3d.is-up .p3d-sh{opacity:1}
+
+/* Markers: a zero-size anchor at the player's feet, counter-rotated so it faces the camera; the body stands
+   on it, hinged at the feet. */
+.p3d-a{position:absolute;width:0;height:0;transform-style:preserve-3d;transform-origin:0 0;
+  transform:rotateZ(calc(var(--p3d-rz) * -1deg)) rotateX(calc((var(--p3d-rx) + var(--p3d-py)) * -1deg))}
+.p3d-b{--w:0px;position:absolute;left:0;bottom:0;translate:-50% 0;transform-style:preserve-3d}
+.p3d-s{transform-origin:50% 100%;opacity:0;display:flex;flex-direction:column;align-items:center;white-space:nowrap}
+.p3d.is-up .p3d-s{opacity:1}
+.p3d-a.is-pick .p3d-b{--w:10cqw}
+.p3d-a.al-l .p3d-b{translate:calc(var(--w) / -2) 0}.p3d-a.al-l .p3d-s{align-items:flex-start}
+.p3d-a.al-r .p3d-b{translate:calc(-100% + var(--w) / 2) 0}.p3d-a.al-r .p3d-s{align-items:flex-end}
+
+.p3d-mini{display:block;width:5.6cqw;height:auto;fill:color-mix(in srgb,var(--line),var(--rail) 35%)}
+.p3d-mini .p3d-trim{fill:none;stroke:var(--rail)}
+.p3d-shirt{display:block;width:10cqw;height:auto;fill:var(--kit);filter:var(--shirt-shadow)}
+.p3d-shirt .p3d-trim{fill:none;stroke:var(--kit-trim)}
+.p3d-shirt text{fill:var(--kit-trim);font:400 64px/1 Graduate,serif;letter-spacing:2px}
+.p3d-tag{margin-bottom:.6cqw;padding:3px 9px 4px;border-radius:8px;background:var(--kit);color:var(--kit-trim);
+  font:700 max(11.5px,3.1cqw)/1.25 "Schibsted Grotesk",system-ui,sans-serif;letter-spacing:.01em;
+  box-shadow:0 3px 8px rgba(14,29,69,.22)}
+:root[data-theme="dark"] .p3d-tag{box-shadow:0 0 0 1px rgba(245,239,221,.22),0 3px 8px rgba(0,0,0,.4)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .p3d-tag{box-shadow:0 0 0 1px rgba(245,239,221,.22),0 3px 8px rgba(0,0,0,.4)}}
+
+/* The caption's second line: the asked position, so the zone's name is always next to the pick. */
+.p3d-tag{display:flex;flex-direction:column;align-items:center;translate:var(--p3d-dx,0px) var(--p3d-dy,0px)}
+.p3d-a.al-l .p3d-tag{align-items:flex-start}.p3d-a.al-r .p3d-tag{align-items:flex-end}
+.p3d-nm{font-weight:700}
+.p3d-zl{font-weight:600;font-size:max(10px,2.5cqw);letter-spacing:.07em;text-transform:uppercase;color:var(--cream-2)}
