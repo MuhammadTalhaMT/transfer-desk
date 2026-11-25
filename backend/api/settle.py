@@ -10,8 +10,10 @@ source league into the target, and named past movers. Read-only over backend/dat
 - Comparison. `adaptation_table` for the target as of the run, one row per source league with n >= 20
   (COMPARE_MIN_N, equal to the prior strength, so the data outweighs the prior), plus the player's own
   source at any n.
-- Examples. The three most recent movers (latest transfer_date, then player_id) from each source, with their
-  target-league minutes in that first season. Names from `players.name`, clubs from the transfer row.
+- Examples. The three most recent movers (latest season, then latest first_app_date with none last, then
+  player_id) from each source, with their target-league minutes in that first season. first_app_date is his
+  first league appearance for the new club by 15 October, None for a transfer-row arrival who had none
+  (backend/data/movers.py). Names from `players.name`, clubs from `clubs.name`.
 
 Everything is computed from `adaptation_movers(con, target, as_of)`, so only moves whose season finished
 before as_of count, and it is cached per (data version, target league, as_of). The caller shows the comparison
@@ -50,36 +52,29 @@ def rate_range(rate: float | None, n: int | None, level: float = RANGE_LEVEL) ->
     return float(betaincinv(a, b, tail)), float(betaincinv(a, b, 1 - tail))
 
 
-def _examples(con, top: pd.DataFrame, as_of: date) -> dict[str, list[dict]]:
+def _examples(con, top: pd.DataFrame) -> dict[str, list[dict]]:
     if top.empty:
         return {}
-    keys = top[["player_id", "transfer_date", "to_club_id", "from_club_id"]].copy()
+    keys = top[["player_id", "season", "to_club_id", "from_club_id"]].copy()
     con.register("settle_keys", keys)
     names = con.execute(
         """
-        select k.player_id, k.transfer_date, p.name,
-               coalesce(t.from_club_name, cf.name) as from_club, coalesce(t.to_club_name, ct.name) as to_club
+        select k.player_id, k.season, p.name, cf.name as from_club, ct.name as to_club
         from settle_keys k
         left join players p on p.player_id = k.player_id
-        left join (select player_id, transfer_date, to_club_id, any_value(from_club_name) as from_club_name,
-                          any_value(to_club_name) as to_club_name
-                   from transfers where transfer_date < $as_of group by all) t
-          on t.player_id = k.player_id and t.transfer_date = k.transfer_date and t.to_club_id = k.to_club_id
         left join clubs cf on cf.club_id = k.from_club_id
         left join clubs ct on ct.club_id = k.to_club_id
-        """,
-        {"as_of": as_of},
+        """
     ).df()
     con.unregister("settle_keys")
-    names["transfer_date"] = pd.to_datetime(names["transfer_date"]).dt.date
-    look = {(int(r.player_id), r.transfer_date): r for r in names.itertuples()}
+    look = {(int(r.player_id), int(r.season)): r for r in names.itertuples()}
     out: dict[str, list[dict]] = {}
     for r in top.itertuples():
-        td = pd.Timestamp(r.transfer_date).date()
-        nm = look.get((int(r.player_id), td))
+        fd = None if pd.isna(r.first_app_date) else pd.Timestamp(r.first_app_date).date()
+        nm = look.get((int(r.player_id), int(r.season)))
         out.setdefault(r.source_league, []).append({
             "player_id": int(r.player_id), "name": (nm.name if nm is not None else None) or f"Player {int(r.player_id)}",
-            "transfer_date": td, "season": int(r.season),
+            "first_app_date": fd, "season": int(r.season),
             "from_club": nm.from_club if nm is not None and isinstance(nm.from_club, str) else None,
             "to_club": nm.to_club if nm is not None and isinstance(nm.to_club, str) else None,
             "minutes": int(r.minutes), "reached": bool(r.minutes >= MIN_MINUTES),
@@ -101,9 +96,10 @@ def _compute(con, target: str, as_of: date) -> dict:
     t = m.groupby("source_league")["reached_900"].agg(n="size", k="sum").reset_index()
     rows = [{"source": r.source_league, "n": int(r.n), "k": int(r.k),
              "rate": (int(r.k) + PRIOR_STRENGTH * p0) / (int(r.n) + PRIOR_STRENGTH)} for r in t.itertuples()]  # fmt: skip
-    m = m.sort_values(["transfer_date", "player_id"], ascending=False)
+    # latest season first; inside a season the latest first league game, then arrivals with none by 15 October
+    m = m.sort_values(["season", "first_app_date", "player_id"], ascending=False, na_position="last")
     top = m.groupby("source_league", sort=False).head(EXAMPLES)
-    return {"p0": p0, "n": len(m), "rows": rows, "examples": _examples(con, top, as_of)}
+    return {"p0": p0, "n": len(m), "rows": rows, "examples": _examples(con, top)}
 
 
 def move_history(target: str, as_of: date) -> dict:

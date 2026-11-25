@@ -18,23 +18,39 @@ Growth (value model, CQR):
   may sit after the cutoff. Censored rows carry no growth or beat label and are never called left.
 
 Fit (minutes classifier):
-- The season after as_of is Y (as_of.year from 1 July, else the year before). The target league is
-  where the player actually went: a summer mover into league L in season Y, as defined by
-  `adaptation_movers` (latest qualifying transfer if several), otherwise his as-of league
-  (`league_id` from the pool). He counts as a mover only when L differs from his as-of league_id
-  (10 to 16% of summer movers already sit at the target club on 1 July after a June transfer).
-  This matches the score-time convention: a candidate outside the target league is a mover, inside
-  it (or with no league named) a stayer.
-- fit_minutes: minutes in games with `games.competition_id = target` and `games.season = Y`, dated
-  on or after as_of and before 1 September Y+1 (and before `outcome_before`). y_fit = minutes >= 900.
-  NaN when the target league is unknown (stayer with no as-of league) or the window is clipped.
-- adaptation_rate for movers: `adaptation_table(con, target, as_of)` shrunk rate for the mover's
+- The season after as_of is Y (as_of.year from 1 July, else the year before).
+- Label club and league (fit_club_id, fit_target): where the player actually played. For a player with
+  a `movers.summer_movers` row in Y (appearance-detected or transfer-row arrival) whose origin is
+  covered (from_league not null, the rows the adaptation rate counts) it is that row's to_club_id and
+  to_league. Otherwise it is the club and league of his first season-Y league appearance in
+  [as_of, 16 October Y), the mover cutoff, else his 1 July club and as-of league (`club_id`,
+  `league_id`). A first game after 15 October (a winter move) does not change the label club.
+  A loan made permanent is not a summer move, so it falls in the second case and is labelled at the
+  club he played for. The label club differs from the 1 July club for 748 of 4,010 rows in 2016, 801
+  of 3,987 in 2018 and 519 of 3,636 in 2020. In 2018, 52 of the 801 come from the first-appearance
+  branch; without the 16 October cap it gave 138, 86 of them a first game on or after 16 October.
+- Mover (moved, adaptation_rate): the label league differs from his as-of league_id, which is what
+  makes a candidate a mover at serve time. A June transfer can already put him in the target league on
+  1 July: he is then a stayer, as serving sees him. Movers: 337 in 2016, 366 in 2018, 228 in 2020,
+  of which 46, 68 and 28 are not adaptation moves. In 2018, 39 of the 68 have no covered summer move
+  (all 39 already played for the label club in the 12 months before 1 July: loans made permanent,
+  whose as-of club is the parent) and 29 have a summer move inside the destination league.
+- fit_minutes: minutes for fit_club_id in games with `games.competition_id = fit_target` and
+  `games.season = Y`, dated on or after as_of and before 1 September Y+1 (and before
+  `outcome_before`). y_fit = minutes >= 900. Minutes for another club (a January move) do not count,
+  because the buying club is the one the decision is for. NaN when the target league is unknown or
+  the window is clipped.
+- adaptation_rate for movers: `adaptation_table(con, fit_target, as_of)` shrunk rate for the mover's
   source league, so it uses only seasons that finished before the cohort's as_of, exactly as the
   live pool does. Stayers keep NaN, which is what `candidate_pool` gives a candidate already in the
-  target league or with no league named. fit_source_league keeps the source used for the lookup.
-  Train/serve difference: training takes the source from `adaptation_movers` (the from-club's
-  league in season Y-1), serving from the pool's as-of `league_id` (the club's latest domestic
-  game in the past 365 days). They disagree on 4 of 266 movers in the 2018 cohort.
+  target league or with no league named. fit_source_league keeps the source used for the lookup:
+  for a summer move with a covered origin in another league, its from_league (the league in season
+  Y-1 of his last appearance club, or of the transfer's from-club when he has no appearance);
+  otherwise his as-of `league_id`, "NONE" when null, as serving reads it. Train/serve difference:
+  serving always uses the as-of `league_id`. For summer movers the two disagree on 23 of 298 in 2018
+  (16 of 291 in 2016, 17 of 200 in 2020), typically a loanee whose last appearance was for the loan
+  club but who is back at his parent club on 1 July. Before 2014 the adaptation table is empty, so
+  movers there have NaN rates (2013: 247 movers), as before.
 
 Beat pool: see `beat.beat_label`.
 """
@@ -51,9 +67,10 @@ import numpy as np
 import pandas as pd
 
 from backend.config import settings
-from backend.data.adaptation import MIN_MINUTES, adaptation_movers, adaptation_table, shrunk_lookup
+from backend.data.adaptation import MIN_MINUTES, NONE_LEAGUE, adaptation_table, shrunk_lookup
 from backend.data.asof import candidate_pool, mv_as_of
 from backend.data.duck import data_version_of
+from backend.data.movers import summer_movers
 from backend.models.beat import beat_label
 
 COHORT_MIN_PREV_MINUTES = 900  # the Spec default pool definition
@@ -61,6 +78,7 @@ GROWTH_HORIZON_DAYS = 730  # the default outcome horizon (24 months); `horizon_d
 GROWTH_WINDOW_DAYS = 90
 TRACKED_LOOKBACK_DAYS = 185  # censoring check: valued within ~6 months before the window opens
 FIT_SEASON_END = (9, 1)  # month, day in Y+1: exclusive end of the minutes window
+MOVER_CUTOFF = (10, 16)  # month, day in Y: `summer_movers` reads only rows dated before it
 
 OUTCOME_COLUMNS = [
     "as_of",
@@ -70,6 +88,7 @@ OUTCOME_COLUMNS = [
     "y_left",
     "y_censored",
     "fit_target",
+    "fit_club_id",
     "fit_source_league",
     "moved",
     "fit_minutes",
@@ -132,55 +151,79 @@ def _growth(
 
 
 def _movers(con: duckdb.DuckDBPyConnection, pool: pd.DataFrame, as_of: date, fit_end: date) -> pd.DataFrame:
-    """Summer movers in season Y among cohort players: player_id, fit_target, source_league, adaptation_rate."""
+    """Summer moves in season Y among cohort players, one row per player.
+
+    Only rows with a covered origin (from_league not null), as for `adaptation_movers`: an arrival from
+    outside the covered leagues is labelled like a stayer. Columns: player_id, move_club_id, move_league
+    (the destination: to_club_id, to_league) and source_league (from_league when it is another league
+    than the destination, the rows `adaptation_movers` counts; else null).
+    """
     y = season_after(as_of)
-    cur = con.cursor()
-    leagues = [
-        r[0]
-        for r in cur.execute(
-            "select distinct competition_id from games where competition_type = 'domestic_league' and date < $end order by 1",
-            {"end": fit_end},
-        ).fetchall()
-    ]
-    cur.close()
-    ids = set(pool["player_id"].astype(int))
-    frames = []
-    for lg in leagues:
-        m = adaptation_movers(con, lg, fit_end)
-        m = m[(m["season"] == y) & m["player_id"].isin(ids)]
-        if m.empty:
-            continue
+    cutoff = date(y, *MOVER_CUTOFF)
+    if fit_end < cutoff:
+        # the mover table for Y reads rows up to 15 October Y; an earlier outcome bound would leak past it
+        raise ValueError(f"outcome bound {fit_end} is before the mover cutoff {cutoff} for season {y}")
+    m = summer_movers(con, y)
+    m = m[m["player_id"].isin(set(pool["player_id"].astype(int))) & m["to_league"].notna() & m["from_league"].notna()]
+    adapt = m["from_league"] != m["to_league"]
+    return pd.DataFrame(
+        {
+            "player_id": m["player_id"].astype(int).to_numpy(),
+            "move_club_id": m["to_club_id"].astype(int).to_numpy(),
+            "move_league": m["to_league"].to_numpy(),
+            "source_league": m["from_league"].where(adapt, None).to_numpy(),
+        },
+        columns=["player_id", "move_club_id", "move_league", "source_league"],
+    )
+
+
+def _rates(con: duckdb.DuckDBPyConnection, df: pd.DataFrame, as_of: date) -> pd.DataFrame:
+    """Shrunk adaptation rate and n for each moved row: `adaptation_table(fit_target, as_of)` at its source."""
+    rates: dict[tuple[str, str], tuple[float, int]] = {}
+    for lg in sorted(df["fit_target"].unique()):
         table, p0 = adaptation_table(con, lg, as_of)
-        rates = {src: shrunk_lookup(table, p0, src)[0] for src in m["source_league"].unique()}
-        ns = {src: shrunk_lookup(table, p0, src)[1] for src in m["source_league"].unique()}
-        frames.append(
-            pd.DataFrame(
-                {
-                    "player_id": m["player_id"].astype(int).to_numpy(),
-                    "transfer_date": pd.to_datetime(m["transfer_date"]).to_numpy(),
-                    "fit_target": lg,
-                    "source_league": m["source_league"].to_numpy(),
-                    "mover_rate": m["source_league"].map(rates).astype(float).to_numpy(),
-                    "mover_n": m["source_league"].map(ns).astype(int).to_numpy(),
-                }
-            )
-        )
-    if not frames:
-        return pd.DataFrame(columns=["player_id", "fit_target", "source_league", "mover_rate", "mover_n"])
-    out = pd.concat(frames, ignore_index=True)
-    out = out.sort_values(["player_id", "transfer_date", "fit_target"]).groupby("player_id").tail(1)
-    return out.drop(columns="transfer_date")
+        for src in df.loc[df["fit_target"] == lg, "fit_source_league"].unique():
+            rates[(lg, src)] = shrunk_lookup(table, p0, src)
+    keys = list(zip(df["fit_target"], df["fit_source_league"]))
+    return pd.DataFrame(
+        {"adaptation_rate": [float(rates[k][0]) for k in keys], "adaptation_n": [int(rates[k][1]) for k in keys]},
+        index=df.index,
+    )
+
+
+def _first_league_club(con: duckdb.DuckDBPyConnection, ids: pd.DataFrame, as_of: date, fit_end: date) -> pd.DataFrame:
+    """Club and league of each player's first season-Y league appearance in [as_of, fit_end): player_id,
+    first_club_id, first_league. Players with none are absent. `_build` passes the mover cutoff
+    (16 October Y) as fit_end, so a first game after it (a winter move) is not a label club."""
+    cur = con.cursor()  # own cursor: the temp registration never touches the caller's connection state
+    cur.register("_fit_ids", ids[["player_id"]])
+    try:
+        return cur.execute(
+            """
+            select a.player_id, a.player_club_id as first_club_id, g.competition_id as first_league
+            from _fit_ids i
+            join appearances a on a.player_id = i.player_id
+            join games g on g.game_id = a.game_id
+            where g.competition_type = 'domestic_league' and g.season = $season
+              and a.date >= $as_of and a.date < $fit_end
+            qualify row_number() over (partition by a.player_id order by a.date, a.game_id) = 1
+            """,
+            {"season": season_after(as_of), "as_of": as_of, "fit_end": fit_end},
+        ).df()
+    finally:
+        cur.close()
 
 
 def _fit_minutes(con: duckdb.DuckDBPyConnection, targets: pd.DataFrame, as_of: date, fit_end: date) -> pd.DataFrame:
+    """Season-Y minutes for the label club (fit_club_id) in the label league (fit_target), dated in [as_of, fit_end)."""
     cur = con.cursor()  # own cursor: the temp registration never touches the caller's connection state
-    cur.register("_fit_targets", targets[["player_id", "fit_target"]])
+    cur.register("_fit_targets", targets[["player_id", "fit_club_id", "fit_target"]])
     try:
         return cur.execute(
             """
             select t.player_id, sum(a.minutes_played) as fit_minutes, max(a.date) as fit_last_date
             from _fit_targets t
-            join appearances a on a.player_id = t.player_id
+            join appearances a on a.player_id = t.player_id and a.player_club_id = t.fit_club_id
             join games g on g.game_id = a.game_id and g.competition_id = t.fit_target
             where g.season = $season and a.date >= $as_of and a.date < $fit_end
             group by t.player_id
@@ -207,19 +250,39 @@ def _build(
     eff_end = min(fit_end, outcome_before) if outcome_before else fit_end
     movers = _movers(con, pool, as_of, eff_end)
     df = df.merge(movers, on="player_id", how="left", validate="one_to_one")
-    # a June transfer can already put the player at the target club before as_of; the live pool then
-    # treats him as in the target league (no rate), so he is a stayer here too
+    # capped at the mover cutoff: a first game after 15 October is a winter move, labelled at the 1 July club
+    first = _first_league_club(con, ids, as_of, min(eff_end, date(y, *MOVER_CUTOFF)))
+    df = df.merge(first, on="player_id", how="left", validate="one_to_one")
+    # label club: the summer destination, else his first season-Y league club, else his 1 July club
+    has_move = df["move_club_id"].notna()
+    has_first = ~has_move & df["first_club_id"].notna()
+    df["fit_club_id"] = df["club_id"].astype("Int64")
+    df["fit_target"] = df["league_id"]
+    df.loc[has_first, "fit_club_id"] = df.loc[has_first, "first_club_id"].astype("Int64")
+    df.loc[has_first, "fit_target"] = df.loc[has_first, "first_league"]
+    df.loc[has_move, "fit_club_id"] = df.loc[has_move, "move_club_id"].astype("Int64")
+    df.loc[has_move, "fit_target"] = df.loc[has_move, "move_league"]
+    # mover: the label league is not his as-of league, which is what makes a candidate a mover at serve
+    # time (a June transfer can already put him in the target league on 1 July: a stayer, as serving
+    # sees him). The source is the summer move's covered origin league, else his as-of league as the
+    # pool would read it ("NONE" when he has none)
     df["moved"] = df["fit_target"].notna() & (df["fit_target"] != df["league_id"])
-    df["fit_target"] = df["fit_target"].where(df["moved"], df["league_id"])
-    df["adaptation_rate"] = df["mover_rate"].where(df["moved"], np.nan).astype(float)
-    df["adaptation_n"] = df["mover_n"].where(df["moved"], 0).fillna(0).astype(int)
-    df["fit_source_league"] = df["source_league"].where(df["moved"], None)
-    df = df.drop(columns=["mover_rate", "mover_n", "source_league"])
+    src = df["source_league"].where(has_move & df["source_league"].notna(), df["league_id"]).fillna(NONE_LEAGUE)
+    df["fit_source_league"] = src.where(df["moved"], None)
+    df["adaptation_rate"] = np.nan
+    df["adaptation_n"] = 0
+    if df["moved"].any():
+        r = _rates(con, df[df["moved"]], as_of)
+        df.loc[df["moved"], "adaptation_rate"] = r["adaptation_rate"]
+        df.loc[df["moved"], "adaptation_n"] = r["adaptation_n"]
+    df["adaptation_rate"] = df["adaptation_rate"].astype(float)
+    df["adaptation_n"] = df["adaptation_n"].astype(int)
+    df = df.drop(columns=["source_league", "move_club_id", "move_league", "first_club_id", "first_league"])
 
-    known = df[df["fit_target"].notna()]
+    known = df[df["fit_target"].notna() & df["fit_club_id"].notna()]
     mins = _fit_minutes(con, known, as_of, eff_end)
     df = df.merge(mins, on="player_id", how="left", validate="one_to_one")
-    df["fit_minutes"] = df["fit_minutes"].fillna(0.0).where(df["fit_target"].notna(), np.nan)
+    df["fit_minutes"] = df["fit_minutes"].fillna(0.0).where(df["fit_target"].notna() & df["fit_club_id"].notna(), np.nan)
     df["y_fit"] = (df["fit_minutes"] >= MIN_MINUTES).astype(float).where(df["fit_minutes"].notna(), np.nan)
     if fit_clipped:
         df["y_fit"] = np.nan

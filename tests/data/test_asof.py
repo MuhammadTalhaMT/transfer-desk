@@ -196,7 +196,7 @@ def test_transfers_filtered(con, as_of):
     assert sample["transfer_date"].max() < pd.Timestamp(as_of)
     movers = adaptation_movers(con, "ES1", as_of)
     assert len(movers) > 100
-    assert movers["transfer_date"].max() < pd.Timestamp(as_of)
+    assert movers["first_app_date"].max() < pd.Timestamp(as_of)
     # every counted season finished before as_of
     season_end = pd.to_datetime((movers["season"] + 1).astype(str) + "-07-01")
     assert (season_end <= pd.Timestamp(as_of)).all()
@@ -220,9 +220,11 @@ def test_adaptation_reference(con):
     m = m[m["season"].between(2015, 2023)]
     gb = m[m["source_league"] == "GB1"]
     # Controller ruling (fix round 1): the original 173 / 0.58 used a static club-league map.
-    # With per-season leagues from domestic league games the reference is 141 / 0.66.
-    assert abs(len(gb) - 141) <= 10
-    assert abs(gb["reached_900"].mean() - 0.66) <= 0.05
+    # Per-season leagues with transfer-row movers gave 141 / 0.66. The data upgrade (task 2) takes
+    # movers from backend/data/movers.py (appearance-detected plus transfer-row arrivals, covered
+    # origin only): 99 / 0.737.
+    assert abs(len(gb) - 99) <= 7
+    assert abs(gb["reached_900"].mean() - 0.737) <= 0.05
     # every mover's to-club played target-league games that season
     assert m["minutes"].ge(0).all()
 

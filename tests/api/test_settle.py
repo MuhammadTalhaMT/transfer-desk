@@ -43,8 +43,8 @@ def test_range_always_holds_the_headline(rate, n):
 
 
 def test_range_is_the_beta_posterior_the_shrinkage_implies():
-    # IT1 into ES1 as of 2022-07-01: k = 39 of n = 60, p0 = 0.4535; posterior Beta(k + 20 p0, n - k + 20 (1 - p0))
-    k, n, p0 = 39, 60, 0.45351239669421486
+    # IT1 into ES1 as of 2022-07-01: k = 51 of n = 76, p0 = 0.6270; posterior Beta(k + 20 p0, n - k + 20 (1 - p0))
+    k, n, p0 = 51, 76, 0.6269662921348315
     rate = (k + PRIOR_STRENGTH * p0) / (n + PRIOR_STRENGTH)
     from scipy.special import betaincinv
 
@@ -78,7 +78,7 @@ def test_history_uses_only_moves_finished_before_as_of():
     h = settle.move_history("ES1", AS_OF)
     for src, ex in h["examples"].items():
         for e in ex:
-            assert e["transfer_date"] < AS_OF
+            assert e["first_app_date"] is None or e["first_app_date"] < AS_OF
             assert date(e["season"] + 1, 7, 1) <= AS_OF
     later = settle.move_history("ES1", date(2024, 7, 1))
     assert sum(r["n"] for r in later["rows"]) > sum(r["n"] for r in h["rows"])
@@ -87,7 +87,7 @@ def test_history_uses_only_moves_finished_before_as_of():
 def test_examples_are_the_three_most_recent_with_their_minutes():
     ex = settle.move_history("ES1", AS_OF)["examples"]["IT1"]
     assert len(ex) == 3
-    keys = [(e["transfer_date"], e["player_id"]) for e in ex]
+    keys = [(e["season"], e["first_app_date"] or date.min, e["player_id"]) for e in ex]
     assert keys == sorted(keys, reverse=True)
     for e in ex:
         assert e["name"] and e["to_club"]
@@ -95,7 +95,8 @@ def test_examples_are_the_three_most_recent_with_their_minutes():
 
 
 def test_a_move_with_one_past_mover_shows_one():
-    assert len(settle.move_history("NL1", date(2019, 7, 1))["examples"]["PO1"]) == 1
+    # UKR1 into NL1 as of 2019-07-01 has one mover (backend/data/movers.py)
+    assert len(settle.move_history("NL1", date(2019, 7, 1))["examples"]["UKR1"]) == 1
 
 
 def test_history_is_cached_per_target_and_as_of():
@@ -156,17 +157,20 @@ def test_view_carries_raw_count_comparison_and_examples():
 
 
 def test_small_route_lights_the_real_regulars_and_says_it_is_an_estimate():
-    # RU1 into ES1 as of 2022-07-01: 3 of 3 became regulars, shrunk to about 52%
-    ru = route("RU1")
-    assert (ru["k"], ru["adaptation_n"]) == (3, 3)
-    v = view(ru)
+    # DK1 into ES1 as of 2018-07-01: 3 of 3 became regulars, shrunk towards the pooled rate
+    small = date(2018, 7, 1)
+    dk = route("DK1", as_of=small)
+    assert (dk["k"], dk["adaptation_n"]) == (3, 3)
+    v = view(dk, as_of=small)
     assert v["dots"] == [True, True, True] and v["shifted"] and v["raw"] == 1
     assert v["lo"] < v["rate"] < v["hi"]
     assert all(e["reached"] for e in v["examples"]) and len(v["examples"]) == 3
 
 
 def test_one_mover_route_shows_its_row_unranked_and_the_one_player():
-    v = view(route("UKR1"))
+    # UKR1 into ES1 as of 2016-07-01 has one mover
+    one = date(2016, 7, 1)
+    v = view(route("UKR1", as_of=one), as_of=one)
     mine = [r for r in v["compare"]["rows"] if r["his"]]
     assert len(mine) == 1 and mine[0]["few"] and v["compare"]["rank"] is None
     assert len(v["examples"]) == 1 and sum(v["dots"]) == v["k"] == int(v["examples"][0]["reached"])
@@ -255,7 +259,7 @@ def page_section(app_run, monkeypatch, source: str) -> tuple[str, dict]:
     return sec.group(0), seen["v"]
 
 
-@pytest.mark.parametrize("source", ["IT1", "RU1", "UKR1"])
+@pytest.mark.parametrize("source", ["IT1", "DK1", "UKR1"])
 def test_ask_page_shows_raw_count_estimate_comparison_and_names(app_run, monkeypatch, source):
     sec, s = page_section(app_run, monkeypatch, source)
     assert s["k"] is not None and s["compare"] and s["examples"]

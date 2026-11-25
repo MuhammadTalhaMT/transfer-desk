@@ -298,7 +298,7 @@ def _pool_citations(as_of: date, dv: str, positions: list[str], target_league: s
         asof.cite("games", f"competition_type=domestic_league, date<{d} (as-of league)", as_of, dv),
     ]
     if target_league:
-        out.append(asof.cite("transfers", f"summer movers into {target_league} before {d} (adaptation rate)", as_of, dv))
+        out.append(asof.cite("appearances", f"summer movers into {target_league} before {d}: appearance moves and transfers rows, origin in a covered league (adaptation rate)", as_of, dv))
     return out
 
 

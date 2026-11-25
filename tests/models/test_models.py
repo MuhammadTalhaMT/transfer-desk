@@ -333,3 +333,26 @@ def test_calibrated_probabilities_never_certain(con, bundle_2022):
     assert bundle_2022.fit_model.bounds is None  # p_fit stays raw
     drag = scored[scored["player_id"] == 568559]
     assert len(drag) == 1 and drag["p_beat_pool"].iloc[0] < 0.9
+
+
+def test_fit_label_follows_the_club_he_played_for(con):
+    """The fit label counts minutes for the club the move went to (data upgrade task 2, round 2).
+
+    Kovacic was on loan at Chelsea, back at Real Madrid on 1 July 2019 and bought by Chelsea that day. He
+    is not a summer move (he already played there), but he is labelled at Chelsea, where he played, and
+    carries the rate serving would give a LaLiga player asked about the Premier League. Tierney (Celtic to
+    Arsenal, first league game on 27 October) is a transfer-row mover, labelled at Arsenal with a Scottish
+    source league.
+    """
+    c = build_cohort(con, date(2019, 7, 1)).set_index("player_id")
+    k = c.loc[51471]
+    assert (k["club_id"], k["league_id"]) == (418, "ES1")
+    assert (k["fit_club_id"], k["fit_target"], bool(k["moved"]), k["fit_source_league"]) == (631, "GB1", True, "ES1")
+    table, p0 = adaptation_table(con, "GB1", date(2019, 7, 1))
+    assert k["adaptation_rate"] == pytest.approx(shrunk_lookup(table, p0, "ES1")[0])
+    assert k["y_fit"] == 1
+    t = c.loc[300716]
+    assert (t["fit_club_id"], t["fit_target"], t["fit_source_league"], bool(t["moved"])) == (11, "GB1", "SC1", True)
+    assert t["y_fit"] == 1 and t["adaptation_rate"] > 0
+    # every labelled row names the club whose minutes were counted
+    assert (c["fit_club_id"].notna() | c["fit_target"].isna()).all()
