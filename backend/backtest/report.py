@@ -1034,6 +1034,12 @@ def _squad_columns() -> list[str]:
     return cols
 
 
+def flag_columns(columns) -> list[str]:
+    """Case columns stored as 0/1 flags: each strategy's `{s}_left` and `actual_in_pool`. `agent_p_left` also ends in
+    `_left` but is a predicted probability, so it is kept as it is."""
+    return [x for x in columns if (x.endswith("_left") and not x.endswith("_p_left")) or x == "actual_in_pool"]
+
+
 def detail_frame(report: BacktestReport) -> pd.DataFrame:
     """Every sign_one question and squad_fill club-window, one row each, for reports/backtest_cases.parquet.
 
@@ -1044,7 +1050,7 @@ def detail_frame(report: BacktestReport) -> pd.DataFrame:
     frames = []
     for w in report.windows:
         c = w.cases[[x for x in _case_columns() if x in w.cases]].copy()
-        for col in [x for x in c.columns if x.endswith("_left") or x == "actual_in_pool"]:
+        for col in flag_columns(c.columns):
             c[col] = st._left(c[col])
         frames.append(c.assign(problem_type="sign_one"))
         if len(w.squads):

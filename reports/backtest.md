@@ -1,6 +1,6 @@
 # Walk-forward backtest
 
-Source: pinned snapshot `2026-06-12-c629edba` of transfermarkt-datasets (https://github.com/dcaribou/transfermarkt-datasets). Windows as of 1 July 2018 to 2023; questions are real fee-paid signings dated 1 July to 31 August; outcomes are `player_valuations` 24 months later (latest value in as_of + 640 to 820 days). Generated 2026-11-25 by `uv run tda backtest`; window compute time 29.8 minutes in total.
+Source: pinned snapshot `2026-06-12-c629edba` of transfermarkt-datasets (https://github.com/dcaribou/transfermarkt-datasets). Windows as of 1 July 2018 to 2023; questions are real fee-paid signings dated 1 July to 31 August; outcomes are `player_valuations` 24 months later (latest value in as_of + 640 to 820 days). Generated 2026-11-26 by `uv run tda backtest`; window compute time 37.4 minutes in total.
 
 Method: for each real signing, the agent solves sign_one over the as-of pool (900+ minutes in the prior 365 days) at the signing's sub_position, with budget = the signing's own proxied price (as-of market value x fee/value ratio fitted on fees before as_of). Baselines choose from the same affordable pool. Models are retrained per window on outcomes dated before its as_of. Definitions are at the end.
 
@@ -176,12 +176,12 @@ Source: pinned snapshot `2026-06-12-c629edba` of transfermarkt-datasets (https:/
 
 | As of | Signings | Priced | Solved | Empty pool | Distinct agent picks | Buyer in covered league | Signing in 900-min pool | Pool | Pool left | Signing valued over 365 days before | Train rows | Calibration rows | Runtime |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 2018-07-01 | 773 | 708 | 698 | 10 | 145 | 65.1% | 40.3% | 3,987 | 10.4% | 1.7% | 9,543 | 3,129 | 421s |
-| 2019-07-01 | 905 | 837 | 830 | 7 | 176 | 60.6% | 41.2% | 4,006 | 11.6% | 1.2% | 13,070 | 3,435 | 306s |
-| 2020-07-01 | 376 | 343 | 341 | 2 | 102 | 58.0% | 29.4% | 3,636 | 6.2% | 2.3% | 16,735 | 3,345 | 65s |
-| 2021-07-01 | 812 | 780 | 767 | 13 | 161 | 63.6% | 40.3% | 4,141 | 5.9% | 0.6% | 20,308 | 3,454 | 237s |
-| 2022-07-01 | 1,079 | 1,029 | 1,014 | 15 | 167 | 58.3% | 40.2% | 3,872 | 18.7% | 0.2% | 23,849 | 3,338 | 317s |
-| 2023-07-01 | 1,273 | 1,234 | 1,224 | 10 | 159 | 56.2% | 38.0% | 3,999 | 24.1% | 0.6% | 27,259 | 3,775 | 444s |
+| 2018-07-01 | 773 | 708 | 698 | 10 | 145 | 65.1% | 40.3% | 3,987 | 10.4% | 1.7% | 9,543 | 3,129 | 294s |
+| 2019-07-01 | 905 | 837 | 830 | 7 | 176 | 60.6% | 41.2% | 4,006 | 11.6% | 1.2% | 13,070 | 3,435 | 284s |
+| 2020-07-01 | 376 | 343 | 341 | 2 | 102 | 58.0% | 29.4% | 3,636 | 6.2% | 2.3% | 16,735 | 3,345 | 86s |
+| 2021-07-01 | 812 | 780 | 767 | 13 | 161 | 63.6% | 40.3% | 4,141 | 5.9% | 0.6% | 20,308 | 3,454 | 258s |
+| 2022-07-01 | 1,079 | 1,029 | 1,014 | 15 | 167 | 58.3% | 40.2% | 3,872 | 18.7% | 0.2% | 23,849 | 3,338 | 720s |
+| 2023-07-01 | 1,273 | 1,234 | 1,224 | 10 | 159 | 56.2% | 38.0% | 3,999 | 24.1% | 0.6% | 27,259 | 3,775 | 600s |
 
 Signings: fee-paid, 1 July to 31 August, with a known sub_position. Priced: the player has a valuation before as_of. Empty pool: no candidate at that position within budget. Pool left: pool players with no valuation 24 months on. Signing valued over 365 days before: the real signing's latest valuation is older than the pool's recency limit; it is still priced from it.
 
