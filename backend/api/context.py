@@ -185,7 +185,8 @@ def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None
     ctx["solution"] = solution_view(srow.solution, view.get("players"))
     ctx["steps"] = steps_view(repo.list_tool_calls(con, run.id))
     ctx |= ask_display(spec, ctx["solution"], ctx.get("pool_points"), srow.payload, report_path,
-                       target_league_name=ctx.get("target_league_name"), run_created_at=run.created_at)  # fmt: skip
+                       target_league_name=ctx.get("target_league_name"), run_created_at=run.created_at,
+                       data_version=run.data_version)  # fmt: skip
     ctx["queued_proposal_id"] = ask_proposal_id(con, run.id) if ctx.get("source_run_id") else None
     return ctx
 
@@ -487,25 +488,71 @@ def pitch_view(position: str | None, name: str) -> dict | None:
     return {"zone": (x, y, w, h), "tok": (tx, ty), "others": others, "initials": ini}
 
 
-def settle_view(pick: dict, target_name: str | None, target_id: str | None) -> dict:
-    """The league move and how past movers did (adaptation_rate over adaptation_n movers)."""
+def settle_view(pick: dict, target_name: str | None, target_id: str | None, *, as_of: date | None = None,
+                data_version: str | None = None) -> dict:
+    """The league move and how past movers did. `rate` is the stored shrunk estimate over `n` movers
+    (adaptation_rate, adaptation_n) with its 80% range. Given the run's as_of and data_version, and only when the
+    active snapshot is that version, it adds the raw count `k` of n who became regulars (the dots light exactly
+    those), the same estimate from every other source league and the latest movers on this route
+    (backend/api/settle.py). Every extra part is None whenever it cannot be backed; the section then shows the
+    estimate and its range alone."""
+    from backend.api import settle
+
     rate, n = _num(pick.get("adaptation_rate")), pick.get("adaptation_n")
     league_id = pick.get("league_id")
     same = bool(target_id and league_id and target_id == league_id)
     out = {"from": pick.get("league_name") or league_short(league_id), "to": target_name or target_id, "same": same,
-           "rate": rate, "n": int(n) if isinstance(n, (int, float)) and math.isfinite(n) else None, "dots": None, "each": 1}  # fmt: skip
-    if rate is not None and out["n"]:
-        n = out["n"]
+           "rate": rate, "n": int(n) if isinstance(n, (int, float)) and math.isfinite(n) else None, "dots": None, "each": 1,
+           "lo": None, "hi": None, "k": None, "raw": None, "shifted": False, "compare": None, "examples": None}  # fmt: skip
+    out["show"] = rate is not None and bool(out["n"])
+    rng = settle.rate_range(rate, out["n"])
+    if rng:
+        out["lo"], out["hi"] = rng
+    if out["show"] and as_of and target_id and data_version and not same:
+        try:
+            out |= _settle_history(settle, target_id, as_of, data_version, settle.source_key(league_id), rate, out["n"],
+                                   out["from"] if league_id else None)  # fmt: skip
+        except Exception:  # a missing or unreadable snapshot hides the extra parts, never the section
+            import logging
+
+            logging.getLogger(__name__).exception("settle history for %s as of %s", target_id, as_of)
+    if out["k"] is not None:  # the dots are real players: one per mover, lit for the ones who became regulars
+        n, k = out["n"], out["k"]
+        out["raw"] = k / n
+        out["shifted"] = round(out["raw"] * 100) != round(rate * 100)
         if n <= 150:
-            on = round(rate * n)
-            out["dots"] = [i < on for i in range(n)]
-            out["on"] = on
+            out["dots"], out["on"] = [i < k for i in range(n)], k
         else:  # one dot per percent of the movers
-            on = round(rate * 100)
-            out["dots"] = [i < on for i in range(100)]
-            out["on"] = on
-            out["each"] = None
+            on = round(k / n * 100)
+            out["dots"], out["on"], out["each"] = [i < on for i in range(100)], on, None
     return out
+
+
+def _settle_history(settle, target_id: str, as_of: date, data_version: str, source: str, rate: float, n: int,
+                    from_name: str | None = None) -> dict:
+    """The raw count, comparison rows and named movers for `settle_view`. Empty unless the figures were read
+    from the run's own data version and the recomputed estimate for his league matches the stored one, so the
+    page never shows two different numbers, or two snapshots, for the same route."""
+    h = settle.move_history(target_id, as_of)
+    if h.get("version") != data_version:
+        return {}
+    mine = next((r for r in h["rows"] if r["source"] == source), None)
+    if mine is None or mine["n"] != n or abs(mine["rate"] - rate) > 5e-4:
+        return {}
+    rows = [r for r in h["rows"] if r["n"] >= settle.COMPARE_MIN_N or r is mine]
+    rows = sorted(rows, key=lambda r: (-r["rate"], -r["n"], r["source"]))
+    shown = [{"source": r["source"], "n": r["n"], "k": r["k"], "rate": r["rate"], "pct": round(r["rate"] * 100, 1),
+              "name": (from_name if r is mine and from_name else "Lower or uncovered leagues" if r["source"] == settle.NONE_LEAGUE
+                       else league_short(r["source"]) or r["source"]),
+              "his": r is mine, "few": r["n"] < settle.COMPARE_MIN_N} for r in rows]  # fmt: skip
+    ranked = [r for r in shown if not r["few"]]
+    rank = next((i + 1 for i, r in enumerate(ranked) if r["his"]), None)
+    examples = [e | {"season_label": f"{e['season']}/{(e['season'] + 1) % 100:02d}"} for e in h["examples"].get(source, [])]
+    suffix = "th" if rank and 10 <= rank % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get((rank or 0) % 10, "th")
+    return {"k": mine["k"], "p0": h["p0"],
+            "compare": {"rows": shown, "rank": rank, "rank_label": f"{rank}{suffix}" if rank else None, "of": len(ranked),
+                        "p0": h["p0"], "n_all": h["n"], "min_n": settle.COMPARE_MIN_N},
+            "examples": examples or None, "examples_n": n}  # fmt: skip
 
 
 def scatter_view(points: list[dict] | None, budget: float) -> dict | None:
@@ -1331,7 +1378,8 @@ def candidates_view(form: dict | None, spec: Spec, pool_n: int | None, in_reach:
 
 
 def ask_display(spec: Spec, sol: dict, pool_points: list[dict] | None, payload: dict, report_path: Path | None,
-                *, target_league_name: str | None = None, run_created_at: Any = None) -> dict:  # fmt: skip
+                *, target_league_name: str | None = None, run_created_at: Any = None,
+                data_version: str | None = None) -> dict:  # fmt: skip
     """Display keys for the Dressing Room Ask page (frontend/CONTEXT.md, Ask display keys). Every position word
     follows the pick it describes: each rail carries its own noun, the pool is counted per position, and the
     record line is one line per picked position."""
@@ -1367,7 +1415,8 @@ def ask_display(spec: Spec, sol: dict, pool_points: list[dict] | None, payload: 
         "budget_rule": budget_view(spec, sol, pool_points),
         "score": score_view(spec, sol),
         "pitch": pitch_view(pick["sub_position"], pick["name"]) if pick else None,
-        "settle": settle_view(pick, league_short(spec.constraints.target_league), spec.constraints.target_league) if pick else None,
+        "settle": settle_view(pick, league_short(spec.constraints.target_league), spec.constraints.target_league,
+                              as_of=spec.as_of, data_version=data_version) if pick else None,
         "target_short": league_short(spec.constraints.target_league),
         "scatter": scatter_view(pool_points, budget),
         "deals": deals_view(spec, sol, pool_points),

@@ -407,7 +407,7 @@
               "Filters (age in completed years, foot, excluded players) are one row each: Σ x_i over the players who fail it = 0. At most N over 29 and the non-EU cap are quotas: Σ x_i ≤ m.",
               "Every row is named in the MILP, so an infeasible question drops them one at a time and names the binding one with a relaxation (backend/solver/milp.py)."]) -%}
 {%- if pick %}
-{%- set has_settle = settle and settle.dots -%}
+{%- set has_settle = settle and (settle.show if settle.show is defined else settle.dots) -%}
 <div class="why {{ '' if has_settle else 'n2' }}" id="why">
   {%- if pitch %}
   <section aria-labelledby="w1"><h3 id="w1">Where {{ pick.get("surname") or "he" }} plays {{ m.q("Where he plays", "The position the club asked for, marked on the pitch. The solver only fills the slot you asked for.", "players.sub_position, as of " ~ as_of,
@@ -431,8 +431,52 @@
                   "Only seasons finished before " ~ as_of ~ ". A club's league per season comes from its league games, not the static club table.",
                   "Shown: " ~ m.pct(settle.rate) ~ " over n = " ~ m.int(settle.n) ~ ". It feeds the fit model only, never the value model (backend/data/adaptation.py)."]) }}</h3>
     <div class="move"><span>{{ settle["from"] or "His league" }}</span><svg viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true"><line x1="2" y1="7" x2="94" y2="7" stroke="currentColor" stroke-width="2" stroke-dasharray="{{ '0' if settle.same else '5 4' }}"/><path d="M90 2l6 5-6 5" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>{{ settle.to or "the target league" }}</span></div>
-    <div class="dots" role="img" aria-label="{{ m.pct(settle.rate) }} of {{ settle.n }} past movers became regulars">{% for d in settle.dots %}<i{% if d %} class="on"{% endif %}></i>{% endfor %}</div>
-    <p><span class="big2">{{ m.pct(settle.rate) }}</span>&nbsp; of {{ m.int(settle.n) }} players who made this move became regulars.{% if settle.each is none %} Each dot is one percent of them.{% endif %}{% if settle.same %} He already plays in the league.{% endif %}</p>
+    {%- set _mv = settle["from"] or "his league" %}{% set _tg = settle.to or "the target league" %}
+    {%- if settle.dots %}
+    <div class="dots" role="img" aria-label="{{ settle.k }} of {{ settle.n }} past mover{{ "" if settle.n == 1 else "s" }} became regulars">{% for d in settle.dots %}<i{% if d %} class="on"{% endif %}></i>{% endfor %}</div>
+    <p class="st-count"><strong>{{ m.int(settle.k) }} of {{ m.int(settle.n) }}</strong> player{{ "" if settle.n == 1 else "s" }} who made this move became regulars.{% if settle.each is none %} Each dot is one percent of them.{% endif %}{{ m.cite(none, (), "Past movers from " ~ _mv ~ " to " ~ _tg, ("data", "Summer movers from " ~ _mv ~ " into " ~ _tg ~ " whose first season finished before " ~ as_of ~ ", and how many reached 900 league minutes in it: transfers, games and appearances dated before it."), prov) }}</p>
+    {%- endif %}
+    <p class="st-est"><span class="big2">{{ m.pct(settle.rate) }}</span>&nbsp; our estimate for this move{% if settle.lo is not none %}, likely {{ (settle.lo * 100)|round|int }} to {{ (settle.hi * 100)|round|int }}%{% endif %}.{{ m.cite(none, (), "Estimate for " ~ _mv ~ " to " ~ _tg, ("data", "Stored with the run (adaptation_rate " ~ m.pct(settle.rate) ~ " over n = " ~ m.int(settle.n) ~ " movers before " ~ as_of ~ "). Range: the 10th to 90th percentile of Beta(a, b), a = rate × (n + 20), b = (1 − rate) × (n + 20)."), prov) }} {{ m.q("Our estimate", "Past moves are a sample, so the estimate is the past share pulled toward the average of every move into " ~ _tg ~ ". The fewer past moves, the stronger the pull. We are 80% sure the long-run share for this move lies in the range; more past moves make it narrower.", "transfers and appearances before " ~ as_of ~ ", as stored with the run",
+          expert=[{"f": "estimate = (k + 20 × p0) / (n + 20);  range = Beta(k + 20·p0, n − k + 20·(1 − p0)) q10 to q90"},
+                  ("k = " ~ settle.k ~ " of n = " ~ settle.n ~ " became regulars (raw " ~ m.pct(settle.raw) ~ "); p0 = " ~ m.pct(settle.p0) ~ " over every mover into the target. With 20 past moves the route's own share and p0 weigh the same.") if settle.k is not none else ("Stored with the run: " ~ m.pct(settle.rate) ~ " over n = " ~ m.int(settle.n) ~ "; the raw count is not shown because this snapshot is not the run's own."),
+                  "The range is the Beta posterior the shrinkage implies, so its mean is exactly the estimate; 80%, the same level as the value range on the pick card.",
+                  "Not a Wilson interval on k / n: it is centred on the raw share, so for small n it can leave out the estimate (3 of 3 gives a Wilson 80% floor near 65% against an estimate of 52%).",
+                  "A range on the route's share, not on this player's own chance. It feeds the fit model only (backend/data/adaptation.py, backend/api/settle.py)."]) }}{% if settle.same %} He already plays in the league.{% endif %}</p>
+    {%- if settle.shifted %}
+    <p class="st-why">Pulled {{ "" if settle.n < 20 else "slightly " }}toward the {{ m.pct(settle.p0) }} average of all moves into {{ _tg }}{% if settle.n < 20 %}, because {{ settle.n }} past move{{ " is" if settle.n == 1 else "s are" }} too few to go on alone{% endif %}.</p>
+    {%- endif %}
+    <p class="st-def">Regular = 900+ league minutes in his first season.</p>
+    {%- if settle.compare is defined and settle.compare %}
+    {%- set sc = settle.compare %}{% set tgt = settle.to or "the target league" %}
+    <div class="st-cmp">
+      <h4 class="st-h">Into {{ tgt }} from each league {{ m.q("Into " ~ tgt ~ " from each league", "The same share for players who moved into " ~ tgt ~ " from other leagues, so you can see if his move is an easy one or a hard one. Leagues with fewer than " ~ sc.min_n ~ " past moves are left out; his own is always shown.", "transfers and appearances before " ~ as_of ~ ", shrunk towards the overall rate",
+            expert=[{"f": "rate_s = (k_s + 20 × p0) / (n_s + 20)"},
+                    "One row per source league s, the same figures as adaptation_table for the target league as of " ~ as_of ~ "; p0 = " ~ m.pct(sc.p0) ~ " over all " ~ m.int(sc.n_all) ~ " movers into the target, drawn as the thin line.",
+                    "Cut-off n ≥ " ~ sc.min_n ~ ", equal to the prior strength: below it the prior outweighs the data and every row drifts to p0.",
+                    "Lower or uncovered leagues is source NONE: the selling club played no league game in a covered division the season before (lower divisions, leagues outside the snapshot).",
+                    "Only seasons finished before " ~ as_of ~ "; cached per data version, target league and as-of date (backend/api/settle.py)."]) }}</h4>
+      <p class="st-lede">{% if sc.rank %}{{ settle["from"] or "His league" }} ranks {{ sc.rank_label }} of {{ sc.of }}.{% else %}Too few moves from {{ settle["from"] or "his league" }} to rank.{% endif %} All {{ m.int(sc.n_all) }} moves into {{ tgt }}: {{ m.pct(sc.p0) }}, the thin line.{{ m.cite(none, (), "Share of regulars by source league", ("data", "Summer movers into " ~ tgt ~ " whose season finished before " ~ as_of ~ ", per source league: (k + 20 × p0) / (n + 20), from transfers, games and appearances dated before it."), prov) }}</p>
+      <ol class="st-bars">
+        {%- for r in sc.rows %}
+        <li class="st-row{{ ' his' if r.his }}{{ ' few' if r.few }}"><span class="st-lg">{{ r.name }}{% if r.his %} <span class="st-tag">his league</span>{% endif %}</span><span class="st-tr" aria-hidden="true"><span class="st-fill" style="width:{{ r.pct }}%"></span><span class="st-p0" style="left:{{ (sc.p0 * 100)|round(1) }}%"></span></span><span class="st-v">{{ m.pct(r.rate) }} <span class="st-n">of {{ m.int(r.n) }}{% if r.few %}, few{% endif %}</span></span></li>
+        {%- endfor %}
+      </ol>
+    </div>
+    {%- endif %}
+    {%- if settle.examples is defined and settle.examples %}
+    {%- set ex = settle.examples %}
+    <div class="st-ex">
+      <h4 class="st-h">{% if ex|length == settle.n and ex|length == 1 %}The only player who made this move{% elif ex|length == settle.n %}Every player who made this move{% else %}The latest {{ ["one", "two", "three"][ex|length - 1] }} who made this move{% endif %} {{ m.q("Past movers", "Real players who moved from " ~ (settle["from"] or "his league") ~ " to " ~ (settle.to or "the target league") ~ " before " ~ as_of ~ ", the most recent first, with their league minutes in their first season there. A regular played 900 or more.", "transfers, players and appearances before " ~ as_of,
+            expert=["Rule: the latest " ~ ex|length ~ " of the " ~ m.int(settle.n) ~ " counted movers, by transfer_date then player_id, from adaptation_movers.",
+                    "Minutes: appearances.minutes_played summed over " ~ (settle.to or "target") ~ " league games of that season, all dated before " ~ as_of ~ ".",
+                    "Names from players.name; clubs from the transfer row (backend/api/settle.py)."]) }}</h4>
+      <ul class="st-list">
+        {%- for e in ex %}
+        <li><span class="st-who"><strong>{{ e.name }}</strong> <span class="st-cl">{% if e.from_club %}{{ e.from_club }} to {% endif %}{{ e.to_club or "his new club" }}, {{ e.season_label }}</span></span><span class="st-min{{ ' ok' if e.reached }}">{% if e.reached %}{{ m.icon("check") }}{% endif %}{{ m.int(e.minutes) }} min, {{ "regular" if e.reached else "not a regular" }}{{ m.cite(none, (), "First-season minutes of " ~ e.name, ("data", "Transfer of player_id " ~ e.player_id ~ " dated " ~ e.transfer_date ~ (", " ~ e.from_club ~ " to " ~ e.to_club if e.from_club and e.to_club else "") ~ "; appearances.minutes_played summed over " ~ (settle.to or "target") ~ " league games of season " ~ e.season_label ~ ", dated before " ~ as_of ~ "."), prov) }}</span></li>
+        {%- endfor %}
+      </ul>
+    </div>
+    {%- endif %}
   </section>
   {%- endif %}
   <section aria-labelledby="w3"><h3 id="w3">Club rules {{ rules_q }}</h3>
