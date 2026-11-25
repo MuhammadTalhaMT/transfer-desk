@@ -24,7 +24,7 @@ cohort is needed for rank.
 
 Interval: paired, club-clustered bootstrap (B resamples, seed 0, no refit). Each resample draws
 clubs with replacement and keeps all their test rows: the as-of club for the value model, the
-next-season club for the fit model (the destination for movers, the as-of club for stayers). Club
+label club (fit_club_id) for the fit model. Club
 features take one value per club, so resampling players would understate their uncertainty. The
 change is recomputed on each resample from the same predictions, so the interval reflects which
 clubs were sampled, not model refit variance (HGB here is deterministic: no subsampling, no early
@@ -46,19 +46,23 @@ Evaluated out of time on the test cohort's fit rows that are movers (`moved`), a
 for context. Metric: log loss and Brier of the raw probability; paired bootstrap on the change.
 Rule (set for this check, not taken from the plan, which states only the value-model rule): keep a
 family only if log loss on movers falls in both 2018 and 2019.
-- Mover and destination: the cohort's own mover definition (a league change; the value-model
-  section's movers are any club change, a wider set, because there the target club is the point) (`cohorts._movers`, the latest
-  `adaptation_movers` row of season Y over every league), recomputed here to keep to_club_id, which
-  `_movers` drops. The target league must agree with the cohort's fit_target (checked, reported).
-- Club context is measured at the club he plays for next season: the destination for movers, his
-  as-of club for stayers (`club_context_for`). Trajectory is his own. Target club is the
-  destination for movers, NaN for stayers. Stayers' NaN adds no mover flag: FIT_FEATURES already
-  carries one (adaptation_rate is NaN exactly for stayers), so both arms see the same mover signal.
+- Mover and destination: the cohort's own definitions (`cohorts.py`). A mover is a row whose label
+  league (fit_target) differs from his as-of league; the destination is the label club
+  (fit_club_id), the club y_fit counts minutes for: his `movers.summer_movers` destination when he
+  has a summer move with a covered origin, else his first season-Y league club before 16 October,
+  else his 1 July club. `summer_movers` has one row per player and season, so no move date is needed
+  to pick among rows. The value-model section's movers are a separate, transfers-based set (any club
+  change), because there the target club is the point. Where each mover's label club comes from is
+  counted and reported (`destination_check`).
+- Club context is measured at the label club, for movers and stayers (`club_context_for`).
+  Trajectory is his own. Target club is the label club for movers, NaN for stayers. Stayers' NaN adds
+  no mover flag: FIT_FEATURES already carries one (adaptation_rate is NaN exactly for stayers), so
+  both arms see the same mover signal.
 - elo_rel of the next-season club is reported as information for rung 4.
 - Diagnostics (not the rule): constant forecasts on movers, and all-rows changes split by whether a
-  stayer's as-of club plays its fit_target league in season Y (an evaluation-side read of later
+  stayer's label club plays its fit_target league in season Y (an evaluation-side read of later
   games: a club relegated in May still carries its old league on 1 July, so its players' y_fit is
-  near 0 by construction).
+  near 0 by construction). The split reads the label club.
 """
 
 from __future__ import annotations
@@ -75,7 +79,6 @@ from scipy.stats import rankdata
 
 from backend.backtest.windows import TUNE_YEARS, window_as_of, window_end
 from backend.config import settings
-from backend.data.adaptation import adaptation_movers
 from backend.data.context_features import (
     FAMILIES,
     NON_CLUBS,
@@ -85,7 +88,8 @@ from backend.data.context_features import (
 )
 from backend.data.duck import data_version_of, open_duck
 from backend.data.elo import club_elo_rel
-from backend.models.cohorts import FIT_SEASON_END, build_cohort, season_after
+from backend.data.movers import summer_movers
+from backend.models.cohorts import build_cohort, season_after
 from backend.models.fit import CalibratedHGB, fit_rows
 from backend.models.score import cohort_dates
 from backend.models.value import FIT_FEATURES, VALUE_FEATURES, QuantileValueModel, category_lists, feature_frame
@@ -229,29 +233,20 @@ FIT_ARMS: dict[str, list[str]] = {
 }
 
 
-def destinations(con, cohort: pd.DataFrame, as_of: date) -> pd.DataFrame:
-    """player_id, dest_league, dest_club_id: `cohorts._movers` with the to-club kept (fit_end not clipped)."""
-    y = season_after(as_of)
-    fit_end = date(y + 1, *FIT_SEASON_END)
-    leagues = [r[0] for r in con.execute(
-        "select distinct competition_id from games where competition_type = 'domestic_league' and date < $end order by 1",
-        {"end": fit_end},
-    ).fetchall()]
-    ids = set(cohort["player_id"].astype(int))
-    frames = []
-    for lg in leagues:
-        m = adaptation_movers(con, lg, fit_end)
-        m = m[(m["season"] == y) & m["player_id"].isin(ids)]
-        if not m.empty:
-            frames.append(pd.DataFrame({
-                "player_id": m["player_id"].astype("int64").to_numpy(),
-                "transfer_date": pd.to_datetime(m["transfer_date"]).to_numpy(),
-                "dest_league": lg,
-                "dest_club_id": m["to_club_id"].astype("int64").to_numpy(),
-            }))
-    out = pd.concat(frames, ignore_index=True)
-    out = out.sort_values(["player_id", "transfer_date", "dest_league"]).groupby("player_id").tail(1)
-    return out.drop(columns="transfer_date").reset_index(drop=True)
+def destination_check(con, df: pd.DataFrame, as_of: date) -> dict:
+    """Where each mover's label club (fit_club_id) comes from: a `summer_movers` row of season Y into
+    that club (by detected_by), or the cohort's first-appearance branch. Also counts movers labelled at
+    their own as-of club (a relegated or promoted club: he sits on his own target roster)."""
+    moved = df["moved"].astype(bool)
+    mv = df.loc[moved, ["player_id", "fit_club_id", "club_id"]].copy()
+    sm = summer_movers(con, season_after(as_of))[["player_id", "to_club_id", "detected_by"]]
+    mv = mv.merge(sm, on="player_id", how="left", validate="one_to_one")
+    same = mv["to_club_id"].notna() & (mv["to_club_id"].astype("Int64") == mv["fit_club_id"].astype("Int64"))
+    by = mv.loc[same, "detected_by"].value_counts().to_dict()
+    own = pd.to_numeric(mv["club_id"], errors="coerce").astype("Int64") == mv["fit_club_id"].astype("Int64")
+    return dict(movers=int(moved.sum()), with_label_club=int(mv["fit_club_id"].notna().sum()),
+                summer_move_into_label_club={k: int(v) for k, v in sorted(by.items())},
+                other_label_club=int((~same).sum()), label_club_is_as_of_club=int(own.fillna(False).sum()))
 
 
 _fit_cache: dict[tuple, tuple[pd.DataFrame, dict]] = {}
@@ -268,17 +263,15 @@ def fit_frame(con, cohort: pd.DataFrame, as_of: date, outcome_before: date | Non
         return _fit_cache[key]
     df = cohort.copy()
     df["player_id"] = df["player_id"].astype("int64")
-    dest = destinations(con, df, as_of)
-    df = df.merge(dest, on="player_id", how="left", validate="one_to_one")
+    check = destination_check(con, df, as_of)
     moved = df["moved"].astype(bool)
-    check = dict(movers=int(moved.sum()), with_destination=int((moved & df["dest_club_id"].notna()).sum()),
-                 league_agrees=int((moved & (df["dest_league"] == df["fit_target"])).sum()))
-    own = pd.to_numeric(df["club_id"], errors="coerce")
-    df["next_club_id"] = df["dest_club_id"].where(moved, own)
+    # next-season club: the cohort's label club, the club y_fit counts minutes for (movers and stayers)
+    df["next_club_id"] = pd.to_numeric(df["fit_club_id"], errors="coerce").astype(float)
     cc = club_context_for(con, df[["player_id"]].assign(club_id=df["next_club_id"]), as_of)
     traj = context_features(con, df["player_id"].tolist(), as_of)[["player_id"] + FAMILIES["trajectory"]]
-    mv = df.loc[moved & df["dest_club_id"].notna(), ["player_id", "dest_club_id"]]
-    tf = target_club_features(con, mv.rename(columns={"dest_club_id": "target_club_id"}), as_of)
+    mv = df.loc[moved & df["next_club_id"].notna(), ["player_id", "next_club_id"]]
+    mv = mv.rename(columns={"next_club_id": "target_club_id"}).astype({"target_club_id": "int64"})
+    tf = target_club_features(con, mv, as_of)
     elo = club_elo_rel(con, as_of).set_index("club_id")["elo_rel"]
     nxt = df["next_club_id"].where(~df["next_club_id"].isin(NON_CLUBS))
     df["elo_rel"] = nxt.map(elo).astype(float)
@@ -297,7 +290,7 @@ def _brier(p: np.ndarray, y: np.ndarray) -> float:
 
 
 def club_in_target_season(con, test: pd.DataFrame, as_of: date) -> np.ndarray:
-    """Evaluation-side read (games after as_of): does his as-of club play fit_target league games in season Y?"""
+    """Evaluation-side read (games after as_of): does his label club (fit_club_id) play fit_target league games in season Y?"""
     y = season_after(as_of)
     g = con.execute(
         """
@@ -311,7 +304,7 @@ def club_in_target_season(con, test: pd.DataFrame, as_of: date) -> np.ndarray:
         {"y": y},
     ).df()
     pairs = set(zip(g["club_id"].astype("int64"), g["competition_id"]))
-    club = pd.to_numeric(test["club_id"], errors="coerce")
+    club = pd.to_numeric(test["fit_club_id"], errors="coerce")
     return np.array([(int(c), t) in pairs if pd.notna(c) else False for c, t in zip(club, test["fit_target"])])
 
 
@@ -356,21 +349,31 @@ def evaluate_fit(train: pd.DataFrame, test: pd.DataFrame, cats: dict, year: int,
             rows.append(r)
 
 
-# Recorded calls, applied on top of the printed figures: no family is adopted into either model.
-DECISIONS = {
-    "value_model": {
-        "club_context": {"rule": "fail", "adopted": False},
-        "trajectory": {"rule": "fail", "adopted": False},
-        "target_club": {"rule": "pass on point estimates", "adopted": False,
-                        "reason": "2018 gain +0.0004 on 88 movers; movers-only model; needs per-buyer scoring"},
-    },
-    "fit_model": {
-        "target_club": {"rule": "fail", "adopted": False},
-        "club_context": {"rule": "fail", "adopted": False},
-        "trajectory": {"rule": "pass on point estimates", "adopted": False,
-                       "reason": "tested, not adopted: both intervals include zero; base fit model not shown to beat a constant on movers"},
-    },
+# Recorded calls: no family is adopted into either model. `rule` is derived from the results in main().
+VALUE_FAMILY_ARMS = {"club_context": ("all rows", "club_context"), "trajectory": ("all rows", "trajectory"),
+                     "target_club": ("movers", "target_club")}
+FIT_FAMILY_ARMS = {"target_club": "target_club", "club_context": "club_context (next-season club)",
+                   "trajectory": "trajectory"}
+REASONS = {
+    ("value_model", "target_club"): "movers-only model; needs per-buyer scoring; tested, not adopted",
+    ("fit_model", "target_club"): "tested, not adopted: both movers' log-loss intervals include zero",
 }
+
+
+def decisions(rows: list[dict], fit_rows_out: list[dict]) -> dict:
+    """Rule outcome per family from the point estimates; adoption is false for every family."""
+    def rule(deltas: list[float], better) -> str:
+        return "pass on point estimates" if all(better(d) for d in deltas) else "fail"
+    out: dict = {"value_model": {}, "fit_model": {}}
+    for fam, (group, arm) in VALUE_FAMILY_ARMS.items():
+        d = [r["delta"] for r in rows if r["group"] == group and r["arm"] == arm and r["rows"] == "under_22"]
+        out["value_model"][fam] = {"rule": rule(d, lambda v: v > 0), "adopted": False}
+    for fam, arm in FIT_FAMILY_ARMS.items():
+        d = [r["delta_log_loss"] for r in fit_rows_out if r["arm"] == arm and r["rows"] == "movers"]
+        out["fit_model"][fam] = {"rule": rule(d, lambda v: v < 0), "adopted": False}
+    for (model, fam), why in REASONS.items():
+        out[model][fam]["reason"] = why
+    return out
 
 
 def main() -> None:
@@ -441,7 +444,7 @@ def main() -> None:
         sizes={str(k): v for k, v in sizes.items()}, results=rows,
         fit_sizes={str(k): v for k, v in fit_sizes.items()}, fit_results=fit_rows_out,
         bootstrap_unit="club (value model: as-of club; fit model: next-season club)",
-        decisions=DECISIONS,
+        decisions=decisions(rows, fit_rows_out),
     )
     path = settings.reports_dir / "features.json"
     path.write_text(json.dumps(_nulls(out), indent=1, default=float, allow_nan=False))
