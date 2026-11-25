@@ -655,6 +655,95 @@ def pitch_view(position: str | None, name: str) -> dict | None:
     return {"zone": (x, y, w, h), "tok": (tx, ty), "others": others, "initials": ini}
 
 
+MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+               "November", "December")  # fmt: skip
+FULL_MATCH = 90
+REF_MATCHES = 4  # the reference line: four full 90-minute matches, about a month of weekly league games
+
+
+def minutes_view(pick: dict | None, *, as_of: date | None = None, data_version: str | None = None) -> dict | None:
+    """"His last 12 months": the pick's minutes per calendar month over the window behind his `prev_minutes`
+    (backend/api/minutes.py), laid out in a 340 x 156 viewBox. None, so the strip is hidden, unless the run has an
+    as_of and a data version, the active snapshot is that version, the months add up exactly to the stored
+    prev_minutes and he played at all. The page never shows a strip that disagrees with the sentence above it.
+    The reference line (REF_MATCHES full matches) is drawn under the bars and named in a key, not on the plot."""
+    from backend.api import minutes
+
+    pid = _count((pick or {}).get("player_id"))
+    stored = _count((pick or {}).get("prev_minutes"))
+    if pid is None or stored is None or not as_of or not data_version:
+        return None
+    try:
+        h = minutes.monthly_minutes(pid, as_of)
+    except Exception:  # a missing or unreadable snapshot hides the strip, never the section
+        import logging
+
+        logging.getLogger(__name__).exception("minutes by month for %s as of %s", pid, as_of)
+        return None
+    if h.get("version") != data_version or h["total"] != stored or h["total"] <= 0:
+        return None
+    ms = h["months"]
+    W, TOP, BASE = 340.0, 6.0, 126.0
+    ref = REF_MATCHES * FULL_MATCH
+    top_v = max(ref, max(mo["minutes"] for mo in ms))
+    ph = BASE - TOP
+    slot = W / len(ms)
+    bw = round(slot * 0.6, 2)
+
+    def label(mo: dict) -> str:
+        return f"{_MONTHS[mo['month'] - 1]} {mo['year']}"
+
+    def days(mo: dict) -> str:
+        return f"{mo['first'].day} to {mo['last'].day} {_MONTHS[mo['month'] - 1]} {mo['year']}"
+
+    def year_label(i: int, mo: dict) -> str | None:  # the first slot and every January; a December first slot
+        if mo["month"] == 1 or (i == 0 and not (len(ms) > 1 and ms[1]["month"] == 1)):  # leaves it to the January
+            return str(mo["year"])
+        return None
+
+    bars = []
+    for i, mo in enumerate(ms):
+        x = round(i * slot + (slot - bw) / 2, 2)
+        bh = round(mo["minutes"] / top_v * ph, 2)
+        games = f"{mo['apps']} appearance{'' if mo['apps'] == 1 else 's'}"
+        title = (f"{label(mo)}{' (' + days(mo) + ')' if mo['part'] else ''}: "
+                 f"{mo['minutes']:,} min{', ' + games if mo['apps'] else ', no recorded minutes'}")  # fmt: skip
+        bars.append({"x": x, "w": bw, "cx": round(x + bw / 2, 2), "y": round(BASE - bh, 2), "h": bh,
+                     "slot_y": TOP, "slot_h": ph, "minutes": mo["minutes"], "apps": mo["apps"], "part": mo["part"],
+                     "ini": _MONTHS[mo["month"] - 1][0], "label": label(mo), "title": title,
+                     "year_label": year_label(i, mo)})  # fmt: skip
+    ref_y = round(BASE - ref / top_v * ph, 2)
+    played = [mo for mo in ms if mo["minutes"] > 0]
+    busy = max(ms, key=lambda mo: (mo["minutes"], mo["year"], mo["month"]))
+    parts = [mo for mo in ms if mo["part"]]
+    whole = [mo for mo in ms if not mo["part"]]
+    # only the window's ends can be part months; say which, from the slots themselves
+    ends = [w for w, mo in (("first", ms[0]), ("last", ms[-1])) if mo["part"]] if len(ms) > 1 else []
+    span = f"The window runs {day_label(h['start'])} to {day_label(h['end'])}, {minutes.PREV_WINDOW_DAYS} days, so it touches {len(ms)} calendar months"
+    if ends == ["first", "last"]:
+        part_cap = "the dashed first and last months are part months"
+        part_help = f"{span}; the first and last are part months, dashed ({days(ms[0])} and {days(ms[-1])})."
+    elif ends:
+        mo = ms[0] if ends == ["first"] else ms[-1]
+        part_cap = f"the dashed {ends[0]} month is a part month"
+        part_help = f"{span}; the {ends[0]} is a part month, dashed ({days(mo)})."
+    else:
+        part_cap = None
+        part_help = f"{span}, all whole."
+    aria = (f"Minutes per month, {day_label(h['start'])} to {day_label(h['end'])}: "
+            + ", ".join(f"{label(mo)}{' (part month)' if mo['part'] else ''} {mo['minutes']:,}" for mo in ms)
+            + f". Dashed line at {ref} minutes, {REF_MATCHES} full matches.")  # fmt: skip
+    return {
+        "w": W, "h": BASE + 34, "top": TOP, "base": BASE, "bars": bars, "total": h["total"],
+        "part_ends": ends, "part_cap": part_cap, "part_help": part_help,
+        "ref": {"minutes": ref, "y": ref_y, "matches": REF_MATCHES},
+        "start": h["start"], "end": h["end"], "n": len(ms), "played": len(played),
+        "played_whole": sum(1 for mo in whole if mo["minutes"] > 0), "n_whole": len(whole),
+        "busiest": {"label": f"{MONTH_NAMES[busy['month'] - 1]} {busy['year']}", "minutes": busy["minutes"]},
+        "parts": [days(mo) for mo in parts], "aria": aria, "player_id": pid, "version": h["version"],
+    }  # fmt: skip
+
+
 def settle_view(pick: dict, target_name: str | None, target_id: str | None, *, as_of: date | None = None,
                 data_version: str | None = None) -> dict:
     """The league move and how past movers did. `rate` is the stored shrunk estimate over `n` movers
@@ -1592,6 +1681,7 @@ def ask_display(spec: Spec, sol: dict, pool_points: list[dict] | None, payload: 
         "budget_rule": budget_view(spec, sol, pool_points),
         "score": score_view(spec, sol),
         "pitch": pitch_view(pick["sub_position"], pick["name"]) if pick else None,
+        "minutes_strip": minutes_view(pick, as_of=spec.as_of, data_version=data_version) if pick else None,
         "settle": settle_view(pick, league_short(spec.constraints.target_league), spec.constraints.target_league,
                               as_of=spec.as_of, data_version=data_version) if pick else None,
         "target_short": league_short(spec.constraints.target_league),
