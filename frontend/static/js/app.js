@@ -1131,7 +1131,7 @@
      DOM, so put the current tab back from body[data-page] and close the menu. */
   window.addEventListener("pageshow", function (e) {
     if (!e.persisted) return;
-    var pg = document.body.getAttribute("data-page"), href = { ask: "/", queue: "/queue", backtest: "/backtest", runs: "/runs", run: "/runs" }[pg];
+    var pg = document.body.getAttribute("data-page"), href = { ask: "/", queue: "/queue", backtest: "/backtest", replay: "/replay", runs: "/runs", run: "/runs" }[pg];
     $$("nav.tabs a").forEach(function (a) { if (a.getAttribute("href") === href) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
     closeMenu(false, true);
     placeInk(false);
