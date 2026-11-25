@@ -84,7 +84,7 @@ def test_page_renders_featured_and_headline(client, featured):
 
 def test_page_states_the_rule_and_the_limits(client):
     t = _text(client.get("/replay").text)
-    assert "most expensive real signing" in t
+    assert "most expensive priced real signing" in t
     assert "Affordable is not the same as available" in t
     assert "whether his club would sell is not modelled" in t
     assert st.LEAK_TEST in t
@@ -142,3 +142,69 @@ def test_missing_cases_file_is_an_empty_state(tmp_path):
         r = c.get("/replay")
     assert r.status_code == 200
     assert "uv run tda backtest" in _text(r.text)
+
+
+@pytest.fixture(scope="module")
+def odd(tmp_path_factory):
+    """A slice holding one empty_pool row and one row computed on another data version."""
+    tmp = tmp_path_factory.mktemp("replay-odd")
+    shutil.copy(settings.reports_dir / "backtest.json", tmp / "backtest.json")
+    raw = pd.read_parquet(settings.reports_dir / st.CASES_NAME)
+    sign = raw[(raw["problem_type"] == "sign_one") & raw["player_id"].notna()]
+    empty = sign[sign["status"] == "empty_pool"].head(1)
+    other = sign[sign["status"] == "optimal"].sample(1, random_state=9).copy()
+    other["data_version"] = "2000-01-01-old"
+    pd.concat([empty, other]).to_parquet(tmp / st.CASES_NAME)
+    db = tmp_path_factory.mktemp("replay-odd-db") / "app.db"
+    app = create_app(db, backtest_path=tmp / "backtest.json", warm=False, scheduler=False)
+    with client_for(app) as c:
+        yield c, st.story_key(empty.iloc[0]), st.story_key(other.iloc[0])
+
+
+def test_featured_rule_says_priced(client):
+    html = html_lib.unescape(client.get("/replay").text)
+    assert "most expensive priced real signing" in _text(html)
+    assert "Priced means the player had a market value before 1 July" in html  # the "?" text
+
+
+def test_no_pick_is_worded_per_status(odd):
+    c, empty_key, _ = odd
+    r = c.get(f"/replay?story={empty_key}")
+    assert r.status_code == 200
+    text = _text(r.text)
+    assert "No pick" in text and "in the as-of pool fitted this budget" in text
+    assert "The solver stopped with status" not in text
+
+
+def test_data_version_mismatch_shows_a_note(odd, client, featured):
+    c, _, other_key = odd
+    text = _text(c.get(f"/replay?story={other_key}").text)
+    assert "This case was computed on data 2000-01-01-old" in text
+    assert "uv run tda backtest" in text
+    assert "This case was computed on data" not in _text(client.get(f"/replay?story={featured[2]['key']}").text)
+
+
+def test_snapshot_open_error_shows_a_plain_message(client, monkeypatch):
+    import backend.data.duck as duck
+
+    def boom(*a, **k):
+        raise FileNotFoundError("no snapshot")
+
+    monkeypatch.setattr(duck, "open_duck", boom)
+    r = client.get("/replay")
+    assert r.status_code == 200
+    text = _text(r.text)
+    assert "This replay cannot be drawn right now" in text and "uv run tda fetch" in text
+    assert "Six summers, one rule" in text  # the rest of the page still renders
+
+
+def test_snapshot_read_error_shows_a_plain_message(client, monkeypatch):
+    import duckdb
+
+    def boom(*a, **k):
+        raise duckdb.IOException("read failed")
+
+    monkeypatch.setattr(st, "story", boom)
+    r = client.get("/replay")
+    assert r.status_code == 200
+    assert "This replay cannot be drawn right now" in _text(r.text)

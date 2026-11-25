@@ -2,8 +2,9 @@
 
 Context keys (besides routes.base_ctx): available (the cases file was read), cases_path, headline
 (stories.headline or None), featured, story (stories.story or None), story_json (stories.chart_data or None),
-not_found (an unknown story link), results, total, filters ({club, player, window, position}), windows,
-positions, part ("results" renders only what the search needs; the template still renders the full page).
+not_found (an unknown story link), story_error (the snapshot could not be read for the story), results, total,
+filters ({club, player, window, position}), windows, positions, part ("results" renders only what the search
+needs; the template still renders the full page).
 
 The cases file is reports/backtest_cases.parquet next to the app's backtest report, so a test can point the
 app at another folder. The DuckDB snapshot is opened read-only for the story's value paths.
@@ -14,6 +15,8 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+
+import duckdb
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
@@ -52,7 +55,7 @@ def replay(
         "available": False, "cases_path": str(cases_path), "headline": st.headline(_report(cfg.backtest_path)),
         "featured": [], "story": None, "story_json": None, "not_found": False, "results": [], "total": 0,
         "filters": filters, "windows": [], "positions": [], "part": part, "league_name": None, "pitch": None,
-        "search_limit": st.SEARCH_LIMIT, "n_answered": 0,
+        "search_limit": st.SEARCH_LIMIT, "n_answered": 0, "story_error": False,
     }  # fmt: skip
     status = 200
     try:
@@ -72,13 +75,22 @@ def replay(
         if key:
             from backend.data.duck import open_duck
 
-            duck = open_duck()
             try:
-                s = st.story(duck, cases, key)
-                ctx |= {"story": s, "story_json": st.chart_data(s), "league_name": league_short(s["buyer_league"]),
-                        "pitch": pitch_view(s["sub_position"], s["club"]["name"])}  # fmt: skip
-            except (KeyError, ValueError):
-                ctx["not_found"], status = True, 404
-            finally:
-                duck.close()
+                duck = open_duck()
+            except (OSError, KeyError, ValueError, duckdb.Error):  # no snapshot on disk, or a bad manifest
+                log.warning("replay: cannot open the DuckDB snapshot", exc_info=True)
+                duck = None
+                ctx["story_error"] = True
+            if duck is not None:
+                try:
+                    s = st.story(duck, cases, key)
+                    ctx |= {"story": s, "story_json": st.chart_data(s), "league_name": league_short(s["buyer_league"]),
+                            "pitch": pitch_view(s["sub_position"], s["club"]["name"])}  # fmt: skip
+                except (KeyError, ValueError):
+                    ctx["not_found"], status = True, 404
+                except (OSError, duckdb.Error):
+                    log.warning("replay: cannot read value paths for %s", key, exc_info=True)
+                    ctx["story_error"] = True
+                finally:
+                    duck.close()
     return _render(request, "replay.html", base_ctx(con, "replay") | ctx, status_code=status)

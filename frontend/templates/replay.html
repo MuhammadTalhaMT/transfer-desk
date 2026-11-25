@@ -78,10 +78,10 @@
 
 <section class="rp-feat" aria-labelledby="rpFeatH">
   <div class="rp-feat-hd">
-    <h2 id="rpFeatH" class="hd">Six summers, one rule {{ m.q("How these six were chosen", "One rule, set before looking at any result: the most expensive real signing of each summer, 2018 to 2023, by the fee actually paid. Wins and losses stay in.", cases_src ~ ", fee_check, sign_one rows",
-      expert=["Per window (as_of 1 July): the sign_one row with the highest fee_check; ties go to the lowest player_id, then to_club_id (backend/backtest/stories.py, featured).",
+    <h2 id="rpFeatH" class="hd">Six summers, one rule {{ m.q("How these six were chosen", "One rule, set before looking at any result: the most expensive priced real signing of each summer, 2018 to 2023, by the fee actually paid. Priced means the player had a market value before 1 July, so our price estimate exists; signings without one are not in the backtest. Wins and losses stay in.", cases_src ~ ", fee_check, sign_one rows",
+      expert=["Per window (as_of 1 July): the sign_one row with the highest fee_check; rows exist only for signings with a valuation dated before as_of (backend/backtest/run.py drops the rest); ties go to the lowest player_id, then to_club_id (backend/backtest/stories.py, featured).",
               "The rule reads fees only, never an outcome: shuffling the rows gives the same six (tests/backtest/test_stories.py)."]) }}</h2>
-    <p class="small muted">The most expensive real signing of each summer, whatever happened afterwards. 2018 and 2019 were used to tune the agent.</p>
+    <p class="small muted">The most expensive priced real signing of each summer, whatever happened afterwards. 2018 and 2019 were used to tune the agent.</p>
   </div>
   <ol class="rp-tix" id="rpTix">
     {%- for f in featured %}
@@ -95,7 +95,12 @@
   </ol>
 </section>
 
-{%- if not_found %}
+{%- if story_error %}
+<article id="story" class="panel rp-story rp-missing" data-key="">
+  <h2>This replay cannot be drawn right now</h2>
+  <p class="muted">The value history comes from the pinned data snapshot, and it could not be read. Run <code>uv run tda fetch</code>, then reload this page. The summary and search above and below still work.</p>
+</article>
+{%- elif not_found %}
 <article id="story" class="panel rp-story rp-missing" data-key="">
   <h2>No replay for that link</h2>
   <p class="muted">No real signing in the backtest matches it. Pick one of the six summers above or search below.</p>
@@ -170,7 +175,10 @@
       {%- else %}
       <h3 id="rpAgentH" class="rp-who-lbl">What the agent picked</h3>
       <p class="rp-nm">No pick</p>
-      <p class="muted">No {{ s.sub_position|lower }} in the as-of pool fitted this budget.</p>
+      <p class="muted">
+        {%- if s.status == "empty_pool" %}No {{ s.sub_position|lower }} in the as-of pool fitted this budget.
+        {%- elif s.status == "infeasible" %}The solver found no {{ s.sub_position|lower }} that met every rule of the question (budget, position, minutes, the club's own players left out).
+        {%- else %}The solver stopped with status "{{ s.status }}", so there is no pick to compare.{% endif %}</p>
       {%- endif %}
     </section>
   </div>
@@ -232,6 +240,9 @@
         {%- else %}<b>No outcome to compare.</b> Both players left the covered leagues.{% endif %}
       </p>
     </div>
+    {%- if s.case_data_version and s.case_data_version != s.data_version %}
+    <p class="rp-note small">{{ m.icon("warn") }}<span>This case was computed on data {{ s.case_data_version }}, but the values drawn here come from snapshot {{ s.data_version }}. Numbers may not match until <code>uv run tda backtest</code> is run again.</span></p>
+    {%- endif %}
     <p class="rp-leak small muted">{{ m.icon("check") }}<span>The agent decided with rows dated before {{ asof }} only: prices, values, minutes and models. A test checks every read the decision makes: <code>{{ s.leak_test }}</code>.</span></p>
   </section>
   <script type="application/json" id="storyData">{{ story_json|tojson }}</script>

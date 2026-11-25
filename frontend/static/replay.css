@@ -144,6 +144,8 @@
 .rp-verdict{margin-top:14px;font-size:16px;max-width:80ch}
 .rp-leak{display:flex;gap:8px;align-items:flex-start;margin-top:16px}
 .rp-leak svg{flex:none;width:14px;height:14px;margin-top:3px;color:var(--ok)}
+.rp-note{display:flex;gap:8px;align-items:flex-start;margin-top:16px;color:var(--ink)}
+.rp-note svg{flex:none;width:14px;height:14px;margin-top:3px;color:var(--warn)}
 /* Before the jump (set by replay.js, so without JavaScript every outcome shows) */
 .rp-story.is-before .rp-after{display:none}
 

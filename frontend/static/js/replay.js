@@ -33,6 +33,7 @@
     if (parent) parent.appendChild(n);
     return n;
   }
+  function topFor(max, n) { var step = niceStep(max * 1.05, n); return Math.ceil(max * 1.08 / step) * step; }
   function niceStep(max, n) {
     var raw = max / n, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
     return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
@@ -63,10 +64,18 @@
     var asOf = parse(data.as_of), hi = parse(data.window_hi) - DAY, lo = parse(data.window_lo);
     var x0 = asOf - 365 * DAY;
     var series = st.series;
-    var max = 0;
-    series.forEach(function (se) { se.pre.concat(se.post).forEach(function (p) { if (p.v > max) max = p.v; }); });
-    max = max || 1;
-    var step = niceStep(max * 1.05, narrow ? 3 : 4), top = Math.ceil(max * 1.08 / step) * step;
+    /* The y-axis must not leak the outcome: before the jump it is scaled on what was known on decision day
+       only; the jump rescales it (animated) to fit the values that came after. */
+    var preMax = 0, fullMax = 0, nT = narrow ? 3 : 4;
+    series.forEach(function (se) {
+      se.pre.forEach(function (p) { if (p.v > preMax) preMax = p.v; });
+      if (se.start && se.start.v > preMax) preMax = se.start.v;
+      se.post.forEach(function (p) { if (p.v > fullMax) fullMax = p.v; });
+    });
+    fullMax = Math.max(fullMax, preMax);
+    st.preTop = topFor(preMax || 1, nT); st.fullTop = topFor(fullMax || 1, nT);
+    var top = st.topOverride || (st.phase === "before" ? st.preTop : st.fullTop);
+    var step = niceStep(top / 1.08, nT);
     var x = function (t) { return M.l + (Math.max(x0, Math.min(hi, t)) - x0) / (hi - x0) * (W - M.l - M.r); };
     var y = function (v) { return M.t + (1 - v / top) * (H - M.t - M.b); };
     st.x = x; st.y = y; st.asOf = asOf; st.hi = hi; st.x0 = x0; st.M = M; st.W = W; st.H = H;
@@ -182,7 +191,7 @@
     st.clip.setAttribute("width", Math.max(0, xx - st.x(st.asOf) + 3));
     st.fog.setAttribute("x", xx);
     st.fog.setAttribute("width", f >= 1 ? 0 : Math.max(0, st.x(st.hi) - xx));
-    st.fogT.setAttribute("opacity", f > 0 ? 0 : 1);
+    st.fogT.setAttribute("opacity", f > 0 || st.phase === "running" ? 0 : 1);
     st.postDots.forEach(function (d) { d.n.setAttribute("opacity", d.t <= t ? 1 : 0); });
     st.heads.forEach(function (h) {
       var p = valueAt(h.se, t), lastT = h.se.post.length ? h.se.post[h.se.post.length - 1].t : st.asOf;
@@ -202,6 +211,7 @@
   function finish(st, animate) {
     st.phase = "after";
     var g = G(), dur = animate ? T : function () { return 0; };
+    if (!animate) draw(st);
     setProgress(st, 1);
     setClock(st, dLong(st.clockEnd), "Two years later");
     st.root.classList.remove("is-before");
@@ -230,9 +240,14 @@
     st.phase = "running";
     st.jump.disabled = true;
     setClock(st, null, "Moving forward");
-    var o = { f: 0 }, lastMonth = -1;
+    var o = { f: 0 }, lastMonth = -1, sc = { v: st.preTop };
     st.tl = g.timeline({ onComplete: function () { st.jump.disabled = false; finish(st, true); st.back.focus({ preventScroll: true }); } });
     st.tl.to(st.fogT, { attr: { opacity: 0 }, duration: T(0.2), ease: "power2.in" });
+    if (st.fullTop !== st.preTop) {
+      st.tl.to(sc, { v: st.fullTop, duration: T(0.7), ease: "power2.inOut",
+        onUpdate: function () { st.topOverride = sc.v; draw(st); },
+        onComplete: function () { st.topOverride = null; draw(st); } });
+    }
     st.tl.to(o, { f: 1, duration: T(4.2), ease: "power1.inOut", onUpdate: function () {
       setProgress(st, o.f);
       var t = st.asOf + o.f * (st.clockEnd - st.asOf), d = new Date(t), mk = d.getUTCFullYear() * 12 + d.getUTCMonth();
@@ -243,10 +258,9 @@
   function reset(st) {
     if (st.tl) st.tl.kill();
     st.phase = "before";
+    st.topOverride = null;
     st.root.classList.add("is-before");
-    setProgress(st, 0);
-    st.labels.forEach(function (l) { l.setAttribute("opacity", 0); });
-    st.band.setAttribute("opacity", 0);
+    draw(st); /* back to the decision-day scale; draw also hides the outcome marks */
     setClock(st, st.clockStart, "Decision day");
     st.back.hidden = true; st.jump.hidden = false; st.jump.disabled = false;
     st.jump.focus({ preventScroll: true });
