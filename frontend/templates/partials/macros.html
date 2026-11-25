@@ -118,6 +118,9 @@
 {%- if n is none -%}n/a{%- else -%}{%- set a = n|abs -%}{{ "minus " if n < 0 else "" }}EUR {% if a >= 1000000 %}{{ "%.2f"|format(a / 1000000) }}M{% elif a >= 1000 %}{{ "%.0f"|format(a / 1000) }}k{% else %}{{ "%.0f"|format(a) }}{% endif %}
 {%- endif -%}
 {%- endmacro %}
+{%- macro fee(n) -%}
+{%- if n is none -%}no fee recorded (free, loan or undisclosed){%- else -%}{{ money(n) }}{%- endif -%}
+{%- endmacro %}
 {%- macro short(n) -%}
 {%- if n is none -%}n/a{%- else -%}{%- set a = n|abs -%}{{ "-" if n < 0 else "" }}{% if a >= 1000000 %}{{ "%.2f"|format(a / 1000000) }}M{% elif a >= 1000 %}{{ "%.0f"|format(a / 1000) }}k{% else %}{{ "%.0f"|format(a) }}{% endif %}
 {%- endif -%}

@@ -20,6 +20,8 @@ position), and:
   linked-pick groups and "club" on (window, buying club) clusters (above_age_curve's actual-signing diff is
   paired and adds paired_n and share), plus pick_reuse {windows, overall} and distinct_picks {strategy:
   {questions, distinct, distinct_players}}.
+  "report"."fee_paid": the fee-paid sign_one table (`fee_paid_block`): per-window counts, and for the
+  headline years the same fields as the headline sign_one block plus its valued / leavers_lost intervals.
 Per-question rows (every sign_one question and squad_fill club-window, every strategy's pick and outcome)
 are in reports/backtest_cases.parquet, not in the JSON.
 Strategy keys everywhere in the file: agent, actual, max_mv, youngest, age_curve, most_minutes, random (the
@@ -68,6 +70,24 @@ EARLY, LATE = (2018, 2020), (2021, 2023)
 # the panel's fixed per-window baseline keys (frontend/templates/backtest.html has a fixed row list); age_curve
 # is reported in backtest.md and under "report" in backtest.json, not on the panel
 PANEL_BASELINES = ["actual_signing", "max_mv", "youngest", "most_minutes", "random"]
+QUESTION_TEXT = {
+    "movers": (
+        "questions are real summer moves into clubs in the covered leagues at as_of (`summer_movers`: appearance-detected moves plus "
+        "`transfers` rows dated 1 June to 30 September, appearances to 15 October; free transfers, loans and moves without a fee included), "
+        "plus loans made permanent into those clubs (see backend/backtest/windows.py); squad_fill questions are the fee-paid signings "
+        "dated 1 July to 31 August throughout"
+    ),
+    "fee_paid": "questions are real fee-paid signings dated 1 July to 31 August",
+}
+WINDOWS_NOTE = {
+    "movers": "Signings: summer movers and loans made permanent into a club in the covered leagues at as_of, with a known sub_position (fee-paid, free, loan, undisclosed or no transfers row).",
+    "fee_paid": "Signings: fee-paid, 1 July to 31 August, with a known sub_position.",
+}
+
+
+def question_source(ws: list[WindowResult]) -> str:
+    """"movers" when the windows' questions came from the movers set, else "fee_paid" (also for checkpoints from before the tag)."""
+    return "movers" if any("question_source" in w.cases and (w.cases["question_source"] == "movers").any() for w in ws) else "fee_paid"
 
 
 # ---------------------------------------------------------------- formatting
@@ -76,7 +96,8 @@ PANEL_BASELINES = ["actual_signing", "max_mv", "youngest", "most_minutes", "rand
 _W = Weights()
 WEIGHTS_TUNED_NOTE = (
     f"The objective weights (lam {_W.lam:g}, kappa {_W.kappa:g}) were tuned on the 2018 and 2019 windows (reports/sweep.md). "
-    "Those outcomes were realised up to 2021-09-29, so 2022 and 2023 are strictly out of time for that choice; 2020 and 2021 are not."
+    "Those outcomes were realised up to 2021-09-29, so 2022 and 2023 are strictly out of time for that choice; 2020 and 2021 are not. "
+    "They were tuned on the fee-paid question set, with prices from the flat fee/value ratio, and are kept fixed here."
 )
 
 def _nan(v) -> bool:
@@ -918,6 +939,89 @@ def _subset_points(df: pd.DataFrame, rnd: dict) -> dict:
     return out
 
 
+def question_subsets(sel: pd.DataFrame) -> list[tuple[str, np.ndarray]]:
+    """Subsets by how the question was found and whether a fee was paid (movers questions only; empty otherwise)."""
+    if "detected_by" not in sel or not sel["question_source"].isin(["movers", "loan_made_permanent"]).any():
+        return []
+    det = sel["detected_by"].astype(object)
+    fee = sel["fee_check"].astype(float)
+    dated = pd.to_datetime(sel["transfer_date"]) < pd.to_datetime(sel["as_of"])
+    out = [
+        ("Detected by appearance only", (det == "appearance").to_numpy()),
+        ("Detected by appearance and transfers row", (det == "both").to_numpy()),
+        ("Detected by transfers row only", (det == "transfer_row").to_numpy()),
+        ("Loan made permanent", (sel["question_source"] == "loan_made_permanent").to_numpy()),
+        ("Fee paid (fee above 0)", (fee > 0).to_numpy()),
+        ("No fee (free, loan, undisclosed or no transfers row)", ~(fee > 0).to_numpy()),
+        ("Move dated in June, before as_of", dated.to_numpy()),
+    ]
+    if "actual_is_buyers_own" in sel:
+        out.append(("Real signing already at the buyer at as_of", sel["actual_is_buyers_own"].astype(bool).to_numpy()))
+    return out
+
+
+def fee_paid_block(report: BacktestReport) -> dict:
+    """The secondary table as data: the same windows on the old fee-paid question set, sign_one only.
+
+    Keys: available, headline_years, windows (per window: as_of, questions, priced, solved,
+    buyer_in_covered_league, also_movers_question, seconds), and for the headline years "sign_one"
+    (pooled metrics and by_position, the fields of the headline sign_one block) and "intervals"
+    (sign_one views valued and leavers_lost). Empty windows and no "sign_one" when not run.
+    """
+    a, b = report.headline_years
+    fp = report.fee_paid
+    out: dict = {"available": bool(fp), "headline_years": [a, b], "windows": []}
+    movers = {w.as_of: w for w in report.windows}
+    for w in fp:
+        mw = movers.get(w.as_of)
+        keys = set(zip(mw.cases["player_id"], mw.cases["to_club_id"])) if mw is not None and len(mw.cases) else set()
+        both = sum((p_, c) in keys for p_, c in zip(w.cases["player_id"], w.cases["to_club_id"])) if len(w.cases) else 0
+        out["windows"].append({"as_of": w.as_of.isoformat(), "questions": w.counts["questions"], "priced": w.counts["priced"],
+                               "solved": w.counts["optimal"], "buyer_in_covered_league": w.counts["buyer_in_covered_league"],
+                               "also_movers_question": both if mw is not None else None, "seconds": w.seconds})
+    head = _in(fp, (a, b))
+    df, rnd = st.sign_one_frame(head)
+    if len(df):
+        out["sign_one"] = pooled(head) | {"by_position": by_position(head)}
+        out["intervals"] = st.sign_one_views(df, rnd, views=("valued", "leavers_lost"))
+        out["n"] = int(len(df))
+    return out
+
+
+def fee_paid_section(report: BacktestReport, src: str, block: dict) -> list[str]:
+    """The secondary table: the same windows on the old fee-paid question set (any buyer, 1 July to 31 August)."""
+    a, b = report.headline_years
+    L = ["## Fee-paid questions only", ""]
+    if not block["available"]:
+        L += ["Not run in this report (`uv run tda backtest` runs it unless given --skip-fee-paid).", ""]
+        return L
+    L.append(
+        "The old sign_one question set, run as its own backtest on the same windows, models and pools: real fee-paid signings dated 1 July to 31 August, "
+        "any buyer (clubs outside the covered leagues included), one question per signing. Same pricing, solver and baselines as the headline. "
+        "This table covers sign_one only: squad_fill is posed by the fee-paid signings in both runs, so the Squad fill section is already on this set. "
+        f"Source: {src}."
+    )
+    L.append("")
+    rows = [[w["as_of"], f"{w['questions']:,}", f"{w['priced']:,}", f"{w['solved']:,}",
+             pct(w["buyer_in_covered_league"] / w["priced"]) if w["priced"] else "n/a",
+             f"{w['also_movers_question']:,}" if w["also_movers_question"] is not None else "n/a", f"{w['seconds']:.0f}s"]
+            for w in block["windows"]]
+    L.append(_table(["As of", "Signings", "Priced", "Solved", "Buyer in covered league", "Also a movers question", "Runtime"], rows))
+    L.append("")
+    L.append("Also a movers question: evaluated fee-paid questions whose (player, buying club) is an evaluated sign_one question of the headline set in the same window.")
+    L.append("")
+    if "intervals" not in block:
+        return L
+    for key, title in [("valued", "valued picks"), ("leavers_lost", "leavers counted as losses")]:
+        L.append(f"### Fee-paid questions only, {a} to {b}, {title} ({block['n']:,} questions)")
+        L.append("")
+        L.append(_table(CI_HEADER, _ci_rows(block["intervals"][key])))
+        L.append("")
+        L.append(_table(["Agent minus"] + CI_HEADER[1:], _diff_rows(block["intervals"][key])))
+        L.append("")
+    return L
+
+
 def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
     ws = report.windows
     an = an if an is not None else st.analyse(report)
@@ -925,11 +1029,12 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
     a, b = report.headline_years
     head = report.headline()
     src = f"pinned snapshot `{dv}` of transfermarkt-datasets ({DATASET_URL})"
+    qs = question_source(ws)
     L: list[str] = []
     L.append("# Walk-forward backtest")
     L.append("")
     L.append(
-        f"Source: {src}. Windows as of 1 July {_years(ws)}; questions are real fee-paid signings dated 1 July to 31 August; "
+        f"Source: {src}. Windows as of 1 July {_years(ws)}; {QUESTION_TEXT[qs]}; "
         f"outcomes are `player_valuations` 24 months later (latest value in as_of + 640 to 820 days). "
         f"Generated {report.generated} by `uv run tda backtest`; window compute time {sum(w.seconds for w in ws) / 60:.1f} minutes in total."
     )
@@ -938,9 +1043,19 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
         "Method: for each real signing, the agent solves sign_one over the as-of pool (900+ minutes in the prior 365 days) "
         "at the signing's sub_position, with budget = the signing's own proxied price (as-of market value x fee/value ratio "
         "fitted on fees before as_of). Baselines choose from the same affordable pool. Models are retrained per window on "
-        "outcomes dated before its as_of. Definitions are at the end."
+        "outcomes dated before its as_of. squad_fill is posed by the fee-paid signings (1 July to 31 August) whatever the sign_one question set. "
+        "Definitions are at the end."
     )
     L.append("")
+    if qs == "movers":
+        L.append(
+            "Selection on the outcome: an \"appearance\" or \"appearance and transfers row\" question exists only because the real signing "
+            "played a league game for the buyer by 15 October, and a player bought and moved on in the same summer is dropped. Agent and "
+            "baseline picks carry no such condition. This favours the Actual signing on minutes share and left share, and through them on "
+            "agent minus actual and hit rate. The \"Detected by\" rows of the subsets table show the size of the gap; the fee-paid table "
+            "has no such condition."
+        )
+        L.append("")
 
     # What the agent is and is not better at
     L.append(f"## What the agent is and is not better at ({a} to {b})")
@@ -1053,6 +1168,9 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
     else:
         L.append("No headline window in this run.")
         L.append("")
+    if qs == "movers":
+        an.setdefault("fee_paid", fee_paid_block(report))
+        L.extend(fee_paid_section(report, src, an["fee_paid"]))
 
     if head:
         L.extend(fair_lines(report, an))
@@ -1092,7 +1210,7 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
     )
     L.append("")
     L.append(
-        "Signings: fee-paid, 1 July to 31 August, with a known sub_position. Priced: the player has a valuation before as_of. "
+        WINDOWS_NOTE[qs] + " Priced: the player has a valuation before as_of. "
         "Empty pool: no candidate at that position within budget. Pool left: pool players with no valuation 24 months on. "
         "Signing valued over 365 days before: the real signing's latest valuation is older than the pool's recency limit; it is still priced from it."
     )
@@ -1123,10 +1241,15 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
             ("Buyer outside the covered leagues", sel["buyer_league"].isna().to_numpy()),
             ("Actual signing in the 900-minute pool", sel["actual_in_pool"].astype(bool).to_numpy()),
             ("Actual signing outside the pool", ~sel["actual_in_pool"].astype(bool).to_numpy()),
-        ]
+        ] + question_subsets(sel)
+        if "actual_is_buyers_own" in sel:
+            own = sel["actual_is_buyers_own"].astype(bool).to_numpy()
+            subsets.insert(4, ("Actual signing in the pool and not already at the buyer", sel["actual_in_pool"].astype(bool).to_numpy() & ~own))
+        subsets = [x for x in subsets if x[1].any()]
         pts = [(name, int(m.sum()), _subset_points(sel[m].reset_index(drop=True), {k: v[m] for k, v in rnd.items()})) for name, m in subsets]
-        for metric in ["growth", "beat_rate", "hit_rate"]:
-            L.append(f"{METRIC_NAMES[metric].capitalize()}, valued picks, every strategy:")
+        for metric in ["growth", "beat_rate", "hit_rate", "left_share", "minutes_share"]:
+            basis = "every pick" if metric == "left_share" else "valued picks"
+            L.append(f"{METRIC_NAMES[metric].capitalize()}, {basis}, every strategy:")
             L.append("")
             rows = []
             for name, n, p in pts:
@@ -1136,12 +1259,29 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
             L.append("")
         L.append(
             "The agent chooses only from the 900-minute pool; most real signings come from outside it. "
-            "The row \"Actual signing in the 900-minute pool\" compares like with like: every strategy chose from the same players."
+            + ("The row \"Actual signing in the pool and not already at the buyer\" compares like with like: every strategy could pick the same players."
+               if qs == "movers" else
+               "The row \"Actual signing in the 900-minute pool\" compares like with like: every strategy chose from the same players.")
         )
         L.append("")
-        lfl = an["headline"].get("like_for_like", {})
-        if lfl.get("valued", {}).get("n"):
-            L.append(f"#### Like for like with intervals ({lfl['valued']['n']:,} questions whose real signing was in the pool)")
+        if qs == "movers":
+            L.append(
+                "Movers questions only have buyers in the covered leagues, so there is no \"outside\" row. Detected by: the first league appearance "
+                "for a new club (appearance), the same plus a `transfers` row into that club (appearance and transfers row), or a `transfers` row "
+                "alone. Fee: the `transfers` row's fee; free, loan, undisclosed and no-row moves have none. A move dated in June sits before as_of, so the "
+                "player is usually already at the buyer in the as-of data: when he is in the 900-minute pool he counts as the buyer's own player "
+                "and is excluded from every strategy's pool for that question (row \"Real signing already at the buyer at as_of\"). "
+                "So \"Actual signing in the 900-minute pool\" does not mean every strategy could have picked him; the row \"Actual signing in the pool "
+                "and not already at the buyer\" does. A loan made permanent (his latest summer row goes to a club he played for in the 12 months "
+                "before 1 July) counts as transfers row only."
+            )
+            L.append("")
+        for lkey, what in [("like_for_like", "whose real signing was in the pool"),
+                           ("like_for_like_pickable", "whose real signing was in the pool and not already the buyer's own player, so every strategy could pick him")]:
+            lfl = an["headline"].get(lkey, {})
+            if not lfl.get("valued", {}).get("n"):
+                continue
+            L.append(f"#### Like for like with intervals ({lfl['valued']['n']:,} questions {what})")
             L.append("")
             for key, title in [("valued", "Valued picks"), ("leavers_lost", "Leavers counted as losses")]:
                 L.append(f"{title}:")
@@ -1155,7 +1295,8 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
     L.append("## Squad fill")
     L.append("")
     L.append(
-        "One question per club with 2 or more priced signings in the window: slots are their positions, the budget their total proxied price. "
+        "One question per club with 2 or more priced fee-paid signings dated 1 July to 31 August (the same set whatever the sign_one questions): "
+        "slots are their positions, the budget their total proxied price. "
         "Every strategy works to that one shared budget: the agent solves the MILP; each baseline fills the slots in signing order, taking its rule's "
         "best candidate (Random: a uniform draw) among those whose price still leaves enough budget to fill the remaining slots with the cheapest "
         "players at their positions; no player twice. Growth is the portfolio's ln(sum of 24-month values / sum of as-of values) less the season median. "
@@ -1370,7 +1511,19 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
     cav.append("- Value is Transfermarkt's crowd estimate, so the target is partly circular; minutes share and paid fees are the outside checks.")
     cav.append("- The price proxy breaks for release clauses, contracts near expiry and loan fees (a fee-paid loan counts as a signing).")
     cav.append("- Agent picks are counterfactual: their minutes and value are at the club they really played for, not at the buying club.")
-    cav.append("- Clubs outside the covered leagues buy too; their questions have no target league, so p_fit uses the candidate's own league.")
+    if qs == "movers":
+        cav.append(
+            "- Movers questions add back loans made permanent, but still drop a player bought and moved on in the same summer and buyers with no "
+            "league games in the new season by 15 October. They also drop buyers outside the covered leagues at as_of, which includes newly "
+            "promoted clubs. The fee-paid table above keeps the old set."
+        )
+        cav.append(
+            "- The movers question set is selected partly on the real signing's own outcome: appearance-detected questions exist only because "
+            "he played a league game for the buyer by 15 October. That favours the Actual signing on minutes share and left share (and so on "
+            "agent minus actual and hit rate); agent and baseline picks carry no such condition. Compare the \"Detected by\" subset rows."
+        )
+    else:
+        cav.append("- Clubs outside the covered leagues buy too; their questions have no target league, so p_fit uses the candidate's own league.")
     L.extend(cav)
     L.append("")
 
@@ -1407,6 +1560,7 @@ def _case_columns() -> list[str]:
         "as_of", "player_id", "name", "sub_position", "transfer_date", "to_club_id", "to_club_name", "buyer_league", "actual_in_pool",
         "actual_price_eur", "budget_eur", "fee_check", "status", "n_affordable", "agent_id", "agent_name", "agent_price_eur", "agent_p_beat",
         "agent_p_left", "agent_q10", "agent_q50", "agent_q90", "hindsight_value", "data_version",
+        "question_source", "detected_by", "has_transfer_row", "move_date_source", "actual_is_buyers_own",
     ]
     for s_ in st.STRATEGIES:
         if s_ not in ("agent", "actual_signing"):
@@ -1518,6 +1672,7 @@ def report_json(report: BacktestReport, an: dict | None = None) -> dict:
         },
         "windows": windows,
         "weight_grid": weight_grid_block(report),
+        "fee_paid": an["fee_paid"] if "fee_paid" in an else fee_paid_block(report),
     }
 
 

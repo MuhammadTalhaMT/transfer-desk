@@ -208,3 +208,36 @@ def test_snapshot_read_error_shows_a_plain_message(client, monkeypatch):
     r = client.get("/replay")
     assert r.status_code == 200
     assert "This replay cannot be drawn right now" in _text(r.text)
+
+
+def test_story_without_a_fee_says_none_was_recorded(tmp_path):
+    """A movers question with no fee row (NaN) or a free transfer (0) shows no fee, not NaN, 0 or "real fee paid".
+
+    The real-signing citation follows how the move was found: a transfers row, or a first league appearance."""
+    shutil.copy(settings.reports_dir / "backtest.json", tmp_path / "backtest.json")
+    raw = pd.read_parquet(settings.reports_dir / st.CASES_NAME)
+    rows = raw[(raw["problem_type"] == "sign_one") & (raw["status"] == "optimal")].sample(2, random_state=3).copy()
+    rows["fee_check"] = [float("nan"), 0.0]
+    # the first is a move found by a first league appearance only, the second a free transfer with a row
+    rows["has_transfer_row"] = [False, True]
+    rows["detected_by"] = ["appearance", "transfer_row"]
+    rows.to_parquet(tmp_path / st.CASES_NAME)
+    keys = [st.story_key(r) for r in rows[["as_of", "player_id", "to_club_id"]].to_dict("records")]
+    app = create_app(tmp_path / "app.db", backtest_path=tmp_path / "backtest.json", warm=False, scheduler=False)
+    with client_for(app) as c:
+        for key in keys:
+            t = _text(c.get("/replay", params={"story": key}).text)
+            assert "no fee recorded (free, loan or undisclosed)" in t
+            assert "Real fee paid" not in t and "nan" not in t.lower().split() and "EUR 0" not in t
+        appearance, free = (html_lib.unescape(c.get("/replay", params={"story": k}).text) for k in keys)
+        club = rows.iloc[0]["to_club_name"]
+        assert f"first league appearance for {club} on" in appearance and "appearances table" in appearance
+        assert "fee paid" not in appearance and "transfers row:" not in appearance
+        name = rows.iloc[0]["name"]
+        assert f"{name} first played for them on" in _text(appearance) and "The club signed" not in _text(appearance)
+        assert "The club signed" in _text(free)
+        assert "No fee was recorded for this move" in appearance and "The fee the club really paid" not in appearance
+        assert "transfers row:" in free and "no fee recorded (backend/backtest/windows.py" in free and "fee paid" not in free
+        name = rows.iloc[0]["name"]
+        t = _text(c.get("/replay", params={"player": name, "part": "results"}).text)
+        assert "no fee recorded (free, loan or undisclosed)" in t

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 from datetime import date, datetime
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -118,10 +119,11 @@ def test_same_price_basis(con, window):
     ids = cases["player_id"].astype(int).tolist()
     pp = proxy_price(con, ids, AS_OF).set_index("player_id")["price_eur"]
     pool = candidate_pool(con, AS_OF, [], None, 900).set_index("player_id")["price_eur"]
+    # movers questions: the fee is the summer row's (1 June to 30 September), NaN without a fee row
     fees = con.execute(
         "select player_id, to_club_id, transfer_date, transfer_fee from transfers "
-        "where transfer_fee > 0 and transfer_date >= $a and transfer_date < $b",
-        {"a": AS_OF, "b": date(2021, 9, 1)},
+        "where transfer_date >= $a and transfer_date < $b",
+        {"a": date(2021, 6, 1), "b": date(2021, 10, 1)},
     ).df()
     for r in cases.itertuples():
         assert r.actual_price_eur == pytest.approx(pp.loc[r.player_id], rel=1e-12)
@@ -129,12 +131,100 @@ def test_same_price_basis(con, window):
         assert r.agent_price_eur == pytest.approx(pool.loc[r.agent_id], rel=1e-12)
         assert r.agent_price_eur <= r.budget_eur
         real = fees[(fees.player_id == r.player_id) & (fees.to_club_id == r.to_club_id)]["transfer_fee"]
-        assert r.fee_check in set(real)
-    # the real fee appears in fee_check only
+        if math.isnan(r.fee_check):
+            assert not r.has_transfer_row or real.isna().any()
+        else:
+            assert r.has_transfer_row and r.fee_check in set(real)
+    # the real fee appears in fee_check only (a free transfer's 0 would match any zero count, so positive fees)
     fee_cols = [c for c in cases.columns if c != "fee_check" and pd.api.types.is_numeric_dtype(cases[c])]
     for c in fee_cols:
-        same = (cases[c].astype(float) == cases["fee_check"].astype(float)) & (cases["fee_check"] != cases["actual_price_eur"])
+        same = ((cases[c].astype(float) == cases["fee_check"].astype(float)) & (cases["fee_check"] != cases["actual_price_eur"])
+                & (cases["fee_check"] > 0))
         assert not same.any(), c
+
+
+def test_window_questions_are_movers(con, window):
+    cases = window.cases
+    assert set(cases["question_source"]) <= {"movers", "loan_made_permanent"}
+    assert {"detected_by", "has_transfer_row", "move_date_source", "actual_is_buyers_own"} <= set(cases.columns)
+    assert cases["buyer_league"].notna().all()  # movers buyers are in the covered leagues by construction
+    # squad_fill is posed by the fee-paid signings whatever the sign_one set
+    fee = real_signings(con, AS_OF, "fee_paid")
+    paid = set(zip(fee["player_id"], fee["to_club_id"]))
+    for r in window.squads.itertuples():
+        assert all((pid, r.to_club_id) in paid for pid in r.actual_ids)
+
+
+def test_report_has_fee_paid_section(con, window, tmp_path):
+    fee = run_window(con, AS_OF, limit=LIMIT, squad_limit=SQUAD_LIMIT, source="fee_paid")
+    assert (fee.cases["question_source"] == "fee_paid").all()
+    # squad_fill is the same club-windows and picks on either question set
+    drop = [c for c in ("seconds",) if c in window.squads.columns]
+    pd.testing.assert_frame_equal(fee.squads.drop(columns=drop), window.squads.drop(columns=drop))
+    rep = BacktestReport(windows=[window], data_version=window.data_version, seconds=1.0, fee_paid=[fee])
+    md_path = tmp_path / "backtest.md"
+    write_report(rep, md_path)
+    text = md_path.read_text()
+    assert "## Fee-paid questions only" in text
+    assert "Fee-paid questions only, 2020 to 2023, valued picks" in text
+    assert "summer moves into clubs in the covered leagues" in text
+    assert "Detected by" in text
+    assert "\u2014" not in text
+    assert "fee-paid question set, with prices from the flat fee/value ratio" in text
+    # the movers set is selected partly on the real signing's own outcome; the method text and caveats say so
+    method = text.index("Method: ")
+    assert "Selection on the outcome" in text[method:method + 1500]
+    assert "favours the Actual signing on minutes share and left share" in text
+    assert "Minutes share, valued picks, every strategy:" in text  # the subsets table carries the metric the text points to
+    assert "appearance-detected questions exist only because" in text.split("## Caveats", 1)[1]
+    assert "\"Actual signing in the pool and not already at the buyer\" compares like with like" in text
+    data = json.loads((tmp_path / "backtest.json").read_text())
+    fp = data["report"]["fee_paid"]
+    assert fp["available"] and fp["windows"][0]["as_of"] == "2021-07-01"
+    assert set(data["headline"]["sign_one"]) == set(fp["sign_one"])  # the headline sign_one block's fields
+    assert {"valued", "leavers_lost"} <= set(fp["intervals"])
+    assert "actual_signing" not in (tmp_path / "backtest.json").read_text()  # public strategy keys only
+
+
+def test_movers_question_kinds_decide_as_of_and_evaluate(con):
+    """One question of each detection kind, and one loan made permanent, through decide and evaluate.
+
+    The fixture window's first questions are all June moves, so this sends an appearance-only, an
+    appearance-and-row and a row-only question (the latest-dated of each, so October first appearances
+    are covered when present) through the same as-of probe as test_window_uses_asof_only.
+    """
+    sig = real_signings(con, AS_OF)
+    picks = [sig[sig["detected_by"] == d].sort_values("transfer_date").tail(1) for d in ("appearance", "both", "transfer_row")]
+    picks.append(sig[sig["question_source"] == "loan_made_permanent"].head(1))
+    one = pd.concat(picks, ignore_index=True)
+    assert len(one) == 4 and set(one["detected_by"]) == {"appearance", "both", "transfer_row"}
+    rec = RecordingCon(con)
+    dec = bt_run.decide_window(rec, AS_OF, one, squad_limit=0)
+    assert rec.max_date is not None and rec.max_date <= AS_OF
+    res = bt_run.evaluate_window(con, dec)
+    assert len(res.cases) == 4 and res.squads.empty
+    assert set(res.cases["detected_by"]) == {"appearance", "both", "transfer_row"}
+    assert (res.cases["question_source"] == "loan_made_permanent").sum() == 1
+    assert (res.cases["status"] == "optimal").any()
+
+
+def test_checkpoint_path_differs_by_source(con):
+    movers, fee = bt_run.checkpoint_path(con, AS_OF), bt_run.checkpoint_path(con, AS_OF, "fee_paid")
+    assert movers != fee and movers.parent == fee.parent
+    assert movers.name == "2021-07-01.joblib" and fee.name == "2021-07-01-fee_paid.joblib"
+
+
+def test_fee_paid_backtest_skips_squad_fill(con, monkeypatch):
+    """The fee-paid run feeds only the sign_one secondary table, so run_backtest does not re-solve squad_fill."""
+    seen = []
+    stub = SimpleNamespace(counts={"optimal": 0}, squads=[], seconds=0.0)
+    monkeypatch.setattr(bt_run, "run_window", lambda c, as_of, **kw: seen.append(kw) or stub)
+    monkeypatch.setattr(bt_run, "checkpoint_path", lambda c, as_of, source="movers": bt_run.settings.root / f"never-written-{source}.joblib")
+    monkeypatch.setattr(bt_run, "dump_atomic", lambda obj, path: None)
+    monkeypatch.setattr(bt_run, "BacktestReport", lambda **kw: kw)
+    bt_run.run_backtest([2021], con=con, resume=False, log=lambda *_: None, source="fee_paid")
+    bt_run.run_backtest([2021], con=con, resume=False, log=lambda *_: None)
+    assert seen[0]["squad_limit"] == 0 and seen[1].get("squad_limit") is None
 
 
 def test_random_baseline_seeded(con, window):
@@ -155,7 +245,7 @@ def test_report_has_sections(window, tmp_path):
     md_path = tmp_path / "backtest.md"
     md, js, pq = write_report(rep, md_path)
     text = md_path.read_text()
-    for h in ["What the agent is and is not better at", "Headline (2020 to 2023)", "Leavers counted as losses", "Once per distinct pick",
+    for h in ["What the agent is and is not better at", "Headline (2020 to 2023)", "Fee-paid questions only", "Leavers counted as losses", "Once per distinct pick",
               "Agent minus each baseline", "Pick concentration", "Like for like", "Squad fill", "Calibration", "Baselines", "Caveats"]:
         assert h in text
     assert "\u2014" not in text

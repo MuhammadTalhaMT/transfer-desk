@@ -1,8 +1,8 @@
-"""Replay stories: one real fee-paid signing from the backtest beside the agent's pick at the same budget.
+"""Replay stories: one real signing from the backtest beside the agent's pick at the same budget.
 
 Every story is one sign_one row of reports/backtest_cases.parquet (written by run.py). The row holds the
 question (window, buying club, position, the real signing's proxied price as the budget, the real fee as a
-check), the agent's decision and both outcomes. This module adds the value path each player took, read from
+check when one was recorded), the agent's decision and both outcomes. This module adds the value path each player took, read from
 real `player_valuations` rows through the data layer (`asof.player_history`), so the page can draw it.
 
 Two kinds of read, kept apart as in the backtest:
@@ -86,6 +86,17 @@ def load_cases(path: Path) -> pd.DataFrame:
     return _cases_cache[stamp]
 
 
+def _flag(v: Any, default: bool) -> bool:
+    """A 0/1 or bool cell; `default` when missing (rows from before the column existed)."""
+    return default if _num(v) is None else bool(_num(v))
+
+
+def _fee(v: Any) -> float | None:
+    """The real fee, or None when none was recorded (free, loan, undisclosed or no transfers row: NaN or 0)."""
+    f = _num(v)
+    return f if f is not None and f > 0 else None
+
+
 def _num(v: Any) -> float | None:
     try:
         f = float(v)
@@ -126,7 +137,7 @@ def _summary(row: Any) -> dict:
         "name": row["name"],
         "to_club_name": row["to_club_name"],
         "sub_position": row["sub_position"],
-        "fee_check": float(row["fee_check"]),
+        "fee_check": _fee(row["fee_check"]),
         "budget_eur": int(row["budget_eur"]),
         "agent_name": row["agent_name"] if isinstance(row["agent_name"], str) else None,
         "club_growth": _growth_pct(row["actual_log_growth"]),
@@ -283,7 +294,10 @@ def story(con: duckdb.DuckDBPyConnection, cases: pd.DataFrame, key: str) -> dict
         "buyer_league": row["buyer_league"] if isinstance(row["buyer_league"], str) else None,
         "sub_position": row["sub_position"],
         "budget_eur": int(row["budget_eur"]),
-        "fee_eur": float(row["fee_check"]),
+        "fee_eur": _fee(row["fee_check"]),
+        # how the move was found: a `transfers` row, or only a first league appearance (appearances table)
+        "has_transfer_row": _flag(row.get("has_transfer_row"), default=True),
+        "detected_by": row.get("detected_by") if isinstance(row.get("detected_by"), str) else None,
         "n_affordable": int(row["n_affordable"]) if _num(row.get("n_affordable")) is not None else None,
         "status": row["status"],
         "same_player": bool(agent and agent["player_id"] == club["player_id"]),

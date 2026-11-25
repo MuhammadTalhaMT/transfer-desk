@@ -14,12 +14,14 @@ Decide (reads dated strictly before as_of, through `con`):
   buying club's own players. Default weights `Weights()` (lam 0.5, kappa 0.5, tuned in sweep.py). `solve` also re-solves on its
   4 x 3 (lam, kappa) grid; each cell's pick is stored as `w<lam>_<kappa>_id` and evaluated as
   `w<lam>_<kappa>_beat` with the agent's own rules, so one run also yields the weight sweep.
-- squad_fill: each club with 2 or more priced signings in the window; slots are their positions,
+- squad_fill: each club with 2 or more priced fee-paid signings (1 July to 31 August) in the window,
+  whatever the sign_one question set; slots are their positions,
   budget is ceil(sum of their proxied prices).
 - baselines over the same affordable pool (see baselines.py).
 
 Evaluate (reads on or after as_of, through `future_con`):
-- the question itself (real signings, 1 July to 31 August);
+- the question itself (`real_signings`: summer movers into covered clubs by default, or the old
+  fee-paid signings, 1 July to 31 August; see windows.py);
 - 24-month value: the cohort definition (`cohorts._growth`): latest valuation in [as_of + 640,
   as_of + 820] days; none means the player left the covered leagues (left), its own outcome;
 - league minutes in season Y.
@@ -60,7 +62,8 @@ import pandas as pd
 
 from backend.agent.spec import Constraints, PositionSlot, Spec, Weights
 from backend.backtest import baselines as bl
-from backend.backtest.windows import DEFAULT_YEARS, HEADLINE_YEARS, club_league_map, real_signings, window_as_of
+from backend.backtest.windows import (DEFAULT_YEARS, HEADLINE_YEARS, QuestionSource, club_league_map, question_tags,
+                                      real_signings, window_as_of)
 from backend.config import settings
 from backend.data.asof import candidate_pool
 from backend.data.schema import CANDIDATE_COLUMNS
@@ -113,6 +116,8 @@ class BacktestReport:
     seconds: float
     headline_years: tuple[int, int] = HEADLINE_YEARS
     generated: str = field(default_factory=lambda: date.today().isoformat())
+    # the same windows on the old fee-paid question set, for the report's secondary table (empty when not run)
+    fee_paid: list[WindowResult] = field(default_factory=list)
 
     def window_years(self) -> list[int]:
         return [w.as_of.year for w in self.windows]
@@ -224,6 +229,7 @@ def decide_window(
     squad_limit: int | None = None,
     agent_min_minutes: int = POOL_MIN_MINUTES,
     horizon_days: int = GROWTH_HORIZON_DAYS,
+    squad_signings: pd.DataFrame | None = None,
 ) -> Decisions:
     """Agent and baseline picks for every question in the window. Reads only rows dated before as_of.
 
@@ -232,6 +238,7 @@ def decide_window(
       baselines, random draws and the beat benchmark stay on the 900-minute pool (`scored`), so a
       variant changes only what the agent may pick.
     - `horizon_days`: the outcome horizon the bundle is trained on (`bundle_for`).
+    `squad_signings` poses the squad_fill questions (default `signings`); run_window passes the fee-paid set.
     """
     bundle = bundle_for(con, as_of, horizon_days)
     dv = data_version(con)
@@ -260,6 +267,9 @@ def decide_window(
     in_scored = set(scored["player_id"].astype(int))
     extra_rows: dict[int, dict] = {}
 
+    n_sign = len(signings)
+    if squad_signings is not None:  # priced in the same pass, split off after it
+        signings = pd.concat([signings.assign(_squad=False), squad_signings.assign(_squad=True)], ignore_index=True)
     sig = signings.copy()
     n_questions = len(sig)
     prices = proxy_price(con, sig["player_id"].astype(int).unique().tolist(), as_of)
@@ -274,6 +284,10 @@ def decide_window(
     sig["buyer_league"] = sig["to_club_id"].map(lambda c: league_of.get(int(c)))
     sig["actual_in_pool"] = sig["player_id"].isin(set(scored["player_id"]))
     all_sig = sig
+    n_questions, squad_sig = n_sign, all_sig
+    if squad_signings is not None:
+        squad_sig = all_sig[all_sig["_squad"]].reset_index(drop=True)
+        sig = all_sig = all_sig[~all_sig["_squad"]].reset_index(drop=True)
     if limit is not None:
         sig = sig.head(limit).reset_index(drop=True)
 
@@ -304,7 +318,9 @@ def decide_window(
             "fee_check": float(s["fee_eur"]),
             "n_affordable": int(len(aff)),
             "data_version": dv,
-        }
+            # already at the buyer at as_of (a move dated in June): out of every strategy's pool here
+            "actual_is_buyers_own": int(s["player_id"]) in exclude,
+        } | question_tags(s)
         if s["actual_in_pool"]:
             a = by_id.loc[int(s["player_id"])]
             row |= {"actual_p_beat": float(a["p_beat_pool"]), "actual_q10": float(a["growth_q10"]), "actual_q90": float(a["growth_q90"])}
@@ -348,10 +364,10 @@ def decide_window(
     cases = bl.attach_age_curve(pd.DataFrame(rows), scored)
     random_ids = np.vstack(rand) if rand else np.zeros((0, bl.RANDOM_DRAWS), dtype=np.int64)
 
-    # squad_fill: clubs with 2+ priced signings in the window
+    # squad_fill: clubs with 2+ priced signings in the window (`squad_sig`)
     squads, squad_rand = [], []
     srng = np.random.default_rng(bl.RANDOM_SEED)
-    groups = [(cid, g) for cid, g in all_sig.groupby("to_club_id", sort=True) if len(g) >= 2]
+    groups = [(cid, g) for cid, g in squad_sig.groupby("to_club_id", sort=True) if len(g) >= 2]
     if squad_limit is not None:
         groups = groups[:squad_limit]
     for cid, g in groups:
@@ -506,7 +522,7 @@ def outcome_table(
     t.loc[t["in_pool"], "beat"] = beat_label(pool).to_numpy()
     pos_median = pool[~pool["left"]].groupby("sub_position")["log_growth"].median()
     out = ~t["in_pool"] & ~t["left"]
-    med = t.loc[out, "sub_position"].map(pos_median)
+    med = t.loc[out, "sub_position"].map(pos_median).astype(float)  # float even when no row is outside the pool
     t.loc[out, "beat"] = np.where(med.notna(), (t.loc[out, "log_growth"] > med).astype(float), np.nan)
     season_median = float(pool.loc[~pool["left"], "log_growth"].median())
     t["value_created"] = t["mv_24m"].astype(float) - t["price_eur"].astype(float)
@@ -1075,19 +1091,22 @@ def run_window(
     squad_limit: int | None = None,
     agent_min_minutes: int = POOL_MIN_MINUTES,
     horizon_days: int = GROWTH_HORIZON_DAYS,
+    source: QuestionSource = "movers",
 ) -> WindowResult:
     """Decide with `con` (reads before as_of), then evaluate with `future_con` (default `con`).
 
     `future_con` carries the two reads dated on or after as_of: the question (real signings) and the
     outcomes. `limit` keeps the first n sign_one questions and `squad_limit` the first n club-windows
     (by club id), for tests. `agent_min_minutes` and `horizon_days` are the sweep's variants (see
-    `decide_window`); the defaults are the backtest.
+    `decide_window`); the defaults are the backtest. `source` picks the question set (windows.py).
     """
     t0 = time.perf_counter()
     fcon = future_con if future_con is not None else con
-    signings = real_signings(fcon, as_of)
+    signings = real_signings(fcon, as_of, source)
+    # squad_fill is posed by the fee-paid signings whatever the sign_one question set
+    squad = None if source == "fee_paid" else real_signings(fcon, as_of, "fee_paid")
     dec = decide_window(con, as_of, signings, limit=limit, squad_limit=squad_limit,
-                        agent_min_minutes=agent_min_minutes, horizon_days=horizon_days)
+                        agent_min_minutes=agent_min_minutes, horizon_days=horizon_days, squad_signings=squad)
     return evaluate_window(fcon, dec, seconds=time.perf_counter() - t0, horizon_days=horizon_days)
 
 
@@ -1101,9 +1120,10 @@ def checkpoint_source() -> str:
     ).hexdigest()[:8]
 
 
-def checkpoint_path(con: duckdb.DuckDBPyConnection, as_of: date) -> Path:
+def checkpoint_path(con: duckdb.DuckDBPyConnection, as_of: date, source: QuestionSource = "movers") -> Path:
     """The default backtest's window checkpoint. Sweep variants never use it (see sweep.py)."""
-    return settings.state_dir / "backtest" / f"{data_version(con)}-{checkpoint_source()}" / f"{as_of.isoformat()}.joblib"
+    suffix = "" if source == "movers" else f"-{source}"
+    return settings.state_dir / "backtest" / f"{data_version(con)}-{checkpoint_source()}" / f"{as_of.isoformat()}{suffix}.joblib"
 
 
 def dump_atomic(obj, path: Path) -> None:
@@ -1120,8 +1140,12 @@ def run_backtest(
     con: duckdb.DuckDBPyConnection | None = None,
     resume: bool = True,
     log=print,
+    source: QuestionSource = "movers",
 ) -> BacktestReport:
-    """Every window in `years`, each checkpointed to state/backtest/ so a stopped run resumes."""
+    """Every window in `years`, each checkpointed to state/backtest/ so a stopped run resumes.
+
+    The fee-paid run feeds only the report's sign_one table, so it skips squad_fill (the movers run poses
+    the same club-windows)."""
     from backend.data.duck import open_duck
 
     own = con is None
@@ -1131,13 +1155,13 @@ def run_backtest(
         results = []
         for y in years:
             as_of = window_as_of(y)
-            path = checkpoint_path(con, as_of)
+            path = checkpoint_path(con, as_of, source)
             if resume and path.exists():
                 # joblib unpickles: these checkpoints are written by this function only (state/backtest/), never downloaded
                 w = joblib.load(path)
                 log(f"{as_of}: checkpoint {path.relative_to(settings.root)}")
             else:
-                w = run_window(con, as_of)
+                w = run_window(con, as_of, source=source, squad_limit=0 if source == "fee_paid" else None)
                 dump_atomic(w, path)
                 log(f"{as_of}: {w.counts['optimal']} sign_one, {len(w.squads)} squad_fill, {w.seconds:.0f}s, checkpoint {path.relative_to(settings.root)}")
             results.append(w)

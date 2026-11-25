@@ -118,14 +118,14 @@
   <header class="rp-q">
     <div class="rp-q-txt">
       <h2 id="rpStoryH">{{ s.to_club_name }} need a {{ s.sub_position|lower }}, {{ asof }}</h2>
-      <p class="rp-q-meta">{% if league_name %}{{ league_name }}, {% endif %}summer {{ s.year }}{% if s.year < 2020 %}, a tuning year{% endif %}. The club signed {{ c.name }} on {{ d(s.transfer_date) }}.{{ m.cite(none, (), "The real signing", ("data", "transfers row: player_id=" ~ c.player_id ~ ", to_club_id=" ~ s.to_club_id ~ ", transfer_date " ~ s.transfer_date ~ ", fee paid (backend/backtest/windows.py, real_signings)."), dprov) }}</p>
+      <p class="rp-q-meta">{% if league_name %}{{ league_name }}, {% endif %}summer {{ s.year }}{% if s.year < 2020 %}, a tuning year{% endif %}. {% if s.has_transfer_row %}The club signed {{ c.name }} on {{ d(s.transfer_date) }}.{% else %}{{ c.name }} first played for them on {{ d(s.transfer_date) }}.{% endif %}{{ m.cite(none, (), "The real signing", ("data", ("transfers row: player_id=" ~ c.player_id ~ ", to_club_id=" ~ s.to_club_id ~ ", transfer_date " ~ s.transfer_date ~ (", fee recorded" if s.fee_eur is not none else ", no fee recorded") ~ " (backend/backtest/windows.py, real_signings).") if s.has_transfer_row else ("first league appearance for " ~ s.to_club_name ~ " on " ~ s.transfer_date ~ ", appearances table: player_id=" ~ c.player_id ~ " (backend/data/movers.py, summer_movers).")), dprov) }}</p>
       <div class="rp-budget">
-        <span class="rp-b-lbl">Budget {{ m.q("The budget", "The money the agent was given: what " ~ c.name ~ " cost by our price estimate on " ~ asof ~ ". That way both sides spend the same. The fee the club really paid sits beside it as a check, and is never used to price anyone.", cases_src ~ ", budget_eur and fee_check, " ~ rowkey,
+        <span class="rp-b-lbl">Budget {{ m.q("The budget", "The money the agent was given: what " ~ c.name ~ " cost by our price estimate on " ~ asof ~ ". That way both sides spend the same. " ~ ("The fee the club really paid sits beside it as a check, and is never used to price anyone." if s.fee_eur is not none else "No fee was recorded for this move; a fee, when there is one, is shown as a check and never used to price anyone."), cases_src ~ ", budget_eur and fee_check, " ~ rowkey,
           expert=[{"f": "budget_eur = ceil(mv_as_of × fee/value ratio fitted on paid transfers before as_of)"},
                   "mv_as_of: latest player_valuations row strictly before " ~ m.date(s.as_of) ~ " (backend/data/price.py, proxy_price).",
-                  "fee_check is the transfers fee, reported beside the proxy and never priced with (.claude/rules/data-leakage.md)."]) }}</span>
+                  "fee_check is the transfers fee when the move has a transfers row with a fee (empty otherwise), reported beside the proxy and never priced with (.claude/rules/data-leakage.md)."]) }}</span>
         <span class="rp-b-v">{{ m.money(s.budget_eur) }}{{ m.cite(none, (), "Budget", ("backtest", "budget_eur in " ~ cases_src ~ ", " ~ rowkey ~ ": ceil of the real signing's proxied price."), bprov) }}</span>
-        <span class="rp-b-fee">what {{ surname(c.name) }} cost by our price estimate, so both sides spend the same. Real fee paid: <b>{{ m.money(s.fee_eur) }}</b>{{ m.cite(none, (), "Real fee", ("data", "transfers.transfer_fee for player_id=" ~ c.player_id ~ ", to_club_id=" ~ s.to_club_id ~ ", dated " ~ s.transfer_date ~ "; stored as fee_check in " ~ cases_src ~ "."), dprov) }}</span>
+        <span class="rp-b-fee">what {{ surname(c.name) }} cost by our price estimate, so both sides spend the same. {% if s.fee_eur is none %}Real fee: <b>{{ m.fee(none) }}</b>{% else %}Real fee paid: <b>{{ m.money(s.fee_eur) }}</b>{% endif %}{{ m.cite(none, (), "Real fee", ("data", ("transfers.transfer_fee for player_id=" ~ c.player_id ~ ", to_club_id=" ~ s.to_club_id ~ ", dated " ~ s.transfer_date ~ "; stored as fee_check in " ~ cases_src ~ ".") if s.has_transfer_row else ("no transfers row for this move (found by a first league appearance, appearances table); fee_check is empty in " ~ cases_src ~ ".")), dprov) }}</span>
       </div>
     </div>
     {%- if pitch %}
@@ -149,7 +149,7 @@
       <p class="rp-nm">{{ c.name }}</p>
       <p class="rp-from muted">{% if c.club_then %}From {{ c.club_then }}{% endif %}</p>
       <dl class="rp-facts">
-        <div><dt>Paid</dt><dd>{{ m.money(s.fee_eur) }}</dd></div>
+        <div><dt>{{ "Paid" if s.fee_eur is not none else "Fee" }}</dt><dd>{{ m.fee(s.fee_eur) }}</dd></div>
         <div><dt>Our price estimate</dt><dd>{{ m.money(c.price_eur) }}{{ m.cite(none, (), "Proxied price of " ~ c.name, ("proxy", "actual_price_eur in " ~ cases_src ~ ": value before " ~ m.date(s.as_of) ~ " times the fee/value ratio fitted on paid transfers before it."), dprov) }}</dd></div>
       </dl>
     </section>
@@ -273,7 +273,7 @@
         <tr>
           <td data-l="Summer">{{ r.year }}</td>
           <td data-l="Club">{{ r.to_club_name }}<span class="muted small"> {{ r.sub_position }}</span></td>
-          <td data-l="Club signed">{{ r.name }}<span class="muted small"> {{ m.money(r.fee_check) }}</span></td>
+          <td data-l="Club signed">{{ r.name }}<span class="muted small"> {{ m.fee(r.fee_check) }}</span></td>
           <td data-l="Agent picked">{% if r.result == "same" %}Same player{% else %}{{ r.agent_name or "No pick" }}{% endif %}</td>
           <td data-l="Change" class="num">{% if r.result == "same" %}{{ "Left" if r.club_left else sp(r.club_growth) }}{% else %}<span class="rp-g club">{{ "Left" if r.club_left else sp(r.club_growth) }}</span> <span class="muted">vs</span> <span class="rp-g agent">{{ "Left" if r.agent_left else sp(r.agent_growth) }}</span>{% endif %}</td>
           <td class="go"><a href="/replay?story={{ r.key }}" hx-get="/replay?story={{ r.key }}" hx-select="#story" hx-target="#story" hx-swap="outerHTML" hx-push-url="true" data-key="{{ r.key }}" aria-label="Replay {{ r.name }} to {{ r.to_club_name }}, {{ r.year }}">Replay {{ m.icon("r") }}</a></td>

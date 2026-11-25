@@ -87,6 +87,7 @@ def backtest(
     start: int = typer.Option(2018, help="first window year (as of 1 July)"),
     end: int = typer.Option(2023, help="last window year (as of 1 July); later windows run past the snapshot's 24-month outcomes"),
     fresh: bool = typer.Option(False, help="ignore window checkpoints in state/backtest/ and recompute"),
+    skip_fee_paid: bool = typer.Option(False, "--skip-fee-paid", help="skip the second run on the fee-paid sign_one questions (the report's secondary table)"),
 ) -> None:
     """Run the walk-forward backtest and write reports/backtest.md, reports/backtest.json (summaries) and
     reports/backtest_cases.parquet (one row per question and club-window)."""
@@ -101,12 +102,15 @@ def backtest(
 
     t0 = time.perf_counter()
     report = run_backtest(range(start, end + 1), resume=not fresh, log=typer.echo)
+    # the old fee-paid question set, for the report's secondary table (its own checkpoints)
+    if not skip_fee_paid:
+        report.fee_paid = run_backtest(range(start, end + 1), resume=not fresh, log=typer.echo, source="fee_paid").windows
     paths = write_report(report, settings.reports_dir / "backtest.md")
     # On a resumed run most windows load from checkpoints, so this run's time alone would read as "0.0 min";
     # the windows' own compute time (stored in each checkpoint) is shown beside it.
-    windows = sum(w.seconds for w in report.windows)
+    windows = sum(w.seconds for w in report.windows + report.fee_paid)
     names = ", ".join(str(p.relative_to(settings.root)) for p in paths)
-    typer.echo(f"wrote {names} (this run {took(time.perf_counter() - t0)}; window compute {took(windows)} over {len(report.windows)} windows)")
+    typer.echo(f"wrote {names} (this run {took(time.perf_counter() - t0)}; window compute {took(windows)} over {len(report.windows) + len(report.fee_paid)} windows)")
 
 
 @app.command()

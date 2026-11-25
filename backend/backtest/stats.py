@@ -597,9 +597,13 @@ def analyse(report) -> dict:
     df, rnd = sign_one_frame(head)
     sdf, srd = squad_frame(head)
     inp = df["actual_in_pool"].astype(bool).to_numpy() if len(df) else np.zeros(0, dtype=bool)
+    # in the pool and not already the buyer's own player at as_of, so every strategy could have picked him
+    own = df["actual_is_buyers_own"].astype(bool).to_numpy() if "actual_is_buyers_own" in df else np.zeros(len(df), dtype=bool)
+    pick = inp & ~own
     out["headline"] = {
         "sign_one": sign_one_views(df, rnd),
         "like_for_like": sign_one_views(df[inp].reset_index(drop=True), {k: v[inp] for k, v in rnd.items()}, views=("valued", "leavers_lost")) if len(df) else {},
+        "like_for_like_pickable": sign_one_views(df[pick].reset_index(drop=True), {k: v[pick] for k, v in rnd.items()}, views=("valued", "leavers_lost")) if pick.any() else {},
         "squad_fill": squad_views(sdf, srd),
         "concentration": concentration(df),
         "squad_concentration": squad_concentration(sdf),
