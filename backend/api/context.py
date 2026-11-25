@@ -1168,6 +1168,7 @@ def _sweep(raw: Any) -> dict:
                           "tune_left": _count(g.get("tune_left")), "holdout_left": _count(g.get("holdout_left"))})  # fmt: skip
     chosen = _lam_kappa(w.get("chosen"), required=True)
     default = _lam_kappa(w.get("default"), required=False)
+    adopted = _lam_kappa(w.get("adopted"), required=False)  # the setting in use; older files lack it, so chosen stands in
     lams = sorted({g["lam"] for g in grid})
     kaps = sorted({g["kappa"] for g in grid})
     cells = {(g["lam"], g["kappa"]): g for g in grid}
@@ -1188,7 +1189,8 @@ def _sweep(raw: Any) -> dict:
         "generated": str(gen) if isinstance(gen, (str, int, float)) else None,
         "data_version": _text(raw.get("data_version")),
         "tune_years": _years(raw.get("tune_years")), "holdout_years": _years(raw.get("holdout_years")),
-        "weights": {"default": default, "chosen": chosen, "rule": _text(w.get("rule")) or "",
+        "weights": {"default": default, "chosen": chosen, "in_use": adopted or chosen, "adopted_differs": bool(adopted) and adopted != chosen,
+                    "rule": _text(w.get("rule")) or "",
                     "kappas": kaps, "rows": [{"lam": lv, "cells": [cell(lv, kv) for kv in kaps]} for lv in lams]},
         "min_minutes": _value_block(raw.get("min_minutes"), ("tune_beat", "tune_n", "pool_size_mean")),
         "horizon_months": _value_block(raw.get("horizon_months"), ("agent_beat", "actual_beat", "n")),

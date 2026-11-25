@@ -1453,3 +1453,20 @@ def test_settle_view_ignores_an_infinite_mover_count():
         v = cx.settle_view({"adaptation_rate": 0.5, "adaptation_n": bad, "league_id": "NL1"}, "LaLiga", "ES1")
         assert v["n"] is None
     assert cx.settle_view({"adaptation_rate": 0.5, "adaptation_n": 19, "league_id": "NL1"}, "LaLiga", "ES1")["n"] == 19
+
+
+@pytest.mark.parametrize("adopted, shown, note", [
+    (None, "&lambda; 0.5, &kappa; 0.5", False),  # an older file: the chosen cell stands in
+    ({"lam": 0.5, "kappa": 0.5}, "&lambda; 0.5, &kappa; 0.5", False),
+    ({"lam": 1.0, "kappa": 0.5}, "&lambda; 1.0, &kappa; 0.5", True),  # chosen but not adopted: say so
+])
+def test_weights_row_shows_the_setting_in_use(tmp_path, adopted, shown, note):
+    sweep = json.loads(json.dumps(SWEEP))
+    if adopted is not None:
+        sweep["weights"]["adopted"] = adopted
+    app = create_app(tmp_path / "app.db", backtest_path=_report_dir(tmp_path, sweep), warm=False, scheduler=False)
+    with client_for(app) as client:
+        html = client.get("/backtest").text
+    table = html.split("Why these numbers", 1)[1].split("</table>", 1)[0]
+    assert shown in table
+    assert ("not adopted" in table) is note
