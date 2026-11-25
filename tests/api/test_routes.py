@@ -817,7 +817,7 @@ def _label_clear(sc):
 
 
 def test_scatter_labels_cover_no_dot_and_no_label():
-    """A striker ask: "Bowie" sat on Fernandez's hollow circle. Labels try the four sides of their dot and
+    """The striker ask: "Bowie" sat on Fernandez's hollow circle. Labels try the four sides of their dot and
     take one that covers nothing; checked on the live geometry and on tighter clusters."""
     from backend.api.context import scatter_view
 
