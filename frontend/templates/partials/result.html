@@ -1,4 +1,4 @@
-{#- The Ask result: chips, the peg rail, actions, the why band, the record line, the Expert panel and the
+{#- The Ask result: chips, the peg rail, actions, the why band, the record line, the working panel and the
     agent's own words. Returned on its own by POST /ask, POST /reveal/{run_id} and POST /runs/{id}/resolve
     (HTMX swaps #result). Context: frontend/CONTEXT.md, Ask (spec, solution, rigor, reveal, error, run_id,
     pool_points, the explanation keys, and the display keys from backend/api/context.py ask_display).
@@ -61,7 +61,9 @@
     <p class="muted" style="margin-top:6px;max-width:60ch">The answer comes back as a shortlist on the rail, best first, with each player's chance of beating a typical player at that position, his price, his value in two years and how likely he is to play. Show the working for the maths and every source.</p>
     <div class="examples">
       {%- for ex in ["We need a left-back aged 23 or younger. Budget is 15 million euros. Who should we sign?", "Fill a centre-back and a striker with 8M EUR total, nobody over 27", "A right winger under 5M with resale upside, left-footed"] %}
-      <button type="button" hx-post="/ask" hx-vals='{{ {"query": ex}|tojson }}' hx-target="#result" hx-swap="outerHTML" data-ask="{{ ex }}">{{ ex }}</button>
+      {#- Without JS each example is its own plain form post. With JS, app.js fills #qInput and submits #askForm,
+          so an example gets Solve's spinner and #askForm's hx-disabled-elt turns every example off while it runs. -#}
+      <form action="/ask" method="post"><input type="hidden" name="query" value="{{ ex }}"><button type="submit" data-ask="{{ ex }}">{{ ex }}</button></form>
       {%- endfor %}
     </div>
   </div>
@@ -88,7 +90,11 @@
   {%- if cap is not none %}<span class="chip">Non-EU places: {{ cap }}</span>{% endif %}
   {%- if pool_by_position %}
   {%- for g in pool_by_position %}<span class="chip">{{ m.int(g.n) }} {{ g.plural }}, {{ m.int(g.in_reach) }} affordable</span>{% endfor %}
-  {{ m.q("The pool", "Every " ~ pool_noun ~ " who passed the question's filters (age, " ~ m.int(c.min_prev_minutes) ~ "+ minutes in the year before " ~ as_of ~ ", league) and has a known market value, counted per position. " ~ (pool_in_reach|string) ~ " of the " ~ (pool_n|string) ~ " fit the budget. The solver weighs every one of them.", "players, appearances, player_valuations as of " ~ as_of ~ (", data " ~ data_version if data_version else "") ~ "; counts of the pool stored with this run", "What is the pool?") }}
+  {{ m.q("The pool", "Every " ~ pool_noun ~ " who passed the question's filters (age, " ~ m.int(c.min_prev_minutes) ~ "+ minutes in the year before " ~ as_of ~ ", league) and has a known market value, counted per position. " ~ (pool_in_reach|string) ~ " of the " ~ (pool_n|string) ~ " fit the budget. The solver weighs every one of them.", "players, appearances, player_valuations as of " ~ as_of ~ (", data " ~ data_version if data_version else "") ~ "; counts of the pool stored with this run", "What is the pool?",
+      expert=["Eligible on " ~ as_of ~ ": the latest player_valuations row before it is under 365 days old and above 0, and prev_minutes is at least " ~ m.int(c.min_prev_minutes) ~ " (all recorded competitions, 365 days before).",
+              "Then the solver's own filters: sub_position in the asked slots, the age range in completed years, excluded players, and the source leagues when named. Foot is a solver row, so it is not in these counts.",
+              {"f": "affordable: price_eur ≤ " ~ m.int(c.budget_eur)},
+              "Source: candidate_pool in backend/data/asof.py; the counts are this run's stored pool_points."]) }}
   {%- elif pool_n %}<span class="chip">{{ pool_n }} {{ plural }}, {{ pool_in_reach }} affordable</span>{% endif %}
   {%- for note in (spec.applied_from_memory or []) %}
   <span class="chip edit">From memory: {{ note }}<button type="button" class="x" hx-post="/preferences/remove" hx-vals='{{ {"note": note}|tojson }}' hx-target="closest .chip" hx-swap="outerHTML" aria-label="Stop applying: {{ note }}">{{ m.icon("x") }}</button></span>
@@ -150,6 +156,13 @@
   {%- endif -%}
 {%- endif -%}
 {%- set by_date = (as_of[:4]|int + 2) ~ as_of[4:] -%}
+{#- Expert help: the objective as milp.py applies it, the weights this run used, and the re-solve grid as this
+    run's sensitivity cells hold it (LAM_GRID and KAPPA_GRID in backend/solver/milp.py when there are none). -#}
+{%- set w_lam, w_kap = spec.weights.lam, spec.weights.kappa -%}
+{%- set obj_f = "c_i = ev_i − price_i + λ·p_fit_i·price_i − κ·downside_i" -%}
+{%- set gns = namespace(l=[], k=[]) -%}
+{%- if sens %}{% for r in sens.rows %}{% set gns.l = gns.l + ["%g"|format(r.lam)] %}{% endfor %}{% for k in sens.kappas %}{% set gns.k = gns.k + ["%g"|format(k)] %}{% endfor %}{% endif -%}
+{%- set grid_txt = ("λ in {" ~ gns.l|join(", ") ~ "} by κ in {" ~ gns.k|join(", ") ~ "}") if sens else "the solver's λ by κ grid (LAM_GRID, KAPPA_GRID in backend/solver/milp.py)" -%}
 
 
 {%- if solution.status == "infeasible" %}
@@ -187,15 +200,30 @@
         <div class="cl">{{ h.get("club_name") or "Club not on record" }}</div>
         <div class="cl tagline">{{ h.sub_position }}{% if lg %}, {{ lg }}{% endif %}{% if h.get("age") is not none %}, age {{ h.age }}{% endif %}{% if h.get("foot") %}, {{ h.foot }} foot{% endif %}{% if cz %}, {{ cz }}{% endif %}{% if "is_eu" in h %}, {{ "EU" if h.is_eu is true else ("non-EU" if h.is_eu is false else "EU status unknown") }}{% endif %}{{ m.cite(h.get("citations"), ("players",), "Club, age, foot and citizenship of " ~ h.name, ("data", "Club on " ~ as_of ~ ": the latest transfer or appearance dated before it. Age in completed years on that date, from the date of birth. Foot and citizenship from the player row."), prov) }}</div></div>
       <div class="hl"><span class="fig kit" data-v="{{ pb if pb is not none else '' }}">{{ m.pct(pb) }}</span><span class="cap"><span class="cs">to beat the pool</span><span class="cl2">chance to beat a typical {{ rnoun }}</span>
-        {%- if pb is not none %}{{ m.cite(none, (), "Chance to beat a typical " ~ rnoun ~ ", " ~ h.name, ("model", "Beat-pool classifier: the chance " ~ sn ~ "'s market value grows more over 24 months than the median " ~ rnoun ~ " in the pool the club could afford, scored on data before " ~ as_of ~ "."), prov) }}{% endif %}
-        {%- if first and pb is not none %} {{ m.q("Chance to beat a typical " ~ rnoun, "Of all the " ~ rplural ~ " the club could afford, will " ~ sn ~ "'s value grow more than the middle one's over two years? " ~ m.pct(pb) ~ " means picks given this chance did that about " ~ ((pb * 10)|round|int) ~ " times in 10 in past seasons.", beat_help_src, "What does " ~ m.pct(pb) ~ " mean?") }}{% endif %}</span></div>
-      <div class="fact"><span class="lbl">Price {% if first %}{{ m.q("Price", "What we expect him to cost: his latest market value before " ~ as_of ~ ", times the ratio of fee to value that clubs paid in earlier deals.", "player_valuations and transfers, as of " ~ as_of) }}{% endif %}</span>
+        {%- if pb is not none %}{{ m.cite(none, (), "Chance to beat a typical " ~ rnoun ~ ", " ~ h.name, ("model", "Beat-pool classifier: the chance " ~ sn ~ "'s market value grows more over 24 months than the median " ~ rnoun ~ " of the whole position pool, scored on data before " ~ as_of ~ "."), prov) }}{% endif %}
+        {%- if first and pb is not none %} {{ m.q("Chance to beat a typical " ~ rnoun, "Line up every " ~ rnoun ~ " in the pool, at any price. Will " ~ sn ~ "'s value grow more over two years than the one in the middle? " ~ m.pct(pb) ~ " means picks given this chance did that about " ~ ((pb * 10)|round|int) ~ " times in 10 in past seasons.", beat_help_src, "What does " ~ m.pct(pb) ~ " mean?",
+          expert=[{"f": "p_beat_pool = P( ln(mv_24m / mv_now) > median over the same sub_position )"},
+                  "Gradient-boosted classifier on the value features, isotonic-calibrated on the 1 July cohort at least two years before " ~ as_of ~ " and clipped to the Laplace rates of its bottom and top tenths.",
+                  "The median is over the whole 900-minute position pool, not the affordable band, and counts only players still valued at 24 months. The objective does not read this number.",
+                  "Checked on past picks by the calibration plot on Backtest (reports/backtest.json, panel.calibration)."]) }}{% endif %}</span></div>
+      <div class="fact"><span class="lbl">Price {% if first %}{{ m.q("Price", "What we expect him to cost: his latest market value before " ~ as_of ~ ", times the ratio of fee to value that clubs paid in earlier deals.", "player_valuations and transfers, as of " ~ as_of,
+          expert=[{"f": "price = mv_as_of × r,   r = median( fee / mv before the fee )"},
+                  "mv_as_of: the latest player_valuations row before " ~ as_of ~ ". r: every fee-paid transfer before " ~ as_of ~ ", each fee over the player's latest valuation in the 365 days before it. The median, so record fees cannot move it.",
+                  "Measured on 1 July 2021, 2022 and 2023: r = 1.000 (backend/data/price.py). The real fee is only ever shown beside the proxy, never mixed in."]) }}{% endif %}</span>
         <span>{{ m.money(h.price_eur) }}{{ m.cite(h.get("citations"), ("player_valuations",), "Price of " ~ h.name, ("proxy", "Latest market value before the as-of date times the fee/value ratio fitted on fee-paid transfers before that date."), prov) }}</span>
         <span class="meta"><span class="meter" role="img" aria-label="{{ m.money(h.price_eur) }} of the {{ m.money(budget) }} budget"><span class="fill" style="width:{{ [h.price_eur / budget * 100, 100]|min if budget else 0 }}%"></span></span>of {{ m.short(budget) }}</span></div>
-      <div class="fact"><span class="lbl">Value in 2 years {% if first %}{{ m.q("Value in 2 years", "Our best guess of his market value two years from now. The bar is the range it lands in 8 times out of 10. It can fall below the price.", "Value model with an 80% conformal range, trained on outcomes before " ~ as_of) }}{% endif %}</span>
+      <div class="fact"><span class="lbl">Value in 2 years {% if first %}{{ m.q("Value in 2 years", "Our best guess of his market value two years from now. The bar is the range it lands in 8 times out of 10. It can fall below the price.", "Value model with an 80% conformal range, trained on outcomes before " ~ as_of,
+          expert=[{"f": "EV = mv × exp(q50);   range = mv × exp(min(q10 − Q, q50)) to mv × exp(max(q90 + Q, q50))"},
+                  "q10, q50, q90: gradient-boosted quantile regressions (pinball loss) of 24-month log growth, trained on 1 July cohorts whose outcomes fall before " ~ as_of ~ ".",
+                  "Q: the conformal offset (CQR), the ceil((n + 1) × 0.8)-th smallest conformity score on the calibration cohort; it can be negative, which narrows the range. The ends are clamped at q50 (apply_cqr in backend/models/value.py). All of it assumes he is still valued in 24 months.",
+                  "Coverage is checked on past summers: reports/backtest.json, headline.coverage_pool."]) }}{% endif %}</span>
         <span>{{ m.money(h.ev_eur) }}{{ m.cite(h.get("citations"), ("player_valuations",), "Value in 2 years of " ~ h.name, ("model", "Median (q50) of the value model's 24-month growth forecast, applied to his latest market value before " ~ as_of ~ "."), prov) }}</span>
         <span class="meta">{% if lo is not none and hi is not none and hi > lo %}<span class="vr"><span class="meter" role="img" aria-label="80% range {{ m.money(lo) }} to {{ m.money(hi) }}"><span class="tick" style="left:{{ [[(h.ev_eur - lo) / (hi - lo) * 100, 0]|max, 100]|min }}%"></span></span><span class="lo">{{ m.short(lo) }}</span><span class="hi">{{ m.short(hi) }}{{ m.cite(none, (), "80% range of " ~ h.name ~ ", " ~ m.short(lo) ~ " to " ~ m.short(hi), ("model", "q10 and q90 of the value model's conformal 24-month growth interval, applied to the same latest market value as the middle figure."), prov) }}</span></span>{% endif %}</span></div>
-      <div class="fact"><span class="lbl">Plays regularly {% if first %}{{ m.q("Plays regularly", "The chance he plays " ~ (m.int(fitm) if fitm else "the threshold of") ~ " or more league minutes next season" ~ (", about ten full matches" if fitm == 900 else "") ~ ".", "Fit model; minutes from appearances before " ~ as_of ~ "; threshold stored with this run") }}{% endif %}</span>
+      <div class="fact"><span class="lbl">Plays regularly {% if first %}{{ m.q("Plays regularly", "How likely he is to play regular minutes next season in the league he would join: " ~ (m.int(fitm) if fitm else "the threshold of") ~ " or more league minutes" ~ (", about ten full matches" if fitm == 900 else "") ~ ".", "Fit model; minutes from appearances before " ~ as_of ~ "; threshold stored with this run",
+          expert=[{"f": "p_fit = P( target-league minutes, season after as_of ≥ " ~ (m.int(fitm) if fitm else "threshold") ~ " )"},
+                  "Minutes count from the decision date to 1 September of the next year. The target league is the buying club's league when the question names one, else his own; a player outside it is scored as a mover.",
+                  "Features: the value features plus the shrunk adaptation rate of his league into the target league.",
+                  "Raw gradient-boosted probability, not isotonic-calibrated: isotonic made it worse in three of the four headline years. Movers are over-predicted in 5 of 6 years (backend/models/fit.py)."]) }}{% endif %}</span>
         <span>{{ m.pct(h.get("p_fit")) }}{{ m.cite(none, (), "Plays regularly, " ~ h.name, ("model", "Fit classifier: the chance he plays " ~ (m.int(fitm) if fitm else "the threshold") ~ " or more league minutes next season, scored on data before " ~ as_of ~ "."), prov) }}</span>
         <span class="meta">{% if mins is not none %}{{ m.int(mins) }} min in the last 12 months{{ m.cite(none, (), "Minutes of " ~ h.name, ("data", "Minutes in all recorded competitions in the 365 days before " ~ as_of ~ ", summed from appearances dated before it."), prov) }}{% endif %}</span></div>
       {%- if rmap.get(h.player_id|string) %}<span class="sr">Outcome revealed below.</span>{% endif %}
@@ -211,7 +239,7 @@
   {%- else %}
   <a class="btn btn-primary" href="/queue" id="toQueue"><span class="lbl">Review in Queue</span>{{ m.icon("arrow") }}</a>
   {%- endif %}
-  <button type="button" class="btn btn-ghost" id="showWork" aria-controls="askExpert"><span class="lbl sw-lbl">Show the working</span></button>
+  <button type="button" class="btn btn-ghost work-btn" id="showWork" aria-controls="askExpert" aria-expanded="false" data-show="Show the working" data-hide="Hide the working"><span class="lbl sw-lbl">Show the working</span></button>
   {%- if reveal_open and not reveal and picks %}
   <button type="button" class="btn btn-ghost" hx-post="/reveal/{{ run_id }}" hx-target="#result" hx-swap="outerHTML">{% if picks|length > 1 %}Reveal what happened to {{ "both" if picks|length == 2 else "all " ~ picks|length }} picks by {{ by_date }}{% else %}Reveal what happened by {{ by_date }}{% endif %}</button>
   {%- endif %}
@@ -219,9 +247,15 @@
   <div class="verdict-line" id="verdict">
     <span class="vl"><b>Why {{ verdict.pick }} first:</b> {% if verdict.reasons %}{{ verdict.reasons|join(", ") }}.{% else %}the best score on the solver's objective.{% endif %}{{ m.cite((pick.get("citations") or []) + ((solution.runner_up.get("citations") or []) if solution.runner_up else []), ("player_valuations",), "Why " ~ verdict.pick ~ " first", ("solver", "Each reason is a difference between " ~ (pick.name if pick else verdict.pick) ~ " and the runner-up " ~ ((solution.runner_up.name if solution.runner_up else "") or "") ~ " as this run solved them: value in 2 years and plays regularly from the value and fit models, price from the price proxy, each read from the stored pick rows."), prov) }}{% if verdict.extra %} {{ verdict.extra }}{% endif %}</span>
     {%- if verdict.close %}
-    <span class="close">Close call: {{ verdict.close.n }} of {{ verdict.close.total }} tested weightings pick {{ verdict.close.name }} {{ m.q("Close call", "The ranking depends on how much the club values playing time against downside risk. We re-solved the same question with " ~ verdict.sens_total ~ " settings of those two weights: " ~ verdict.pick ~ " stays first in " ~ verdict.sens_keep ~ ", " ~ verdict.close.split ~ ". The Backtest page shows which setting has worked best on past seasons.", "Sensitivity grid of this run, " ~ verdict.sens_total ~ " re-solves", "What is a close call?") }}</span>
+    <span class="close">Close call: {{ verdict.close.n }} of {{ verdict.close.total }} tested weightings pick {{ verdict.close.name }} {{ m.q("Close call", "The ranking depends on how much the club values playing time against downside risk. We re-solved the same question with " ~ verdict.sens_total ~ " settings of those two weights: " ~ verdict.pick ~ " stays first in " ~ verdict.sens_keep ~ ", " ~ verdict.close.split ~ ". The Backtest page shows which setting has worked best on past seasons.", "Sensitivity grid of this run, " ~ verdict.sens_total ~ " re-solves", "What is a close call?",
+          expert=[{"f": obj_f},
+                  "Re-solved at " ~ grid_txt ~ ", " ~ verdict.sens_total ~ " cells: the cell at this run's weights reuses this solve, every other cell is a full MILP re-solve. A cell goes against the pick when the solver's changed flag says its selected set differs from the one at this run's weights.",
+                  "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ ". The default λ 0.5, κ 0.5 was chosen on the 2018 and 2019 summers (reports/sweep.md)."]) }}</span>
     {%- elif verdict.sens_total %}
-    <span class="close">Holds in {{ verdict.sens_keep }} of {{ verdict.sens_total }} tested weightings {{ m.q("Holds across weightings", "We re-solved the same question with " ~ verdict.sens_total ~ " settings of the playing-time and downside weights; " ~ verdict.pick ~ " is first in " ~ verdict.sens_keep ~ " of them.", "Sensitivity grid of this run") }}</span>
+    <span class="close">Holds in {{ verdict.sens_keep }} of {{ verdict.sens_total }} tested weightings {{ m.q("Holds across weightings", "We re-solved the same question with " ~ verdict.sens_total ~ " settings of the playing-time and downside weights; " ~ verdict.pick ~ " is first in " ~ verdict.sens_keep ~ " of them.", "Sensitivity grid of this run",
+          expert=[{"f": obj_f},
+                  "Re-solved at " ~ grid_txt ~ ", " ~ verdict.sens_total ~ " cells: the cell at this run's weights reuses this solve, every other cell is a full re-solve of the same MILP. Kept: the selected set equals the one at this run's λ " ~ w_lam ~ ", κ " ~ w_kap ~ ".",
+                  "The default λ 0.5, κ 0.5 was chosen on the 2018 and 2019 summers (reports/sweep.md)."]) }}</span>
     {%- endif %}
   </div>
   {%- endif %}
@@ -245,7 +279,11 @@
 {%- set can_resolve = run_id is not none and _sol and _sol.status in ("optimal", "infeasible") -%}
 {%- set _choices = cap_choices if (cap_choices is defined and cap_choices) else range(6) -%}
 {%- set cap_rule %}
-      <li><span class="ck {{ '' if cap is not none else 'off' }}">{{ m.icon("check") }}</span><div><div class="t">Non-EU cap {{ m.q("Non-EU cap", "Some leagues limit how many players from outside the EU a squad can register. Set how many non-EU places your club has free and the solver re-solves with that as a hard rule. A player whose citizenship is not on record counts as non-EU. Leagues have their own exceptions, dual nationals for example, so confirm a player's registration status before signing.", "Player citizenship in the Transfermarkt datasets snapshot" ~ (" " ~ data_version if data_version else "") ~ "; recorded at the snapshot date, so a later naturalisation shows as if it always held") }}</div>
+      <li><span class="ck {{ '' if cap is not none else 'off' }}">{{ m.icon("check") }}</span><div><div class="t">Non-EU cap {{ m.q("Non-EU cap", "Some leagues limit how many players from outside the EU a squad can register. Set how many non-EU places your club has free and the solver re-solves with that as a hard rule. A player whose citizenship is not on record counts as non-EU. Leagues have their own exceptions, dual nationals for example, so confirm a player's registration status before signing.", "Player citizenship in the Transfermarkt datasets snapshot" ~ (" " ~ data_version if data_version else "") ~ "; recorded at the snapshot date, so a later naturalisation shows as if it always held",
+          expert=[{"f": "Σ x_i over players not EU, EEA or Swiss (or unknown) ≤ k"},
+                  "A quota row, not a filter: swapping one non-EU player for another stays feasible.",
+                  "is_eu(citizenship, as_of) in backend/data/eu.py: EU, EEA or Swiss on the decision date. The UK's nations count as EU up to 2020-12-31; Croatia from 2013-07-01.",
+                  "Citizenship is the snapshot's single value per player, so dual nationals are invisible. It is never a model feature."]) }}</div>
         <div class="mini-seg" id="euSeg" role="group" aria-label="Non-EU places free"><span class="thumb"></span>
           {%- for v in [""] + (_choices|map("string")|list) %}
           {%- set lbl = "No cap" if v == "" else v %}
@@ -270,11 +308,19 @@
             {%- else %}All {{ _picks|length }} picks hold an EU, EEA or Swiss citizenship, so none uses a place.{% endif %}
           {%- endif %}</div></div></li>
 {%- endset %}
+{#- Club rules help, used under a pick and on an infeasible run alike. -#}
+{%- set rules_q = m.q("Club rules", "The limits the answer must respect. Each one is a hard rule in the solver, not a preference.", "The question as understood (Spec constraints)",
+      expert=[{"f": "budget: Σ price_i·x_i ≤ B"},
+              "Filters (age in completed years, foot, excluded players) are one row each: Σ x_i over the players who fail it = 0. At most N over 29 and the non-EU cap are quotas: Σ x_i ≤ m.",
+              "Every row is named in the MILP, so an infeasible question drops them one at a time and names the binding one with a relaxation (backend/solver/milp.py)."]) -%}
 {%- if pick %}
 {%- set has_settle = settle and settle.dots -%}
 <div class="why {{ '' if has_settle else 'n2' }}" id="why">
   {%- if pitch %}
-  <section aria-labelledby="w1"><h3 id="w1">Where {{ pick.get("surname") or "he" }} plays {{ m.q("Where he plays", "The position the club asked for, marked on the pitch. The solver only fills the slot you asked for.", "players.sub_position, as of " ~ as_of) }}</h3>
+  <section aria-labelledby="w1"><h3 id="w1">Where {{ pick.get("surname") or "he" }} plays {{ m.q("Where he plays", "The position the club asked for, marked on the pitch. The solver only fills the slot you asked for.", "players.sub_position, as of " ~ as_of,
+          expert=[{"f": "slot: Σ x_i over sub_position = " ~ pick.sub_position ~ "  =  n"},
+                  "sub_position is players.sub_position, the snapshot's value, assumed stable over a career: a winger retrained as a full-back carries the new position back in time (backend/data/asof.py).",
+                  "The shaded zone is a drawing of that position, not tracking data; there is no event data in the snapshot."]) }}</h3>
     <svg class="pitch" viewBox="0 0 420 260" aria-hidden="true">
       <rect class="turf" x="1" y="1" width="418" height="258" rx="8"/>
       <g class="ln"><rect x="14" y="14" width="392" height="232"/><line x1="210" y1="14" x2="210" y2="246"/><circle cx="210" cy="130" r="30"/><rect x="14" y="72" width="52" height="116"/><rect x="354" y="72" width="52" height="116"/><rect x="14" y="104" width="18" height="52"/><rect x="388" y="104" width="18" height="52"/></g>
@@ -286,13 +332,17 @@
   </section>
   {%- endif %}
   {%- if has_settle %}
-  <section aria-labelledby="w2"><h3 id="w2">Will he settle in? {{ m.q("Will he settle in?", "How players who made the same league move did before: the share who became regulars in their new league. More past moves means a surer number.", "transfers and appearances before " ~ as_of ~ ", shrunk towards the overall rate") }}</h3>
+  <section aria-labelledby="w2"><h3 id="w2">Will he settle in? {{ m.q("Will he settle in?", "How players who made the same league move did before: the share who became regulars (900 or more league minutes) in their first season in the new league. More past moves means a surer number.", "transfers and appearances before " ~ as_of ~ ", shrunk towards the overall rate",
+          expert=[{"f": "rate = (k + 20 × p0) / (n + 20)"},
+                  "k of n summer movers (transfers 1 June to 30 September) from his league into the target league reached 900 target-league minutes that season; p0 is the rate over every mover into the target league.",
+                  "Only seasons finished before " ~ as_of ~ ". A club's league per season comes from its league games, not the static club table.",
+                  "Shown: " ~ m.pct(settle.rate) ~ " over n = " ~ m.int(settle.n) ~ ". It feeds the fit model only, never the value model (backend/data/adaptation.py)."]) }}</h3>
     <div class="move"><span>{{ settle["from"] or "His league" }}</span><svg viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true"><line x1="2" y1="7" x2="94" y2="7" stroke="currentColor" stroke-width="2" stroke-dasharray="{{ '0' if settle.same else '5 4' }}"/><path d="M90 2l6 5-6 5" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>{{ settle.to or "the target league" }}</span></div>
     <div class="dots" role="img" aria-label="{{ m.pct(settle.rate) }} of {{ settle.n }} past movers became regulars">{% for d in settle.dots %}<i{% if d %} class="on"{% endif %}></i>{% endfor %}</div>
     <p><span class="big2">{{ m.pct(settle.rate) }}</span>&nbsp; of {{ m.int(settle.n) }} players who made this move became regulars.{% if settle.each is none %} Each dot is one percent of them.{% endif %}{% if settle.same %} He already plays in the league.{% endif %}</p>
   </section>
   {%- endif %}
-  <section aria-labelledby="w3"><h3 id="w3">Club rules {{ m.q("Club rules", "The limits the answer must respect. Each one is a hard rule in the solver, not a preference.", "The question as understood (Spec constraints)") }}</h3>
+  <section aria-labelledby="w3"><h3 id="w3">Club rules {{ rules_q }}</h3>
     <ul class="rules">
       {%- if budget_rule %}
       {%- set br = budget_rule %}
@@ -322,14 +372,18 @@
   {%- if records|length > 1 %}{{ rec.position }}, asked as a one-player question. {% endif -%}
   {%- if rec.from_report %}{{ m.int(rec.n) }} past {{ rec.noun }} questions{% if rec.years %}, {{ rec.years }}{% endif %}. The method's pick beat the median {{ rec.noun }} in {{ m.pct(rec.agent) }} of the {{ m.int(rec.valued) }} picks still in the data ({{ m.int(rec.left) }} of {{ m.int(rec.n) }} left the covered leagues); the clubs' real signings did {{ m.pct(rec.actual) }}{% if rec.actual_valued %} of {{ m.int(rec.actual_valued) }}{% endif %}.
   {%- else %}{{ m.int(rec.n) }} past {{ rec.noun }} questions. The method's pick beat the median {{ rec.noun }} in {{ m.pct(rec.agent) }} of the picks still in the data; the clubs' real signings did {{ m.pct(rec.actual) }}.{% endif %}
-  {{ m.q("How we tested this", "We went back to each summer, asked the agent the same kind of question using only data from before that date, and checked 24 months later whether the pick's value grew more than the median " ~ rec.noun ~ " it could have bought. Picks that left the covered leagues have no value to compare, so they are counted apart.", rsrc, "About this test") }}</p>
+  {{ m.q("How we tested this", "We went back to each summer, asked the agent the same kind of question using only data from before that date, and checked 24 months later whether the pick's value grew more than the middle " ~ rec.noun ~ " in that summer's pool. Picks that left the covered leagues have no value to compare, so they are counted apart.", rsrc, "About this test",
+      expert=["Walk-forward, one window per 1 July: models trained on outcomes before it; budget = ceil(the proxy price of the club's real signing); the solver picks from that position's pool without the buying club's own players.",
+              {"f": "beat = ln(mv_24m / mv_as_of) > median of the same sub_position in the window's 900-minute pool"},
+              "mv_24m: the latest valuation between as_of + 640 and as_of + 820 days. None means he left the covered leagues: reported apart, not counted in this rate.",
+              "Intervals: cluster bootstrap over questions that share a player (backend/backtest/run.py, stats.py)."]) }}</p>
 {%- endfor %}
 {%- if record_stale and explanation is defined and explanation %}
 <p class="record-note small muted">The explanation below was written against an earlier backtest, so its figures can differ from the line above.</p>
 {%- endif %}
 {%- elif _sol and _sol.status == "infeasible" and can_resolve %}
 <div class="why n1" id="why">
-  <section aria-labelledby="w3"><h3 id="w3">Club rules {{ m.q("Club rules", "The limits the answer must respect. Each one is a hard rule in the solver, not a preference.", "The question as understood (Spec constraints)") }}</h3>
+  <section aria-labelledby="w3"><h3 id="w3">Club rules {{ rules_q }}</h3>
     <ul class="rules">
       {{ cap_rule }}
     </ul>
@@ -337,10 +391,15 @@
 </div>
 {%- endif %}
 
-{#- Expert: the working. Hidden in Simple mode (height 0, eased open by app.js). -#}
+{#- The working: the formal problem, the scatter, the weight grid, sources and rigor. Height 0 until #showWork
+    opens it (app.js eases it open and keeps it open across a re-solve). -#}
 <div class="expert" id="askExpert">
   <div class="ex-grid">
-    <section class="panel ex-card"><h3>The problem, written down {{ m.q("The problem, written down", "The question becomes a small maths problem: choose players to get the most value for the money without breaking the club's rules. A solver finds the best answer and proves it is the best.", "Mixed-integer program, " ~ ((formulation.solver if formulation and formulation.solver is defined else none) or "PuLP with HiGHS")) }}</h3>
+    <section class="panel ex-card"><h3>The problem, written down {{ m.q("The problem, written down", "The question becomes a small maths problem: choose players to get the most value for the money without breaking the club's rules. A solver finds the best answer and proves it is the best.", "Mixed-integer program, " ~ ((formulation.solver if formulation and formulation.solver is defined else none) or "PuLP with HiGHS"),
+      expert=[{"f": "max Σ c_i·x_i,   " ~ obj_f},
+              "downside_i = ev_i − value low end = mv·(exp(q50) − exp(min(q10 − Q, q50))), the low end after the conformal offset Q (backend/models/score.py). The fit term is in EUR through price, so λ = 1 values a certain fit at the fee paid.",
+              "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ "; x_i ∈ {0, 1}, one per eligible candidate.",
+              "HiGHS with a zero relative MIP gap, so the answer is proven optimal; ties go to the lower player_id (backend/solver/milp.py)."]) }}</h3>
       <div class="formula">maximise &Sigma; x<sub>i</sub> (EV<sub>i</sub> &minus; price<sub>i</sub> + &lambda;&middot;p_fit<sub>i</sub>&middot;price<sub>i</sub> &minus; &kappa;&middot;downside<sub>i</sub>)<br>subject to &Sigma; price<sub>i</sub>&middot;x<sub>i</sub> &le; {{ m.int(budget) }}
         {%- for s in c.slots %}<br>&Sigma; x<sub>i</sub> = {{ s.count }} over {{ s.position }}{% endfor %}
         {%- if c.age_max is not none %}<br>age<sub>i</sub> &le; {{ c.age_max }}{% endif %}{% if c.age_min is not none %}<br>age<sub>i</sub> &ge; {{ c.age_min }}{% endif %}
@@ -366,7 +425,10 @@
     </section>
     {%- if scatter %}
     {%- set sc = scatter %}
-    <section class="panel ex-card"><h3>Price against value in 2 years {{ m.q("How to read this chart", "Each dot is one of the " ~ pool_label ~ " in the pool. Further right costs more; higher is worth more in two years. Dots above the dotted diagonal gain value. The grey dashed line is the budget; hollow dots sit beyond it.", sc.n ~ " eligible " ~ pool_label ~ ", as of " ~ as_of ~ (", data " ~ data_version if data_version else "")) }}</h3>
+    <section class="panel ex-card"><h3>Price against value in 2 years {{ m.q("How to read this chart", "Each dot is one of the " ~ pool_label ~ " in the pool. Further right costs more; higher is worth more in two years. Dots above the dotted diagonal gain value. The grey dashed line is the budget; hollow dots sit beyond it.", sc.n ~ " eligible " ~ pool_label ~ ", as of " ~ as_of ~ (", data " ~ data_version if data_version else ""),
+      expert=["x: price_eur; y: ev_eur (q50 value in 2 years). Both axes log10, the same columns the solver read.",
+              {"f": "diagonal: ev = price   (value created = 0)"},
+              "Dots: this run's stored pool_points with price and EV above 0 (" ~ sc.n ~ "). Dashed line: x = budget; hollow dots cost more (scatter_view in backend/api/context.py)."]) }}</h3>
       <svg class="scatter" id="scatter" viewBox="0 0 {{ sc.w }} {{ sc.h }}" role="img" aria-label="{{ sc.n }} {{ pool_label }}, price against expected value in two years; {{ sc.affordable }} within the budget">
         <line class="ax" x1="{{ sc.l }}" y1="{{ sc.h - sc.b }}" x2="{{ sc.w - sc.r }}" y2="{{ sc.h - sc.b }}"/><line class="ax" x1="{{ sc.l }}" y1="{{ sc.t }}" x2="{{ sc.l }}" y2="{{ sc.h - sc.b }}"/>
         {%- for t in sc.xt %}<text class="axt" x="{{ t.x }}" y="{{ sc.h - sc.b + 16 }}" text-anchor="middle">{{ t.t }}</text>{% endfor %}
@@ -384,7 +446,10 @@
     </section>
     {%- endif %}
     {%- if sens %}
-    <section class="panel ex-card"><h3>Does the pick survive other weights? {{ m.q("Other weights", "lambda (λ) says how much we reward a player who will actually play. kappa (κ) says how much we punish a player who could lose a lot of value. Each square re-solves the same question with other values and shows who would win.", sens.total ~ " re-solves of this run's problem") }}</h3>
+    <section class="panel ex-card"><h3>Does the pick survive other weights? {{ m.q("Other weights", "Two weights set the answer: how much we reward a player who will actually play, and how much we mark down a player who could lose a lot of value. Each square re-solves the same question with other weights and shows who would win.", sens.total ~ " re-solves of this run's problem",
+      expert=[{"f": obj_f},
+              "Grid: " ~ grid_txt ~ ", " ~ sens.total ~ " cells; the one at this run's weights reuses this solve, the rest are full re-solves of the same MILP (backend/solver/milp.py). Changed: the selected set differs from the one at this run's λ " ~ w_lam ~ ", κ " ~ w_kap ~ " (outlined).",
+              "The default λ 0.5, κ 0.5 comes from the weight sweep on the 2018 and 2019 summers: Backtest, Weight sweep (reports/sweep.json)."]) }}</h3>
       <div class="sens" style="--cols:{{ sens.kappas|length }}"><span></span>
         {%- for k in sens.kappas %}<span class="h">&kappa; {{ k }}</span>{% endfor %}
         {%- for row in sens.rows %}<span class="h rh">&lambda; {{ row.lam }}</span>

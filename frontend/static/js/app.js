@@ -1,6 +1,7 @@
 /* Transfer Decision Agent control panel: motion and small interactions only.
    Every word and number on screen is rendered by the server (Jinja). This file positions, animates and
-   toggles: help popovers, the header menu (clock, Simple/Expert, theme), the date picker that posts the clock form,
+   toggles: help popovers (with their Simple / Expert tabs), the header menu (clock, theme), the "Show the working"
+   panels, the date picker that posts the clock form,
    the shirt re-hang (GSAP Flip) when #result changes, the Queue confirms and the Send motion, and the error
    flash. All durations, staggers, delays and offsets go through T(), which returns 0 under reduced motion. */
 (function () {
@@ -21,8 +22,11 @@
 
   var store = {
     get: function (k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } },
-    set: function (k, v) { try { window.localStorage.setItem(k, v); } catch (e) { /* storage off */ } }
+    set: function (k, v) { try { window.localStorage.setItem(k, v); } catch (e) { /* storage off */ } },
+    del: function (k) { try { window.localStorage.removeItem(k); } catch (e) { /* storage off */ } }
   };
+  /* The page-wide Simple/Expert switch is gone (each "?" leaf has its own tabs now); drop its old key. */
+  store.del("tda-mode");
 
   /* Ease a text change: fade the old words out, swap, fade the new ones in. */
   function easeText(el, text) {
@@ -35,34 +39,121 @@
   }
 
   /* ------------------------------------------------------------ help popover (.q) */
+  /* One leaf (#pop) for every "?". The button carries the words: data-h (title), data-b (Simple), data-s
+     (source) and, when the term has one, data-x (Expert lines as JSON: a string is a sentence, {f} a formula).
+     With Expert text the leaf opens on the Simple tab and focus moves to that tab, so the tabs are reachable
+     from the keyboard; arrows, Home and End switch tabs, Tab stays inside the leaf, and Esc or a close hands
+     focus back to the "?". Without it the leaf is the plain one: no tabs, focus stays on the button. */
   var popFor = null;
+  function expertLines(btn) {
+    var raw = btn.getAttribute("data-x");
+    if (!raw) return null;
+    try { var v = JSON.parse(raw); return Array.isArray(v) && v.length ? v : null; } catch (e) { return null; }
+  }
+  function fillExpert(box, lines) {
+    box.textContent = "";
+    lines.forEach(function (ln) {
+      var f = ln && typeof ln === "object" && typeof ln.f === "string";
+      var el = document.createElement(f ? "code" : "p");
+      el.textContent = f ? ln.f : String(ln);
+      box.appendChild(el);
+    });
+  }
+  /* Below the button, or above it when there is no room; always 16px inside the viewport. */
+  function popPlace(btn, pop) {
+    var r = btn.getBoundingClientRect();
+    var pw = pop.offsetWidth, ph = pop.offsetHeight;
+    var x = Math.min(Math.max(16, r.left + r.width / 2 - pw / 2), window.innerWidth - pw - 16);
+    var y = r.bottom + 10, below = true;
+    if (y + ph > window.innerHeight - 12) { y = Math.max(12, r.top - ph - 10); below = false; }
+    return { x: x, y: y, below: below, ox: r.left + r.width / 2 - x };
+  }
+  function popTabs() { return $$("#popTabs [role=tab]"); }
+  function popFocusables() {
+    if (!$("#popTabs") || $("#popTabs").hidden) return [];
+    var on = popTabs().filter(function (b) { return b.getAttribute("aria-selected") === "true"; })[0];
+    var pn = $$("#pop .pop-pn").filter(function (p) { return !p.hidden; })[0];
+    return [on, pn].filter(Boolean);
+  }
+  function selectPopTab(tab, animate) {
+    var pop = $("#pop"), tabs = $("#popTabs");
+    if (!pop || !tab || tab.getAttribute("aria-selected") === "true") return;
+    var h0 = pop.offsetHeight;
+    popTabs().forEach(function (b) {
+      var on = b === tab;
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+      var pn = document.getElementById(b.getAttribute("aria-controls"));
+      if (pn) pn.hidden = !on;
+    });
+    placeThumb(tabs, animate);
+    var pn = document.getElementById(tab.getAttribute("aria-controls"));
+    if (!popFor) return;
+    /* The panels differ in height: ease the leaf to the new height and keep it beside its button. */
+    pop.style.height = "";
+    var p = popPlace(popFor, pop), h1 = pop.offsetHeight;
+    if (!animate || !G) { pop.style.left = p.x + "px"; pop.style.top = p.y + "px"; return; }
+    G.fromTo(pop, { height: h0 }, { height: h1, top: p.y, left: p.x, duration: T(0.4), ease: "expo.out", clearProps: "height" });
+    if (pn) G.fromTo(pn, { autoAlpha: 0, y: T(4) }, { autoAlpha: 1, y: 0, duration: T(0.3), ease: "expo.out", delay: T(0.05), clearProps: "opacity,visibility,transform" });
+  }
   function openPop(btn) {
     var pop = $("#pop");
     if (!pop) return;
     if (popFor === btn) { closePop(); return; }
     closePop(true);
     $("#popH").textContent = btn.getAttribute("data-h") || "";
-    $("#popB").textContent = btn.getAttribute("data-b") || "";
+    var pb = $("#popB"), px = $("#popX"), tabs = $("#popTabs");
+    pb.textContent = btn.getAttribute("data-b") || "";
     var s = btn.getAttribute("data-s");
     $("#popS").textContent = s ? "Source: " + s : "";
-    var r = btn.getBoundingClientRect();
+    var lines = expertLines(btn);
+    pop.classList.toggle("tabbed", !!lines);
+    if (tabs) tabs.hidden = !lines;
+    /* Simple first on every open. Without Expert text the body is a plain block, not a tab panel. */
+    popTabs().forEach(function (b, i) { b.setAttribute("aria-selected", String(i === 0)); b.tabIndex = i === 0 ? 0 : -1; });
+    if (lines) { fillExpert(px, lines); pb.setAttribute("role", "tabpanel"); pb.tabIndex = 0; }
+    else { px.textContent = ""; pb.removeAttribute("role"); pb.removeAttribute("tabindex"); }
+    px.hidden = true; pb.hidden = false;
+    pop.style.height = "";
     pop.style.visibility = "hidden"; pop.style.display = "block";
-    var pw = pop.offsetWidth, ph = pop.offsetHeight;
-    var x = Math.min(Math.max(16, r.left + r.width / 2 - pw / 2), window.innerWidth - pw - 16);
-    var y = r.bottom + 10, below = true;
-    if (y + ph > window.innerHeight - 12) { y = Math.max(12, r.top - ph - 10); below = false; }
-    pop.style.left = x + "px"; pop.style.top = y + "px";
+    if (lines) placeThumb(tabs, false);
+    var p = popPlace(btn, pop);
+    pop.style.left = p.x + "px"; pop.style.top = p.y + "px";
     btn.setAttribute("aria-expanded", "true"); popFor = btn;
-    if (G) G.fromTo(pop, { autoAlpha: 0, y: T(below ? -6 : 6), scale: RM.matches ? 1 : 0.97, transformOrigin: (r.left + r.width / 2 - x) + "px " + (below ? "0%" : "100%") },
-      { autoAlpha: 1, y: 0, scale: 1, duration: T(0.32), ease: "expo.out" });
-    else pop.style.visibility = "visible";
+    /* Visible from the first frame (opacity carries the fade) so the tab can take focus now: a
+       visibility:hidden element cannot be focused. */
+    if (G) G.killTweensOf(pop);
+    pop.style.visibility = "visible";
+    if (G) G.fromTo(pop, { opacity: 0, y: T(p.below ? -6 : 6), scale: RM.matches ? 1 : 0.97, transformOrigin: p.ox + "px " + (p.below ? "0%" : "100%") },
+      { opacity: 1, y: 0, scale: 1, duration: T(0.32), ease: "expo.out" });
+    if (lines) { var first = popTabs()[0]; if (first) first.focus({ preventScroll: true }); }
   }
   function closePop(instant) {
     if (!popFor) return;
-    popFor.setAttribute("aria-expanded", "false"); popFor = null;
-    var pop = $("#pop");
+    var btn = popFor, pop = $("#pop");
+    btn.setAttribute("aria-expanded", "false"); popFor = null;
+    /* Focus inside the leaf goes back to its "?", never to <body>. */
+    if (pop && pop.contains(document.activeElement)) btn.focus({ preventScroll: true });
     if (G) G.to(pop, { autoAlpha: 0, y: T(-4), duration: instant ? 0 : T(0.18), ease: "power2.in" });
     else pop.style.visibility = "hidden";
+  }
+  function popKey(e) {
+    var tabs = popTabs(), i = tabs.indexOf(e.target);
+    if (i >= 0 && ["ArrowLeft", "ArrowRight", "Home", "End"].indexOf(e.key) >= 0) {
+      e.preventDefault();
+      var n = tabs.length;
+      var j = e.key === "Home" ? 0 : e.key === "End" ? n - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + n) % n;
+      selectPopTab(tabs[j], true);
+      tabs[j].focus({ preventScroll: true });
+      return;
+    }
+    if (e.key === "Tab") {
+      var f = popFocusables();
+      if (!f.length) return;
+      var k = f.indexOf(e.target);
+      e.preventDefault();
+      f[e.shiftKey ? (k <= 0 ? f.length - 1 : k - 1) : (k < 0 || k >= f.length - 1 ? 0 : k + 1)].focus({ preventScroll: true });
+    }
   }
 
   /* ------------------------------------------------------------ cite popovers (.cite) */
@@ -75,10 +166,11 @@
   }
 
   /* ------------------------------------------------------------ segmented thumbs and tab ink */
-  /* The header menu's segments (.mseg) are radio menu items (aria-checked); the in-page ones use aria-pressed. */
+  /* The header menu's segments (.mseg) are radio menu items (aria-checked), the help leaf's are tabs
+     (aria-selected); the in-page ones use aria-pressed. */
   function placeThumb(seg, animate) {
     if (!seg) return;
-    var on = $('[aria-pressed="true"], [aria-checked="true"]', seg), th = $(".thumb", seg);
+    var on = $('[aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]', seg), th = $(".thumb", seg);
     if (!on || !th) return;
     var v = { x: on.offsetLeft - (seg.classList.contains("mini-seg") ? 2 : 0), width: on.offsetWidth, left: 0 };
     if (animate && G) G.to(th, Object.assign(v, { duration: T(0.45), ease: "expo.out" }));
@@ -96,46 +188,40 @@
     if (G) ink.parentNode.classList.add("inked");
   }
 
-  /* ------------------------------------------------------------ Simple / Expert */
-  function isExpert() { return document.documentElement.classList.contains("is-expert"); }
-  function setMode(mode, animate) {
-    var ex = mode === "expert";
-    var seg = $("#modeSeg");
-    if (seg) {
-      $$("button", seg).forEach(function (b) { b.setAttribute("aria-checked", String(b.getAttribute("data-mode") === mode)); });
-      placeThumb(seg, animate);
-    }
-    /* The menu button's detail word is swapped by CSS on html.is-expert; ease it in at the moment the class
-       flips (on collapse that is the end of the collapse), once per change. */
-    var wordIn = false;
-    var easeWord = function () { if (wordIn) return; wordIn = true; fromTo(".mb-mode", { autoAlpha: 0, y: T(4) }, { autoAlpha: 1, y: 0, duration: T(0.3), ease: "expo.out" }); };
-    var lbl = $("#showWork .sw-lbl");
-    var want = ex ? "Hide the working" : "Show the working";
-    if (lbl) { if (animate) easeText(lbl, want); else lbl.textContent = want; }
-    var was = isExpert();
-    if (!animate || !G || was === ex) {
-      document.documentElement.classList.toggle("is-expert", ex);
-      if (ex) $$(".expert").forEach(drawExpert);
+  /* ------------------------------------------------------------ the working (Ask) and the checks (Backtest) */
+  /* Each page has its own "Show the working" button (.work-btn, aria-controls names the panel). The panel is
+     height 0 and inert while closed, so its "?" buttons are not tab stops. Open panels stay open across an
+     HTMX swap of #result and a clock change (openWork carries their ids over the swap). */
+  var openWork = [];
+  function setWork(btn, open, animate) {
+    var el = btn && document.getElementById(btn.getAttribute("aria-controls"));
+    if (!el) return;
+    btn.setAttribute("aria-expanded", String(open));
+    var lbl = $(".sw-lbl", btn), want = btn.getAttribute(open ? "data-hide" : "data-show");
+    if (lbl && want) { if (animate) easeText(lbl, want); else lbl.textContent = want; }
+    el.inert = !open;
+    var was = el.classList.contains("is-open");
+    if (!animate || !G || was === open) {
+      el.classList.toggle("is-open", open);
+      if (open) drawExpert(el);
       return;
     }
-    $$(".expert").forEach(function (el) {
-      if (ex) {
-        document.documentElement.classList.add("is-expert");
-        easeWord();
-        G.fromTo(el, { height: 0 }, { height: "auto", duration: T(0.7), ease: "expo.out", clearProps: "height" });
-        G.fromTo($$(".ex-card", el), { autoAlpha: 0, y: T(16) }, { autoAlpha: 1, y: 0, stagger: T(0.06), duration: T(0.6), ease: "expo.out", delay: T(0.05) });
-        drawExpert(el);
-      } else {
-        G.to(el, { height: 0, duration: T(0.45), ease: "power3.inOut", onComplete: function () {
-          document.documentElement.classList.remove("is-expert");
-          easeWord();
-          G.set(el, { clearProps: "height" });
-        } });
-      }
-    });
-    if (!$$(".expert").length) { document.documentElement.classList.toggle("is-expert", ex); easeWord(); }
-    store.set("tda-mode", mode);
+    if (open) {
+      el.classList.add("is-open");
+      G.fromTo(el, { height: 0 }, { height: "auto", duration: T(0.7), ease: "expo.out", clearProps: "height" });
+      G.fromTo($$(".ex-card", el), { autoAlpha: 0, y: T(16) }, { autoAlpha: 1, y: 0, stagger: T(0.06), duration: T(0.6), ease: "expo.out", delay: T(0.05) });
+      drawExpert(el);
+    } else {
+      G.to(el, { height: 0, duration: T(0.45), ease: "power3.inOut", onComplete: function () {
+        el.classList.remove("is-open");
+        G.set(el, { clearProps: "height" });
+      } });
+    }
   }
+  function syncWork(root) {
+    $$(".work-btn", root).forEach(function (b) { setWork(b, openWork.indexOf(b.getAttribute("aria-controls")) >= 0, false); });
+  }
+  function keepWork() { openWork = $$(".expert.is-open").map(function (el) { return el.id; }); }
 
   /* Charts inside Expert draw in the first time they are opened. */
   function drawExpert(el) {
@@ -347,7 +433,7 @@
     if (w) fromTo(w, { autoAlpha: 0.2 }, { autoAlpha: 1, duration: T(0.4), ease: "power2.out", delay: T(0.2) });
     whyIn();
     flipState = null;
-    if (isExpert()) $$(".expert", res).forEach(drawExpert);
+    syncWork(res);
   }
 
   /* ------------------------------------------------------------ queue */
@@ -465,7 +551,7 @@
     menuOpen = false;
     paintTheme(false);
     placeInk(false);
-    setMode(isExpert() ? "expert" : "simple", false);
+    syncWork(document);
     $$(".mseg, .mini-seg").forEach(function (s) { placeThumb(s, false); });
     fitQ($("#qInput"));
     hangIntro();
@@ -482,7 +568,21 @@
     if (menuOpen && !t.closest("#hmenu") && !t.closest("#dp")) closeMenu(false);
     var q = t.closest(".q");
     if (q) { e.preventDefault(); e.stopPropagation(); openPop(q); return; }
+    /* Outside click closes the leaf before any handler below can return (examples, re-solve buttons). */
     if (!t.closest("#pop")) closePop();
+    /* An example asks through #askForm: the question box shows what was asked, Solve spins, and
+       hx-disabled-elt turns every example off until the answer lands (an ask takes 7 to 14 s). */
+    var ex = t.closest(".examples [data-ask]"), af = $("#askForm"), qi = $("#qInput");
+    if (ex && af && qi && window.htmx) {
+      e.preventDefault();
+      var sb = $("#solveBtn");
+      if (ex.disabled || (sb && sb.disabled)) return;
+      qi.value = ex.getAttribute("data-ask") || ""; fitQ(qi);
+      if (af.requestSubmit) af.requestSubmit(); else window.htmx.trigger(af, "submit");
+      return;
+    }
+    var pt = t.closest("#popTabs [role=tab]");
+    if (pt) { selectPopTab(pt, true); return; }
 
     var cb = t.closest(".cite-btn");
     if (cb) {
@@ -520,13 +620,11 @@
       return;
     }
 
-    var mb = t.closest("#modeSeg button");
-    if (mb) { setMode(mb.getAttribute("data-mode"), true); return; }
-    if (t.closest("#showWork")) {
-      var goEx = !isExpert();
-      setMode(goEx ? "expert" : "simple", true);
-      var ae = $("#askExpert");
-      if (goEx && ae) window.setTimeout(function () { ae.scrollIntoView({ behavior: RM.matches ? "auto" : "smooth", block: "start" }); }, RM.matches ? 0 : 120);
+    var wb = t.closest(".work-btn");
+    if (wb) {
+      var goOpen = wb.getAttribute("aria-expanded") !== "true", wp = document.getElementById(wb.getAttribute("aria-controls"));
+      setWork(wb, goOpen, true);
+      if (goOpen && wp) window.setTimeout(function () { wp.scrollIntoView({ behavior: RM.matches ? "auto" : "smooth", block: "start" }); }, RM.matches ? 0 : 120);
       return;
     }
     var ts = t.closest("#themeSeg button[data-theme-set]");
@@ -573,6 +671,7 @@
       closePop(); closeCites(); return;
     }
     if (menuOpen && e.target && e.target.closest && e.target.closest("#hmenu")) menuKey(e);
+    if (popFor && e.target && e.target.closest && e.target.closest("#pop")) popKey(e);
     /* The picker sits at the end of <body>: keep Tab inside it while it is open, so Shift+Tab never jumps
        to the footer. Esc or a pick hands focus back. */
     if (dpOpen && e.key === "Tab" && e.target && e.target.closest && e.target.closest("#dp")) {
@@ -585,7 +684,8 @@
     }
     if (e.target && e.target.id === "qInput" && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      var f = $("#askForm"); if (f) { if (f.requestSubmit) f.requestSubmit(); else f.submit(); }
+      var f = $("#askForm"), sb0 = $("#solveBtn");
+      if (f && !(sb0 && sb0.disabled)) { if (f.requestSubmit) f.requestSubmit(); else f.submit(); } /* no second ask while one runs */
     }
   });
   /* Tab out of the menu closes it (focus stays where it went); the date picker counts as inside. */
@@ -639,7 +739,8 @@
     var tg = e.detail.target;
     if (!e.detail.shouldSwap || !tg) return;
     if (tg.id === "result" && F) flipState = F.getState("#result .hanger");
-    if (tg === document.body) { closePop(true); closeDp(); closeMenu(false, true); }
+    if (tg.id === "result" || tg === document.body) { closePop(true); keepWork(); }
+    if (tg === document.body) { closeDp(); closeMenu(false, true); }
   });
   document.addEventListener("htmx:load", function (e) {
     var el = e.target || e.detail.elt;

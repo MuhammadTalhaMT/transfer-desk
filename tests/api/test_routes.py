@@ -9,6 +9,7 @@ reused (a cold cache trains it once, about 90 s).
 
 from __future__ import annotations
 
+import html as html_lib
 import json
 import re
 from datetime import date
@@ -959,18 +960,13 @@ def test_header_is_a_slim_bar_with_segmented_tabs_and_one_menu(env):
     css = (Path(__file__).resolve().parents[2] / "frontend/static/app.css").read_text()
     hmenu_rule = re.search(r"(?m)^\.hmenu\{([^}]*)\}", css).group(1)
     assert "visibility:hidden" in hmenu_rule
-    # the button's word and the checked radio agree on the server render (Simple, which CSS shows until
-    # html.is-expert flips both; app.js re-syncs aria-checked from localStorage at boot)
-    assert '<span class="mm-s">Simple</span>' in label
-    assert re.search(r'role="menuitemradio" aria-checked="true" data-mode="simple"', html)
-    assert re.search(r'role="menuitemradio" aria-checked="false" data-mode="expert"', html)
     assert re.search(r'role="menuitemradio" aria-checked="true" data-theme-set="light"', html)
     # the old header controls are gone, not stacked under the new ones
     for gone in ('id="themeBtn"', 'class="hctl"', 'class="hbtn'):
         assert gone not in html, gone
 
 
-def test_header_menu_holds_the_clock_detail_and_theme_groups(env):
+def test_header_menu_holds_the_clock_and_theme_groups(env):
     menu = _menu(env["client"].get("/").text)
     assert 'role="menu" aria-label="Clock and view"' in menu
     form_tag = re.search(r'<form id="clockForm"[^>]*>', menu).group(0)
@@ -987,12 +983,108 @@ def test_header_menu_holds_the_clock_detail_and_theme_groups(env):
     assert latest and latest.group(1) == "Use latest data"  # shown while the clock is set
     assert f'data-today="{date.today().isoformat()}"' in latest.group(0) and 'role="menuitem"' in latest.group(0)
     assert "Back to today" not in menu
-    for gid, label, values in (("modeSeg", "Detail level", ("simple", "expert")), ("themeSeg", "Theme", ("light", "dark"))):
+    for gid, label, values in (("themeSeg", "Theme", ("light", "dark")),):
         grp = re.search(rf'<div class="mseg" role="group" aria-label="{label}" id="{gid}">(.*?)</div>', menu, re.S)
         assert grp, gid
         radios = re.findall(r'<button type="button" role="menuitemradio" aria-checked="(true|false)" data-[a-z-]+="([a-z]+)"', grp.group(1))
         assert [v for _, v in radios] == list(values) and [c for c, _ in radios] == ["true", "false"], gid
     assert "aria-pressed" not in menu  # menu children are menu items, not toggle buttons
+
+
+# ---------------------------------------------------------------- help leaf: Simple and Expert in every "?"
+
+
+def test_header_has_no_detail_group(env):
+    """The page-wide Simple/Expert switch is gone: each "?" carries both readings instead."""
+    html = env["client"].get("/").text
+    menu = _menu(html)
+    assert 'id="modeSeg"' not in html and 'aria-label="Detail level"' not in menu and "data-mode=" not in html
+    assert 'class="mb-mode"' not in html and 'class="mm-s"' not in html and "is-expert" not in html
+    assert "tda-mode" not in html.split("<body", 1)[0]  # the pre-paint script reads the theme only
+    css = (Path(__file__).resolve().parents[2] / "frontend/static/app.css").read_text()
+    assert "is-expert" not in css and ".mb-mode" not in css
+
+
+def _qs(html):
+    return re.findall(r'<button type="button" class="q"[^>]*>', html)
+
+
+def test_every_help_button_has_a_simple_and_an_expert_panel(env):
+    run = env["run"]
+    pages = {"ask": f"/?run_id={run.id}", "backtest": "/backtest", "runs": f"/runs?run_id={run.id}"}
+    for name, path in pages.items():
+        qs = _qs(env["client"].get(path).text)
+        assert qs, f"no help buttons on {name}"
+        for b in qs:
+            body = html_lib.unescape(re.search(r'data-b="([^"]*)"', b).group(1))
+            assert body.strip(), (name, b[:120])
+            assert "λ" not in body and "κ" not in body, (name, "Greek letter in the Simple text", body[:80])
+            x = re.search(r"data-x='([^']*)'", b)
+            assert x, (name, "no Expert panel", b[:160])
+            lines = json.loads(html_lib.unescape(x.group(1)))
+            assert isinstance(lines, list) and 1 <= len(lines) <= 6, (name, lines)
+            flat = json.dumps(lines, ensure_ascii=False)
+            assert "&#" not in flat and "&amp;" not in flat and "&quot;" not in flat, (name, "escaped twice", lines)
+            for ln in lines:
+                assert (isinstance(ln, str) and ln.strip()) or (isinstance(ln, dict) and set(ln) == {"f"} and ln["f"].strip())
+    # the explanation's "?" (no model call in these fixtures, so render the partial directly)
+    from backend.agent import prose
+
+    tpl = env["client"].app.state.templates.get_template("partials/explain.html")
+    text = "He is the best value for the money."
+    exp = _qs(tpl.render(explanation=text, explanation_blocks=prose.blocks(text), explanation_check="passed",
+                         explanation_issue=None, run_id=1))  # fmt: skip
+    assert len(exp) == 1 and "data-x='" in exp[0] and "data-b=" in exp[0]
+    # every q() call in the templates passes expert=, including the ones these fixtures do not render
+    root = Path(__file__).resolve().parents[2] / "frontend/templates"
+    for f in root.rglob("*.html"):
+        src = f.read_text()
+        for mt in re.finditer(r"m\.q\(", src):
+            i, d = mt.end(), 1
+            while d:
+                d += {"(": 1, ")": -1}.get(src[i], 0)
+                i += 1
+            assert "expert=" in src[mt.start():i], (f.name, src[mt.start():mt.start() + 60])
+
+
+def test_help_leaf_tabs_carry_tab_roles(env):
+    html = env["client"].get(f"/?run_id={env['run'].id}").text
+    pop = re.search(r'<div class="pop" id="pop"[^>]*>(.*?)<div class="src" id="popS">', html, re.S)
+    assert pop and 'role="dialog"' in pop.group(0)
+    body = pop.group(1)
+    assert re.search(r'<div class="mseg pop-tabs" id="popTabs" role="tablist" aria-label="[^"]+"', body)
+    tabs = re.findall(r'<button type="button" role="tab" id="(popTab[SX])" aria-selected="(true|false)" aria-controls="(pop[BX])" tabindex="(-?\d)">(\w+)</button>', body)
+    assert tabs == [("popTabS", "true", "popB", "0", "Simple"), ("popTabX", "false", "popX", "-1", "Expert")]
+    assert re.search(r'id="popB" role="tabpanel" aria-labelledby="popTabS"', body)
+    assert re.search(r'id="popX" role="tabpanel" aria-labelledby="popTabX"[^>]*hidden', body)
+
+
+def test_working_panels_have_their_own_toggles(env):
+    ask = env["client"].get(f"/?run_id={env['run'].id}").text
+    bt = env["client"].get("/backtest").text
+    for html, bid, panel in ((ask, "showWork", "askExpert"), (bt, "btWork", "btExpert")):
+        btn = re.search(rf'<button type="button" class="btn btn-ghost work-btn" id="{bid}"[^>]*>', html)
+        assert btn, bid
+        tag = btn.group(0)
+        assert f'aria-controls="{panel}"' in tag and 'aria-expanded="false"' in tag
+        assert 'data-show="Show the working"' in tag and 'data-hide="Hide the working"' in tag
+        assert re.search(rf'<div class="expert" id="{panel}"', html), panel
+    assert "The Expert view shows" not in bt
+
+
+def test_example_questions_ask_through_the_solve_form(env):
+    """An ask takes 7 to 14 s: an example must show Solve's busy state and block repeat clicks. Each example is
+    a plain form post without JS; app.js sends it through #askForm, whose hx-disabled-elt covers every example."""
+    html = env["client"].get("/").text
+    form = re.search(r'<form class="qrow" id="askForm"[^>]*>', html).group(0)
+    assert 'hx-indicator="#solveBtn"' in form
+    assert 'hx-disabled-elt="#solveBtn, .examples button"' in form
+    ex = html.split('<div class="examples">', 1)[1].split("</div>", 1)[0]
+    forms = re.findall(r'<form action="/ask" method="post"><input type="hidden" name="query" value="([^"]+)"><button type="submit" data-ask="([^"]+)">', ex)
+    assert len(forms) == 3 and all(a == b for a, b in forms)
+    assert "hx-post" not in ex  # no request of their own: they go through #askForm
+    js = (Path(__file__).resolve().parents[2] / "frontend/static/js/app.js").read_text()
+    assert '.examples [data-ask]' in js and "af.requestSubmit()" in js
 
 
 def test_strip_and_dot_absent_when_the_clock_is_today(env):

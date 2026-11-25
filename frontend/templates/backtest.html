@@ -38,7 +38,11 @@
 <div class="bt-top">
   <section class="panel bt-hero">
     <div class="fig kit" id="btFig" data-v="{{ agent_rate if agent_rate is not none else '' }}">{{ m.pct(agent_rate) }}</div>
-    <p>of past questions, the agent's pick grew more than a typical player at that position {{ m.q("Beating a typical player", "For each past signing we asked: did the agent's pick grow in value more than the middle player of the same position it could have bought, 24 months later?", src ~ ", headline.sign_one.agent.beat_rate", "What does this mean?") }}</p>
+    <p>of past questions, the agent's pick grew more than a typical player at that position {{ m.q("Beating a typical player", "For each past signing we asked: 24 months later, had the agent's pick grown in value more than the middle player at the same position in that summer's pool?", src ~ ", headline.sign_one.agent.beat_rate", "What does this mean?",
+      expert=[{"f": "beat rate = Σ beats / Σ valued picks   (sign_one, windows " ~ hy_text ~ ")"},
+              "beat: 24-month log value growth above the median of the same sub_position in the window's 900-minute pool, valued players only (beat_label in backend/models/beat.py).",
+              "A pick with no valuation between as_of + 640 and as_of + 820 days left the covered leagues: it is out of this rate, and counted as a miss in the leavers-as-losses figure.",
+              "Each window decides with models trained only on outcomes before its 1 July (backend/backtest/run.py)."]) }}</p>
     <div class="vs">
       {%- if headline_n %}{{ m.int(headline_n) }} real signings from summers {{ hy_text }}, checked 24 months later. {% endif %}
       {%- if br %}Exactly {{ m.pct(br.agent, 1) }}{{ m.cite(none, (), "Agent beat rate, picks still valued", ("backtest", "Pooled share of agent picks still valued at +24 months whose growth beat their position pool median. Picks that left the covered leagues are left out, which flatters this figure. " ~ hw ~ " Key: headline.sign_one.agent.beat_rate."), bprov) }} of picks still valued; {% if br.agent_ll is not none %}{{ m.pct(br.agent_ll, 1) }}{{ m.cite(none, (), "Agent beat rate, leavers as losses", ("backtest", "Same share with every pick that left the covered leagues counted as a miss. " ~ hw ~ " Key: panel.comparison.leavers_lost.agent.beat_rate."), bprov) }} with leavers counted as losses. {% endif %}
@@ -46,7 +50,10 @@
     </div>
   </section>
   <section class="panel bars">
-    <h3 class="hd" style="margin-bottom:10px">Against simple rules {{ m.q("Simple rules", "To show the agent adds something, it is compared with rules anyone could follow at the same price or lower: buy the most valuable, the youngest, the one who played most, or pick at random. The clubs' real signings are the bar that matters most.", src ~ ", headline.sign_one") }}</h3>
+    <h3 class="hd" style="margin-bottom:10px">Against simple rules {{ m.q("Simple rules", "To show the agent adds something, it is compared with rules anyone could follow at the same price or lower: buy the most valuable, the youngest, the one who played most, or pick at random. The clubs' real signings are the bar that matters most.", src ~ ", headline.sign_one",
+      expert=["Every rule picks from the agent's own affordable pool: the 900-minute pool at the signing's sub_position, price_eur ≤ budget = ceil(the real signing's proxy price), without the buyer's own players.",
+              "Most valuable: highest as-of value. Youngest: lowest age. Played the most: most minutes in the 365 days before. Random: 1,000 uniform draws, seed 7, averaged. Ties go to the lower player_id (backend/backtest/baselines.py).",
+              "A verdict says ahead or behind only when the 95% bootstrap interval of the difference excludes 0 (backend/backtest/stats.py)."]) }}</h3>
     {%- if st %}
     {%- set rows = [("agent", "The agent"), ("youngest", "Youngest you can afford"), ("actual", "Clubs' real signings"), ("random", "Random pick"), ("most_minutes", "Played the most"), ("max_mv", "Most valuable")] %}
     <div id="bars">
@@ -101,7 +108,10 @@
 </svg>
 {%- endmacro %}
 <section class="panel windows">
-  <h3 class="hd">Summer by summer {{ m.q("Summer by summer", "Each summer is tested on its own, with models trained only on earlier years. The shaded summers were used to make choices, so the headline counts only " ~ hy_text ~ ".", src ~ ", panel.windows") }}</h3>
+  <h3 class="hd">Summer by summer {{ m.q("Summer by summer", "Each summer is tested on its own, with models trained only on earlier years. The shaded summers were used to make choices, so the headline counts only " ~ hy_text ~ ".", src ~ ", panel.windows",
+      expert=["One window per 1 July" ~ ((", " ~ ((wins|first).as_of|string)[:4] ~ " to " ~ ((wins|last).as_of|string)[:4]) if wins else "") ~ ". Each trains its own bundle on 1 July cohorts whose outcomes fall before that date, then scores its picks at +24 months.",
+              "Shaded: the practice summers, outside the headline " ~ hy_text ~ ", used to tune the weights and the minutes threshold (reports/sweep.md).",
+              "Each dot is that window's pooled beat rate, the agent's and the clubs' real signings' (panel.windows)."]) }}</h3>
   {{ strip("wide", 900, 190, 70, 70, false) }}
   {{ strip("narrow", 400, 220, 40, 18, true) }}
   <div class="legend"><span><i class="lg-pk"></i>Agent</span><span><i class="lg-club"></i>Clubs' real signings</span><span><i class="lg-hatch"></i>Practice years, not in the headline</span></div>
@@ -117,24 +127,33 @@
 {%- macro status(kind) -%}
 {%- if kind == "test" %}<span class="pill ok"><i></i>Backed by test</span>{% elif kind == "next" %}<span class="pill warn"><i></i>Sweep next</span>{% else %}<span class="pill idle"><i></i>Convention</span>{% endif -%}
 {%- endmacro %}
-<section class="panel ex-card whynums" style="margin-top:22px"><h3>Why these numbers {{ m.q("Why these numbers", "Every fixed number in the method is listed with how it was chosen. Each is either tested against alternatives or is a standard convention; the ones still waiting for their test say so.", src ~ (" and reports/sweep.json" if sw else "; reports/sweep.json not written yet")) }}</h3>
+<section class="panel ex-card whynums" style="margin-top:22px"><h3>Why these numbers {{ m.q("Why these numbers", "Every fixed number in the method is listed with how it was chosen. Each is either tested against alternatives or is a standard convention; the ones still waiting for their test say so.", src ~ (" and reports/sweep.json" if sw else "; reports/sweep.json not written yet"),
+      expert=["A tuned number takes the highest pooled beat rate on " ~ tune_txt ~ ", ties to the default; " ~ hold_txt ~ " is reported once and never used to choose (backend/backtest/sweep.py).",
+              "The weights add a guard: a cell whose tune left share is more than 2 points above the default's (the hand-set prior, λ 1, κ 0.5) is out, since the beat rate drops picks that left (reports/sweep.md).",
+              "Not tuned: the horizon defines success, so it is only checked at other lengths; the 80% interval level is checked by coverage. A convention: the bootstrap size" ~ ((", " ~ m.int(resamples) ~ " resamples") if resamples else "") ~ ((", seed " ~ seed) if seed is not none else "") ~ "."]) }}</h3>
   <table class="nums"><thead><tr><th>Number</th><th>What it means</th><th>How it was chosen</th><th>Status</th></tr></thead><tbody>
     <tr><td>80% range</td><td>The value range is right 8 times in 10.</td><td>{% if cov and cov.pool is not none %}Checked on past seasons: held {{ m.pct(cov.pool, 1) }}{{ m.cite(none, (), "80% interval coverage, whole pool", ("backtest", "Share of the scored candidate pool, players still valued at +24 months, whose realised 24-month log growth fell inside the model's [q10, q90]. " ~ hw ~ " Key: headline.coverage_pool."), bprov) }} of the time across the pool{% if cov.picks is not none %}, {{ m.pct(cov.picks, 1) }}{{ m.cite(none, (), "80% interval coverage, agent picks", ("backtest", "Same share for the agent's picks only. " ~ hw ~ " Key: headline.coverage_picks."), bprov) }} on the agent's own picks{% endif %}.{% else %}Coverage is checked on past seasons by the backtest.{% endif %}</td><td>{{ status("test" if cov and cov.pool is not none else "next") }}</td></tr>
     {%- set k_min = k.min_minutes.value if k else none %}
     {%- set k_h = k.horizon_months.value if k else none %}
     <tr><td>{{ m.int(swm.get("chosen", k_min) if swm else k_min) }} minutes{% if not swm and k %}<span class="src-note">Source: {{ k.min_minutes.source }}</span>{% endif %}</td><td>About ten full matches in the year before; proof a player actually plays.</td><td>{% if swm %}Tested {% for g in swm.get("grid") or [] %}{{ m.int(g.get("value")) }}{% if not loop.last %}, {% endif %}{% endfor %} on {{ tune_txt }}: {{ m.int(swm.get("chosen")) }} kept. Rule, from the file: &ldquo;{{ swm.get("rule", "") }}&rdquo;.{% else %}To test other thresholds on {{ tune_txt }}, then keep the best.{% endif %}</td><td>{{ status("test" if swm else "next") }}</td></tr>
     <tr><td>{{ (swh.get("default") or k_h) if swh else k_h }} months{% if not swh and k %}<span class="src-note">Source: {{ k.horizon_months.source }}</span>{% endif %}</td><td>When we check whether a signing worked.</td><td>{% if swh %}Checked at {% for g in swh.get("grid") or [] %}{{ g.get("value") }}{% if not loop.last %}, {% endif %}{% endfor %} months; role, from the file: &ldquo;{{ swh.get("role", "") }}&rdquo;.{% else %}To compare shorter and longer horizons as a robustness check.{% endif %}</td><td>{{ status("test" if swh else "next") }}</td></tr>
-    <tr><td>&lambda; {{ sww.in_use.get("lam", "n/a") if sww else (k.weights.lam if k else "n/a") }}, &kappa; {{ sww.in_use.get("kappa", "n/a") if sww else (k.weights.kappa if k else "n/a") }}{% if sww and sww.adopted_differs %}<span class="src-note">In use; the sweep chose &lambda; {{ sww.chosen.lam }}, &kappa; {{ sww.chosen.kappa }}, not adopted.</span>{% endif %}{% if not sww and k %}<span class="src-note">Source: {{ k.weights.source }}</span>{% endif %}</td><td>How much playing time and downside count.</td><td>{% if sww %}Weight sweep, tuned on {{ tune_txt }} and checked once on {{ hold_txt }}. Rule, from the file: &ldquo;{{ sww.rule }}&rdquo;. The Expert view shows the grid.{% else %}Weight sweep next: tune on {{ tune_txt }}, check once on {{ hold_txt }}. The Expert view shows the grid.{% endif %}</td><td>{{ status("test" if sww else "next") }}</td></tr>
+    <tr><td>&lambda; {{ sww.in_use.get("lam", "n/a") if sww else (k.weights.lam if k else "n/a") }}, &kappa; {{ sww.in_use.get("kappa", "n/a") if sww else (k.weights.kappa if k else "n/a") }}{% if sww and sww.adopted_differs %}<span class="src-note">In use; the sweep chose &lambda; {{ sww.chosen.lam }}, &kappa; {{ sww.chosen.kappa }}, not adopted.</span>{% endif %}{% if not sww and k %}<span class="src-note">Source: {{ k.weights.source }}</span>{% endif %}</td><td>How much playing time and downside count.</td><td>{% if sww %}Weight sweep, tuned on {{ tune_txt }} and checked once on {{ hold_txt }}. Rule, from the file: &ldquo;{{ sww.rule }}&rdquo;. Show the working, below, for the grid.{% else %}Weight sweep next: tune on {{ tune_txt }}, check once on {{ hold_txt }}. Show the working, below, for the grid.{% endif %}</td><td>{{ status("test" if sww else "next") }}</td></tr>
     <tr><td>{{ m.int(resamples) if resamples else "Bootstrap" }} resamples</td><td>How the uncertainty ranges are measured.</td><td>Standard bootstrap size{% if seed is not none %}; seed {{ seed }} so anyone gets the same result{% endif %}.</td><td>{{ status("convention") }}</td></tr>
   </tbody></table>
   <p class="src-note" style="margin-top:10px">Source: {{ src }}{% if sw %}; reports/sweep.json{% if sw.generated %}, written {{ m.date(sw.generated) }}{% endif %}{% elif k %}; numbers without a test are read from the code, as named under each{% endif %}. Written by <span class="mono">uv run tda backtest</span> on the pinned snapshot.</p>
   {%- if sweep_bad %}<p class="src-note sweep-bad" style="margin-top:4px">reports/sweep.json is there but could not be read (unreadable, or missing the weights grid), so these rows show the untested state.</p>{% endif %}
 </section>
 
+{#- The checks behind the headline: calibration, the weight sweep grid and the verdicts. Height 0 until #btWork
+    opens it, as on Ask. -#}
+<div class="work-row"><button type="button" class="btn btn-ghost work-btn" id="btWork" aria-controls="btExpert" aria-expanded="false" data-show="Show the working" data-hide="Hide the working"><span class="lbl sw-lbl">Show the working</span></button></div>
 <div class="expert" id="btExpert">
   <div class="ex-grid">
     {%- set cal = calibration or [] %}
-    <section class="panel ex-card"><h3>Do the chances mean what they say? {{ m.q("Do the chances mean what they say?", "When the agent says 70%, it should be right about 7 times in 10. Dots on the dotted line mean the chances are honest; bigger dots hold more picks.", src ~ ", panel.calibration") }}</h3>
+    <section class="panel ex-card"><h3>Do the chances mean what they say? {{ m.q("Do the chances mean what they say?", "When the agent says 70%, it should be right about 7 times in 10. Dots on the dotted line mean the chances are honest; bigger dots hold more picks.", src ~ ", panel.calibration",
+      expert=["x: p_beat_pool when the pick was made. y: the share of those picks that beat their position median at +24 months.",
+              "5 equal-width bins over [0, 1]; dot radius grows with the square root of n. One row per distinct (window, pick), all windows, valued picks only (reliability in backend/backtest/run.py).",
+              "ECE over 5 quantile bins, split by year group, is in reports/backtest.md, ECE by year group."]) }}</h3>
       {%- if cal %}
       {%- set W, H, L, R, T, B = 420, 300, 58, 16, 14, 40 %}
       <svg class="cal" id="cal" viewBox="0 0 {{ W }} {{ H }}" role="img" aria-label="Calibration: predicted chance against how often it happened">
@@ -157,7 +176,11 @@
       {%- endif %}
       <p class="small muted" style="margin-top:8px">{% if cov %}Value ranges: the 80% range held {{ m.pct(cov.pool, 1) }} of the time across the whole pool, {{ m.pct(cov.picks, 1) }} on the agent's own picks, {{ hy_text }}.{% if cov.all_windows_picks is not none %} Agent picks, all {{ wins|length }} summers: {{ m.pct(cov.all_windows_picks, 1) }}{{ m.cite(none, (), "80% interval coverage, agent picks, all windows", ("backtest", "Share of agent picks whose realised 24-month log growth fell inside [q10, q90], every window including the practice years. Key: panel.coverage_80."), bprov) }}.{% endif %}{% elif coverage_80 is not none %}Agent picks inside their 80% range, all summers: {{ m.pct(coverage_80, 1) }}{{ m.cite(none, (), "80% interval coverage", ("backtest", "Share of agent picks whose realised 24-month log growth fell inside [q10, q90], all windows. Key: panel.coverage_80."), bprov) }}.{% endif %}</p>
     </section>
-    <section class="panel ex-card"><h3>Weight sweep {{ m.q("Weight sweep", "Instead of picking λ and κ by hand, every combination is tested on the 2018 and 2019 summers and the best one is kept. The final check uses later summers: 2022 and 2023 were fully unseen; the 2020 and 2021 outcomes overlap the tuning results in time.", "reports/sweep.json" if sww else "Not run yet; reports/sweep.json is written by the sweep") }}</h3>
+    <section class="panel ex-card"><h3>Weight sweep {{ m.q("Weight sweep", "Instead of setting the two weights (playing time, downside risk) by hand, every combination was tested on the 2018 and 2019 summers and the best one kept. The later summers check it once: 2022 and 2023 were fully unseen; the 2020 and 2021 results overlap the tuning years in time.", "reports/sweep.json" if sww else "Not run yet; reports/sweep.json is written by the sweep",
+      expert=[{"f": "c_i = ev_i − price_i + λ·p_fit_i·price_i − κ·downside_i"},
+              "Grid: " ~ (("λ in {" ~ (sww.rows|map(attribute="lam")|join(", ")) ~ "} by κ in {" ~ (sww.kappas|join(", ")) ~ "}") if sww else "λ in {0, 0.5, 1, 2} by κ in {0, 0.5, 1} (LAM_GRID, KAPPA_GRID in backend/solver/milp.py)") ~ "; every sign_one question re-solved per cell over the same as-of pool.",
+              ("Rule, from the file: " ~ sww.rule ~ " Chosen: λ " ~ sww.chosen.lam ~ ", κ " ~ sww.chosen.kappa ~ "; in use: λ " ~ sww.in_use.get("lam", "n/a") ~ ", κ " ~ sww.in_use.get("kappa", "n/a") ~ ".") if sww else "Rule: the highest pooled beat rate on the tune years, ties to the default.",
+              "Tune outcomes are realised up to 2021-09-29 (as_of + 820 days), so the 2020 and 2021 holdouts are not strictly out of time; 2022 and 2023 are (backend/backtest/sweep.py)."]) }}</h3>
       {%- if sww %}
       <div class="sweep" style="--cols:{{ sww.kappas|length }}"><span></span>
         {%- for k in sww.kappas %}<span class="h">&kappa; {{ k }}</span>{% endfor %}
@@ -176,7 +199,10 @@
       {%- endif %}
     </section>
     {%- if verdicts and verdicts.groups %}
-    <section class="panel ex-card wide"><h3>Verdicts, {{ hy_text }} {{ m.q("Verdicts", "Each line is the agent minus a comparison, with a 95% bootstrap interval. An interval that crosses zero is a tie, whatever the point difference says.", src ~ ", panel.comparison") }}</h3>
+    <section class="panel ex-card wide"><h3>Verdicts, {{ hy_text }} {{ m.q("Verdicts", "Each line is the agent's result minus a comparison's, with the range the gap could plausibly sit in. If that range includes zero, it is a tie, whatever the single number says.", src ~ ", panel.comparison",
+      expert=[{"f": "difference = agent − comparison;  95% percentile interval" ~ ((", " ~ m.int(resamples) ~ " resamples") if resamples else "") ~ ((", seed " ~ seed) if seed is not none else "")},
+              "Cluster bootstrap: sign_one resamples groups of questions that read the same (window, player) outcome; squad_fill resamples club-windows and picks together. A reused player is one block, not many independent rows.",
+              "Ahead or behind only when the interval excludes 0; for the hit rate against the real signing the agent is compared with 50% (backend/backtest/stats.py)."]) }}</h3>
       <table class="nums ivt"><thead><tr><th>Comparison</th><th>Measure</th><th>Difference, 95% interval</th><th>Verdict</th></tr></thead>
       {%- for g in verdicts.groups %}{% for t in g.tiles %}
       <tbody id="vt-{{ t.id }}" data-verdict="{{ t.hero.verdict }}">

@@ -15,7 +15,11 @@
 {%- macro trig(t) -%}{{ {"user": "Asked", "schedule": "Scheduled", "scheduled": "Scheduled", "upstream": "Data change", "watch": "Watch", "replay": "Replay", "resolve": "Re-solve"}.get(t, (t or "")|replace("_", " ")|capitalize) }}{%- endmacro %}
 <div class="qhead">
   <h1>Runs</h1>
-  <p class="muted small">{{ runs|length }} run{{ "" if runs|length == 1 else "s" }}, {{ m.usd(ns.cost) }} estimated in all{% if ns.user %}, {{ m.usd(ns.ucost / ns.user) }} per question on average{% endif %} {{ m.q("Runs", "Every question, scheduled re-solve and data change writes one run, with each tool it called, how long it took and what the model calls cost.", "runs and tool_calls tables in the app's SQLite state; cost from the list prices in backend/config.py") }}</p>
+  <p class="muted small">{{ runs|length }} run{{ "" if runs|length == 1 else "s" }}, {{ m.usd(ns.cost) }} estimated in all{% if ns.user %}, {{ m.usd(ns.ucost / ns.user) }} per question on average{% endif %} {{ m.q("Runs", "Every question, scheduled re-solve and data change writes one run, with each tool it called, how long it took and what the model calls cost.", "runs and tool_calls tables in the app's SQLite state; cost from the list prices in backend/config.py",
+      expert=[{"f": "cost_usd = (input·p_in + output·p_out + cache_read·p_cr + cache_write·p_cw) / 1,000,000"},
+              "Token counts come from each model call's usage; prices are settings.prices in backend/config.py, USD per million tokens (backend/agent/cost.py). List prices, so the cost is an estimate, not an invoice.",
+              "Calls that fail after billing still add their tokens to the run row.",
+              "Per question averages only runs with trigger user; scheduled re-solves and data changes count in the total, not the average."]) }}</p>
 </div>
 {%- if runs %}
 <section class="panel runs-panel">

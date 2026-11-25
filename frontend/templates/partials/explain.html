@@ -37,7 +37,10 @@
 {%- endmacro -%}
 {%- if _text %}
 <section id="explain" class="panel words" aria-labelledby="exp-h">
-  <h3 id="exp-h">In the agent's words {{ m.q("In the agent's words", "Claude writes this from the solver's output. It adds no figures of its own: every number in it was checked against that output before it was shown.", "explain tool call, listed in Runs") }}</h3>
+  <h3 id="exp-h">In the agent's words {{ m.q("In the agent's words", "Claude writes this from the solver's output. It adds no figures of its own: every number in it was checked against that output before it was shown.", "explain tool call, listed in Runs",
+      expert=["Input: the solution JSON the solver returned. Before display, llm.ungrounded_numbers lists every figure in the text that no payload value supports in the same unit (%, M, k, count; signs compared).",
+              "Any unsupported figure drops the whole explanation: explanation_check is failed and the page shows the solver table only. The check runs in the orchestrator as well as in llm.explain.",
+              "It tests membership, not attribution: a real figure pinned on the wrong player still passes."]) }}</h3>
   <div class="prose">
   {%- if _blocks is not none %}
     {%- for b in _blocks %}

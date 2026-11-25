@@ -50,10 +50,17 @@ Header hooks (navbar E). No new context keys; these ids are what app.js, the OOB
 | `#latestBtn` (`data-today`) | menu, only while the clock is set | app.js sets `#clockDate` to today's date and submits the form directly (not through the picker), which clears the clock; `#dateLbl` is left alone |
 | `.hm-clock` | top of `#hmenu` while the strip shows | phone-only heading (CSS hides it above 900px), `aria-hidden` |
 | `.clock-cite` | end of the strip's line | the strip's source: replay clock or data end, plus `data_version` |
-| `#modeSeg` (`menuitemradio` buttons with `data-mode`) | menu, "Detail" | Simple / Expert |
 | `#themeSeg` (`menuitemradio` buttons with `data-theme-set`) | menu, "Theme" | Light / Dark; replaces the old `#themeBtn` |
 | `nav.tabs`, `.tab-ink`, `#qbadge` | header, centre | the cream page segment; the Queue badge swapped out of band |
 | `#clockTxt` | the strip | eased in after a clock change |
+
+There is no detail switch (`#modeSeg`, `html.is-expert` and the `tda-mode` key are gone). Both readings live in each "?" and the working panels have their own buttons:
+
+| Hook | Where | Used by |
+|---|---|---|
+| `m.q(title, body, source, label=none, expert=none)` | `partials/macros.html`, every "?" | `expert` is one line or a list; a string is a sentence, `{"f": "..."}` a formula line. It is written to `data-x` as JSON (unescaped once first, so a line built next to Markup is not escaped twice); `data-h`, `data-b`, `data-s` are unchanged. app.js builds the Expert panel with `textContent`, never `innerHTML`. Every call passes `expert`; `tests/api/test_routes.py` checks the templates for it. |
+| `#pop`, `#popTabs` (`role="tablist"`), `#popTabS` / `#popTabX` (`role="tab"`), `#popB` / `#popX` (`role="tabpanel"`) | end of `<body>` in `base.html` | the one shared help leaf; the tabs show only when the button has `data-x` |
+| `#showWork` (`aria-controls="askExpert"`) and `#btWork` (`aria-controls="btExpert"`), class `work-btn` with `aria-expanded`, `data-show`, `data-hide` | above `#askExpert` on Ask, above `#btExpert` on Backtest | app.js opens and closes the `.expert` panel (height 0 and `inert` while closed) and keeps it open across the `#result` swap and a clock change |
 
 ## Ask: `ask.html` (`GET /`), with `partials/result.html` as the HTMX partial
 
@@ -102,7 +109,7 @@ Use one item per eligible pool player at the Spec's positions and age range. Eac
 | `records` | list of record dicts | One record line per picked position (sign_one: one). From the report: `{position, noun, plural, n, valued, left, agent, actual, actual_valued, years, generated, label ("25 Nov 2026"), data_version, source, from_report: True}`; `agent` is over `valued` picks still in the data, `left` = `n - valued`. Fallback, the run's stored `backtest_spec`: same keys with `valued`, `left`, `actual_valued` None and `from_report` False. |
 | `record` | dict or None | `records[0]`, kept for older callers. |
 | `record_stale` | bool | True when `reports/backtest.json` is newer than the run (stored backtest on another snapshot or an earlier date, run created before the report's date, or the file modified after the run). With an explanation present, a muted line says it was written against an earlier backtest. |
-| `sources` | list of citation dicts | Expert Sources list, deduplicated on (table, key). |
+| `sources` | list of citation dicts | Sources list in the working, deduplicated on (table, key). |
 | `formulation` | dict or None | The formal problem minus `lp_text`. |
 | `pos_noun`, `pos_plural`, `target_short` | str | Copy. squad_fill: `pos_noun` is "player" and `pos_plural` the pool label; per-pick words come from the rail. |
 | `pool_label`, `pool_noun` | str | "centre-backs and centre-forwards", "centre-back or centre-forward": the scatter caption and the pool help. |

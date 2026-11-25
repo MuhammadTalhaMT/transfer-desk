@@ -4,7 +4,7 @@
 {%- block main %}
 {%- set _spec = spec if spec is defined else none -%}
 {%- set _q = ((_spec.source_text or "").split("\n\nAnswer to your question:")[0] if _spec else "") -%}
-<form class="qrow" id="askForm" hx-post="/ask" hx-target="#result" hx-swap="outerHTML" hx-indicator="#solveBtn" hx-disabled-elt="#solveBtn" action="/ask" method="post" aria-label="Recruitment question">
+<form class="qrow" id="askForm" hx-post="/ask" hx-target="#result" hx-swap="outerHTML" hx-indicator="#solveBtn" hx-disabled-elt="#solveBtn, .examples button" action="/ask" method="post" aria-label="Recruitment question">
   <label class="field"><span class="sr">Describe the problem as you would to your head of recruitment</span><textarea id="qInput" name="query" rows="1" required placeholder="We need a left-back aged 23 or younger. Budget is 15 million euros. Who should we sign?">{{ _q }}</textarea></label>
   <button class="btn btn-primary" id="solveBtn" type="submit"><span class="lbl">Solve</span><span class="spin" aria-hidden="true"></span></button>
 </form>

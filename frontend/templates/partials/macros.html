@@ -125,10 +125,20 @@
 
 {%- macro icon(name, cls="ico") -%}<svg class="{{ cls }}" aria-hidden="true"><use href="#i-{{ name }}"/></svg>{%- endmacro %}
 
-{#- The plain-English help leaf. Every technical term gets one: a title, the plain answer, and a source
-    line. All three are server-rendered from context, so the numbers in help match the page. -#}
-{%- macro q(title, body, source, label=none) -%}
-<button type="button" class="q" aria-expanded="false" aria-label="{{ label or ('About: ' ~ title) }}" data-h="{{ title }}" data-b="{{ body }}" data-s="{{ source }}"><svg aria-hidden="true"><use href="#i-q"/></svg></button>
+{#- The help leaf. Every technical term gets one: a title, the plain answer, and a source line, all
+    server-rendered from context, so the numbers in help match the page.
+    expert: the same term for an analyst, as a list of lines. A line is a string (a sentence) or {"f": "..."}
+    (a formula, shown as code). Given, the leaf opens on a Simple tab with an Expert tab beside it; none
+    keeps the single plain leaf. The list goes out as JSON in data-x and app.js builds it with textContent,
+    so no line is ever parsed as HTML. -#}
+{%- macro q(title, body, source, label=none, expert=none) -%}
+{%- set _x = ([expert] if expert is string else expert) if expert else none -%}
+{#- A line built with ~ next to Markup (a macro's output, an escaped value) arrives HTML-escaped; tojson would
+    escape it again, so unescape it first and let tojson do the one escaping. -#}
+{%- set _xs = namespace(l=[]) -%}
+{%- for l in _x or [] %}{% set v = l.f if l is mapping else l %}{% set v = v.unescape() if v.unescape is defined else v %}{% set _xs.l = _xs.l + [{"f": v} if l is mapping else v] %}{% endfor -%}
+{%- set _x = _xs.l if _x else none -%}
+<button type="button" class="q" aria-expanded="false" aria-label="{{ label or ('About: ' ~ title) }}" data-h="{{ title }}" data-b="{{ body }}" data-s="{{ source }}"{% if _x %} data-x='{{ _x|tojson }}'{% endif %}><svg aria-hidden="true"><use href="#i-q"/></svg></button>
 {%- endmacro %}
 
 {#- A kit shirt: the surname on the collar arc and the shirt number. Graduate is for these two only. -#}

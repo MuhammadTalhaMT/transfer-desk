@@ -234,6 +234,13 @@ components:
     rounded: "{rounded.field}"
     padding: "14px 16px"
     width: "320px"
+  help-leaf-tabbed:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.ink}"
+    typography: "{typography.help}"
+    rounded: "{rounded.field}"
+    padding: "14px 16px"
+    width: "360px"
   clock-strip:
     backgroundColor: "{colors.trim}"
     textColor: "{colors.trim-ink}"
@@ -321,9 +328,9 @@ components:
 
 **Creative North Star: "The Dressing Room"**
 
-The shortlist is a row of match shirts hung on dressing-room pegs along a steel rail. The pick's shirt is pulled forward into a paper panel and carries the answer: one big kit-lettered figure (the chance to beat the pool) and three facts, each with a "?" that opens a plain-English help leaf with its source. Everything else in the room is quiet: a warm locker-room ground, flat paper panels with hairline borders, one navy kit, cream lettering, and a single red trim that only ever means "the clock is simulated" or "look at this".
+The shortlist is a row of match shirts hung on dressing-room pegs along a steel rail. The pick's shirt is pulled forward into a paper panel and carries the answer: one big kit-lettered figure (the chance to beat the pool) and three facts, each with a "?" that opens a help leaf with its source and two readings, Simple and Expert, on tabs. Everything else in the room is quiet: a warm locker-room ground, flat paper panels with hairline borders, one navy kit, cream lettering, and a single red trim that only ever means "the clock is simulated" or "look at this".
 
-Density is moderate and readable for a CEO first. Simple mode shows the question as understood, the five shirts, the verdict line, the "why" band (pitch slot, league move, club rules) and the backtest record line. Expert mode reveals the formal problem, the price/value scatter, the sensitivity grid, the sources, calibration and the weight sweep. Nothing snaps: every state change is eased with GSAP, and the signature move is the shirts re-hanging (a Flip reorder, then an elastic swing on their pegs). Dark mode is the same room with the lights down: navy-black ground, the kit stays navy with cream trim.
+Density is moderate and readable for a CEO first. The page always shows the question as understood, the five shirts, the verdict line, the "why" band (pitch slot, league move, club rules) and the backtest record line. "Show the working" opens the formal problem, the price/value scatter, the sensitivity grid and the sources on Ask; on Backtest its own "Show the working" opens calibration, the weight sweep and the verdicts. There is no page-wide detail switch: every "?" carries both readings. Nothing snaps: every state change is eased with GSAP, and the signature move is the shirts re-hanging (a Flip reorder, then an elastic swing on their pegs). Dark mode is the same room with the lights down: navy-black ground, the kit stays navy with cream trim.
 
 This world replaces the retired sticker-album world. It refuses the category defaults of a KPI dashboard, a chat transcript, or a data table as the hero.
 
@@ -331,8 +338,8 @@ This world replaces the retired sticker-album world. It refuses the category def
 - Shirts on a peg rail are the shortlist; rank is the shirt number; the pick is the only shirt in a panel.
 - One Graduate figure per screen; Schibsted Grotesk for everything else.
 - Red trim is rationed to the simulated clock and alerts.
-- Every technical term carries a "?" help leaf with a source line.
-- Simple for the CEO, Expert for the analyst; "Why these numbers" stays visible in Simple.
+- Every technical term carries a "?" help leaf with a source line, a Simple tab for the CEO and an Expert tab for the analyst.
+- The working (formal problem, scatter, grids) sits behind its own "Show the working" button; "Why these numbers" always shows.
 - GSAP-eased motion everywhere; reduced motion collapses every duration to 0.
 
 ## Colors
@@ -433,15 +440,15 @@ A warm neutral room, one navy kit, cream lettering, and a rationed red trim. Tok
 - **Header (navbar E, "slim bar, segmented tabs"):** a navy bar 52px tall on a three-column grid (`1fr auto 1fr`), aligned to the page container.
   - Left: the brand (shirt mark 20 by 22px plus "Transfer Decision Agent", 15px 700, cream). The name ellipsises before it ever collides.
   - Centre: the pages as one segmented control (`nav.tabs`): a `navy-2` well with a 1px `navy-3` border, 9px radius and 3px padding; tabs Ask, Queue (with its count badge), Backtest, Runs are 32px tall, 0 18px, 14.5px 600 in `cream-2`. The current page is a cream segment (6px radius) with `navy-2` 700 text. The segment is `.tab-ink`, which GSAP slides to the clicked tab; until app.js places it (`nav.tabs.inked`), CSS paints the current tab cream itself, so the bar is right before boot and without GSAP.
-  - Right: one menu button (`#menuBtn`, 36px, 8px radius, 1px `cream` border, `navy-2` fill, 14px 600): a red dot (`trim-dot`, 8px) whenever the strip shows, the decision date and the detail level ("12 Jun 2022, Simple"; the detail word is swapped in CSS on `html.is-expert`, so it never flashes), and a chevron that turns half a turn while the menu is open.
-  - The menu (`#hmenu`, `role="menu"`, "Clock and view") is a 280px `paper` card (12px radius, 1px `line`, floating shadow, 12px padding, 10px gaps) 14px under the button, right-aligned: the date button and "+30 d" on one row (38px `panel` items, 8px radius), then "Use latest data" (only while the clock is set; it posts today's date straight through the form, which clears the clock, so asks are decided as of the data end; the date label is not rewritten while the request runs), then "Detail: Simple / Expert" and "Theme: Light / Dark", each a `ground` well with a `kit` thumb and cream text (cream thumb, deep navy text in dark).
+  - Right: one menu button (`#menuBtn`, 36px, 8px radius, 1px `cream` border, `navy-2` fill, 14px 600): a red dot (`trim-dot`, 8px) whenever the strip shows, the decision date ("12 Jun 2022"), and a chevron that turns half a turn while the menu is open.
+  - The menu (`#hmenu`, `role="menu"`, "Clock and view") is a 280px `paper` card (12px radius, 1px `line`, floating shadow, 12px padding, 10px gaps) 14px under the button, right-aligned: the date button and "+30 d" on one row (38px `panel` items, 8px radius), then "Use latest data" (only while the clock is set; it posts today's date straight through the form, which clears the clock, so asks are decided as of the data end; the date label is not rewritten while the request runs), then "Theme: Light / Dark", a `ground` well with a `kit` thumb and cream text (cream thumb, deep navy text in dark).
   - **Strip:** the red SIMULATED CLOCK strip sits directly under the bar: min 24px, centred, 12px text, "SIMULATED CLOCK: yyyy-mm-dd" in 700 with 0.1em tracking plus one short line ("Outcomes after this date stay hidden."; unset clock: "The clock is not set and the data ends here."). It shows whenever the date asks are decided as of is not today. A cite button ends the line (cream mark on red, a 20px mark with a 44px hit area): its pop says where the date comes from (the replay clock, or the data end of the pinned snapshot) and names the data version, so the source is reachable by keyboard and touch, not only by hover.
-- **Ask:** question row (field plus 52px Solve, 10px gap), "Understood as" chips (6px gap). Then the peg rail: a grid of `minmax(460px, 2.7fr)` for the pick plus four `minmax(0, 1fr)` columns, 10px column gap. Each hanger spans six subgrid rows (peg and shirt, name, figure, price, value, plays) so facts align across all five shirts. The rail bar runs 14px past both edges. Below: actions row (primary, ghost, then the verdict line taking the rest), then the why band (three columns at 1.15fr / 1fr / 1.1fr divided by hairlines), then the record line. Expert content is a two-column grid with 18px gaps.
+- **Ask:** question row (field plus 52px Solve, 10px gap), "Understood as" chips (6px gap). Then the peg rail: a grid of `minmax(460px, 2.7fr)` for the pick plus four `minmax(0, 1fr)` columns, 10px column gap. Each hanger spans six subgrid rows (peg and shirt, name, figure, price, value, plays) so facts align across all five shirts. The rail bar runs 14px past both edges. Below: actions row (primary, ghost, then the verdict line taking the rest), then the why band (three columns at 1.15fr / 1fr / 1.1fr divided by hairlines), then the record line and "Show the working". The working is a two-column grid with 18px gaps.
 - **Queue:** proposal panel as a three-column grid (mini rail, text, actions), 28px gaps, 24px by 26px padding; confirm panel spans the full width below.
 - **Backtest:** hero figure panel and bars panel at `minmax(280px, .9fr)` / 1.6fr with 22px gap; full-width summer strip and "Why these numbers" panels below.
 - **Runs:** full-width table panel, then the run trace (Gantt of 150px name, track, 70px duration).
-- **Breakpoint 1100px:** pick column narrows to `minmax(340px, 2fr)`, shirts 96px and pick shirt 160px, why band becomes two columns with the third spanning, Expert and Backtest grids go to one column.
-- **Breakpoint 900px (header only):** the bar becomes two rows: brand and the menu button (44px) on a 56px row, then the segmented tabs full width (44px tabs, each growing to fill, scrolling sideways if they ever overflow), then the strip, which wraps to two lines on a phone. The menu becomes a full-width sheet under the first row (square top, 12px bottom radius) with 44px items and 44px segment buttons. The sheet covers the strip, so while the strip shows the sheet opens with the same label as a one-line red heading ("SIMULATED CLOCK: yyyy-mm-dd", 12px 700, 0.1em tracking, `trim` ground, min 24px); it is `aria-hidden` because the strip and the button already say it. Tab focus rings sit inside the tabs (`outline-offset: -2px`) so the scrolling row never clips them. At 440px and below the brand drops to 14px and the button shows the date only, with a two-digit year ("12 Jun 22"); the strip right under it carries the full date, and the detail level is one tap away.
+- **Breakpoint 1100px:** pick column narrows to `minmax(340px, 2fr)`, shirts 96px and pick shirt 160px, why band becomes two columns with the third spanning, the working and Backtest grids go to one column.
+- **Breakpoint 900px (header only):** the bar becomes two rows: brand and the menu button (44px) on a 56px row, then the segmented tabs full width (44px tabs, each growing to fill, scrolling sideways if they ever overflow), then the strip, which wraps to two lines on a phone. The menu becomes a full-width sheet under the first row (square top, 12px bottom radius) with 44px items and 44px segment buttons. The sheet covers the strip, so while the strip shows the sheet opens with the same label as a one-line red heading ("SIMULATED CLOCK: yyyy-mm-dd", 12px 700, 0.1em tracking, `trim` ground, min 24px); it is `aria-hidden` because the strip and the button already say it. Tab focus rings sit inside the tabs (`outline-offset: -2px`) so the scrolling row never clips them. At 440px and below the brand drops to 14px and the button shows a two-digit year ("12 Jun 22"); the strip right under it carries the full date.
 - **Breakpoint 760px:** question row stacks with a full-width Solve, the rail bar hides and the rail becomes a horizontal scroller (`scroll-snap-type: x mandatory`) of 168px hanger cards with the pick at `calc(100vw - 48px)`, plus the "Swipe for 2 to 5" hint. Why band, proposal and bar rows go single column; action buttons flex to fill; tables reflow into two-column grid rows.
 - **Rhythm:** 6 / 10 / 14 / 18 / 22 / 28px steps; panels pad 20 to 26px.
 
@@ -474,10 +481,10 @@ Soft, practical corners: 12px for panels, the pick hanger and the date picker; 1
 - **Menu items:** 38px (44px at 900px and below), 8px radius, 1px `line` border, `panel` fill, ink 14px 600, hover `ground`; disabled at 45% opacity with a title explaining why (for example "The data ends on 12 Jun 2026, so there is nothing after it to replay.").
 - **Focus:** 2px outline in `navy` (cream in dark), 2px offset, 4px radius, on every interactive element.
 
-### Segmented controls (page tabs, Detail, Theme)
+### Segmented controls (page tabs, Theme, help leaf tabs)
 - **Page tabs:** see Layout, Header. Links with `aria-current="page"`; the cream segment slides with GSAP, and the labels swap colour .15s into the .5s slide, once the segment is mostly under the new tab, so the clicked label never turns navy on the navy well.
-- **Without JavaScript:** a `<noscript>` style hides the menu button and shows the menu inline in the bar with only the clock row (the date label and "+30 d", which posts on its own); Detail, Theme and "Use latest data" need JavaScript and stay hidden.
-- **Detail and Theme (in the menu):** `ground` well, 3px padding, 8px radius; 28px buttons (44px on phones), 13.5px 600 `muted`. A `kit` thumb (cream in dark, 6px radius) slides behind the checked option with GSAP and its label turns `mark-ink`. Inside the menu these are `role="menuitemradio"` with `aria-checked` in a `role="group"` (`#modeSeg`, `#themeSeg`), not `aria-pressed` toggles.
+- **Without JavaScript:** a `<noscript>` style hides the menu button and shows the menu inline in the bar with only the clock row (the date label and "+30 d", which posts on its own); Theme and "Use latest data" need JavaScript and stay hidden. The working panels show open and their buttons hide.
+- **Theme (in the menu):** `ground` well, 3px padding, 8px radius; 28px buttons (44px on phones), 13.5px 600 `muted`. A `kit` thumb (cream in dark, 6px radius) slides behind the checked option with GSAP and its label turns `mark-ink`. Inside the menu these are `role="menuitemradio"` with `aria-checked` in a `role="group"` (`#themeSeg`), not `aria-pressed` toggles. The old Detail group (`#modeSeg`, `html.is-expert`, the `tda-mode` key) is gone; a saved `tda-mode` value is deleted at boot.
 - **Menu keyboard:** Enter or Space on the button opens the menu and focuses its first item; arrow keys, Home and End move through the items; Tab walks them and closes the menu when focus leaves it; Esc closes the date picker first (focus back to the date button), then the menu (focus back to the menu button). An outside click closes it. The date picker counts as inside the menu; while it is open Tab and Shift+Tab cycle through its buttons, so focus never falls out to the footer. When a clock change posts, the menu closes and focus goes to the menu button, not the page body.
 - **Mini segmented control** (non-EU places: No cap, 0, 1, 2, 3): panel well with a 1px `line` border, 2px padding; `kit` thumb with cream text (cream thumb with deep navy text in dark). Changing it re-solves and, if the pick changes, re-hangs the shirts.
 
@@ -491,10 +498,13 @@ Soft, practical corners: 12px for panels, the pick hanger and the date picker; 1
 
 ### Help leaf ("?")
 - A 22px circular button with an 18px outlined question-mark SVG in `faint`; hover and open turn it `kit` (cream in dark). It has an `aria-label` naming the term and `aria-expanded`.
-- The leaf is a fixed `paper` card, max 320px (or viewport minus 32px), 10px radius, floating shadow, 14px by 16px padding: a 13px 700 heading, a plain-English body (14.5px, 1.5), and "Source: ..." in 12px muted. It positions below the button (above when there is no room), stays 16px inside the viewport, and closes on outside click, Escape, scroll, or a second press.
+- The leaf is a fixed `paper` card, max 320px (or viewport minus 32px), 10px radius, floating shadow, 14px by 16px padding: a 13px 700 heading, a plain-English body (14.5px, 1.5), and "Source: ..." in 12px muted. It positions below the button (above when there is no room), stays 16px inside the viewport, scrolls inside itself past the viewport height minus 24px, and closes on outside click, Escape, scroll, or a second press.
+- **Simple and Expert tabs:** when the term has an Expert reading (the `q` macro's `expert`, every call today) the leaf widens to 360px (or viewport minus 32px) and opens with a segmented control above the heading: the same `ground` well and `kit` thumb as Theme, 28px buttons, `role="tablist"` with two `role="tab"` buttons, Simple selected on open. Simple is the plain body: no Greek letters, no jargon. Expert is 2 to 5 short practitioner lines naming the column, file or rule behind the number, with an optional formula line in the formula block style (mono 12.5px on `ground`, `line-2` border, 8px radius, wrapping). Both panels are `role="tabpanel"`; the source line stays under both.
+- **Leaf keyboard:** opening it focuses the selected tab; Left and Right (and Home, End) switch tabs with a roving tabindex; Tab cycles between the tab and its panel inside the leaf; Escape closes it and returns focus to the "?". A leaf with no Expert text has no tabs and works as before.
 
 ### Question field and chips
 - Auto-growing textarea from 52px, `panel` fill, 1px `line` border, 10px radius, 16px text; hover border `rail`; focus border `kit` with a 3px ring. Enter submits, Shift+Enter adds a line.
+- **Example questions** (empty Ask): dashed 14px-radius chips. A click fills the question box and submits it through the Solve form, so Solve shows its spinner and every example is disabled (50%, `progress` cursor) until the answer lands; Enter in the box is ignored while an ask runs. Without JavaScript each example is a plain form post.
 - "Understood as" chips: `panel`, 1px `line` border, 14px radius, 3px by 11px, 13.5px 500. An editable or memory-applied chip uses a dashed border.
 
 ### Date picker
@@ -542,11 +552,11 @@ GSAP 3.12.5 with the Flip plugin. Every duration passes through `const T = s => 
 | Solve | hangers lift 10px and fade to .25, .35s `power2.in`, stagger .05; reorder; drop back .6s `expo.out`, stagger .07; shirts swing from a random -9 to 9deg, 1.5s `elastic.out(1, 0.3)`, stagger .05 |
 | First load | shirts swing from -8, 6, -5, 7, -6deg, 1.8s `elastic.out(1, 0.3)`, stagger .08, delay .15; pick figure counts up |
 | Why band redraw | pitch token scales in .7s `back.out(2)`; dots scale in .4s `power2.out`, stagger .004; budget used grows from the left, .9s `expo.out` |
-| Simple to Expert | expert block height 0 to auto, .7s `expo.out`; cards fade up 16px, .6s `expo.out`, stagger .06; collapse .45s `power3.inOut` |
+| Show the working | working block height 0 to auto, .7s `expo.out`; cards fade up 16px, .6s `expo.out`, stagger .06; collapse .45s `power3.inOut`; the button label eases between "Show the working" and "Hide the working"; the block stays open across a re-solve, reveal or clock change |
 | Tabs / views | cream tab segment slides .5s `expo.out`; old view out 6px up, .16s `power2.in`; new view in from 10px, .45s `expo.out` |
-| Header menu | in from 6px with scale .98 (no scale for the phone sheet), .3s `expo.out`; out 4px, .16s `power2.in`; chevron turns 180deg, .3s `expo.out`, back .25s `power2.out`; the detail word in the button fades up 4px, .3s `expo.out` when Simple/Expert changes |
+| Header menu | in from 6px with scale .98 (no scale for the phone sheet), .3s `expo.out`; out 4px, .16s `power2.in`; chevron turns 180deg, .3s `expo.out`, back .25s `power2.out` |
 | Segmented thumbs | slide .45s `expo.out` |
-| Help leaf | in from 6px with scale .97, .32s `expo.out`; out .18s `power2.in` |
+| Help leaf | in from 6px with scale .97, .32s `expo.out`; out .18s `power2.in`; tab switch: thumb slides .45s `expo.out`, leaf height eases to the new panel .4s `expo.out` while it re-places beside its button, panel fades up 4px, .3s `expo.out` |
 | Date picker | in from 8px with scale .98, .35s `expo.out`; out .16s `power2.in`; month slide 16px, .12s out, .3s `expo.out` in; clock text swaps .15s out, .35s `expo.out` in |
 | Theme switch | main dims to .25 in .15s `power1.in`, returns in .35s `power2.out` |
 | Queue intro | mini shirts swing from a random -12 to 12deg, 1.4s `elastic.out(1, .3)`, stagger .05 |
@@ -573,8 +583,8 @@ GSAP 3.12.5 with the Flip plugin. Every duration passes through `const T = s => 
 - **Do** draw "Clubs' real signings" in `club`, the runner-up in `ink`, baselines in `rail`, and the agent or pick in `kit` (cream in dark).
 - **Do** keep shirts navy in both themes with cream collar, cuff trim and lettering, and flip thin data marks and bare figures to cream in dark.
 - **Do** use Graduate only for shirt lettering and one big figure per screen.
-- **Do** give every technical term a "?" help leaf in plain English with a "Source:" line, reachable by keyboard.
-- **Do** keep Simple for the CEO and put the formal problem, scatter, sensitivity grid, sources, calibration and sweep behind Expert; keep "Why these numbers" visible in Simple.
+- **Do** give every technical term a "?" help leaf with a Simple tab in plain English, an Expert tab with the formula as the code applies it, and a "Source:" line, reachable by keyboard.
+- **Do** keep the page plain for the CEO and put the formal problem, scatter, sensitivity grid, sources, calibration and sweep behind "Show the working"; keep "Why these numbers" always visible.
 - **Do** ease every state change with GSAP and route every duration through `T(s)`; count figures up from a plain object.
 - **Do** re-hang the shirts (Flip plus elastic swing) whenever the ranking changes.
 - **Do** pair every status colour with a word and a dot (Waiting, Approved, Rejected).

@@ -23,12 +23,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Transfer Decision Agent{% endblock %}</title>
 <script>
-/* Theme and detail level before first paint, so a reload never flashes the wrong one. Storage can be off. */
+/* Theme before first paint, so a reload never flashes the wrong one. Storage can be off. */
 (function () {
   var r = document.documentElement;
   try {
     var t = localStorage.getItem("tda-theme"); if (t === "light" || t === "dark") r.dataset.theme = t;
-    if (localStorage.getItem("tda-mode") === "expert") r.classList.add("is-expert");
   } catch (e) {}
 })();
 </script>
@@ -42,6 +41,9 @@
 .mbtn,.hm-clock,.hm-line,#latestBtn{display:none}
 .hmenu{visibility:visible;position:static;width:auto;padding:0;border:0;background:none;box-shadow:none}
 .hmenu-at{position:static}
+/* ...and the working panels stay open, since their buttons need JavaScript. */
+.work-btn{display:none}
+.expert{height:auto}
 </style></noscript>
 <script src="{{ _static }}/vendor/htmx.min.js" defer></script>
 <script src="{{ _static }}/vendor/gsap.min.js" defer></script>
@@ -74,13 +76,12 @@
       <a href="/runs" {% if page in ("runs", "run") %}aria-current="page"{% endif %}>Runs</a>
     </nav>
     <div class="hmenu-at">
-      {#- One menu for the clock and the view. The red dot shows on the same rule as the strip under the bar
-          (the decision date is not today, or a date is missing). The detail word is swapped by CSS on
-          html.is-expert, so a reload in Expert never flashes "Simple". -#}
+      {#- One menu for the clock and the theme. The red dot shows on the same rule as the strip under the bar
+          (the decision date is not today, or a date is missing). -#}
       <button type="button" class="mbtn" id="menuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="hmenu">
         {%- if _off %}<span class="mb-dot" aria-hidden="true"></span><span class="sr">Simulated clock, </span>{% endif -%}
         <span class="sr">Clock and view: </span>
-        <span class="mb-txt"><span class="mb-date">{%- if _dd is not none and m.date(_dd) != "n/a" %}{% set _s = m.date(_dd) %}{{ _s[8:10]|int }} {{ _months[_s[5:7]|int - 1] }} <span class="mb-cc">{{ _s[:2] }}</span>{{ _s[2:4] }}{% else %}Set date{% endif -%}</span><span class="mb-mode">, <span class="mm-s">Simple</span><span class="mm-e">Expert</span></span></span>
+        <span class="mb-txt"><span class="mb-date">{%- if _dd is not none and m.date(_dd) != "n/a" %}{% set _s = m.date(_dd) %}{{ _s[8:10]|int }} {{ _months[_s[5:7]|int - 1] }} <span class="mb-cc">{{ _s[:2] }}</span>{{ _s[2:4] }}{% else %}Set date{% endif -%}</span></span>
         <svg class="mb-chev" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5.2l4 4 4-4"/></svg>
       </button>
       <div class="hmenu" id="hmenu" role="menu" aria-label="Clock and view">
@@ -109,10 +110,6 @@
           </div>
         </form>
         <div class="hm-line">
-          <span class="hm-lbl" id="modeLbl" aria-hidden="true">Detail</span>
-          <div class="mseg" role="group" aria-label="Detail level" id="modeSeg"><span class="thumb"></span><button type="button" role="menuitemradio" aria-checked="true" data-mode="simple">Simple</button><button type="button" role="menuitemradio" aria-checked="false" data-mode="expert">Expert</button></div>
-        </div>
-        <div class="hm-line">
           <span class="hm-lbl" aria-hidden="true">Theme</span>
           <div class="mseg" role="group" aria-label="Theme" id="themeSeg"><span class="thumb"></span><button type="button" role="menuitemradio" aria-checked="true" data-theme-set="light">Light</button><button type="button" role="menuitemradio" aria-checked="false" data-theme-set="dark">Dark</button></div>
         </div>
@@ -135,7 +132,15 @@
 <footer class="wrap foot small muted">
   <p>Prices are proxied: the as-of market value times the fee to value ratio fitted on earlier paid transfers. Chances are calibrated on outcomes that came before the decision date. Data: <a href="https://github.com/dcaribou/transfermarkt-datasets">transfermarkt-datasets</a> (CC0){% if data_version is defined and data_version %}, snapshot {{ data_version }}{% endif %}.</p>
 </footer>
-<div class="pop" id="pop" role="dialog" aria-modal="false" aria-labelledby="popH"><h4 id="popH"></h4><div id="popB"></div><div class="src" id="popS"></div></div>
+{#- The help leaf, filled from the "?" button that opens it (macros.q). With Expert text the tabs show and the
+    leaf opens on Simple; without, app.js hides the tabs and drops the tab roles. -#}
+<div class="pop" id="pop" role="dialog" aria-modal="false" aria-labelledby="popH">
+  <div class="mseg pop-tabs" id="popTabs" role="tablist" aria-label="How to read it" hidden><span class="thumb"></span><button type="button" role="tab" id="popTabS" aria-selected="true" aria-controls="popB" tabindex="0">Simple</button><button type="button" role="tab" id="popTabX" aria-selected="false" aria-controls="popX" tabindex="-1">Expert</button></div>
+  <h4 id="popH"></h4>
+  <div class="pop-pn" id="popB" role="tabpanel" aria-labelledby="popTabS" tabindex="0"></div>
+  <div class="pop-pn pop-x" id="popX" role="tabpanel" aria-labelledby="popTabX" tabindex="0" hidden></div>
+  <div class="src" id="popS"></div>
+</div>
 <div class="tip" id="tip" role="tooltip"></div>
 <div class="dp" id="dp" role="dialog" aria-label="Choose the decision date"></div>
 <div class="toast" id="toast" role="status"><span id="toastTxt"></span></div>

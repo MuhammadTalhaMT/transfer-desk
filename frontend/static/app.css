@@ -76,10 +76,6 @@ nav.tabs:not(.inked) a[aria-current="page"]{background:var(--cream)}
 .mbtn:hover{background:var(--navy-3)}
 .mb-dot{width:8px;height:8px;border-radius:50%;background:var(--trim-dot);flex:none}
 .mb-chev{width:12px;height:12px;flex:none;fill:none;stroke:var(--cream-2);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.mb-mode{display:inline-block}
-.mm-e{display:none}
-.is-expert .mm-s{display:none}
-.is-expert .mm-e{display:inline}
 .hmenu{position:absolute;right:0;top:calc(100% + 14px);z-index:50;width:280px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:12px;display:flex;flex-direction:column;gap:10px;visibility:hidden}
 .clock-grp{display:flex;flex-direction:column;gap:8px}
 .hm-clock{display:none}
@@ -94,7 +90,7 @@ nav.tabs:not(.inked) a[aria-current="page"]{background:var(--cream)}
 .hm-lbl{font-size:13px;font-weight:600;color:var(--muted)}
 .mseg{position:relative;display:flex;padding:3px;border-radius:8px;background:var(--ground)}
 .mseg button{position:relative;z-index:1;border:0;background:transparent;color:var(--muted);height:28px;padding:0 12px;border-radius:6px;font-weight:600;font-size:13.5px;transition:color .25s}
-.mseg button[aria-checked="true"]{color:var(--mark-ink)}
+.mseg button[aria-checked="true"],.mseg button[aria-selected="true"]{color:var(--mark-ink)}
 .mseg .thumb{position:absolute;top:3px;bottom:3px;left:0;width:0;border-radius:6px;background:var(--mark);z-index:0}
 .clock{background:var(--trim);color:var(--trim-ink)}
 .clock .wrap{min-height:24px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0 10px;font-size:12px;line-height:1.35;text-align:center;padding-top:3px;padding-bottom:3px}
@@ -130,7 +126,7 @@ nav.tabs:not(.inked) a[aria-current="page"]{background:var(--cream)}
   .brand{font-size:14px;gap:8px}
   .hbar{column-gap:10px}
   .mbtn{padding:0 10px 0 9px;gap:7px}
-  .mb-mode,.mb-cc{display:none}
+  .mb-cc{display:none}
 }
 
 /* flash */
@@ -196,9 +192,18 @@ textarea.input{height:auto;min-height:76px;padding:10px 12px;resize:vertical}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 
 /* help leaf, tooltip */
-.pop{position:fixed;z-index:50;width:min(320px,calc(100vw - 32px));background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:14px 16px 14px;font-size:14.5px;line-height:1.5;box-shadow:var(--shadow);visibility:hidden;left:0;top:0}
+.pop{position:fixed;z-index:50;width:min(320px,calc(100vw - 32px));max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:14px 16px 14px;font-size:14.5px;line-height:1.5;box-shadow:var(--shadow);visibility:hidden;left:0;top:0}
+.pop.tabbed{width:min(360px,calc(100vw - 32px))}
 .pop h4{font-size:13px;font-weight:700;margin-bottom:4px}
 .pop .src{margin-top:8px;font-size:12px;color:var(--muted)}
+/* Simple / Expert: the menu's segmented well, sized for a leaf; the thumb slides like every other segment. */
+.pop-tabs{display:inline-flex;margin-bottom:10px}
+.pop-tabs[hidden]{display:none}
+.pop-tabs button{height:28px}
+.pop-tabs button:focus-visible{outline-offset:-2px}
+.pop-pn:focus-visible{outline-offset:4px}
+.pop-x p+p,.pop-x p+code,.pop-x code+p,.pop-x code+code{margin-top:6px}
+.pop-x code{display:block;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;line-height:1.55;background:var(--ground);border:1px solid var(--line-2);border-radius:8px;padding:6px 9px;white-space:pre-wrap;overflow-wrap:anywhere}
 .tip{position:fixed;z-index:60;pointer-events:none;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;box-shadow:var(--shadow);visibility:hidden;white-space:nowrap;left:0;top:0}
 .toast{position:fixed;left:50%;bottom:24px;z-index:70;background:var(--ink);color:var(--ground);border-radius:10px;padding:12px 18px;display:flex;gap:14px;align-items:center;box-shadow:var(--shadow);font-size:14px;visibility:hidden;transform:translateX(-50%);max-width:calc(100vw - 32px)}
 
@@ -217,6 +222,8 @@ textarea.input{height:auto;min-height:76px;padding:10px 12px;resize:vertical}
 .chip .x:hover{color:var(--ink)}
 .chip .x svg{width:10px;height:10px}
 .examples{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.examples form{display:contents}
+.examples button:disabled{opacity:.5;cursor:progress}
 .examples button{border:1px dashed var(--rail);background:transparent;border-radius:14px;padding:5px 12px;font-size:13.5px;color:var(--ink);transition:background .2s}
 .examples button:hover{background:var(--panel)}
 .empty-ask{display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:center;padding:28px 26px;margin-top:22px}
@@ -360,7 +367,8 @@ textarea.input{height:auto;min-height:76px;padding:10px 12px;resize:vertical}
 
 /* expert */
 .expert{overflow:hidden;height:0}
-html.is-expert .expert{height:auto}
+.expert.is-open{height:auto}
+.work-row{display:flex;justify-content:flex-start;margin-top:18px}
 .ex-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:26px}
 .ex-card{padding:20px 22px;min-width:0}
 .ex-card h3{display:flex;align-items:center;gap:4px;margin-bottom:12px}
