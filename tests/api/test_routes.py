@@ -990,7 +990,7 @@ def test_header_is_a_slim_bar_with_segmented_tabs_and_one_menu(env):
     html = env["client"].get("/queue").text
     header = html.split('<header class="top">', 1)[1].split("</header>", 1)[0]
     nav = re.search(r'<nav class="tabs" aria-label="Pages">(.*?)</nav>', header, re.S).group(1)
-    assert [t for t in re.findall(r"<a href=\"([^\"]+)\"", nav)] == ["/", "/queue", "/backtest", "/runs"]
+    assert [t for t in re.findall(r"<a href=\"([^\"]+)\"", nav)] == ["/", "/queue", "/backtest", "/replay", "/runs"]
     assert re.search(r'<a href="/queue" aria-current="page">Queue <span class="badge" id="qbadge"', nav)
     assert nav.count('aria-current="page"') == 1 and 'class="tab-ink"' in nav
     btn = re.search(r'<button type="button" class="mbtn" id="menuBtn"[^>]*>', header).group(0)
