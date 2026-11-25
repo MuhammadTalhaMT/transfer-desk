@@ -218,7 +218,7 @@ def test_betis_full_squad_makes_room_with_one_departure(betis_run):
     assert sol.picks[0].name == "Adrien Truffert" and sol.picks[0].price_eur == 12_000_000
     assert (out.name, out.mode, out.price_eur) == ("William Carvalho", "sell", 16_000_000)
     assert round(out.minutes_share, 3) == 0.528
-    assert round(sol.objective_value, -3) == 13_374_000
+    assert round(sol.objective_value, -3) == 12_647_000  # was 13_374_000 before the fit label used summer movers
     assert sol.binding_constraints == ["budget", "squad_places"]  # the sale adds value, yet the rule shaped the answer
     assert sol.deciding_constraint.endswith("squad_places: no free place, so William Carvalho is sold to make room.")
     assert out.age >= 23  # LaLiga: an under-23 own player is filial and frees nothing
