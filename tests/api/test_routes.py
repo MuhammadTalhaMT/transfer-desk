@@ -416,6 +416,46 @@ def test_club_profile_form_sets_parser_line(env):
     assert bad.status_code == 400
 
 
+def test_club_picker_sets_the_club_and_its_league(env, monkeypatch):
+    """Queue > Club profile > Your club. The clock is 2022-07-01, so the list is the 2022/23 season: Elche
+    (1531) is listed under LaLiga that season and is saved with ES1, read from the list (memory's own
+    latest-league lookup is stubbed out, since Elche's latest league game is also in ES1). Moving the clock to
+    2023-07-01, after Elche went down, keeps the saved club as the selected first option. The league form at the
+    end drops the club, in `finally`, so the module's shared store goes back to a league-only profile."""
+    from backend.agent import memory
+
+    client, con = env["client"], env["con"]
+    monkeypatch.setattr(memory, "club_latest_league", lambda club_id: None)
+    try:
+        q = client.get("/queue")
+        assert 'id="club-id"' in q.text and '<optgroup label="LaLiga (ES1)">' in q.text and "2022/23 season" in q.text
+        assert '<option value="1531" >Elche CF</option>' in q.text
+        assert 'aria-label="Save club"' in q.text and 'aria-label="Save league"' in q.text
+        r = client.post("/preferences", data={"kind": "club", "value": "1531"}, follow_redirects=False)
+        assert r.status_code == 303
+        prof = memory.club_profile(db=con)
+        assert prof["club_id"] == 1531 and prof["club_name"] == "Elche CF" and prof["league_id"] == "ES1"
+        q = client.get("/queue")
+        assert '<option value="1531" selected>Elche CF</option>' in q.text
+        assert "Club: Elche CF, LaLiga (ES1)" in q.text and "Or only the league (clears the club)" in q.text
+        bad = client.post("/preferences", data={"kind": "club", "value": "abc"}, follow_redirects=False)
+        assert bad.status_code == 400 and "numeric id" in bad.text
+        assert client.post("/preferences", data={"kind": "club", "value": "999999999"}, follow_redirects=False).status_code == 400
+        assert memory.club_profile(db=con)["club_id"] == 1531  # a refused save keeps the profile
+
+        client.post("/clock", data={"date": "2023-07-01", "action": "set"}, headers=HX)
+        q = client.get("/queue")
+        assert "2023/24 season" in q.text and ">Elche CF</option>" in q.text
+        first = re.search(r'<select class="input" id="club-id"[^>]*>\s*<option value="(\d+)" selected>([^<]+)</option>', q.text)
+        assert first and first.groups() == ("1531", "Elche CF")  # not listed in 2023/24, still shown as saved
+        assert q.text.count(">Elche CF</option>") == 1
+    finally:
+        client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
+        client.post("/preferences", data={"kind": "club_league", "value": "ES1"}, follow_redirects=False)
+    prof = memory.club_profile(db=con)
+    assert prof["league_id"] == "ES1" and "club_id" not in prof
+
+
 def test_watch_this_problem(env):
     client, run = env["client"], env["run"]
     r = client.post("/watches", data={"run_id": run.id}, headers=HX)

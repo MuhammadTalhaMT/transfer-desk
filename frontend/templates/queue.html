@@ -46,14 +46,39 @@
       {%- endfor %}
     </section>
     {#- Club profile and remembered preferences. Optional key `club`: {line, league_id, leagues: [(id, label)],
-        preferences: [{id, kind, text}]}. The parser reads the club line with every question. -#}
+        club_id, club_name, club_groups: [{league_id, label, season, season_label, clubs: [(id, name)]}], club_season, club_listed,
+        preferences: [{id, kind, text}]} (frontend/CONTEXT.md). The parser reads the club line with every question. -#}
     {%- if club is defined and club %}
     <section class="panel side" aria-labelledby="club-h">
       <h3 id="club-h">Club profile</h3>
       <p class="muted small">{% if club.line %}Every question is read with: "{{ club.line }}".{% else %}Not set. Questions that name no league are solved without a target league.{% endif %}</p>
+      {%- if club.club_groups %}
+      <form class="club-form" action="/preferences" method="post" style="margin-top:12px">
+        <input type="hidden" name="kind" value="club">
+        <label class="field-label" for="club-id">Your club</label>
+        <div class="row">
+          <select class="input" id="club-id" name="value" required aria-describedby="club-id-note" style="flex:1;min-width:0">
+            {%- if not club.club_id %}
+            <option value="" selected disabled>Not set: choose a club</option>
+            {%- elif not club.club_listed %}
+            <option value="{{ club.club_id }}" selected>{{ club.club_name }}</option>
+            {%- endif %}
+            {%- for g in club.club_groups %}
+            <optgroup label="{{ g.label }}{% if g.season_label != club.club_season %}, {{ g.season_label }}{% endif %}">
+              {%- for cid, cname in g.clubs %}
+              <option value="{{ cid }}" {% if cid == club.club_id %}selected{% endif %}>{{ cname }}</option>
+              {%- endfor %}
+            </optgroup>
+            {%- endfor %}
+          </select>
+          <button type="submit" class="btn btn-ghost btn-sm" aria-label="Save club">Save</button>
+        </div>
+        <p class="muted small" id="club-id-note" style="margin-top:6px">Clubs in the {{ club.club_groups|length }} leagues with player minutes, {{ club.club_season }} season. Saving a club also sets its league, and lets runs check your squad's free places.</p>
+      </form>
+      {%- endif %}
       <form class="club-form" action="/preferences" method="post" style="margin-top:12px">
         <input type="hidden" name="kind" value="club_league">
-        <label class="field-label" for="club-league">League your club plays in</label>
+        <label class="field-label" for="club-league">{% if club.club_groups %}Or only the league{% if club.club_id %} (clears the club){% endif %}{% else %}League your club plays in{% endif %}</label>
         <div class="row">
           <select class="input" id="club-league" name="value" required style="flex:1;min-width:0">
             {%- if not club.league_id %}
@@ -63,7 +88,7 @@
             <option value="{{ lid }}" {% if lid == club.league_id %}selected{% endif %}>{{ label }}</option>
             {%- endfor %}
           </select>
-          <button type="submit" class="btn btn-ghost btn-sm">Save</button>
+          <button type="submit" class="btn btn-ghost btn-sm" aria-label="Save league">Save</button>
         </div>
       </form>
       {%- if club.preferences %}

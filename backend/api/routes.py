@@ -406,10 +406,16 @@ def add_watch(request: Request, run_id: int = Form(...), con=Depends(get_db)):
 
 @router.post("/preferences")
 def add_preference(request: Request, kind: str = Form(...), value: str = Form(...), con=Depends(get_db)):
+    """Save one preference. For kind "club", `value` is the club id; its league is the one the panel listed it
+    under for the decision date's season (backend/api/clubs.py), else the club's latest league game."""
     from backend.agent import memory
+    from backend.api import clubs
 
     try:
-        memory.add_preference(kind, value, db=con)
+        if kind == memory.CLUB:
+            memory.add_preference(kind, clubs.club_preference(value, _decision_date_or_none(con)), db=con)
+        else:
+            memory.add_preference(kind, value, db=con)
     except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(400, f"Not saved: {exc}.") from None
     if _is_htmx(request):
@@ -448,7 +454,7 @@ def queue(request: Request, con=Depends(get_db)):
 
     proposals = proactive.proposal_views(con)
     return _render(request, "queue.html", base_ctx(con, "queue") | {
-        "proposals": proposals, "watches": cx.watch_views(con), "club": cx.club_view(con),
+        "proposals": proposals, "watches": cx.watch_views(con), "club": cx.club_view(con, as_of=_decision_date_or_none(con)),
         "checks": proactive.watch_checks(con),
     })  # fmt: skip
 

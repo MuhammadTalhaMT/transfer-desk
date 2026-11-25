@@ -1914,21 +1914,55 @@ def preference_text(p: repo.PreferenceRow) -> str:
     if p.kind == "age_max":
         return f"Maximum age {v}"
     if p.kind == repo.CLUB_PROFILE and isinstance(v, dict):
-        return f"Club plays in {v.get('league_name') or v.get('league_id')} ({v.get('league_id')})"
+        league = f"{v.get('league_name') or v.get('league_id')} ({v.get('league_id')})"
+        return f"Club: {v['club_name']}, {league}" if v.get("club_name") else f"Club plays in {league}"
     return f"{p.kind}: {json.dumps(v, default=str)}"
 
 
-def club_view(con) -> dict:
+def season_label(season: int) -> str:
+    """Transfermarkt season number as people write it: 2023 -> "2023/24"."""
+    return f"{season}/{str(season + 1)[-2:]}"
+
+
+def club_groups(as_of: date) -> tuple[list[dict], int | None]:
+    """Clubs for the "Your club" select, one group per covered league sorted by league name, and the season
+    number they were read for (None when the snapshot could not be read)."""
+    from backend.agent.memory import league_name
+    from backend.api import clubs
+
+    try:
+        got = clubs.clubs_by_league(as_of)
+    except Exception:
+        return [], None
+    groups = []
+    for lid, v in got["leagues"].items():
+        name = league_name(lid) or lid
+        groups.append({"league_id": lid, "label": f"{name} ({lid})", "name": name, "season": v["season"],
+                       "season_label": season_label(v["season"]), "clubs": v["clubs"]})  # fmt: skip
+    groups.sort(key=lambda g: g["name"].casefold())
+    return groups, got["season"]
+
+
+def club_view(con, as_of: date | None = None) -> dict:
+    """Club profile panel. With `as_of` (the decision date), also the clubs to choose from: `club_groups`,
+    `club_season` (e.g. "2023/24"), and `club_listed` (the saved club is one of the options)."""
     prefs = repo.list_preferences(con)
     profile = next((p.value for p in reversed(prefs) if p.kind == repo.CLUB_PROFILE and isinstance(p.value, dict)), None)
     try:
         labels = sorted(registry.vocab().league_labels.items())
     except Exception:
         labels = []
+    groups, season = club_groups(as_of) if as_of is not None else ([], None)
+    club_id = profile.get("club_id") if profile else None
     return {
         "line": repo.club_profile_line(con),
         "league_id": profile.get("league_id") if profile else None,
         "leagues": labels,
+        "club_id": club_id,
+        "club_name": profile.get("club_name") if profile else None,
+        "club_groups": groups,
+        "club_season": season_label(season) if season is not None else None,
+        "club_listed": club_id is not None and any(cid == club_id for g in groups for cid, _ in g["clubs"]),
         "preferences": [{"id": p.id, "kind": p.kind, "text": preference_text(p)} for p in prefs],
     }
 

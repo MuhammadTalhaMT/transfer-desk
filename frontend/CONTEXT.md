@@ -243,7 +243,7 @@ Kinds `shortlist_to_club` and `send_shortlist` are written to the outbox when ap
 
 `POST /proposals/{id}/{action}` also passes `acted` (the action that just landed: app.js plays its motion) and `oob_badge: True`, which renders the header badge and the Queue heading out of band.
 
-Queue also reads `club` (`club_view`: `{line, league_id, leagues, preferences}`) for the club profile and preferences forms.
+Queue also reads `club` (`club_view(con, as_of=decision date)`: `{line, league_id, leagues, club_id, club_name, club_groups, club_season, club_listed, preferences}`) for the club profile and preferences forms. `club_groups` is `[{league_id, label, name, season, season_label, clubs: [(club_id, name)]}]`, one per league with player minutes, sorted by name, for the season of the decision date, or the league's latest season when its games stop earlier, and then the optgroup label adds that season (`backend/api/clubs.py`); `club_season` reads like "2023/24"; `club_listed` is false when the saved club is not in that season's list, and the template then keeps it as the selected first option. The "Your club" form posts `kind=club, value=<club_id>`; the route saves the league the club was listed under. The league form (`kind=club_league`) drops the club.
 
 The outbox markdown (`outbox_markdown` in `backend/approvals/approvals.py`) lists each pick of a squad with its proxied price and P(beat pool), then one line naming both sources.
 
