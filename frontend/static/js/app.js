@@ -655,7 +655,11 @@
     }
 
     var row = t.closest("tr[data-href]");
-    if (row && !t.closest("a, button")) { window.location.href = row.getAttribute("data-href"); }
+    if (row && !t.closest("a, button")) {
+      var ra = row.querySelector("a[hx-get]");
+      if (e.metaKey || e.ctrlKey || e.shiftKey) window.open(row.getAttribute("data-href"), "_blank");
+      else if (ra && window.htmx) ra.click(); else window.location.href = row.getAttribute("data-href");
+    }
   });
 
   document.addEventListener("mouseout", function (e) {
@@ -726,6 +730,18 @@
      re-hang; play the Queue motions; show failures in the flash. */
   document.addEventListener("htmx:beforeRequest", function (e) {
     var elt = e.detail.elt;
+    /* Runs: the clicked row shows as chosen and loading at once, before the trace arrives. */
+    if (elt && elt.closest && elt.closest(".runs-list") && elt.matches("a[hx-get]")) {
+      var tr0 = elt.closest("tr");
+      $$(".runs-list tbody tr").forEach(function (r) {
+        var me = r === tr0;
+        r.classList.toggle("is-loading", me);
+        r.setAttribute("aria-selected", String(me));
+        var a = r.querySelector("a[hx-get]");
+        if (a) { if (me) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current"); }
+      });
+      var rd0 = $("#runDetail"); if (rd0) rd0.setAttribute("aria-busy", "true");
+    }
     /* A clock change closes the menu, so the phone sheet never covers the "Working" note. */
     if (elt && elt.closest && elt.closest("#clockForm")) closeMenu(true); /* focus to #menuBtn, not <body>, while it runs */
     if (elt && elt.id === "askForm") {
@@ -758,6 +774,61 @@
      the shirts re-hang on the new date's answer. */
   document.addEventListener("htmx:afterSettle", function (e) {
     if (booted && e.detail && e.detail.target === document.body) boot();
+    /* Runs: an outerHTML swap settles on the new #runDetail itself, not on the row link that asked for it. */
+    var el = e.detail && e.detail.elt;
+    if (el && el.id === "runDetail") {
+      runsSync(); runsIntro();
+      el.scrollIntoView({ behavior: RM.matches ? "auto" : "smooth", block: "start" });
+      var h = $("#tr-h"); if (h) h.focus({ preventScroll: true });
+    }
+  });
+  /* A failed or replaced run request: clear only its own row's spinner (a newer click may be loading), and once
+     nothing is loading, mark the row whose trace is actually shown again (a 404 keeps the previous run). */
+  document.addEventListener("htmx:afterRequest", function (e) {
+    var el = e.detail && e.detail.elt;
+    if (!el || !el.closest || !el.closest(".runs-list") || e.detail.successful) return;
+    var tr1 = el.closest("tr"); if (tr1) tr1.classList.remove("is-loading");
+    if (!$(".runs-list tr.is-loading")) runsSync();
+  });
+  /* Runs: a click on the run already loading, or already shown, sends nothing (no second request, no second
+     history entry); the shown one just scrolls into view. */
+  document.addEventListener("htmx:confirm", function (e) {
+    var el = e.detail && e.detail.elt;
+    if (!el || !el.closest || !el.closest(".runs-list")) return;
+    var tr2 = el.closest("tr"), rd2 = $("#runDetail");
+    if (tr2 && tr2.classList.contains("is-loading")) { e.preventDefault(); return; }
+    if (rd2 && !$(".runs-list tr.is-loading") && "/runs?run_id=" + rd2.getAttribute("data-run") === el.getAttribute("href")) {
+      e.preventDefault();
+      rd2.scrollIntoView({ behavior: RM.matches ? "auto" : "smooth", block: "start" });
+    }
+  });
+  /* Cmd, Ctrl or Shift on a run link opens it in a new tab or window, as any link would, instead of swapping
+     in place: stop the click before htmx's own listener on the link sees it, and leave the default alone. */
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest(".runs-list a[hx-get]");
+    if (a && (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) e.stopPropagation();
+  }, true);
+  /* Runs: no row loading, and the selected row (and its link's aria-current) is the run whose trace shows. */
+  function runsSync() {
+    var rd = $("#runDetail"); if (!rd) return;
+    $$(".runs-list tr.is-loading").forEach(function (r) { r.classList.remove("is-loading"); });
+    rd.setAttribute("aria-busy", "false");
+    var want = "/runs?run_id=" + rd.getAttribute("data-run");
+    $$(".runs-list tbody tr").forEach(function (r) {
+      var a = r.querySelector("a[hx-get]"), me = !!a && a.getAttribute("href") === want;
+      r.setAttribute("aria-selected", String(me));
+      if (a) { if (me) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current"); }
+    });
+  }
+  /* Back and Forward restore the page as htmx saved it, which is mid-request: on Runs the clicked row still
+     loading and marked over the old trace; on Ask the shirts lifted and dimmed and #why faded by the next ask.
+     Put both back to rest. */
+  document.addEventListener("htmx:historyRestore", function () {
+    runsSync();
+    var lifted = $$("#result .hanger, #why");
+    if (!lifted.length) return;
+    if (G) { G.killTweensOf(lifted); G.set(lifted, { clearProps: "transform,opacity,visibility" }); }
+    else lifted.forEach(function (el) { el.style.transform = ""; el.style.opacity = ""; el.style.visibility = ""; });
   });
   document.addEventListener("htmx:responseError", function (e) { onFail(e, errText(e.detail.xhr)); });
   document.addEventListener("htmx:sendError", function (e) { onFail(e, errText(null)); });

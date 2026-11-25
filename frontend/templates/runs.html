@@ -30,7 +30,7 @@
     {%- for r in runs %}
       {%- set on = sel is not none and sel.id == r.id %}
       <tr aria-selected="{{ 'true' if on else 'false' }}" data-href="/runs?run_id={{ r.id }}">
-        <td><a href="/runs?run_id={{ r.id }}" {% if on %}aria-current="true"{% endif %}><b>{{ m.catno("R", r.id) }}</b></a><div class="small muted">{{ trig(r.trigger) }}</div></td>
+        <td><a href="/runs?run_id={{ r.id }}" hx-get="/runs?run_id={{ r.id }}" hx-target="#runDetail" hx-select="#runDetail" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#runDetail" hx-sync="closest tbody:replace" {% if on %}aria-current="true"{% endif %}><b>{{ m.catno("R", r.id) }}</b><span class="row-spin" aria-hidden="true"></span></a><div class="small muted">{{ trig(r.trigger) }}</div></td>
         <td class="qtext">{% if r.question %}{{ r.question }}{% else %}<span class="muted">{{ "No question; " ~ trig(r.trigger)|lower ~ " run" }}</span>{% endif %}
           {%- if r.source_run_id %}<div class="small muted">Re-solve of {{ m.catno("R", r.source_run_id) }}</div>{% endif %}
           {%- if r.error %}<div class="small err-msg">{{ r.error }}</div>{% endif %}</td>
@@ -43,10 +43,15 @@
   </table>
   </div>
 </section>
+{#- The selected run's trace. A row click swaps only this block (hx-select from the same page, pushed to
+    /runs?run_id=N so reload and Back work); the plain link is the no-JS path. A newer click replaces an older
+    request (hx-sync), and focus moves to the new trace's heading rather than announcing the whole trace. -#}
+<div id="runDetail" class="run-detail"{% if sel %} data-run="{{ sel.id }}"{% endif %}>
 {%- if sel and tr %}
 {%- set run = sel %}
 {%- include "partials/trace.html" %}
 {%- endif %}
+</div>
 {%- else %}
 <section class="panel empty">
   <svg viewBox="0 0 220 140" aria-hidden="true"><rect class="pg" x="6" y="6" width="208" height="128" rx="10"/><line x1="30" y1="44" x2="190" y2="44" stroke="currentColor" stroke-opacity=".25" stroke-width="10" stroke-linecap="round"/><line x1="30" y1="72" x2="150" y2="72" stroke="currentColor" stroke-opacity=".18" stroke-width="10" stroke-linecap="round"/><line x1="30" y1="100" x2="120" y2="100" stroke="currentColor" stroke-opacity=".12" stroke-width="10" stroke-linecap="round"/></svg>

@@ -164,7 +164,10 @@ def ask(request: Request, query: str = Form(""), clarification: str = Form(""), 
         ctx["rigor"] = cx.rigor_view(res.rigor)
     if res.error:
         ctx["error"] = res.error
-    return _ask_page(request, con, ctx)
+    response = _ask_page(request, con, ctx)
+    if _is_htmx(request):  # every stored run, answered or not, reopens from its URL (reload, Back, a shared link)
+        response.headers["HX-Push-Url"] = f"/?run_id={res.run_id}"
+    return response
 
 
 @router.post("/explain/{run_id}", response_class=HTMLResponse)

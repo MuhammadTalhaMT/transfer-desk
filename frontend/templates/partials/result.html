@@ -78,7 +78,8 @@
   <span class="lead">Understood as</span>
   <span class="chip">{{ "Sign one player" if spec.problem_type == "sign_one" else "Fill positions under one budget" }}</span>
   {%- for s in c.slots %}<span class="chip">{{ s.position }}{% if s.count > 1 %} x{{ s.count }}{% endif %}</span>{% endfor %}
-  {%- if c.age_min is not none and c.age_max is not none %}<span class="chip">Age {{ c.age_min }} to {{ c.age_max }}</span>
+  {%- if c.age_min is not none and c.age_min == c.age_max %}<span class="chip">Age {{ c.age_min }}</span>
+  {%- elif c.age_min is not none and c.age_max is not none %}<span class="chip">Age {{ c.age_min }} to {{ c.age_max }}</span>
   {%- elif c.age_max is not none %}<span class="chip">Age {{ c.age_max }} or younger</span>
   {%- elif c.age_min is not none %}<span class="chip">Age {{ c.age_min }} or older</span>{% endif %}
   {%- if spec.status == "needs_clarification" and not c.budget_eur %}<span class="chip edit">Budget to be asked</span>
@@ -354,7 +355,7 @@
           {{- m.cite(none, (), "Kept out by the budget", ("solver", "The solver's deciding constraint for this run: " ~ gh.sentence), prov) }}</div>{% endif %}</div></li>
       {%- endif %}
       {%- if c.age_min is not none or c.age_max is not none %}
-      <li><span class="ck">{{ m.icon("check") }}</span><div><div class="t">Age {{ pick.get("age") if pick.get("age") is not none else "n/a" }}, {% if c.age_max is not none and c.age_min is not none %}allowed {{ c.age_min }} to {{ c.age_max }}{% elif c.age_max is not none %}limit {{ c.age_max }}{% else %}at least {{ c.age_min }}{% endif %}</div></div></li>
+      <li><span class="ck">{{ m.icon("check") }}</span><div><div class="t">{% if pick.get("age") is none %}Age not in the data; {% if c.age_min is not none and c.age_min == c.age_max %}the question asked for {{ c.age_min }}{% elif c.age_max is not none and c.age_min is not none %}allowed {{ c.age_min }} to {{ c.age_max }}{% elif c.age_max is not none %}limit {{ c.age_max }}{% else %}at least {{ c.age_min }}{% endif %}{% else %}Age {{ pick.get("age") }}, {% if c.age_min is not none and c.age_min == c.age_max %}as asked{% elif c.age_max is not none and c.age_min is not none %}allowed {{ c.age_min }} to {{ c.age_max }}{% elif c.age_max is not none %}limit {{ c.age_max }}{% else %}at least {{ c.age_min }}{% endif %}{% endif %}</div></div></li>
       {%- endif %}
       {%- if c.foot %}
       <li><span class="ck">{{ m.icon("check") }}</span><div><div class="t">{{ c.foot|capitalize }} foot required</div></div></li>
@@ -408,8 +409,9 @@
         {%- if cap is not none %}<br>&Sigma; x<sub>i</sub> non-EU &le; {{ cap }}{% endif %}
         <br>x<sub>i</sub> &isin; {0,1}</div>
       <dl class="kv">
-        {%- if formulation and formulation.variables is defined %}<dt>Candidates</dt><dd>{{ formulation.variables }}</dd>{% endif %}
-        <dt>Weights</dt><dd>&lambda; = {{ spec.weights.lam }}, &kappa; = {{ spec.weights.kappa }} (stated assumptions; the grid tests others)</dd>
+        {%- if formulation and formulation.variables is defined %}<dt>Candidates</dt><dd>{{ candidates_text or formulation.variables }}
+          <span class="src-note">Source: the x_i count is the formulation's variables line (backend/agent/rigor.py); the after-rules and affordable counts are this run's stored pool_points (orchestrator _eligible).</span></dd>{% endif %}
+        <dt>Weights</dt><dd>&lambda; = {{ spec.weights.lam }}, &kappa; = {{ spec.weights.kappa }} ({% if spec.weights.lam == 0.5 and spec.weights.kappa == 0.5 %}the default, tuned on the 2018 and 2019 backtest windows, reports/sweep.md{% elif spec.weights.lam == 1.0 and spec.weights.kappa == 0.5 %}the earlier hand-set default, which reports/sweep.md calls the prior; the default is now &lambda; = 0.5, &kappa; = 0.5{% else %}set for this question; the default is &lambda; = 0.5, &kappa; = 0.5{% endif %}; the grid tests others)</dd>
         <dt>Solver</dt><dd>{{ (formulation.solver if formulation and formulation.solver is defined else none) or "PuLP with HiGHS" }}, status {{ solution.status }}</dd>
         {%- if score and pick %}
         <dt>{{ pick.get("surname") or pick.name }}'s score</dt>

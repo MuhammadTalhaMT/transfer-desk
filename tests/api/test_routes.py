@@ -785,10 +785,42 @@ def test_scatter_labels_stay_inside_the_plot():
         labels = [d["label"] for d in sc["dots"] if "label" in d]
         assert len(labels) == len(labelled)
         for lb in labels:
-            if lb["anchor"] == "start":
-                assert lb["x"] + lb["w"] <= sc["w"] - sc["r"], lb
-            else:
-                assert lb["x"] - lb["w"] >= sc["l"], lb
+            x0, _, x1, _ = lb["box"]
+            assert x0 >= sc["l"] and x1 <= sc["w"] - sc["r"], lb
+
+
+def _label_clear(sc):
+    """Each label box stays in the plot, covers no dot (its own included) and misses the other label."""
+    rad = {"pk": 8, "ru": 7}
+    labelled = [d for d in sc["dots"] if "label" in d]
+    for d in labelled:
+        x0, y0, x1, y1 = d["label"]["box"]
+        assert x0 >= sc["l"] and x1 <= sc["w"] - sc["r"] and y0 >= sc["t"] and y1 <= sc["h"] - sc["b"], d["label"]
+        for o in sc["dots"]:
+            cx, cy = min(max(o["x"], x0), x1), min(max(o["y"], y0), y1)
+            assert ((o["x"] - cx) ** 2 + (o["y"] - cy) ** 2) ** 0.5 >= rad.get(o["kind"], 4.5), (d["surname"], "covers", o["name"])
+    if len(labelled) == 2:
+        a, b = labelled[0]["label"]["box"], labelled[1]["label"]["box"]
+        assert min(a[2], b[2]) <= max(a[0], b[0]) or min(a[3], b[3]) <= max(a[1], b[1]), "labels overlap"
+
+
+def test_scatter_labels_cover_no_dot_and_no_label():
+    """A striker ask: "Bowie" sat on Fernandez's hollow circle. Labels try the four sides of their dot and
+    take one that covers nothing; checked on the live geometry and on tighter clusters."""
+    from backend.api.context import scatter_view
+
+    def pt(pid, name, price, ev, pick=False, ru=False):
+        return {"player_id": pid, "name": name, "price_eur": price, "ev_eur": ev, "is_pick": pick, "is_runner_up": ru}
+
+    pool = [pt(i, f"P{i}", 3e5 * 1.25**i, 2.6e5 * 1.25**i) for i in range(30)]
+    cases = [
+        [pt(90, "Kieron Bowie", 6.53e6, 8.80e6, pick=True), pt(91, "Roberto Fernández", 9.33e6, 11.05e6, ru=True)],
+        [pt(90, "Kieron Bowie", 6.53e6, 8.80e6, pick=True), pt(91, "Roberto Fernández", 7.0e6, 9.4e6, ru=True)],
+        [pt(90, "Long Surname Pick", 6.0e6, 6.1e6, pick=True), pt(91, "Ru Neighbour", 6.4e6, 6.0e6, ru=True)],
+        [pt(90, "Edge Pick", 1.9e7, 2.4e7, pick=True), pt(91, "Low Runner", 3.1e5, 2.9e5, ru=True)],
+    ]  # fmt: skip
+    for labelled in cases:
+        _label_clear(scatter_view(pool + labelled, 20_000_000))
 
 
 def test_explain_request_failure_is_a_card_not_a_500(deferred, monkeypatch):
@@ -1690,3 +1722,169 @@ def test_weights_row_shows_the_setting_in_use(tmp_path, adopted, shown, note):
     table = html.split("Why these numbers", 1)[1].split("</table>", 1)[0]
     assert shown in table
     assert ("not adopted" in table) is note
+
+
+# ---------------------------------------------------------------- the Ask URL keeps the run (Phase C)
+
+
+def status_parse(text, as_of, mem):
+    """One parse per status: a question first, an answer once clarified, an infeasible ask, and a failure."""
+    from backend.api import context as cx
+
+    use = Usage(MODEL, input_tokens=900, output_tokens=200)
+    if text.startswith("CLARIFY") and cx.CLARIFY_MARKER not in text:
+        c = Constraints(budget_eur=0, slots=[PositionSlot(position="Left-Back")])
+        return Spec(problem_type="sign_one", as_of=as_of, constraints=c, status="needs_clarification",
+                    clarification_question="What is the transfer budget?", source_text=text), use  # fmt: skip
+    if text.startswith("INFEASIBLE"):
+        return infeasible_parse(text, as_of, mem)
+    if text.startswith("NOBODY"):  # nobody at the position is 15: the age rule leaves an empty pool
+        c = Constraints(budget_eur=20_000_000, slots=[PositionSlot(position="Left-Back")], age_min=15, age_max=15, target_league="ES1")
+        return Spec(problem_type="sign_one", as_of=as_of, constraints=c, source_text=text), use
+    if text.startswith("PRIOR"):  # a run stored at the earlier hand-set default weights
+        from backend.agent.spec import Weights
+
+        return pdf_spec(as_of).model_copy(update={"source_text": text, "weights": Weights(lam=1.0, kappa=0.5)}), use
+    if text.startswith("BOOM"):
+        raise RuntimeError("stub parse failure")
+    return pdf_spec(as_of).model_copy(update={"source_text": text}), use
+
+
+@pytest.fixture(scope="module")
+def status_env(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("status")
+    app = create_app(tmp / "app.db", parse=status_parse, explain=None, outbox_dir=tmp / "outbox",
+                     backtest_path=REPORT, warm=False, scheduler=False)  # fmt: skip
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv("ANTHROPIC_API_KEY", raising=False)
+        with client_for(app) as client:
+            assert client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX).status_code == 200
+            yield {"client": client, "db_path": tmp / "app.db"}
+
+
+def _pushed(r) -> int:
+    url = r.headers.get("HX-Push-Url") or ""
+    m = re.fullmatch(r"/\?run_id=(\d+)", url)
+    assert m, url
+    return int(m.group(1))
+
+
+def test_ask_pushes_the_run_url_for_every_status(status_env):
+    """Reload or a shared link reopens the run, not the empty page: /ask answers with HX-Push-Url /?run_id=N."""
+    client = status_env["client"]
+    con = connect(status_env["db_path"])
+    try:
+        seen = {}
+        for q in ("A left back under 3M who fits LaLiga", "CLARIFY a left back", "INFEASIBLE left back", "BOOM left back"):
+            r = client.post("/ask", data={"query": q}, headers=HX)
+            assert r.status_code == 200, r.text[:300]
+            rid = _pushed(r)
+            run = repo.get_run(con, rid)
+            assert run is not None and run.status, rid
+            seen[q.split()[0]] = (rid, run.status)
+        assert seen["CLARIFY"][1] == "needs_clarification" and seen["BOOM"][1] == "error"
+        # answering the question is a new run, and its URL is pushed too
+        r = client.post("/ask", data={"query": "CLARIFY a left back", "clarification": "3M"}, headers=HX)
+        assert r.status_code == 200 and _pushed(r) > seen["BOOM"][0]
+        assert repo.get_run(con, _pushed(r)).status == "ok"
+        # a plain form post (no JS) is a full page, so it needs no header
+        assert "HX-Push-Url" not in client.post("/ask", data={"query": "A left back"}).headers
+    finally:
+        con.close()
+
+
+def test_run_url_reopens_every_status(status_env):
+    client = status_env["client"]
+    ids = {}
+    for q in ("A left back under 3M who fits LaLiga", "CLARIFY a left back", "INFEASIBLE left back", "BOOM left back"):
+        ids[q.split()[0]] = _pushed(client.post("/ask", data={"query": q}, headers=HX))
+    pages = {k: client.get(f"/?run_id={v}") for k, v in ids.items()}
+    for k, r in pages.items():
+        assert r.status_code == 200 and "Traceback" not in r.text, k
+    ok = pages["A"].text
+    assert 'id="askExpert"' in ok and "class=\"hanger pick" in ok
+    clar = pages["CLARIFY"].text
+    assert "What is the transfer budget?" in clar and 'name="clarification"' in clar
+    assert '<input type="hidden" name="query" value="CLARIFY a left back">' in clar
+    inf = pages["INFEASIBLE"].text
+    assert 'id="euSeg"' in inf  # the infeasible card keeps the control that can fix it
+    assert "stub parse failure" in pages["BOOM"].text
+    # the question run's form still answers it
+    r = client.post("/ask", data={"query": "CLARIFY a left back", "clarification": "3M"}, headers=HX)
+    assert r.status_code == 200 and "class=\"hanger pick" in r.text
+    # Back after htmx's history cache is gone: htmx swaps this answer into <body>, so it must be the full page
+    restore = HX | {"HX-History-Restore-Request": "true"}
+    for url in (f"/?run_id={ids['A']}", f"/runs?run_id={ids['A']}"):
+        page = client.get(url, headers=restore).text
+        assert "<html" in page and '<nav class="tabs"' in page, url
+
+
+def test_runs_rows_swap_the_trace_in_place(env):
+    """A run row loads its trace into #runDetail with HTMX (URL pushed), the plain link stays the no-JS path."""
+    run = env["run"]
+    html = env["client"].get("/runs").text
+    a = re.search(rf'<a href="/runs\?run_id={run.id}"[^>]*>', html).group(0)
+    for attr in (f'hx-get="/runs?run_id={run.id}"', 'hx-target="#runDetail"', 'hx-select="#runDetail"',
+                 'hx-swap="outerHTML"', 'hx-push-url="true"', 'hx-indicator="#runDetail"',
+                 'hx-sync="closest tbody:replace"'):  # fmt: skip
+        assert attr in a, attr
+    assert html.count('<div id="runDetail" class="run-detail" data-run="') == 1
+    assert 'aria-live' not in html.split('<div id="runDetail"', 1)[1].split(">", 1)[0]  # focus moves instead
+    assert 'id="tr-h" tabindex="-1"' in html
+    assert 'class="row-spin"' in html
+    detail = html.split('<div id="runDetail"', 1)[1]
+    assert 'id="tr-h"' in detail  # the latest run's trace sits inside the swapped block
+
+
+def test_scatter_label_that_cannot_fit_pokes_out_least():
+    """Every side off the plot (a long name on a tiny plot corner): take the side least outside, never a far one."""
+    from backend.api.context import scatter_view
+
+    def pt(pid, name, price, ev, pick=False):
+        return {"player_id": pid, "name": name, "price_eur": price, "ev_eur": ev, "is_pick": pick, "is_runner_up": False}
+
+    name = "Averyveryveryveryveryveryveryveryveryveryverylongsurnamethatcannotfitanywhere"
+    sc = scatter_view([pt(1, "A", 1e6, 1e6), pt(2, "B", 2e6, 2e6), pt(3, "Z " + name, 1.5e6, 1.5e6, pick=True)], 2e6)
+    lab = next(d["label"] for d in sc["dots"] if "label" in d)
+    x0, y0, x1, y1 = lab["box"]
+    out = max(0, sc["l"] - x0) + max(0, x1 - (sc["w"] - sc["r"])) + max(0, sc["t"] - y0) + max(0, y1 - (sc["h"] - sc["b"]))
+    width = x1 - x0
+    assert out < width - (sc["w"] - sc["l"] - sc["r"]) / 2, lab  # less than the far side would poke out
+
+
+def test_candidates_row_counts_zero_and_mismatch():
+    from backend.api.context import candidates_view
+
+    spec = pdf_spec(AS_OF)
+    aged = spec.model_copy(update={"constraints": spec.constraints.model_copy(update={"age_min": 23, "age_max": 23})})
+    form = {"variables": "One binary x_i for each of 482 candidates"}
+    assert "the age rule leaves 0." in candidates_view(form, aged, 0, 0, "centre-forwards")
+    assert "0 of them affordable" not in candidates_view(form, aged, 0, 0, "centre-forwards")
+    assert candidates_view({"variables": "each of 0 candidates"}, aged, 37, 5, "centre-forwards") is None
+    plain = candidates_view(form, spec, 470, 31, "left-backs")
+    assert plain.startswith("482 left-backs in the pool; 470 have a price and a value, 31 of them affordable"), plain
+
+
+def test_age_rule_that_leaves_nobody_says_zero(status_env):
+    """An empty stored pool is a count, not a missing one: the Candidates row says the age rule leaves 0."""
+    from backend.api import context as cx
+
+    client = status_env["client"]
+    rid = _pushed(client.post("/ask", data={"query": "NOBODY left back"}, headers=HX))
+    con = connect(status_env["db_path"])
+    try:
+        ctx = cx.ask_context(con, rid)
+    finally:
+        con.close()
+    assert ctx.get("pool_points") == [], (ctx["spec"].status, ctx.get("pool_points"))
+    assert "the age rule leaves 0." in (ctx.get("candidates_text") or ""), ctx.get("candidates_text")
+    assert "the age rule leaves 0." in client.get(f"/?run_id={rid}").text
+
+
+def test_weights_row_names_the_earlier_default(status_env):
+    client = status_env["client"]
+    old = client.get(f"/?run_id={_pushed(client.post('/ask', data={'query': 'PRIOR left back'}, headers=HX))}").text
+    row = re.search(r"<dt>Weights</dt><dd>(.*?)</dd>", old).group(1)
+    assert "the earlier hand-set default, which reports/sweep.md calls the prior" in row and "set for this question" not in row
+    new = client.get(f"/?run_id={_pushed(client.post('/ask', data={'query': 'A left back under 3M'}, headers=HX))}").text
+    assert "the default, tuned on the 2018 and 2019 backtest windows" in new

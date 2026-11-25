@@ -2,7 +2,7 @@
     Context: run (run_view row), trace ({bars, total_ms, cost}). Included by runs.html and run_detail.html. -#}
 {%- import "partials/macros.html" as m -%}
 <section class="panel trace" aria-labelledby="tr-h">
-  <h3 class="hd" id="tr-h">{{ m.catno("R", run.id) }}: what it did {{ m.q("The trace", "Each bar is one tool the agent called, in order, laid end to end by how long it took. Dark bars are model calls (reading the question, writing the explanation); the rest is data and solver work on this machine.", "tool_calls rows of run " ~ run.id ~ ", duration_ms",
+  <h3 class="hd" id="tr-h" tabindex="-1">{{ m.catno("R", run.id) }}: what it did {{ m.q("The trace", "Each bar is one tool the agent called, in order, laid end to end by how long it took. Dark bars are model calls (reading the question, writing the explanation); the rest is data and solver work on this machine.", "tool_calls rows of run " ~ run.id ~ ", duration_ms",
       expert=[{"f": "start_i = Σ ms before i / total · 100%;   width_i = max(0.4%, ms_i / total · 100%)"},
               "trace_view in backend/api/context.py: one bar per tool_calls row in call order, from its duration_ms. The 0.4% floor (max(0.4, …) there) keeps a call shorter than 0.4% of the total visible, so bars can run past 100%.",
               "Dark bars are the model tools (LLM_TOOLS: parse_request, explain); the rest is data and solver work on this machine."]) }}</h3>

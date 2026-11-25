@@ -177,7 +177,7 @@ def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None
         ctx["data_version"] = run.data_version
     if view.get("model_bundle"):
         ctx["model_bundle"] = view["model_bundle"]
-    if view.get("pool_points"):
+    if view.get("pool_points") is not None:  # an empty stored pool is a count (0), not a missing one
         ctx["pool_points"] = view["pool_points"]
     ctx["solution"] = solution_view(srow.solution, view.get("players"))
     ctx |= ask_display(spec, ctx["solution"], ctx.get("pool_points"), srow.payload, report_path,
@@ -253,18 +253,34 @@ POS_NOUN = {
     "Second Striker": "second striker", "Centre-Forward": "centre-forward",
 }  # fmt: skip
 
-# Pitch slot (420 x 260 viewBox, own goal on the left, left flank at the top): zone rect and token centre.
+# Pitch (420 x 260 viewBox, field x 14 to 406 and y 14 to 246, own goal on the left, left flank at the top,
+# attacking right; the opposing box starts at x 354). The room is a 4-3-3 by share of the field's length: goalkeeper,
+# back four at about 25 to 28%, midfield three at 40 to 49%, wingers at 70%, centre-forward at 76%, outside the box.
+XI = [(36, 130),                            # 0 goalkeeper
+      (112, 100), (112, 160),               # 1, 2 centre-backs (25%)
+      (124, 46), (124, 214),                # 3, 4 full-backs (28%)
+      (171, 130),                           # 5 holding midfielder (40%)
+      (206, 86), (206, 174),                # 6, 7 central midfielders (49%)
+      (288, 46), (288, 214),                # 8, 9 wingers (70%)
+      (312, 130)]  # fmt: skip              # 10 centre-forward (76%)
+# Position: zone rect, token centre, and the XI place the pick takes, so the room always shows eleven. A position
+# outside the 4-3-3 takes the nearest place in role: a 10 or a second striker takes the holding midfielder's place,
+# a wide midfielder the winger's on his side.
 PITCH = {
-    "Goalkeeper": ((16, 92, 50, 76), (36, 130)), "Centre-Back": ((70, 80, 80, 100), (105, 130)),
-    "Left-Back": ((70, 18, 110, 58), (125, 44)), "Right-Back": ((70, 184, 110, 58), (125, 216)),
-    "Defensive Midfield": ((148, 92, 70, 76), (180, 130)), "Central Midfield": ((186, 80, 74, 100), (222, 130)),
-    "Attacking Midfield": ((252, 92, 66, 76), (285, 130)), "Left Midfield": ((180, 18, 110, 58), (235, 44)),
-    "Right Midfield": ((180, 184, 110, 58), (235, 216)), "Left Winger": ((280, 18, 104, 58), (330, 44)),
-    "Right Winger": ((280, 184, 104, 58), (330, 216)), "Second Striker": ((298, 92, 56, 76), (322, 130)),
-    "Centre-Forward": ((336, 92, 64, 76), (366, 130)),
+    "Goalkeeper": ((16, 92, 50, 76), (36, 130), 0),
+    "Centre-Back": ((88, 74, 48, 112), (112, 100), 1),
+    "Left-Back": ((96, 18, 58, 56), (124, 46), 3),
+    "Right-Back": ((96, 186, 58, 56), (124, 214), 4),
+    "Defensive Midfield": ((146, 100, 50, 60), (171, 130), 5),
+    "Central Midfield": ((180, 62, 54, 136), (206, 86), 6),
+    "Attacking Midfield": ((222, 102, 48, 56), (246, 130), 5),
+    "Second Striker": ((244, 102, 48, 56), (268, 130), 5),
+    "Left Midfield": ((196, 18, 60, 56), (226, 46), 8),
+    "Right Midfield": ((196, 186, 60, 56), (226, 214), 9),
+    "Left Winger": ((258, 18, 60, 56), (288, 46), 8),
+    "Right Winger": ((258, 186, 60, 56), (288, 214), 9),
+    "Centre-Forward": ((286, 100, 52, 60), (312, 130), 10),
 }  # fmt: skip
-XI = [(36, 130), (105, 104), (105, 156), (125, 44), (125, 216), (180, 130), (222, 96), (222, 164), (330, 44),
-      (330, 216), (366, 130)]  # fmt: skip
 
 
 LEAGUE_SHORT = {"GB1": "Premier League", "ES1": "LaLiga", "IT1": "Serie A", "L1": "Bundesliga", "FR1": "Ligue 1",
@@ -461,11 +477,8 @@ def score_view(spec: Spec, sol: dict) -> dict | None:
 def pitch_view(position: str | None, name: str) -> dict | None:
     if position not in PITCH:
         return None
-    (x, y, w, h), (tx, ty) = PITCH[position]
-    others = [(ox, oy) for ox, oy in XI if (ox - tx) ** 2 + (oy - ty) ** 2 > 30**2]
-    if len(others) > 10:  # drop the one nearest the token so the room shows eleven players
-        others.sort(key=lambda o: (o[0] - tx) ** 2 + (o[1] - ty) ** 2)
-        others = others[1:]
+    (x, y, w, h), (tx, ty), takes = PITCH[position]
+    others = [o for i, o in enumerate(XI) if i != takes]  # ten team-mates plus the pick: eleven
     ini = "".join(w[0] for w in str(name).split()[:2]).upper()
     return {"zone": (x, y, w, h), "tok": (tx, ty), "others": others, "initials": ini}
 
@@ -524,17 +537,63 @@ def scatter_view(points: list[dict] | None, budget: float) -> dict | None:
         kind = "pk" if p.get("is_pick") else "ru" if p.get("is_runner_up") else ("over" if p["price_eur"] > budget else "pt")
         dots.append({"x": X(p["price_eur"]), "y": Y(p["ev_eur"]), "kind": kind, "name": p.get("name", ""),
                      "surname": surname(p.get("name", "")), "price": money(p["price_eur"]), "ev": money(p["ev_eur"])})  # fmt: skip
-    for d in dots:  # labels for the pick and the runner-up, flipped to the other side when they would leave the plot
-        if d["kind"] not in ("pk", "ru"):
-            continue
+    # Labels for the pick and the runner-up: try the four sides of the dot (pick: right, left, below, above;
+    # runner-up: left, right, above, below), then the two corners off the diagonal, and take the first whose box stays in the plot and covers no dot and
+    # no label already placed. If every side collides, the side with the least overlap wins; if every side
+    # leaves the plot, the side that pokes out least.
+    rad = {"pk": 8.0, "ru": 7.0}
+    placed: list[tuple[float, float, float, float]] = []
+
+    def box(d: dict, side: str, w: float) -> tuple[dict, tuple[float, float, float, float]]:
+        x, y, r = d["x"], d["y"], rad[d["kind"]]
+        if side == "right":
+            lab, bb = {"x": x + r + 4, "y": y + 4, "anchor": "start"}, (x + r + 4, y - 7, x + r + 4 + w, y + 7)
+        elif side == "left":
+            lab, bb = {"x": x - r - 4, "y": y + 4, "anchor": "end"}, (x - r - 4 - w, y - 7, x - r - 4, y + 7)
+        elif side == "above":
+            lab, bb = {"x": x, "y": y - r - 5, "anchor": "middle"}, (x - w / 2, y - r - 16, x + w / 2, y - r - 2)
+        elif side == "below":
+            lab, bb = {"x": x, "y": y + r + 14, "anchor": "middle"}, (x - w / 2, y + r + 2, x + w / 2, y + r + 16)
+        elif side == "below-right":  # the pool runs up and to the right, so these two corners are usually empty
+            lab, bb = {"x": x + r, "y": y + r + 12, "anchor": "start"}, (x + r, y + r, x + r + w, y + r + 14)
+        else:  # above-left
+            lab, bb = {"x": x - r, "y": y - r - 3, "anchor": "end"}, (x - r - w, y - r - 14, x - r, y - r)
+        return lab, bb
+
+    def overlap(bb: tuple[float, float, float, float], skip: dict) -> float:
+        x0b, y0b, x1b, y1b = bb
+        out = max(0, L - x0b) + max(0, x1b - (W - R)) + max(0, T - y0b) + max(0, y1b - (H - B))
+        hit = 1e6 + 1e3 * out if out else 0.0  # any side inside the plot beats every side outside; then the least outside
+        for o in dots:
+            if o is skip:
+                continue
+            rr = rad.get(o["kind"], 4.5) + 1.5
+            cx, cy = min(max(o["x"], x0b), x1b), min(max(o["y"], y0b), y1b)
+            gap = math.hypot(o["x"] - cx, o["y"] - cy)
+            if gap < rr:
+                hit += rr - gap + 1
+        for px0, py0, px1, py1 in placed:
+            ix, iy = min(x1b, px1) - max(x0b, px0), min(y1b, py1) - max(y0b, py0)
+            if ix > 0 and iy > 0:
+                hit += ix * iy
+        return hit
+
+    order = {"pk": ("right", "left", "below", "above", "below-right", "above-left"),
+             "ru": ("left", "right", "above", "below", "above-left", "below-right")}
+    for d in sorted((d for d in dots if d["kind"] in rad), key=lambda d: d["kind"] != "pk"):
         w = 7.4 * len(d["surname"]) + 2  # 12 px bold, about 7.4 px a character
-        right = d["kind"] == "pk"
-        if right and d["x"] + 12 + w > W - R:
-            right = False
-        elif not right and d["x"] - 12 - w < L:
-            right = True
-        d["label"] = {"x": round(d["x"] + 12 if right else d["x"] - 12, 1), "y": round(d["y"] + 4 if d["kind"] == "pk" else d["y"] - 12, 1),
-                      "anchor": "start" if right else "end", "w": round(w, 1)}  # fmt: skip
+        best = None
+        for side in order[d["kind"]]:
+            lab, bb = box(d, side, w)
+            cost = overlap(bb, d)
+            if best is None or cost < best[0]:
+                best = (cost, lab, bb)
+            if cost == 0:
+                break
+        _, lab, bb = best
+        placed.append(bb)
+        d["label"] = {"x": round(lab["x"], 1), "y": round(lab["y"], 1), "anchor": lab["anchor"], "w": round(w, 1),
+                      "box": tuple(round(v, 1) for v in bb)}  # fmt: skip
     dots.sort(key=lambda d: {"over": 0, "pt": 1, "ru": 2, "pk": 3}[d["kind"]])
     return {"w": W, "h": H, "l": L, "r": R, "t": T, "b": B, "xt": xt, "yt": yt, "dots": dots, "n": len(pts),
             "bud_x": X(budget), "par": (X(lo), Y(lo), X(hi), Y(hi)) if hi > lo else None,
@@ -705,6 +764,36 @@ def fit_minutes(payload: dict) -> int | None:
     return int(FIT_THRESHOLD_MINUTES)
 
 
+def candidates_view(form: dict | None, spec: Spec, pool_n: int | None, in_reach: int | None, pool_label: str) -> str | None:
+    """The Candidates row of "The problem, written down", in the chips' terms. The MILP has one x_i for every
+    candidate at the requested positions (formulation.variables, the count before the solver's own filters);
+    the chips count `pool_points`, the rows left after the age range and excluded players (orchestrator
+    `_eligible`). Both counts are said, so 482 and 37 never read as a contradiction. None without a count."""
+    m = re.search(r"each of (\d+) candidates", str((form or {}).get("variables") or ""))
+    if not m:
+        return None
+    n_all = int(m.group(1))
+    if n_all == 0 and pool_n:
+        return None  # the formulation and the stored pool disagree; the plain variables line is safer
+    c = spec.constraints
+    rules = []
+    if c.age_min is not None or c.age_max is not None:
+        rules.append("the age rule")
+    if c.exclude_player_ids:
+        rules.append("the excluded players")
+    head = f"{n_all:,} {pool_label} in the pool"
+    if pool_n is None:
+        return f"{head}; one binary x_i each"
+    tail = f", {in_reach:,} of them affordable" if in_reach is not None and pool_n else ""
+    if pool_n == n_all:
+        return f"{head}{tail}; one binary x_i each"
+    if not rules:  # the stored pool drops only rows without a price or a value, so say that, not a rule
+        return (f"{head}; {pool_n:,} have a price and a value{tail}. One binary x_i for each of the {n_all:,}")
+    verb = "leaves" if len(rules) == 1 else "leave"
+    return (f"{head}; {_and(rules)} {verb} {pool_n:,}{tail}. One binary x_i for each of the {n_all:,}: "
+            "the rules are constraint rows, not a smaller pool")
+
+
 def ask_display(spec: Spec, sol: dict, pool_points: list[dict] | None, payload: dict, report_path: Path | None,
                 *, target_league_name: str | None = None, run_created_at: Any = None) -> dict:  # fmt: skip
     """Display keys for the Dressing Room Ask page (frontend/CONTEXT.md, Ask display keys). Every position word
@@ -750,6 +839,9 @@ def ask_display(spec: Spec, sol: dict, pool_points: list[dict] | None, payload: 
         "record_stale": any(r["from_report"] for r in records) and report_is_newer(report, report_path, payload, run_created_at),
         "sources": srcs,
         "formulation": {k: v for k, v in (form or {}).items() if k != "lp_text"} or None,
+        "candidates_text": candidates_view(form, spec, len(pool_points) if pool_points is not None else None,
+                                           sum(1 for p in pool_points if (_num(p.get("price_eur")) or 0) <= budget) if pool_points is not None else None,
+                                           pool_label),  # fmt: skip
         "pos_noun": "player" if squad or not positions else pos_noun(positions[0]),
         "pos_plural": pool_label,
         "pool_label": pool_label,
