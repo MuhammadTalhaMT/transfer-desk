@@ -184,19 +184,19 @@ With no event data, "fits LaLiga" means adaptation (will he play 900+ league min
 
 ## Assumptions and what breaks them
 
-The first eight are attached to every answer by `backend/agent/rigor.py`; the rest come from the backtest caveats in `reports/backtest.md`.
+The first eight are attached to every answer by `backend/agent/rigor.py`; the fit-term row comes from `reports/backtest_cases.parquet` and the rest from the backtest caveats in `reports/backtest.md`.
 
 | Assumption | Breaks if |
 |---|---|
 | Price is the as-of market value times the median fee/value ratio of fee-paid transfers before as_of. | the selling club prices above market (release clauses, contract length, bidding wars). |
 | Value created is the median forecast of market value 24 months ahead minus price. | the club values sporting output over resale value, or holds the player for a different horizon. |
-| The fit term refunds `lam x p_fit` of the price (at the default lam 0.5, at most half of it). In the backtest the agent's pick costs a median 83.3% of the budget, and at least 99% of it in 30.2% of questions; Youngest's pick costs a median 50.0% (`reports/backtest_cases.parquet`, generated 2026-11-25, sign_one, windows 1 July 2020 to 2023, 3,346 solved questions, snapshot `2026-06-12-c629edba`). | the club wants surplus (value created per euro), not gross value: the agent still spends most of the budget, well above Youngest. At `lam = 2` (a cell of the sensitivity grid) the price weight is `1 - 2 p_fit`, negative for `p_fit` above 0.5, so a dearer player scores higher. |
 | Fit is P(900+ league minutes next season), learned from past movers and stayers. | the club's own depth chart differs from a typical club in that league; `p_fit` is not recalibrated. |
 | Growth intervals and `p_beat_pool` are conditional on the player still being valued in 24 months. | the player leaves the covered leagues, which the backtest counts as its own outcome. |
 | Weights lam and kappa are tuned on the 2018 and 2019 backtest windows (`reports/sweep.md`), not set for this club; the sensitivity sweep shows whether the pick survives other values. The default lam 0.5, kappa 0.5 replaced the hand-set prior lam 1.0, kappa 0.5. Of the headline windows, 2022 and 2023 are strictly out of time for that choice; 2020 and 2021 are not, because the tuning outcomes run to 2021-09-29. | the club's risk appetite differs from the backtest's average question, or sits outside the swept grid (lam 0 to 2, kappa 0 to 1). |
 | Sub-position and foot are the player's recorded ones, stable over his career. | the player has been retrained to a new position. |
 | Models are trained once per month, on outcomes dated before the first of the decision month. | the market moved sharply between the first of the month and the decision date. |
 | Wages, agent fees, contract length and injuries are not modelled. | any of them is decisive for the signing. |
+| The fit term refunds `lam x p_fit` of the price (at the default lam 0.5, at most half of it). In the backtest the agent's pick costs a median 83.3% of the budget, and at least 99% of it in 30.2% of questions; Youngest's pick costs a median 50.0% (`reports/backtest_cases.parquet`, generated 2026-11-25, sign_one, windows 1 July 2020 to 2023, 3,346 solved questions, snapshot `2026-06-12-c629edba`). | the club wants surplus (value created per euro), not gross value: the agent still spends most of the budget, well above Youngest. At `lam = 2` (a cell of the sensitivity grid) the price weight is `1 - 2 p_fit`, negative for `p_fit` above 0.5, so a dearer player scores higher. |
 | Transfermarkt market value is a fair measure of value. | it is a crowd estimate, so the target is partly circular; minutes share and paid fees are the outside checks. |
 | The agent's backtest pick would have played and been valued as he was at his real club. | the buying club would have used him differently; agent picks are counterfactual. |
 | A player with no valuation 24 months on has left the covered leagues. | the snapshot simply updated values less often in recent years (not verified either way). |
