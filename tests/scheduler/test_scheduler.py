@@ -490,7 +490,8 @@ def upstream_sandbox(tmp_path, monkeypatch):
     yield state
     registry.set_active_data_version(None)
     assert real_manifest.read_bytes() == before  # the tracked manifest is never rewritten
-    assert not list(settings.data_dir.glob("raw-*"))  # nothing fetched into the repo's data/
+    # nothing fetched into the repo's data/ (raw-ext holds the pinned external files, not a snapshot version)
+    assert not [p for p in settings.data_dir.glob("raw-*") if p.name != "raw-ext"]
 
 
 def test_upstream_unchanged(db, manifest_copy, monkeypatch, upstream_sandbox):

@@ -49,6 +49,14 @@ CITIZENSHIP_ALLOWED = {
 }
 CITIZENSHIP_COLUMNS = {"citizenship", "is_eu", "country_of_citizenship"}
 
+# `wikidata_citizenship` (Wikidata P27 as of the export) has the same scrape-date limit: registration-cap
+# passthrough only. Besides the citizenship files, only the fetch, the DuckDB build and the source list may name it.
+WIKIDATA_CITIZENSHIP_ALLOWED = CITIZENSHIP_ALLOWED | {
+    "backend/data/fetch.py",
+    "backend/data/citation.py",  # source and licence note
+    "backend/data/citizenship.py",
+}
+
 
 def _sources():
     for d in GUARDED_DIRS:
@@ -72,6 +80,14 @@ def test_no_snapshot_columns():
             hits.append(f"{rel}: market_value_in_eur (not on the allow-list)")
         if rel not in CITIZENSHIP_ALLOWED and re.search(r"\bcountry_of_citizenship\b", text):
             hits.append(f"{rel}: country_of_citizenship (not on the allow-list)")
+        if rel not in WIKIDATA_CITIZENSHIP_ALLOWED and re.search(r"\bwikidata_citizenship\b", text):
+            hits.append(f"{rel}: wikidata_citizenship (not on the allow-list)")
+        if (
+            rel not in EA_NAME_ONLY
+            and re.search(r"\bea_players\b", text)
+            and not re.search(r"\bfifa_update_date\b", text)
+        ):
+            hits.append(f"{rel}: ea_players read without fifa_update_date (EA rows are dated by edition)")
     assert hits == []
 
 
@@ -120,6 +136,33 @@ FORBIDDEN_DB_COLUMNS = {
     "clubs.squad_size",
     "clubs.net_transfer_record",
     "clubs.last_season",
+    # EA: the sofifa id is renamed `sofifa_id`, so it can never be joined as a Transfermarkt `player_id`;
+    # URLs (present-day links), tags, traits and per-position ratings are left out.
+    "ea_players.player_id",
+    "ea_players.player_url",
+    "ea_players.player_face_url",
+    "ea_players.player_tags",
+    "ea_players.player_traits",
+    "ea_players.real_face",
+    "ea_players.age",
+}
+
+# EA's contract (`club_contract_valid_until_year`), `wage_eur`, `release_clause_eur`, club (`club_name`,
+# `club_team_id`) and `value_eur` are kept on purpose: each row is dated by its edition's `fifa_update_date`,
+# so they are as EA recorded them on that date, not present-day values. They may be used only from rows
+# with `fifa_update_date < as_of`; `test_no_snapshot_columns` requires every file reading `ea_players` to
+# name `fifa_update_date`, and `test_ea_rows_are_dated_by_edition` checks the dating.
+EA_DATED_BY_EDITION = {
+    "club_contract_valid_until_year", "wage_eur", "release_clause_eur", "club_name", "club_team_id", "value_eur",
+}  # fmt: skip
+# Files that name the table without reading rows (pinning and the source list).
+EA_NAME_ONLY = {"backend/data/fetch.py", "backend/data/citation.py"}
+
+# Every external row-level table carries the date an as-of filter needs.
+EXTERNAL_DATE_COLUMNS = {
+    "ea_players": "fifa_update_date",
+    "injuries": "from_date",
+    "odds": "date",
 }
 
 
@@ -134,6 +177,50 @@ def test_snapshot_db_has_no_snapshot_columns(con):
         "games.competition_type",
         "player_valuations.market_value_in_eur",
     } <= present
+
+
+def test_external_tables_are_include_listed(con):
+    """The external tables hold exactly their include-lists, and every dated row has its date."""
+    from backend.data.duck import EXTERNAL_INCLUDE, EXTERNAL_TABLES, ODDS_COLUMNS
+
+    tables = {t for (t,) in con.execute("select table_name from information_schema.tables").fetchall()}
+    assert set(EXTERNAL_TABLES) <= tables
+    cols = lambda t: [c for (c,) in con.execute(f"select column_name from (describe {t})").fetchall()]  # noqa: E731
+    assert cols("odds") == ODDS_COLUMNS
+    assert cols("wikidata_citizenship") == [
+        "player_id", "wikidata_qid", "citizenship_qid", "citizenship_label", "citizenship_iso2",
+    ]  # fmt: skip
+    assert cols("injuries") == [
+        "player_id", "season_name", "injury_reason", "from_date", "end_date", "days_missed", "games_missed",
+    ]  # fmt: skip
+    assert set(EXTERNAL_INCLUDE) | {"odds"} == set(EXTERNAL_TABLES)
+    for table, col in EXTERNAL_DATE_COLUMNS.items():
+        assert col in cols(table), table
+        (dtype,) = con.execute(f"select column_type from (describe {table}) where column_name = '{col}'").fetchone()
+        assert dtype == "DATE", f"{table}.{col} is {dtype}"
+        nulls = con.execute(f"select count(*) from {table} where {col} is null").fetchone()[0]
+        assert nulls == 0, f"{table}.{col} has {nulls} null rows"
+
+
+def test_ea_rows_are_dated_by_edition(con):
+    """One row per player and edition, each dated by its update, so an as-of read can pick the latest. The
+    contract, wage, release clause, club and value columns live only on those dated rows."""
+    dup, editions, versions = con.execute(
+        "select count(*) - count(distinct (sofifa_id, fifa_version)), count(distinct fifa_update_date), "
+        "count(distinct fifa_version) from ea_players"
+    ).fetchone()
+    assert dup == 0
+    assert editions == versions == 9  # FIFA 15 to 23, one update date per edition
+    cols = {c for (c,) in con.execute("select column_name from (describe ea_players)").fetchall()}
+    assert EA_DATED_BY_EDITION | {"fifa_update_date"} <= cols
+
+
+def test_ea_guard_catches_undated_reads():
+    """The grep flags a file that reads ea_players without naming its edition date."""
+    undated = "select wage_eur from ea_players where sofifa_id = 1"
+    dated = "select wage_eur from ea_players where fifa_update_date < ?"
+    flag = lambda t: bool(re.search(r"\bea_players\b", t)) and not re.search(r"\bfifa_update_date\b", t)  # noqa: E731
+    assert flag(undated) and not flag(dated)
 
 
 def test_guard_scans_existing_code():

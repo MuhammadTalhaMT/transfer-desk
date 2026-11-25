@@ -18,10 +18,11 @@ from backend.config import settings
 from backend.data.adaptation import PRIOR_STRENGTH, adaptation_movers, adaptation_rate
 from backend.data.asof import candidate_pool, cite, player_history
 from backend.data.citation import Citation
-from backend.data.duck import TABLES, data_version_of, pinned_version, snapshot_db_path
+from backend.data.duck import EXTERNAL_TABLES, TABLES, data_version_of, pinned_version, snapshot_db_path
 from backend.data.fetch import fetch_snapshot
 from backend.data.price import fee_sample, fee_value_ratio, price_eur
 from backend.data.schema import CANDIDATE_COLUMNS
+from tests.poison import POISON_OPEN, poisoned_view_sql
 
 AS_OF = date(2022, 7, 1)
 
@@ -162,31 +163,86 @@ POISON = {
     "appearances": ("date", "418 as player_club_id, minutes_played + 5000 as minutes_played"),
     "games": ("date", "'ES1' as competition_id, 'domestic_league' as competition_type"),
     "game_events": ("date", "null as player_in_id"),
+    # external tables (wikidata_citizenship is undated and passed through)
+    "ea_players": ("fifa_update_date", "overall * 0 + 99 as overall, value_eur * 1000 + 1 as value_eur, 418 as club_team_id"),
+    "injuries": ("from_date", "days_missed + 1000 as days_missed, games_missed + 100 as games_missed"),
+    "odds": ("date", "home_goals + 9 as home_goals, ps_close_home * 0 + 1.01 as ps_close_home"),
 }
-
-
 def _poisoned(con, as_of: date) -> duckdb.DuckDBPyConnection:
     """Same snapshot, but every transfer, valuation, appearance, game and event dated on or after
     `as_of` is rewritten to be wildly different (fees x1000 and moves into Real Madrid, values
-    x1000, appearances for Real Madrid with +5000 minutes, every game a LaLiga game)."""
+    x1000, appearances for Real Madrid with +5000 minutes, every game a LaLiga game), and so is every
+    EA edition, injury and odds row dated on or after it (rating 99 at Real Madrid, +1000 days out,
+    +9 home goals), and every injury still open on `as_of` (end and days out rewritten, so a reader
+    must clip at `as_of`). External tables absent from the snapshot (odds left out of a build) are skipped."""
     path = snapshot_db_path(data_version_of(con))
     p = duckdb.connect()
     p.execute(f"attach '{path}' as snap (read_only)")
     d = as_of.isoformat()
-    for t in TABLES + ["meta"]:
-        if t in POISON:
-            col, repl = POISON[t]
-            p.execute(
-                f"""
-                create view {t} as
-                select * from snap.{t} where {col} < date '{d}'
-                union all
-                select * replace ({repl}) from snap.{t} where {col} >= date '{d}'
-                """
-            )
-        else:
-            p.execute(f"create view {t} as select * from snap.{t}")
+    present = {r[0] for r in p.execute("select table_name from duckdb_tables() where database_name = 'snap'").fetchall()}
+    for t in TABLES + [t for t in EXTERNAL_TABLES if t in present] + ["meta"]:
+        p.execute(poisoned_view_sql(t, d, POISON, POISON_OPEN))
     return p
+
+
+# table -> an as-of read over the poisoned columns, filtered the way data-leakage.md says
+EXTERNAL_ASOF_READS = {
+    "ea_players": "select sofifa_id, arg_max(overall, fifa_update_date), arg_max(value_eur, fifa_update_date), "
+    "arg_max(club_team_id, fifa_update_date) from ea_players where fifa_update_date < date '{d}' group by all order by 1",
+    "injuries": "select player_id, count(*), sum(least(coalesce(end_date, date '{d}'), date '{d}') - from_date), "
+    "sum(days_missed) filter (where end_date < date '{d}') from injuries where from_date < date '{d}' "
+    "group by all order by 1",
+    "odds": "select competition_id, sum(home_goals), sum(ps_close_home) from odds where date < date '{d}' "
+    "group by all order by 1",
+}
+
+
+def test_poison_rewrites_open_injuries_including_null_end():
+    """Rows that started before the cutoff and end on or after it, or have no end, are rewritten; closed rows
+    are kept; rows starting on or after the cutoff get the future poison."""
+    p = duckdb.connect()
+    p.execute("attach ':memory:' as snap")
+    p.execute("create table snap.injuries(player_id int, from_date date, end_date date, days_missed int, games_missed int)")
+    p.execute(
+        """insert into snap.injuries values
+        (1, '2019-01-01', '2019-02-01', 31, 4),   -- closed before the cutoff
+        (2, '2019-06-01', '2019-08-01', 61, 9),   -- open on the cutoff
+        (3, '2019-06-15', null, 400, 50),         -- no end date: open
+        (4, '2019-09-01', '2019-10-01', 30, 3)    -- starts after the cutoff"""
+    )
+    p.execute(poisoned_view_sql("injuries", "2019-07-01", POISON, POISON_OPEN))
+    rows = p.execute("select player_id, end_date, days_missed, games_missed from injuries order by 1").fetchall()
+    p.close()
+    assert rows == [
+        (1, date(2019, 2, 1), 31, 4),
+        (2, date(2020, 9, 4), 1061, 109),
+        (3, None, 1400, 150),
+        (4, date(2019, 10, 1), 1030, 103),
+    ]
+
+
+# table -> a read that skips part of the rule; the poison must change its result
+EXTERNAL_LEAKY_READS = {
+    "injuries": "select sum(days_missed), max(end_date) from injuries where from_date < date '{d}'",  # no clip
+}
+
+
+@pytest.mark.parametrize("table", sorted(EXTERNAL_ASOF_READS))
+def test_poisoned_future_does_not_reach_external_asof_reads(con, table):
+    """The poisoned view covers the external tables: an as-of read is unchanged, an unfiltered one is not.
+    The second half proves the poison actually reaches rows the as-of filter drops."""
+    as_of = date(2019, 7, 1)
+    q = EXTERNAL_ASOF_READS[table].format(d=as_of.isoformat())
+    unfiltered = EXTERNAL_ASOF_READS[table].format(d="2100-01-01")
+    poisoned = _poisoned(con, as_of)
+    try:
+        assert poisoned.execute(q).fetchall() == con.execute(q).fetchall()
+        assert poisoned.execute(unfiltered).fetchall() != con.execute(unfiltered).fetchall()
+        if table in EXTERNAL_LEAKY_READS:
+            leaky = EXTERNAL_LEAKY_READS[table].format(d=as_of.isoformat())
+            assert poisoned.execute(leaky).fetchall() != con.execute(leaky).fetchall()
+    finally:
+        poisoned.close()
 
 
 @pytest.mark.parametrize("as_of", [date(2019, 7, 1), date(2022, 7, 1)])

@@ -14,12 +14,13 @@ import pytest
 
 from backend.data.adaptation import adaptation_table, shrunk_lookup
 from backend.data.asof import candidate_pool
-from backend.data.duck import TABLES, data_version_of, snapshot_db_path
+from backend.data.duck import EXTERNAL_TABLES, TABLES, data_version_of, snapshot_db_path
 from backend.data.schema import CANDIDATE_COLUMNS, SCORED_COLUMNS
 from backend.models.beat import beat_label
 from backend.models.cohorts import GROWTH_HORIZON_DAYS, GROWTH_WINDOW_DAYS, build_cohort
 from backend.models.score import EXTRA_SCORE_COLUMNS, ModelBundle, training_cohorts, train_models
 
+from tests.poison import POISON_OPEN, poisoned_view_sql
 from tests.models.conftest import TEST_AS_OF
 
 
@@ -163,14 +164,15 @@ def _poisoned(con, cutoff: date, mode: str = "rewrite") -> duckdb.DuckDBPyConnec
         "transfers": ("transfer_date", "transfer_fee * 1000 + 1e9 as transfer_fee, 418 as to_club_id"),
         "games": ("date", "'ES1' as competition_id"),
         "game_events": ("date", "'Substitutions' as type"),
+        # external tables, so a model that reads them is covered too (wikidata_citizenship is undated)
+        "ea_players": ("fifa_update_date", "overall * 0 + 99 as overall, value_eur * 1000 + 1 as value_eur"),
+        "injuries": ("from_date", "days_missed + 1000 as days_missed, games_missed + 100 as games_missed"),
+        "odds": ("date", "home_goals + 9 as home_goals, ps_close_home * 0 + 1.01 as ps_close_home"),
     }
-    for t in TABLES + ["meta"]:
-        if t in poison:
-            col, repl = poison[t]
-            later = "" if mode == "delete" else f"union all select * replace ({repl}) from snap.{t} where {col} >= date '{d}'"
-            p.execute(f"create view {t} as select * from snap.{t} where {col} < date '{d}' {later}")
-        else:
-            p.execute(f"create view {t} as select * from snap.{t}")
+    present = {r[0] for r in p.execute("select table_name from duckdb_tables() where database_name = 'snap'").fetchall()}
+    for t in TABLES + [t for t in EXTERNAL_TABLES if t in present] + ["meta"]:
+        # injuries still open on the cutoff are rewritten in both modes: their start was knowable, their end not
+        p.execute(poisoned_view_sql(t, d, poison, POISON_OPEN, mode))
     return p
 
 

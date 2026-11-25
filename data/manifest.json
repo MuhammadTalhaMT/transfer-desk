@@ -1,4 +1,1132 @@
 {
+  "external": {
+    "files": {
+      "ea/male_players_legacy.csv": {
+        "bytes": 90933390,
+        "kind": "download",
+        "sha256": "13389f463935d257e92811eebbd50405df1a982aa45233a63d1ce075daca133e",
+        "table": "ea_players",
+        "url": "https://huggingface.co/datasets/jsulz/FIFA23/resolve/0b74dbfc434808cf5573f0f11f4c977185bd0e0c/male_players%20(legacy).csv"
+      },
+      "football-data/B1_1213.csv": {
+        "bytes": 63496,
+        "kind": "download",
+        "sha256": "8a147462423fbe243b9aa5cc26c65e41d67423e6d07102df5a043c630dbac33a",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1213/B1.csv"
+      },
+      "football-data/B1_1314.csv": {
+        "bytes": 57445,
+        "kind": "download",
+        "sha256": "3ab8429ea445b2a1db15f8a341916b866103ce6d54e1424112d092e5aa269122",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1314/B1.csv"
+      },
+      "football-data/B1_1415.csv": {
+        "bytes": 56065,
+        "kind": "download",
+        "sha256": "e1a39c2f013bc2ab08e8f1f361e5871ae67aa75435fd291787bcf4d04af76c1a",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1415/B1.csv"
+      },
+      "football-data/B1_1516.csv": {
+        "bytes": 55172,
+        "kind": "download",
+        "sha256": "638af1d78e0a80836f19be3388f1378596abc49a4ebf4de68e0b97b44e1a72fd",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1516/B1.csv"
+      },
+      "football-data/B1_1617.csv": {
+        "bytes": 54442,
+        "kind": "download",
+        "sha256": "14d394eb128e0750b11fc6eda4f85fc29cc75e1a412ae4d0453887b6a19e89af",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1617/B1.csv"
+      },
+      "football-data/B1_1718.csv": {
+        "bytes": 61341,
+        "kind": "download",
+        "sha256": "4fea24437fc7c897e3995fd760f7719209df7c9344c8681d52e42a6bf814d88f",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1718/B1.csv"
+      },
+      "football-data/B1_1819.csv": {
+        "bytes": 58925,
+        "kind": "download",
+        "sha256": "19c3b2a685b9a624f172d2794529caec385a957a96ddc6ca399a59bafc0b9cb4",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1819/B1.csv"
+      },
+      "football-data/B1_1920.csv": {
+        "bytes": 104897,
+        "kind": "download",
+        "sha256": "f64077e0fcd43a2d961ac7462ca3902d9aa67e86a12bb8c2b6e1c11984c9d5b8",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1920/B1.csv"
+      },
+      "football-data/B1_2021.csv": {
+        "bytes": 138909,
+        "kind": "download",
+        "sha256": "6e74a3f376c67b18bc40175aaf4d87b553ed8d10335ec48e6c0d805fd0117687",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2021/B1.csv"
+      },
+      "football-data/B1_2122.csv": {
+        "bytes": 138528,
+        "kind": "download",
+        "sha256": "1fbc0221c0c017c34ff480268b153959576b0c707dffbeaf3141819a7d8d4363",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2122/B1.csv"
+      },
+      "football-data/B1_2223.csv": {
+        "bytes": 135378,
+        "kind": "download",
+        "sha256": "46737ea78b45a1fa6827b733a884c78f2610f37961781336ea7aa6dbfd64dcb4",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2223/B1.csv"
+      },
+      "football-data/B1_2324.csv": {
+        "bytes": 136827,
+        "kind": "download",
+        "sha256": "379d10bd92cecba6349f043f0661e3548e16d8053b234a7cace7493acfb72144",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2324/B1.csv"
+      },
+      "football-data/B1_2425.csv": {
+        "bytes": 158659,
+        "kind": "download",
+        "sha256": "fcc3ec3a7bdd57ec42df76bb03aa1858ee18be88886a379f42b4c7b2e7f5d0eb",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2425/B1.csv"
+      },
+      "football-data/B1_2526.csv": {
+        "bytes": 158888,
+        "kind": "download",
+        "sha256": "7ba1d75b2f23ab6bf36952fa61b62e80905e2d38fa059ad389106772aebaf481",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2526/B1.csv"
+      },
+      "football-data/D1_1213.csv": {
+        "bytes": 89983,
+        "kind": "download",
+        "sha256": "4b721cb2f866132c05699c737066d3fef975075d331c42a3e84ab7c3f3b428cc",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1213/D1.csv"
+      },
+      "football-data/D1_1314.csv": {
+        "bytes": 81743,
+        "kind": "download",
+        "sha256": "3563a6ce007a17f6a27545c9b6ec32664ef176c5ef98e0cc7076658fd539b133",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1314/D1.csv"
+      },
+      "football-data/D1_1415.csv": {
+        "bytes": 79194,
+        "kind": "download",
+        "sha256": "b1804b37586c92d3148084c9eb9759b2d834a210917819d3c8999f2e6a2ad723",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1415/D1.csv"
+      },
+      "football-data/D1_1516.csv": {
+        "bytes": 78179,
+        "kind": "download",
+        "sha256": "a9d8689660cf7fe0290ab3de3e00d6fc5ec5fcf90683ee5b84fc229c0923d168",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1516/D1.csv"
+      },
+      "football-data/D1_1617.csv": {
+        "bytes": 78466,
+        "kind": "download",
+        "sha256": "15b7a41eacde5fcd130d1cd0954c8fe8371fbbfc815c1ce2dd329cf3b27c2d5c",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1617/D1.csv"
+      },
+      "football-data/D1_1718.csv": {
+        "bytes": 78641,
+        "kind": "download",
+        "sha256": "033227408247769568111af49de2a50f6951c87e6d43f9e1a01e73d647bced3e",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1718/D1.csv"
+      },
+      "football-data/D1_1819.csv": {
+        "bytes": 75587,
+        "kind": "download",
+        "sha256": "f03ee41b741aca9c43cbafb800bbc6f01ca9d7ed19c1a9dd4c309389280cfe11",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1819/D1.csv"
+      },
+      "football-data/D1_1920.csv": {
+        "bytes": 138965,
+        "kind": "download",
+        "sha256": "0a032b1adc75f7fa018dcfeff7fcdcc0a89014e3fe69f44534f538b6f931aef5",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1920/D1.csv"
+      },
+      "football-data/D1_2021.csv": {
+        "bytes": 139075,
+        "kind": "download",
+        "sha256": "48ec5d53d2452b6ebdbc07bd78a836d6a4686f99fc020439ee3292e685315e61",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2021/D1.csv"
+      },
+      "football-data/D1_2122.csv": {
+        "bytes": 139177,
+        "kind": "download",
+        "sha256": "034d0e1296e944dddf25e3c91b85ef5bd1ad25661b89d73878f5c73bfea4b9fc",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2122/D1.csv"
+      },
+      "football-data/D1_2223.csv": {
+        "bytes": 139302,
+        "kind": "download",
+        "sha256": "b716517b25033ce8e0243e967aa961876425a4c41e97c8aa8fa59f2aca061341",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2223/D1.csv"
+      },
+      "football-data/D1_2324.csv": {
+        "bytes": 135825,
+        "kind": "download",
+        "sha256": "1de8bc12a133dbbf71bc6ffda62082642f087f61b1b7c15ae9f2d320876fb07e",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2324/D1.csv"
+      },
+      "football-data/D1_2425.csv": {
+        "bytes": 156414,
+        "kind": "download",
+        "sha256": "a295c58033cfe6393cbbc28f7db85671839b960c5f1153fd3678e20ad2adb92e",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2425/D1.csv"
+      },
+      "football-data/D1_2526.csv": {
+        "bytes": 159944,
+        "kind": "download",
+        "sha256": "618301a4b39918225a8ccc57f0f839d675e1abd92fa3a3ccd9a67acd7c79dd7f",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2526/D1.csv"
+      },
+      "football-data/DNK.csv": {
+        "bytes": 381199,
+        "competition_id": "DK1",
+        "fd_div": "DNK",
+        "kind": "football_data_extra",
+        "pin": "canonical_rows",
+        "sha256": "238f3c7ff4c5f6586a9e0572ac374e763850f5c6131cda964aae014655df57a0",
+        "table": "odds",
+        "through_season": "2025/2026",
+        "url": "https://football-data.co.uk/new/DNK.csv"
+      },
+      "football-data/E0_1213.csv": {
+        "bytes": 113085,
+        "kind": "download",
+        "sha256": "1df561d34a9b79ff8cb1fccd4fd279d183e74cd871063a307ecf18f01e0d622f",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1213/E0.csv"
+      },
+      "football-data/E0_1314.csv": {
+        "bytes": 103642,
+        "kind": "download",
+        "sha256": "3cf16078fde2e0e6c6cb07ebdb20ca98d1a755c9508a18bbeb4ad6837fad2b42",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1314/E0.csv"
+      },
+      "football-data/E0_1415.csv": {
+        "bytes": 100899,
+        "kind": "download",
+        "sha256": "76b7858051ff6b17f46f49f26fdc70c1f29537270492606f5cc63d67fad5d149",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1415/E0.csv"
+      },
+      "football-data/E0_1516.csv": {
+        "bytes": 100656,
+        "kind": "download",
+        "sha256": "bd3502a18c38a1597fd9af62e2366b4015006d3528dd4d18b311bd6237bbc085",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1516/E0.csv"
+      },
+      "football-data/E0_1617.csv": {
+        "bytes": 99990,
+        "kind": "download",
+        "sha256": "9625a7652b5f98fbd3e2e4d378c851fc246693f3343e34a72428d5b6e864d3e0",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1617/E0.csv"
+      },
+      "football-data/E0_1718.csv": {
+        "bytes": 100734,
+        "kind": "download",
+        "sha256": "4f3389365ef3f7ac966764ed8ba67cf3b79f5aebed18dd224099c4b2c98bc67b",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1718/E0.csv"
+      },
+      "football-data/E0_1819.csv": {
+        "bytes": 96144,
+        "kind": "download",
+        "sha256": "7c096b3c2ecd54c6993d22eeea73450c2bde11e3457238b226b8f43c62dfc35e",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1819/E0.csv"
+      },
+      "football-data/E0_1920.csv": {
+        "bytes": 175475,
+        "kind": "download",
+        "sha256": "100037618b94f94057400bb02bf6bac4ef74ddaa58cde4b38370839c39caee61",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1920/E0.csv"
+      },
+      "football-data/E0_2021.csv": {
+        "bytes": 175815,
+        "kind": "download",
+        "sha256": "5afe63f69401457b8354eaacee24f9a3e520b3c3af6329564a9783e20d789c62",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2021/E0.csv"
+      },
+      "football-data/E0_2122.csv": {
+        "bytes": 175363,
+        "kind": "download",
+        "sha256": "335afcbabeb2939fa10ab39ba3e8215072d0b577cb8d0705c1e44c56e934e703",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2122/E0.csv"
+      },
+      "football-data/E0_2223.csv": {
+        "bytes": 176180,
+        "kind": "download",
+        "sha256": "8442792d3b614c94ea3cf381bd2736805889cc1713169035368fff19c3d02380",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2223/E0.csv"
+      },
+      "football-data/E0_2324.csv": {
+        "bytes": 172196,
+        "kind": "download",
+        "sha256": "b2e057b0ed959f198b0f63d2391c01239f3608e6de5db68edab3f88e04d07ff3",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2324/E0.csv"
+      },
+      "football-data/E0_2425.csv": {
+        "bytes": 197110,
+        "kind": "download",
+        "sha256": "d0c8ce4a96d886cf60cf101f570f4a3893844226f91c7bd769eb568c49edbfa4",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2425/E0.csv"
+      },
+      "football-data/E0_2526.csv": {
+        "bytes": 203438,
+        "kind": "download",
+        "sha256": "3e3a8352f9ada6789c508d6ca184424421fed56a30400904a4a327c583407e62",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2526/E0.csv"
+      },
+      "football-data/F1_1213.csv": {
+        "bytes": 110075,
+        "kind": "download",
+        "sha256": "ad0b860861f6f6c98fad129b1ec2d8a6cd342a107180030fdf863ec3c250ceaf",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1213/F1.csv"
+      },
+      "football-data/F1_1314.csv": {
+        "bytes": 100451,
+        "kind": "download",
+        "sha256": "5463359066969333dcf00a415325f65190ca79a52076d6bf297f303014ee9ace",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1314/F1.csv"
+      },
+      "football-data/F1_1415.csv": {
+        "bytes": 96761,
+        "kind": "download",
+        "sha256": "af3e0896d952066bd52567824993bc05b8b1faa2021b5de06265f76e6ef2e17b",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1415/F1.csv"
+      },
+      "football-data/F1_1516.csv": {
+        "bytes": 95146,
+        "kind": "download",
+        "sha256": "a5470505e6691d94b044eeed59eb3f6447aa41c51dcafb4d0abd92ad1fa6be80",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1516/F1.csv"
+      },
+      "football-data/F1_1617.csv": {
+        "bytes": 94928,
+        "kind": "download",
+        "sha256": "3039aecaf3de6e6ef95450b3349bf0337a118b6ed47fc234509953aaee23b4c5",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1617/F1.csv"
+      },
+      "football-data/F1_1718.csv": {
+        "bytes": 95353,
+        "kind": "download",
+        "sha256": "95997fd3c3e13be3101b216fe9b26a9ce6715ac6b76b115e44926c12b90977e6",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1718/F1.csv"
+      },
+      "football-data/F1_1819.csv": {
+        "bytes": 91888,
+        "kind": "download",
+        "sha256": "31559a4d8b52eff6f78e13a9b33d7b844e4f41d823dd1cf5c1aaa61c51eaaf9c",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1819/F1.csv"
+      },
+      "football-data/F1_1920.csv": {
+        "bytes": 125011,
+        "kind": "download",
+        "sha256": "bda566f6aea24bc2f08cceac8f7d6c81d7f9c64cfda9fdae7eb9be2b84dddd2a",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1920/F1.csv"
+      },
+      "football-data/F1_2021.csv": {
+        "bytes": 170539,
+        "kind": "download",
+        "sha256": "124560ab39a1c256eb6ee5ad2dd1eed250c9780d0cbb34525d9abee41fbf7f70",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2021/F1.csv"
+      },
+      "football-data/F1_2122.csv": {
+        "bytes": 171274,
+        "kind": "download",
+        "sha256": "9e9eaefb8704264f8d55a718a119d940de4af7d7b4217ac4097b957406e16213",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2122/F1.csv"
+      },
+      "football-data/F1_2223.csv": {
+        "bytes": 171165,
+        "kind": "download",
+        "sha256": "18ea07d922e8b6360b81189637efd5aaf44779765db856bff208d5b1acf69b2f",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2223/F1.csv"
+      },
+      "football-data/F1_2324.csv": {
+        "bytes": 135000,
+        "kind": "download",
+        "sha256": "ca0a4bf51d5b1ccfd0e1558ea41de6bb829df6c96c759888a87248d296d5adb7",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2324/F1.csv"
+      },
+      "football-data/F1_2425.csv": {
+        "bytes": 154703,
+        "kind": "download",
+        "sha256": "fe6ae6a0c30d05f0ac88e0fc4a31452c7203e2b444703dfa941e22f38f20ab63",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2425/F1.csv"
+      },
+      "football-data/F1_2526.csv": {
+        "bytes": 158471,
+        "kind": "download",
+        "sha256": "898b7ddcd373cfe955ae353b1a98cf7f1c8757ca10b69d53039f4e098e88f192",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2526/F1.csv"
+      },
+      "football-data/G1_1213.csv": {
+        "bytes": 60735,
+        "kind": "download",
+        "sha256": "3a154037443527bd8edd21e20830f8d23b8dcabc5cb94a7bb50a2e360672bcb9",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1213/G1.csv"
+      },
+      "football-data/G1_1314.csv": {
+        "bytes": 71347,
+        "kind": "download",
+        "sha256": "c1aa57fc46462d91b793251b4f83febad9111c171582dcdfe9f4f3e1b88499c2",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1314/G1.csv"
+      },
+      "football-data/G1_1415.csv": {
+        "bytes": 67908,
+        "kind": "download",
+        "sha256": "4aa695ae93d9b426a572a3f164dff87b846a2087aab03c5fd76dd9817ed45bf7",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1415/G1.csv"
+      },
+      "football-data/G1_1516.csv": {
+        "bytes": 55025,
+        "kind": "download",
+        "sha256": "b99ae254fea5a6ad2e802dd3f03650fa37f8eb5b662d6da5aba2f9bc23759801",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1516/G1.csv"
+      },
+      "football-data/G1_1617.csv": {
+        "bytes": 53266,
+        "kind": "download",
+        "sha256": "5b073bebd5c25b9523004c42da205e771ec5b36e782a03c9dafea2684674af97",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1617/G1.csv"
+      },
+      "football-data/G1_1718.csv": {
+        "bytes": 59522,
+        "kind": "download",
+        "sha256": "f14a718411dd27e11677d4a00539b4e629586e85bc20cd3dbfab6d0a4b5be1bf",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1718/G1.csv"
+      },
+      "football-data/G1_1819.csv": {
+        "bytes": 57786,
+        "kind": "download",
+        "sha256": "94b0b965e03c5fc44fa6cba862f9cdd5c883a8e2b96f19d6ded79a6665a434ff",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1819/G1.csv"
+      },
+      "football-data/G1_1920.csv": {
+        "bytes": 107420,
+        "kind": "download",
+        "sha256": "39d3cc8d12f3036e41dc57b23d61ad21475b0225ab561cfeae4f3fd404c5d6c8",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1920/G1.csv"
+      },
+      "football-data/G1_2021.csv": {
+        "bytes": 107072,
+        "kind": "download",
+        "sha256": "311c5af3fe0e8b0edc6c7be2667f31927a9086e8f904a82f1097868ba070698a",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2021/G1.csv"
+      },
+      "football-data/G1_2122.csv": {
+        "bytes": 107981,
+        "kind": "download",
+        "sha256": "073d2d32a6ef02098cf58cdf214acc29616f3c798186500b42b8417a300e77c0",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2122/G1.csv"
+      },
+      "football-data/G1_2223.csv": {
+        "bytes": 108399,
+        "kind": "download",
+        "sha256": "2b24e7a37d96ce56cae2e3e728b3d8f29cf12dfaa9188a10f239331d776e4495",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2223/G1.csv"
+      },
+      "football-data/G1_2324.csv": {
+        "bytes": 105713,
+        "kind": "download",
+        "sha256": "2eccea871c9f845ce4078642f35730a6e8db83683a6d49472e9f204dd972813a",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2324/G1.csv"
+      },
+      "football-data/G1_2425.csv": {
+        "bytes": 117759,
+        "kind": "download",
+        "sha256": "b0d0e4a3dc9054083763f205c808720c51cd55034282303e8a9f1d60be8321c9",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2425/G1.csv"
+      },
+      "football-data/G1_2526.csv": {
+        "bytes": 117010,
+        "kind": "download",
+        "sha256": "0f77e72cb9db8f5dcd298d16f20551a82d018b478fc12a67e065241f05810830",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2526/G1.csv"
+      },
+      "football-data/I1_1213.csv": {
+        "bytes": 109491,
+        "kind": "download",
+        "sha256": "83eb3f73f43f58aa0b6c23619198912a16bbbc37ebee10adf2e6ba7d8f903365",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1213/I1.csv"
+      },
+      "football-data/I1_1314.csv": {
+        "bytes": 99710,
+        "kind": "download",
+        "sha256": "ef27733c3875aaf7f6627d571c99e1751e180d678469325ca54028597bc2d450",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1314/I1.csv"
+      },
+      "football-data/I1_1415.csv": {
+        "bytes": 96108,
+        "kind": "download",
+        "sha256": "6fc7f4f4f9da99f15d60487ca64ebddcda98e4b86edd1a1f134cf89b48720f06",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1415/I1.csv"
+      },
+      "football-data/I1_1516.csv": {
+        "bytes": 95127,
+        "kind": "download",
+        "sha256": "438649d651be61b4acfbe8feee90256cc5493df431e219ce411086dfad554a81",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1516/I1.csv"
+      },
+      "football-data/I1_1617.csv": {
+        "bytes": 95048,
+        "kind": "download",
+        "sha256": "39eb2bc1812897e01c280b711b3b8f5c15d3dee111aa09fbdf2e4abd7404bca3",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1617/I1.csv"
+      },
+      "football-data/I1_1718.csv": {
+        "bytes": 95137,
+        "kind": "download",
+        "sha256": "664a8874d3a33923036120c4162e72f13887e0897b51effe27f89969c79c335d",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1718/I1.csv"
+      },
+      "football-data/I1_1819.csv": {
+        "bytes": 91392,
+        "kind": "download",
+        "sha256": "2baea8a1fb31096960b5f5797d31dbb6b454eb41b00845e6b0b79feb82a0e3d0",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1819/I1.csv"
+      },
+      "football-data/I1_1920.csv": {
+        "bytes": 170130,
+        "kind": "download",
+        "sha256": "f33233e0c428ebe4f7cb854c4a504e0b59c4e009ee8b679269486e26afdc575b",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1920/I1.csv"
+      },
+      "football-data/I1_2021.csv": {
+        "bytes": 170667,
+        "kind": "download",
+        "sha256": "c09196fa18877547442807d375317299947abdd6d51a5e0df044cc6026e13f36",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2021/I1.csv"
+      },
+      "football-data/I1_2122.csv": {
+        "bytes": 171204,
+        "kind": "download",
+        "sha256": "6a9555d5a90e652a883fd2862a52545c06e264016cd770347c067a6d7c993170",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2122/I1.csv"
+      },
+      "football-data/I1_2223.csv": {
+        "bytes": 171573,
+        "kind": "download",
+        "sha256": "9960837f37a97ae700f876c87b85a8b7a2f5a5d05a53077830c21b9db8880c45",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2223/I1.csv"
+      },
+      "football-data/I1_2324.csv": {
+        "bytes": 167015,
+        "kind": "download",
+        "sha256": "343a89db026fe4204ebeabd663cdfee8d02a45457828fc1cb63fa630ca170723",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2324/I1.csv"
+      },
+      "football-data/I1_2425.csv": {
+        "bytes": 191722,
+        "kind": "download",
+        "sha256": "79d87a5b18771e066ac7419b7876bfd9771a68ca117a9712375d6bc9685abee3",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2425/I1.csv"
+      },
+      "football-data/I1_2526.csv": {
+        "bytes": 196217,
+        "kind": "download",
+        "sha256": "709ae279617d16af226312bcceac941e71241745ddaf950bdac2b83afad4fcbb",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2526/I1.csv"
+      },
+      "football-data/N1_1213.csv": {
+        "bytes": 79618,
+        "kind": "download",
+        "sha256": "677a4d24d1233682e4e16dda2dc77335519e0eae67ea277bcb729653b445f780",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1213/N1.csv"
+      },
+      "football-data/N1_1314.csv": {
+        "bytes": 72686,
+        "kind": "download",
+        "sha256": "1a3b9df5753285183a55e720e53a7d3a3b05ade034d188b9dfa20f359357c57c",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1314/N1.csv"
+      },
+      "football-data/N1_1415.csv": {
+        "bytes": 70441,
+        "kind": "download",
+        "sha256": "0c029d1df82666b92f70e091916620212d32589e880285f188381d23cd152053",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1415/N1.csv"
+      },
+      "football-data/N1_1516.csv": {
+        "bytes": 69113,
+        "kind": "download",
+        "sha256": "65080d88937ffdb37b8c8e8feaf0dc79de5b4e2d89eca81ae59d0530b3283012",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1516/N1.csv"
+      },
+      "football-data/N1_1617.csv": {
+        "bytes": 69567,
+        "kind": "download",
+        "sha256": "2f1dcafe2be29a0119f9d509bd928eee09e8c3a049e86a176fcf85dc3554d04b",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1617/N1.csv"
+      },
+      "football-data/N1_1718.csv": {
+        "bytes": 77802,
+        "kind": "download",
+        "sha256": "2cb6dd2f12b3c4493fbeb73ca8c14a3be0c528e1e9d3fb774fd109ff1624613b",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1718/N1.csv"
+      },
+      "football-data/N1_1819.csv": {
+        "bytes": 75168,
+        "kind": "download",
+        "sha256": "d47418082165dd89849d51dddf3a14e2c302f6de7a9322cf1bd9e678245f6482",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1819/N1.csv"
+      },
+      "football-data/N1_1920.csv": {
+        "bytes": 105545,
+        "kind": "download",
+        "sha256": "84998d67f390ee86d2f2552fed19a0d5ebaba32000ff7c759b3bd00dfdd9f988",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1920/N1.csv"
+      },
+      "football-data/N1_2021.csv": {
+        "bytes": 138587,
+        "kind": "download",
+        "sha256": "65d532e1ea878954043454422ba2c770d05909691b219f39fcc6e9c4c4037657",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2021/N1.csv"
+      },
+      "football-data/N1_2122.csv": {
+        "bytes": 138801,
+        "kind": "download",
+        "sha256": "1798f02c9e2d55d399503bce4adf82d9cb31969caab01de8a4ac0632947b692a",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2122/N1.csv"
+      },
+      "football-data/N1_2223.csv": {
+        "bytes": 139065,
+        "kind": "download",
+        "sha256": "a52a916c302ab414705fdcbba2077c301f9f0baefd3d519ea5434a2a5f5c4e8f",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2223/N1.csv"
+      },
+      "football-data/N1_2324.csv": {
+        "bytes": 135643,
+        "kind": "download",
+        "sha256": "bbef260d01917668069697c60e5179571600ddca6f3cc353b81d46143697dad4",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2324/N1.csv"
+      },
+      "football-data/N1_2425.csv": {
+        "bytes": 155460,
+        "kind": "download",
+        "sha256": "7f97f0a7fd1f9b2cff6ac09588cdc14fd07f19950cb75e821fa58ab41e541d0a",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2425/N1.csv"
+      },
+      "football-data/N1_2526.csv": {
+        "bytes": 158364,
+        "kind": "download",
+        "sha256": "dfb092a866e0df4b4c8fde7778d47f41a4307f5c5ac5a6f55d2276e45c80e604",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2526/N1.csv"
+      },
+      "football-data/P1_1213.csv": {
+        "bytes": 62627,
+        "kind": "download",
+        "sha256": "1ee670400774df41f264c1341ca92944d76fa1125ac5132100f9d8d97169ce95",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1213/P1.csv"
+      },
+      "football-data/P1_1314.csv": {
+        "bytes": 56795,
+        "kind": "download",
+        "sha256": "e06d1a74f901a603f1b357646dc7ce14425a49b59614d2c57b29d6fc6c837522",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1314/P1.csv"
+      },
+      "football-data/P1_1415.csv": {
+        "bytes": 70174,
+        "kind": "download",
+        "sha256": "6ba8e1f73a3cc0682d5eed995f38235e7ce56aba25cb80c5575a229aaa23b6a4",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1415/P1.csv"
+      },
+      "football-data/P1_1516.csv": {
+        "bytes": 68971,
+        "kind": "download",
+        "sha256": "e443b7a427edd2b49bef324e544ef7b0cf6661883e36420aba022a8ab72f1c8f",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1516/P1.csv"
+      },
+      "football-data/P1_1617.csv": {
+        "bytes": 68735,
+        "kind": "download",
+        "sha256": "4baca33d99b5f0a93f7a014961b837b1e4e26b075908eb5b1a7747929361f967",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1617/P1.csv"
+      },
+      "football-data/P1_1718.csv": {
+        "bytes": 77337,
+        "kind": "download",
+        "sha256": "c485bfd69cd837e6b62769917d2ba22c410160da6fe0e087c8708dd7b8c6db73",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1718/P1.csv"
+      },
+      "football-data/P1_1819.csv": {
+        "bytes": 74751,
+        "kind": "download",
+        "sha256": "e9caf283aa870e4e866b5716660fb86aa5c598cca2f2750ef3642e429a961db5",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1819/P1.csv"
+      },
+      "football-data/P1_1920.csv": {
+        "bytes": 138631,
+        "kind": "download",
+        "sha256": "b65f3fa55dd1362af093ad5f823f6b0ec1925e796048688bcbdebc19fab8b240",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1920/P1.csv"
+      },
+      "football-data/P1_2021.csv": {
+        "bytes": 139013,
+        "kind": "download",
+        "sha256": "c6bb505a2a2a3f5a71f5d37cbe9f717fb683d706b66170b6b3bef7947a5252cb",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2021/P1.csv"
+      },
+      "football-data/P1_2122.csv": {
+        "bytes": 139055,
+        "kind": "download",
+        "sha256": "c4477c4f40da93fbba978fa52b76dc962df3a998a464f9c5ae5462d1b36e3a63",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2122/P1.csv"
+      },
+      "football-data/P1_2223.csv": {
+        "bytes": 139035,
+        "kind": "download",
+        "sha256": "acb35c152f1198de9d02cdea622bc815e1438bae00d1822e0fe48a787405a84a",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2223/P1.csv"
+      },
+      "football-data/P1_2324.csv": {
+        "bytes": 135008,
+        "kind": "download",
+        "sha256": "681e132bee3948b432436e907a935ea8fc4a8ccace86dad67d61be0159035758",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2324/P1.csv"
+      },
+      "football-data/P1_2425.csv": {
+        "bytes": 153596,
+        "kind": "download",
+        "sha256": "e3cceff81e471c59e72c1f60f81b2e62df21d1a58af167062d4915484da00255",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2425/P1.csv"
+      },
+      "football-data/P1_2526.csv": {
+        "bytes": 157715,
+        "kind": "download",
+        "sha256": "f1353dc7404bfa0d27daa3ca6c164bb450ec20558ee02fffb7160fae182213dc",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2526/P1.csv"
+      },
+      "football-data/RUS.csv": {
+        "bytes": 409169,
+        "competition_id": "RU1",
+        "fd_div": "RUS",
+        "kind": "football_data_extra",
+        "pin": "canonical_rows",
+        "sha256": "d47159dd34fcafd5744ed09a46c69e6b5d5b654cbe9dd015e85ad4966d57b274",
+        "table": "odds",
+        "through_season": "2025/2026",
+        "url": "https://football-data.co.uk/new/RUS.csv"
+      },
+      "football-data/SC0_1213.csv": {
+        "bytes": 66786,
+        "kind": "download",
+        "sha256": "abfdac1e97a942cafc973516cb6e9cbe7dc9599244eef39c790649c6545382b0",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1213/SC0.csv"
+      },
+      "football-data/SC0_1314.csv": {
+        "bytes": 63259,
+        "kind": "download",
+        "sha256": "9494810fc3b28ab467d179e8e6863969107e05f14475a2694e2fd87ad701dba2",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1314/SC0.csv"
+      },
+      "football-data/SC0_1415.csv": {
+        "bytes": 61399,
+        "kind": "download",
+        "sha256": "6129c7fdff0cfdb6e85ba604a03db609cd36c39fba09ff5bc8a4e12ea6ddbb1e",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1415/SC0.csv"
+      },
+      "football-data/SC0_1516.csv": {
+        "bytes": 60523,
+        "kind": "download",
+        "sha256": "57f9cc81158cdbafbdce4b7baa390cc8e2ce4198bc89b7e1ed4ef44141d8dcf2",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1516/SC0.csv"
+      },
+      "football-data/SC0_1617.csv": {
+        "bytes": 60431,
+        "kind": "download",
+        "sha256": "2ea438a69a5b02ad3be4925c628f5cdb5531536b416ae27be5dd40ee47bfc444",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1617/SC0.csv"
+      },
+      "football-data/SC0_1718.csv": {
+        "bytes": 60384,
+        "kind": "download",
+        "sha256": "3f4bdeb28e3802efe19961c114f1085fd4341c5b437f4a68f12ac59277304029",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1718/SC0.csv"
+      },
+      "football-data/SC0_1819.csv": {
+        "bytes": 58288,
+        "kind": "download",
+        "sha256": "12dbf9aed5cbca950209bea7e7beeabb0e8b4412f5e6edd65f65ea0b83a8f903",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1819/SC0.csv"
+      },
+      "football-data/SC0_1920.csv": {
+        "bytes": 82811,
+        "kind": "download",
+        "sha256": "9fa1ffda5b5b292580dae625323864ead985e27b83427600cfd5f686b12a6491",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1920/SC0.csv"
+      },
+      "football-data/SC0_2021.csv": {
+        "bytes": 105286,
+        "kind": "download",
+        "sha256": "0456d91665fccef8a7b4cce781b9a56a0df451d43dc1f67f0d623ac90aa26817",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2021/SC0.csv"
+      },
+      "football-data/SC0_2122.csv": {
+        "bytes": 105588,
+        "kind": "download",
+        "sha256": "5814849157392d05df1bd8220a468649434d1e816e9385d65eca2dede98c5dd1",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2122/SC0.csv"
+      },
+      "football-data/SC0_2223.csv": {
+        "bytes": 105939,
+        "kind": "download",
+        "sha256": "d716ef774542bb04701e1ac03eedf677cfa02422a0974b030824b3002c011730",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2223/SC0.csv"
+      },
+      "football-data/SC0_2324.csv": {
+        "bytes": 103688,
+        "kind": "download",
+        "sha256": "ed2dcf1bb0bdb12e911f0b8435038a85448be27d4fa368202c85be5e8036c341",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2324/SC0.csv"
+      },
+      "football-data/SC0_2425.csv": {
+        "bytes": 118635,
+        "kind": "download",
+        "sha256": "a7e7c7512a04784c8c8d9a82a3bb24a3c67c9a6afa533a661d8fbbbbec293118",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2425/SC0.csv"
+      },
+      "football-data/SC0_2526.csv": {
+        "bytes": 118594,
+        "kind": "download",
+        "sha256": "be3c45e08f09a327e3fd5289dd0b362b200f430ed5845cb18df1aca7e3ced2ee",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2526/SC0.csv"
+      },
+      "football-data/SP1_1213.csv": {
+        "bytes": 110545,
+        "kind": "download",
+        "sha256": "d06f76e576cde8d6f4dfa51fc70a1fb6bf01e700e5bb2808838cf685a644d1d7",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1213/SP1.csv"
+      },
+      "football-data/SP1_1314.csv": {
+        "bytes": 100249,
+        "kind": "download",
+        "sha256": "d7a71640628bced0fef0d38c4ccf20cb96f6b9cc433df01a1b613b644ca9dc19",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1314/SP1.csv"
+      },
+      "football-data/SP1_1415.csv": {
+        "bytes": 97119,
+        "kind": "download",
+        "sha256": "28c64013605cde831af022c4192616464550afd0ed9ca96cc59afe67ca5a9009",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1415/SP1.csv"
+      },
+      "football-data/SP1_1516.csv": {
+        "bytes": 96045,
+        "kind": "download",
+        "sha256": "f8e59217c158bd1bac302bcfc8555b88661dfe065571809bf51c1df69753d977",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1516/SP1.csv"
+      },
+      "football-data/SP1_1617.csv": {
+        "bytes": 96226,
+        "kind": "download",
+        "sha256": "6f5794a69decfb863ecb6a0b865ffd3241eb5028035d9f19c48a299c5baa8f9a",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1617/SP1.csv"
+      },
+      "football-data/SP1_1718.csv": {
+        "bytes": 96801,
+        "kind": "download",
+        "sha256": "5786719e06d1a5387cb90fac71597c890f496df19e8e1aa868bbc852f7e730fd",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1718/SP1.csv"
+      },
+      "football-data/SP1_1819.csv": {
+        "bytes": 92914,
+        "kind": "download",
+        "sha256": "9b8cece2c85e90e382b30dc4fc5046534f12c6d2b0efa74cd7d1d52e90a0c201",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1819/SP1.csv"
+      },
+      "football-data/SP1_1920.csv": {
+        "bytes": 171484,
+        "kind": "download",
+        "sha256": "a05d5d60eee0b1414c56d6d6817f860cdc620e206234069a1886c98a8cb318da",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1920/SP1.csv"
+      },
+      "football-data/SP1_2021.csv": {
+        "bytes": 171721,
+        "kind": "download",
+        "sha256": "b4137db923101f464e8403c4973acbfaf7d71724ce93b4336fad580e894d9591",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2021/SP1.csv"
+      },
+      "football-data/SP1_2122.csv": {
+        "bytes": 172174,
+        "kind": "download",
+        "sha256": "2d9e619700712823d15716c07715133f8c3b1a09046930dcfc785a38633dee2e",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2122/SP1.csv"
+      },
+      "football-data/SP1_2223.csv": {
+        "bytes": 172199,
+        "kind": "download",
+        "sha256": "53348112526b5165539df240be350083989bb258f30c0ff7cacbc0165ca7e4b3",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2223/SP1.csv"
+      },
+      "football-data/SP1_2324.csv": {
+        "bytes": 168164,
+        "kind": "download",
+        "sha256": "5323f596c7ed318e4bce95557a369d809d98501fa499ea5f41350cd45cf3c7d9",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2324/SP1.csv"
+      },
+      "football-data/SP1_2425.csv": {
+        "bytes": 192863,
+        "kind": "download",
+        "sha256": "c086e96d6a53f6e6c0fce4e35db0d1728c773b4362323da0161a34769e315a36",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2425/SP1.csv"
+      },
+      "football-data/SP1_2526.csv": {
+        "bytes": 197653,
+        "kind": "download",
+        "sha256": "4ca2e285f3ee0702f6bc55fcaa4f5a15cb3aef6220735a1d15398131e21d63f5",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2526/SP1.csv"
+      },
+      "football-data/T1_1213.csv": {
+        "bytes": 82692,
+        "kind": "download",
+        "sha256": "bd772ba351e8aa14dd71391784e75818166f970e4c2eaf54a82e13232e8d6596",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1213/T1.csv"
+      },
+      "football-data/T1_1314.csv": {
+        "bytes": 74698,
+        "kind": "download",
+        "sha256": "2f940dee65bc026046e214217bc0111f6d6625607a36ddd51645fa738ebb7aaa",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1314/T1.csv"
+      },
+      "football-data/T1_1415.csv": {
+        "bytes": 72285,
+        "kind": "download",
+        "sha256": "ac82b5350685e245d0b7df2eb4538ea983c7b6f3432227575030f5c0e102a842",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1415/T1.csv"
+      },
+      "football-data/T1_1516.csv": {
+        "bytes": 71621,
+        "kind": "download",
+        "sha256": "52f306e1c3c083384458f0e5989179ac020cd1f3d7d1ab5737e5e72f267c0d16",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1516/T1.csv"
+      },
+      "football-data/T1_1617.csv": {
+        "bytes": 70825,
+        "kind": "download",
+        "sha256": "8baa5615b24b8ead7e19af09187924864d3b35f5162641580e4693783f6467cd",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1617/T1.csv"
+      },
+      "football-data/T1_1718.csv": {
+        "bytes": 79062,
+        "kind": "download",
+        "sha256": "46bd389c3d1f7359e5cf614c409f5aa716cb095ce708f7631f6720cbae1d27a8",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1718/T1.csv"
+      },
+      "football-data/T1_1819.csv": {
+        "bytes": 76515,
+        "kind": "download",
+        "sha256": "515ad5a5602dcc63ddb9062d49d30e1af6974f566676d360741f38e79f912ec2",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1819/T1.csv"
+      },
+      "football-data/T1_1920.csv": {
+        "bytes": 139935,
+        "kind": "download",
+        "sha256": "2ae46dbc0c80a9a10c2ea6737c7bcbcf5849c394ba3912615c39466e5db7bf7a",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/1920/T1.csv"
+      },
+      "football-data/T1_2021.csv": {
+        "bytes": 191916,
+        "kind": "download",
+        "sha256": "f50a1ca815964b11f818a3ca35035f57969e5b3b04e267ad508e8b9282920cfd",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2021/T1.csv"
+      },
+      "football-data/T1_2122.csv": {
+        "bytes": 173920,
+        "kind": "download",
+        "sha256": "d945315d283f2c3b48e8ff67d9ac460ccc2c817ad719e0448000db995b5ab9ce",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2122/T1.csv"
+      },
+      "football-data/T1_2223.csv": {
+        "bytes": 147535,
+        "kind": "download",
+        "sha256": "129aacfe9576679cd287a63c401823b7df4ecd8bddb7eeb1ed0fcd22c867e0e3",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2223/T1.csv"
+      },
+      "football-data/T1_2324.csv": {
+        "bytes": 169459,
+        "kind": "download",
+        "sha256": "17097f7d31bad40f830dc6f0f85090e9f76876e6812ec14997bc80423a05924b",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2324/T1.csv"
+      },
+      "football-data/T1_2425.csv": {
+        "bytes": 173297,
+        "kind": "download",
+        "sha256": "fd91680cc815f356c94fdd733078431ca771707305994ec49c5f1270cf9c9f5c",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2425/T1.csv"
+      },
+      "football-data/T1_2526.csv": {
+        "bytes": 158392,
+        "kind": "download",
+        "sha256": "d35e97d42b53ca870b13683da3998aa2758eeb43280fbe71d5d935bae47cdd23",
+        "table": "odds",
+        "url": "https://football-data.co.uk/mmz4281/2526/T1.csv"
+      },
+      "injuries/player_injuries_updated_20260929.csv": {
+        "bytes": 9455168,
+        "kind": "download",
+        "sha256": "c622ed5684ec42e456ee23a9f5a78d61f74293d55e38882a7829ad71fb40d815",
+        "table": "injuries",
+        "url": "https://raw.githubusercontent.com/salimt/football-datasets/da9227e1f42baf74561324290dbf1ad2e3c00edd/datalake/transfermarkt/player_injuries/player_injuries_updated_20260929.csv"
+      },
+      "wikidata/wikidata_citizenship.csv": {
+        "bytes": 7837079,
+        "kind": "repo_gzip",
+        "sha256": "f34a9c9dd5fc9a5b1c6f40f74d05c440a5f8c166b4bb8ee7c9cadc895abaf747",
+        "source": "data/pinned/wikidata_citizenship.csv.gz",
+        "table": "wikidata_citizenship",
+        "url": "https://query.wikidata.org/sparql"
+      }
+    },
+    "pinned_on": "2026-11-26",
+    "raw_dir": "data/raw-ext"
+  },
   "pinned": "2026-06-12-c629edba",
   "pinned_on": "2026-11-24",
   "upstream_base": "https://pub-e682421888d945d684bcae8890b0ec20.r2.dev/data/",

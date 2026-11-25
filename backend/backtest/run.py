@@ -131,6 +131,10 @@ def _source_hash() -> str:
     for p in sorted((root / "data").glob("*.py")) + sorted((root / "models").glob("*.py")):
         h.update(p.name.encode())
         h.update(p.read_bytes())
+    # the manifest's content pins (snapshot and external files): a re-pin must not reuse old bundles
+    from backend.data.fetch import pins_digest
+
+    h.update(pins_digest(settings.data_dir / "manifest.json").encode())
     return h.hexdigest()[:12]
 
 

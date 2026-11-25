@@ -16,7 +16,7 @@ Every template accepts dicts and objects, because Jinja attribute access covers 
 | `Spec` | `backend.agent.spec.Spec` |
 | `Solution` | `backend.solver.solution.Solution` |
 | `Pick` | `backend.solver.solution.Pick` |
-| `Citation` | `backend.data.citation.Citation`: `{table, key, as_of, data_version, url}` |
+| `Citation` | `backend.data.citation.Citation`: `{table, key, as_of, data_version, url, licence}` (`licence` is set for external sources only) |
 
 ## Base keys: every page, every route
 

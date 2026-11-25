@@ -70,6 +70,7 @@ from backend.config import settings
 from backend.data.adaptation import MIN_MINUTES, NONE_LEAGUE, adaptation_table, shrunk_lookup
 from backend.data.asof import candidate_pool, mv_as_of
 from backend.data.duck import data_version_of
+from backend.data.fetch import pins_digest
 from backend.data.movers import summer_movers
 from backend.models.beat import beat_label
 
@@ -298,9 +299,10 @@ def _build(
 
 
 def _source_hash() -> str:
-    """Hash of the code and settings that define a cohort, so a change in either invalidates the cache.
+    """Hash of the code, settings and data pins that define a cohort, so a change in any invalidates the cache.
 
-    config.py is included because `settings.data_start` sets the first season `adaptation_movers` counts.
+    config.py is included because `settings.data_start` sets the first season `adaptation_movers` counts. The
+    manifest's content pins (`fetch.pins_digest`) are included so a re-pin of an external file does too.
     """
     h = hashlib.sha256()
     root = settings.root / "backend"
@@ -313,6 +315,7 @@ def _source_hash() -> str:
     for p in files:
         h.update(p.name.encode())
         h.update(p.read_bytes())
+    h.update(pins_digest(settings.data_dir / "manifest.json").encode())
     return h.hexdigest()[:12]
 
 

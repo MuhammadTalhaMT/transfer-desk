@@ -38,15 +38,48 @@ def eval_cmd() -> None:
 @app.command()
 def fetch(
     version: str = typer.Option(None, help="data_version to fetch; default the pinned one; 'latest' pins a fresh upstream copy"),
+    refresh_wikidata: bool = typer.Option(
+        False, help="also run the live Wikidata export into a new file and print its sha256 (the pin is not changed)"
+    ),
 ) -> None:
-    """Fetch the pinned data snapshot into data/raw (skips files whose sha256 already matches) and build its DuckDB."""
+    """Fetch the pinned data snapshot into data/raw and the pinned external files (EA FC, injuries, Wikidata,
+    football-data.co.uk) into data/raw-ext, skipping files whose sha256 already matches, and build the DuckDB.
+    Wikidata comes from the repo (data/pinned/); no Wikidata query runs unless --refresh-wikidata is given.
+
+    Exit 1 when any core file (snapshot, EA, injuries, Wikidata) fails. Failed football-data.co.uk files are
+    reported and the DuckDB is built without the `odds` table (exit 0): odds never block the core snapshot."""
     from backend.config import settings
-    from backend.data.duck import materialise
-    from backend.data.fetch import fetch_snapshot
+    from backend.data.duck import materialise, meta_of
+    from backend.data.fetch import ExternalFetchFailed, fetch_external, fetch_snapshot
+    from backend.data.fetch import refresh_wikidata as run_refresh
 
     data_version = fetch_snapshot(settings.raw_dir, version)
+    odds_failed: list[str] = []
+    try:
+        fetch_external(log=typer.echo)
+    except ExternalFetchFailed as exc:
+        typer.echo(f"tda fetch: {exc}", err=True)
+        if not exc.odds_only:
+            raise typer.Exit(code=1) from None
+        odds_failed = sorted(exc.failed)
     path = materialise(data_version)
     typer.echo(f"data_version {data_version}, duckdb {path.relative_to(settings.root)}")
+    # what the database holds, read from its meta: it may be an earlier build, reused because it is current
+    odds_status = meta_of(path).get("odds_status", "unknown")
+    if odds_status != "complete":
+        typer.echo(f"tda fetch: the DuckDB has no odds table (odds_status: {odds_status})", err=True)
+    elif odds_failed:
+        typer.echo(
+            f"tda fetch: {len(odds_failed)} football-data.co.uk file(s) failed ({', '.join(odds_failed)}); "
+            "the DuckDB is an earlier build whose odds matched their pins (odds_status: complete)",
+            err=True,
+        )
+    if refresh_wikidata:
+        try:
+            run_refresh(log=typer.echo)
+        except Exception as exc:  # noqa: BLE001 - the query service fails in many ways; report it, no traceback
+            typer.echo(f"tda fetch: Wikidata refresh failed: {exc}", err=True)
+            raise typer.Exit(code=1) from None
 
 
 @app.command()

@@ -52,8 +52,8 @@ from backend.config import settings
 from backend.data import asof
 from backend.data import squad as squad_data
 from backend.data.citation import Citation
-from backend.data.duck import INCLUDE, data_version_of, open_duck, pinned_version
-from backend.data.fetch import load_manifest
+from backend.data.duck import build_tables, data_version_of, open_duck, pinned_version
+from backend.data.fetch import load_manifest, pins_digest
 from backend.models.cohorts import growth_window
 from backend.models.score import ModelBundle, cohort_dates, train_models
 from backend.solver.milp import solve
@@ -158,7 +158,7 @@ def set_active_data_version(version: str | None) -> None:
 
 
 def materialise_version(version: str, raw_dir: Path, path: Path) -> Path:
-    """Build a read-only DuckDB for a version outside the tracked manifest (same include-list as `duck.py`)."""
+    """Build a read-only DuckDB for a version outside the tracked manifest (same tables as `duck.py`, external ones included)."""
     if path.exists():
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -166,14 +166,13 @@ def materialise_version(version: str, raw_dir: Path, path: Path) -> Path:
     tmp.unlink(missing_ok=True)
     con = duckdb.connect(str(tmp))
     try:
-        for table, cols in INCLUDE.items():
-            src = (Path(raw_dir) / f"{table}.csv.gz").as_posix()
-            con.execute(f"create table {table} as select {cols} from read_csv_auto('{src}', header=true, sample_size=-1)")
-        con.execute("create table meta(key varchar primary key, value varchar)")
-        con.execute("insert into meta values ('data_version', ?)", [version])
-        con.execute("checkpoint")
-    finally:
+        build_tables(con, version, Path(raw_dir))
+    except BaseException:
         con.close()
+        tmp.with_name(tmp.name + ".wal").unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)  # a failed build leaves no partial file behind
+        raise
+    con.close()
     os.replace(tmp, path)
     return path
 
@@ -240,13 +239,14 @@ def bundle_test_date(as_of: date) -> date:
 
 
 def model_code_hash() -> str:
-    """Hash of the code and settings a bundle depends on (data layer, models, config), so a code change
-    retrains instead of reusing a stale pickle."""
+    """Hash of the code, settings and data pins a bundle depends on (data layer, models, config, the manifest's
+    content pins via `fetch.pins_digest`), so a code change or a re-pin retrains instead of reusing a stale pickle."""
     h = hashlib.sha256()
     root = settings.root / "backend"
     for p in sorted((root / "data").glob("*.py")) + sorted((root / "models").glob("*.py")) + [root / "config.py"]:
         h.update(p.name.encode())
         h.update(p.read_bytes())
+    h.update(pins_digest(settings.data_dir / "manifest.json").encode())
     return h.hexdigest()[:12]
 
 
