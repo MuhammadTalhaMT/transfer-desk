@@ -246,9 +246,11 @@ textarea.input{height:auto;min-height:76px;padding:10px 12px;resize:vertical}
 .shirt,.mshirt{fill:var(--kit);color:var(--kit-trim);transition:fill .4s}
 .shirt text,.mshirt text{fill:var(--kit-trim)}
 .hanger.pick{background:var(--panel);border-color:var(--line)}
-/* The pick card hangs 14px under the rail (the rail runs clearly above it); its peg stays on the rail and a longer hook reaches the shirt.
-   An offset, not a margin: the rail's rows are a subgrid, so a margin would grow row 1 and drop every other card's name. */
-.hanger.pick{top:14px}.hanger.pick .peg{margin-top:-15px}.hanger.pick .peg-hook{height:23px}.rail{padding-bottom:14px}
+/* The pick card hangs from the rail: its top edge meets the rail bar's underside (bar: top 9px + 4px tall = 13px) with square top
+   corners and no top border, so card and rail read as one piece. Its peg stays on the rail and a longer hook reaches the shirt.
+   An offset, not a margin: the rail's rows are a subgrid, so a margin would grow row 1 and drop every other card's name;
+   margin -12 + dot 3+16 + hook 21 = 28px, the same row 1 height as the other pegs (3+16+9). */
+.hanger.pick{top:13px;border-top:0;border-radius:0 0 12px 12px}.hanger.pick .peg{margin-top:-12px}.hanger.pick .peg-hook{height:21px}.rail{padding-bottom:13px}
 .hanger.pick .shirt{width:150px;filter:var(--shirt-shadow)}
 .hanger .who{padding:14px 14px 0}
 .hanger.pick .who{padding:14px 22px 0}
@@ -614,7 +616,7 @@ details.edit[open] .edit-form{position:absolute;right:0;top:calc(100% + 8px);z-i
   .hanger.pick{flex:0 0 calc(100vw - 48px)}
   .rail.n1 .hanger.pick{flex-basis:calc(100vw - 32px)}
   .hanger .peg-dot{margin-top:0}
-  .hanger.pick{top:0}.hanger.pick .peg{margin-top:0}.hanger.pick .peg-hook{height:9px}
+  .hanger.pick{top:0;border-top:1px solid var(--line);border-radius:12px}.hanger.pick .peg{margin-top:0}.hanger.pick .peg-hook{height:9px}
   .hanger.pick .fact{grid-template-columns:1fr auto;padding:10px 16px}
   .hanger.pick .fact .meta{grid-column:1/-1}
   .hanger.pick .who,.hanger.pick .hl{padding-left:16px;padding-right:16px}
