@@ -38,7 +38,7 @@ Other commands (all in `backend/cli.py`):
 | Command | What it does |
 |---|---|
 | `uv run pytest -q` | test suite (uses the fetched snapshot; no API calls) |
-| `uv run tda backtest` | walk-forward backtest; resumes from checkpoints in `state/backtest/`. Window compute was 31.0 minutes in total (`reports/backtest.md`, line 3), so it is outside the 10 minutes; its outputs are committed in `reports/` |
+| `uv run tda backtest` | walk-forward backtest; resumes from checkpoints in `state/backtest/`. Window compute was 29.8 minutes in total (`reports/backtest.md`, line 3, generated 2026-11-25), so it is outside the 10 minutes; its outputs are committed in `reports/` |
 | `uv run tda eval` | NL-to-Spec eval on `evals/nl_to_spec.jsonl` with the live model; billed, writes `reports/eval.md` with its own cost. The other two sets run through `run(cases_path, out_path)` in `evals/run_eval.py` |
 | `uv run tda mcp` | MCP server on stdio for Claude Desktop or Claude Code |
 
@@ -47,12 +47,12 @@ Other commands (all in `backend/cli.py`):
 The request above, decided as of 1 July 2022:
 
 1. **Parse.** Claude turns the text into a typed Spec: `sign_one`, one Left-Back, budget EUR 3,000,000, target league ES1, with the assumption "'fits LaLiga' read as the buying club playing in LaLiga (ES1)." The deterministic validator checks every field against the snapshot. Vague asks get a clarifying question; style asks ("plays like Alba") are refused as unsupported, with the measurable proxy offered.
-2. **Formalise and solve.** Pool: 303 Left-Backs with 900+ minutes in the 365 days before the decision date. Objective: maximise expected 24-month value minus price, plus a fit term `lam x p_fit x price`, minus `kappa x downside`, subject to the budget. The fit term is scaled by price, so at the default `lam = 1` the net weight on price is `1 - p_fit`: a player with `p_fit = 0.9` costs a tenth of his price in the objective. Solved by PuLP with HiGHS.
-3. **Answer.** Pick: Bjorn Meijer (FC Groningen, NL1, age 19), proxied price EUR 3,000,000, expected value in 24 months EUR 4,137,722 with an 80% range of EUR 1,650,545 to EUR 19,182,738, P(900+ LaLiga minutes next season) 0.678, P(beats the position pool) 0.832. Runner-up: Bradley Locko (Stade Reims, FR1, EUR 2,000,000). Deciding constraint, as the app states it: "budget: Oleg Reabciuk scores EUR 2,279,577 against EUR 1,927,317 for Bjorn Meijer but costs EUR 4,000,000, EUR 1,000,000 over the EUR 3,000,000 available."
-4. **Rigor block.** Formulation as solved, sources, disagreements (none found for this pick), assumptions with what breaks them, and open questions, including: "The pick changes in 8 of 12 weight settings" and "Bjorn Meijer's adaptation rate into ES1 rests on 19 past movers from his league."
-5. **Reveal.** Meijer's value went from EUR 3.0M to EUR 6.0M by 2024-06-04, log growth 0.69 against a Left-Back median of -0.26 over 248 valued players: he beat the pool. The runner-up did better: Locko went from EUR 2.0M to EUR 12.0M by 2024-06-03.
+2. **Formalise and solve.** Pool: 303 Left-Backs with 900+ minutes in the 365 days before the decision date. Objective: maximise expected 24-month value minus price, plus a fit term `lam x p_fit x price`, minus `kappa x downside`, subject to the budget. The default weights are lam 0.5, kappa 0.5, tuned on the 2018 and 2019 backtest windows by the rule in `reports/sweep.md` (the hand-set prior was lam 1.0, kappa 0.5; `Weights` in `backend/agent/spec.py`). The fit term is scaled by price, so at lam 0.5 the net weight on price is `1 - 0.5 p_fit`: a player with `p_fit = 0.9` costs 55% of his price in the objective. Solved by PuLP with HiGHS.
+3. **Answer.** Pick: Bradley Locko (Stade Reims, FR1, age 20), proxied price EUR 2,000,000, expected value in 24 months EUR 3,903,374 with an 80% range of EUR 1,286,968 to EUR 14,463,784, P(900+ LaLiga minutes next season) 0.568, P(beats the position pool) 0.821. Runner-up: Bjorn Meijer (FC Groningen, NL1, EUR 3,000,000). Deciding constraint, as the app states it: "budget: Victor Kristiansen scores EUR 1,664,930 against EUR 1,163,008 for Bradley Locko but costs EUR 4,000,000, EUR 1,000,000 over the EUR 3,000,000 available."
+4. **Rigor block.** Formulation as solved, sources, disagreements (none found for this pick), assumptions with what breaks them, and two open questions: "The pick changes in 8 of 12 weight settings (lam=0, kappa=1 -> Oleksandr Drambayev, lam=0.5, kappa=1 -> Adam Montgomery, lam=1, kappa=0 -> Bjorn Meijer, lam=1, kappa=0.5 -> Bjorn Meijer). Which weighting of fit and downside reflects the club?" and "Wages, contract length and medical history are outside the data. Are they acceptable for the pick?" Locko's adaptation rate into ES1 rests on 63 past movers from his league, above the 30 below which the rigor block raises it as an open question (`SMALL_ADAPTATION_N` in `backend/agent/rigor.py`).
+5. **Reveal.** Locko's value went from EUR 2.0M to EUR 12.0M by 2024-06-03, log growth 1.79 against a Left-Back median of -0.26 over 248 valued players: he beat the pool. The runner-up also beat it, by less: Meijer went from EUR 3.0M to EUR 6.0M by 2024-06-04, log growth 0.69. The pick did better than the runner-up.
 
-Source for steps 2 to 5: an offline run on 2026-11-24 of `run_request` with the parse step stubbed to the Spec in step 1 (the stub in `tests/agent/test_orchestrator.py`, which is also the expected Spec of the `pdf` case in `evals/nl_to_spec.jsonl`) and the real snapshot `2026-06-12-c629edba`, models and solver; the Reveal figures from `realised_outcome` in `backend/tools/reveal.py`. Models are seeded, so the panel should show the same figures; a live run adds Claude's own parse and explanation.
+Source for steps 2 to 5: an offline run on 2026-11-25 of `run_request` with the parse step stubbed to the Spec in step 1 (the stub in `tests/agent/test_orchestrator.py`, which is also the expected Spec of the `pdf` case in `evals/nl_to_spec.jsonl`) and the real snapshot `2026-06-12-c629edba`, models and solver; the Reveal figures from `realised_outcome` in `backend/tools/reveal.py`. Models are seeded, so the panel should show the same figures; a live run adds Claude's own parse and explanation.
 
 ## Architecture
 
@@ -89,19 +89,19 @@ Where each challenge requirement lives:
 
 ### Backtest
 
-From `reports/backtest.md` (snapshot `2026-06-12-c629edba`; windows as of 1 July 2020 to 2023; outcomes 24 months later; generated 2026-11-25). For each real fee-paid summer signing, the agent solves `sign_one` at the signing's position with the signing's own proxied price as the budget, and is compared with the real signing and four baselines from the same affordable pool. A difference counts as a lead only when its 95% cluster-bootstrap interval excludes zero; otherwise it is a tie. The headline, as the report states it (lines 11 to 19):
+From `reports/backtest.md` (snapshot `2026-06-12-c629edba`; windows as of 1 July 2020 to 2023; outcomes 24 months later; generated 2026-11-25). For each real fee-paid summer signing, the agent solves `sign_one` at the signing's position with the signing's own proxied price as the budget, and is compared with the real signing and four baselines from the same affordable pool. A difference counts as a lead only when its 95% cluster-bootstrap interval excludes zero; otherwise it is a tie. The objective weights (lam 0.5, kappa 0.5) were tuned on the 2018 and 2019 windows, whose outcomes were realised up to 2021-09-29, so of the headline windows only 2022 and 2023 are strictly out of time for that choice; 2020 and 2021 are not (line 23; `reports/sweep.md`, lines 30 to 32). The headline, as the report states it (lines 11 to 19):
 
-> - Against the clubs' real signings the agent leads them on median growth: +110.5% against +65.0% (+45.5 pp, 95% interval +26.2 to +78.5). Counting picks that left as losses it leads them: +90.5% against +60.0% (+30.5 pp, 95% interval +11.1 to +57.6).
-> - Question by question the margin is thin. The agent's pick grew more than the real signing in 55.9% (52.6 to 59.1) of questions where both were still valued (more often than not), and in 51.8% (48.4 to 55.1) when a pick that left counts as a loss (no more often than a coin flip). Its picks leave the covered leagues more often than the real signings (9.8% against 3.1%; +6.7 pp, 95% interval +3.7 to +10.0).
-> - Against the one-line rule "sign the youngest affordable player" the agent is statistically tied on growth, beat rate and hit rate, with leavers excluded and with leavers as losses. Leavers excluded: tie on median growth (+10.5 pp, 95% interval -52.4 to +46.7); share beating the position median (-0.7 pp, 95% interval -8.8 to +9.3); share beating the actual signing (-0.7 pp, 95% interval -7.0 to +5.6); ahead on none; behind on none. Leavers as losses: tie on median growth (+12.7 pp, 95% interval -40.0 to +50.0); share beating the position median (+3.5 pp, 95% interval -5.4 to +13.6); share beating the actual signing (+2.2 pp, 95% interval -4.2 to +8.6); ahead on none; behind on none.
-> - Counted once per distinct pick, Youngest's median growth is +90.5% against the agent's +77.8% (agent minus Youngest -12.7 pp, 95% interval -38.5 to +7.1, tie).
-> - Where the intervals support a real edge over Youngest: minutes share (+6.6 pp, 95% interval +0.5 to +13.3). Ties: share leaving the covered leagues (-4.9 pp, 95% interval -12.5 to +1.4); median regret (-0.50x, 95% interval -0.95 to +0.08). Behind: none. Regret with leavers as losses: ahead (-0.67x, 95% interval -1.11 to -0.16). Weighted once per distinct pick: ahead on share leaving the covered leagues (-13.1 pp, 95% interval -17.7 to -8.6); minutes share (+14.0 pp, 95% interval +10.1 to +17.7); tie on none; behind on median regret (+0.72x, 95% interval +0.32 to +1.21).
+> - Against the clubs' real signings the agent leads them on median growth: +125.0% against +65.0% (+60.0 pp, 95% interval +32.2 to +106.7). Counting picks that left as losses it leads them: +100.0% against +60.0% (+40.0 pp, 95% interval +11.1 to +86.2).
+> - Question by question the margin is thin. The agent's pick grew more than the real signing in 59.0% (55.4 to 62.5) of questions where both were still valued (more often than not), and in 54.7% (50.3 to 58.7) when a pick that left counts as a loss (more often than not). Its picks leave the covered leagues more often than the real signings (9.7% against 3.1%; +6.6 pp, 95% interval +3.1 to +10.8).
+> - Against the one-line rule "sign the youngest affordable player" the agent is statistically tied on growth, beat rate and hit rate, with leavers excluded and with leavers as losses. Leavers excluded: tie on median growth (+25.0 pp, 95% interval -26.7 to +75.8); share beating the position median (+1.9 pp, 95% interval -5.8 to +11.9); share beating the actual signing (+2.4 pp, 95% interval -3.4 to +9.8); ahead on none; behind on none. Leavers as losses: tie on median growth (+22.2 pp, 95% interval -12.7 to +64.5); share beating the position median (+5.9 pp, 95% interval -2.3 to +15.6); share beating the actual signing (+5.0 pp, 95% interval -1.3 to +11.6); ahead on none; behind on none.
+> - Counted once per distinct pick, Youngest's median growth is +90.5% against the agent's +86.7% (agent minus Youngest -3.8 pp, 95% interval -28.0 to +22.2, tie).
+> - Where the intervals support a real edge over Youngest: none. Ties: share leaving the covered leagues (-5.0 pp, 95% interval -12.5 to +1.5); minutes share (+2.9 pp, 95% interval -3.7 to +9.8); median regret (-0.51x, 95% interval -1.09 to +0.04). Behind: none. Regret with leavers as losses: ahead (-0.67x, 95% interval -1.20 to -0.16). Weighted once per distinct pick: ahead on share leaving the covered leagues (-12.3 pp, 95% interval -17.6 to -7.8); minutes share (+11.3 pp, 95% interval +7.2 to +15.3); tie on none; behind on median regret (+0.49x, 95% interval +0.10 to +0.93).
 > - Against the other baselines: Highest MV: ahead on growth, beat rate and hit rate in both views; Most minutes: ahead on growth, beat rate and hit rate in both views; Random (1,000 draws): ahead on growth, beat rate and hit rate in both views.
-> - squad_fill (769 club-windows, every strategy on the same shared budget), median portfolio growth with leavers as losses: the agent is ahead of the clubs' actual squads (+104.1 pp, 95% interval +31.4 to +178.4) and tied with Youngest (+53.3 pp, 95% interval -18.5 to +116.3). Agent squads lose a larger share of members than the actual squads (14.5% against 2.7%; +11.8 pp, 95% interval +6.1 to +19.0) and about the same share of members as Youngest, a tie (14.5% against 10.9%; +3.5 pp, 95% interval -3.1 to +11.9).
-> - squad_fill against Youngest, valued members: +57.6 pp, 95% interval -15.7 to +117.7 (tie). The interval resamples players shared across club-windows (one agent pick sits in up to 58 portfolios). By window, the agent's median squad growth is above Youngest's in 4 of 4 headline windows; too few windows to test, so this is not evidence of a lead.
-> - The agent reuses players: 3,346 questions are answered by 863 distinct (window, player) picks; the top 10% of picks (86) answer 36.2% of questions, one player up to 35. Youngest reuses more than the agent (12.6 questions per pick against 3.9). Every interval resamples a reused player as one block, on both sides of a comparison, so this reuse widens the intervals instead of counting as independent evidence.
+> - squad_fill (769 club-windows, every strategy on the same shared budget), median portfolio growth with leavers as losses: the agent is ahead of the clubs' actual squads (+113.5 pp, 95% interval +47.4 to +193.0) and tied with Youngest (+62.7 pp, 95% interval -7.4 to +128.5). Agent squads lose a larger share of members than the actual squads (13.0% against 2.7%; +10.3 pp, 95% interval +5.0 to +16.8) and about the same share of members as Youngest, a tie (13.0% against 10.9%; +2.0 pp, 95% interval -5.2 to +9.5).
+> - squad_fill against Youngest, valued members: +64.4 pp, 95% interval -6.3 to +135.9 (tie). The interval resamples players shared across club-windows (one agent pick sits in up to 78 portfolios). By window, the agent's median squad growth is above Youngest's in 4 of 4 headline windows; too few windows to test, so this is not evidence of a lead.
+> - The agent reuses players: 3,346 questions are answered by 589 distinct (window, player) picks; the top 10% of picks (58) answer 37.7% of questions, one player up to 63. Youngest reuses more than the agent (12.6 questions per pick against 5.7). Every interval resamples a reused player as one block, on both sides of a comparison, so this reuse widens the intervals instead of counting as independent evidence.
 
-Like for like, on the 1,298 questions whose real signing was in the agent's pool (`reports/backtest.md`, line 316, same snapshot and windows): agent minus actual signing on median growth is +75.0 pp (95% interval +49.2 to +93.3), and on share beating the actual signing +9.4 pp over a coin flip (95% interval +5.4 to +13.1).
+Like for like, on the 1,298 questions whose real signing was in the agent's pool (`reports/backtest.md`, line 318, same snapshot and windows): agent minus actual signing on median growth is +88.3 pp (95% interval +66.3 to +146.7), and on share beating the actual signing +14.7 pp over a coin flip (95% interval +10.6 to +18.8).
 
 Growth is ln(value 24 months on / as-of value) less the season median over the pool; price on both sides is the same proxy (as-of market value times a fee/value ratio fitted on fees before the decision date). Full definitions are at the end of `reports/backtest.md`.
 
@@ -109,7 +109,7 @@ Growth is ln(value 24 months on / as-of value) less the season median over the p
 
 From `reports/backtest.md` (snapshot `2026-06-12-c629edba`, outcomes 24 months after each window's 1 July as_of). `p_beat_pool` is P(24-month growth above the median of the same sub_position in the as-of pool | still valued at 24 months).
 
-Reliability, whole pool, all windows 2018 to 2023 (lines 431 to 435):
+Reliability, whole pool, all windows 2018 to 2023 (lines 433 to 437):
 
 | Bin | Mean predicted | Observed | n |
 |---|---:|---:|---:|
@@ -119,28 +119,28 @@ Reliability, whole pool, all windows 2018 to 2023 (lines 431 to 435):
 | 0.6 to 0.8 | 68.3% | 67.5% | 6842 |
 | 0.8 to 1.0 | 83.1% | 78.5% | 1457 |
 
-Reliability, the agent's own picks, all windows, one row per window and player (lines 408 to 412):
+Reliability, the agent's own picks, all windows, one row per window and player (lines 410 to 414):
 
 | Bin | Mean predicted | Observed | n |
 |---|---:|---:|---:|
-| 0.0 to 0.2 | 17.2% | 50.0% | 4 |
-| 0.2 to 0.4 | 33.1% | 41.7% | 12 |
-| 0.4 to 0.6 | 52.7% | 69.8% | 53 |
-| 0.6 to 0.8 | 72.0% | 77.0% | 566 |
-| 0.8 to 1.0 | 83.0% | 81.4% | 587 |
+| 0.0 to 0.2 | 18.6% | 0.0% | 1 |
+| 0.2 to 0.4 | 34.7% | 71.4% | 7 |
+| 0.4 to 0.6 | 53.0% | 66.7% | 15 |
+| 0.6 to 0.8 | 72.7% | 78.3% | 309 |
+| 0.8 to 1.0 | 83.0% | 82.1% | 497 |
 
-8.9% of 4,874 agent picks (every question) left the covered leagues and have no label; their mean predicted `p_left` was 6.0% (lines 414 to 415).
+9.2% of 4,874 agent picks (every question) left the covered leagues and have no label; their mean predicted `p_left` was 6.6% (lines 416 to 417).
 
-Expected calibration error by year group (lines 443 to 446):
+Expected calibration error by year group (lines 445 to 448):
 
 | Prediction | ECE 2018 to 2020 | n | ECE 2021 to 2023 | n |
 |---|---:|---:|---:|---:|
 | p_beat_pool, whole pool | 0.031 | 10,519 | 0.015 | 10,078 |
-| p_beat_pool, agent picks | 0.092 | 576 | 0.025 | 646 |
+| p_beat_pool, agent picks | 0.091 | 390 | 0.047 | 439 |
 | p_fit, whole cohort | 0.037 | 11,526 | 0.010 | 11,889 |
 | p_left, whole pool | 0.020 | 11,629 | 0.118 | 12,012 |
 
-80% interval coverage of the CQR growth interval: 78.8% on the whole pool and 74.7% on the agent's picks, pooled over the headline windows 2020 to 2023 (line 169); 79.5% (n 20,603) and 73.7% (n 4,442) pooled over all windows 2018 to 2023 (line 469). The agent's picks are a selected subset (the solver favours high forecasts), so their intervals under-cover.
+80% interval coverage of the CQR growth interval: 78.8% on the whole pool and 78.3% on the agent's picks, pooled over the headline windows 2020 to 2023 (line 171); 79.5% (n 20,603) and 76.4% (n 4,427) pooled over all windows 2018 to 2023 (line 471). The agent's picks are a selected subset (the solver favours high forecasts), so their intervals under-cover a little, most in the early windows (68.2% in 2018, 70.4% in 2020, lines 465 and 467).
 
 ### Parsing eval
 
@@ -190,10 +190,10 @@ The first eight are attached to every answer by `backend/agent/rigor.py`; the re
 |---|---|
 | Price is the as-of market value times the median fee/value ratio of fee-paid transfers before as_of. | the selling club prices above market (release clauses, contract length, bidding wars). |
 | Value created is the median forecast of market value 24 months ahead minus price. | the club values sporting output over resale value, or holds the player for a different horizon. |
-| The fit term refunds `lam x p_fit` of the price. In the backtest the agent's pick costs a median 92.3% of the budget, and at least 99% of it in 44.0% of questions; Youngest's pick costs a median 50.0% (`reports/backtest_cases.parquet`, sign_one, windows 1 July 2020 to 2023, 3,346 solved questions, snapshot `2026-06-12-c629edba`). | the club wants surplus (value created per euro), not gross value: the agent spends close to the whole budget. At `lam = 2` (a cell of the sensitivity grid) the price weight is `1 - 2 p_fit`, negative for `p_fit` above 0.5, so a dearer player scores higher. |
+| The fit term refunds `lam x p_fit` of the price (at the default lam 0.5, at most half of it). In the backtest the agent's pick costs a median 83.3% of the budget, and at least 99% of it in 30.2% of questions; Youngest's pick costs a median 50.0% (`reports/backtest_cases.parquet`, generated 2026-11-25, sign_one, windows 1 July 2020 to 2023, 3,346 solved questions, snapshot `2026-06-12-c629edba`). | the club wants surplus (value created per euro), not gross value: the agent still spends most of the budget, well above Youngest. At `lam = 2` (a cell of the sensitivity grid) the price weight is `1 - 2 p_fit`, negative for `p_fit` above 0.5, so a dearer player scores higher. |
 | Fit is P(900+ league minutes next season), learned from past movers and stayers. | the club's own depth chart differs from a typical club in that league; `p_fit` is not recalibrated. |
 | Growth intervals and `p_beat_pool` are conditional on the player still being valued in 24 months. | the player leaves the covered leagues, which the backtest counts as its own outcome. |
-| Weights lam and kappa are stated, not learned. | the club's risk appetite sits outside the swept grid (lam 0 to 2, kappa 0 to 1). |
+| Weights lam and kappa are tuned on the 2018 and 2019 backtest windows (`reports/sweep.md`), not set for this club; the sensitivity sweep shows whether the pick survives other values. The default lam 0.5, kappa 0.5 replaced the hand-set prior lam 1.0, kappa 0.5. Of the headline windows, 2022 and 2023 are strictly out of time for that choice; 2020 and 2021 are not, because the tuning outcomes run to 2021-09-29. | the club's risk appetite differs from the backtest's average question, or sits outside the swept grid (lam 0 to 2, kappa 0 to 1). |
 | Sub-position and foot are the player's recorded ones, stable over his career. | the player has been retrained to a new position. |
 | Models are trained once per month, on outcomes dated before the first of the decision month. | the market moved sharply between the first of the month and the decision date. |
 | Wages, agent fees, contract length and injuries are not modelled. | any of them is decisive for the signing. |
@@ -205,17 +205,17 @@ The first eight are attached to every answer by `backend/agent/rigor.py`; the re
 
 Each item names its source in `reports/backtest.md` (snapshot `2026-06-12-c629edba`, windows 2020 to 2023 unless stated).
 
-- **The agent ties a one-line rule.** Against "sign the youngest affordable player" it is statistically tied on growth, beat rate and hit rate, with leavers excluded and as losses (line 13). Counted once per distinct pick, Youngest's median growth is higher (+90.5% against +77.8%, still a tie, line 14), and the agent is behind Youngest on median regret in that view (+0.72x, 95% interval +0.32 to +1.21, line 95). In squad_fill it also ties Youngest (line 17). Most of the agent's edge over real signings could come from preferring young, cheap players.
-- **Question by question, the edge over real signings is about a coin flip** once picks that left count as losses: 51.8% (48.4 to 55.1), a tie with 50% (lines 12 and 105). Weighted once per distinct pick, median growth against the real signing is also a tie (+13.2 pp, 95% interval +0.0 to +26.7, line 93). By window, 2020 and 2021 are ties with the real signings on median growth (lines 111 to 112).
-- **The agent's picks leave the covered leagues more often**: 9.8% against 3.1% for the real signings in sign_one (line 12), and agent squads lose 14.5% of members against 2.7% for the clubs' actual squads (line 17).
-- **Most real signings were not in the agent's pool.** The agent chooses only from players with 900+ minutes in the prior year. In the headline windows only 29.4% to 40.3% of real signings were in that pool (Windows table, lines 179 to 182); 2,048 of 3,346 questions had a real signing from outside it (line 277). The like-for-like row above is the fair comparison.
-- **Pick reuse.** 3,346 questions are answered by 863 distinct picks; one player answers up to 35 questions (line 19). The effective sample is the number of distinct picks, and the intervals are wide because of it.
-- **Minutes.** The agent's picks play less than the "most minutes" baseline's (behind by 11.9 pp, line 72), and in squad_fill (behind by 14.9 pp, line 363).
-- **Confidence is overstated on early windows.** Picks given 0.8 to 1.0 beat the pool 81.4% of the time against 83.0% predicted (line 412), but agent-pick ECE is 0.092 in 2018 to 2020 against 0.025 in 2021 to 2023 (line 444), and 0.186 in 2020 alone (line 454). The 80% interval covers 74.7% of the agent's picks in the headline windows (line 169).
-- **`p_left` calibrates badly in recent years**: ECE 0.118 for 2021 to 2023 (line 446), 0.157 in 2022 and 0.192 in 2023 (lines 456 to 457). The share of pool players with no valuation 24 months on rose to 18.7% (2022) and 24.1% (2023), and the cause is not verified (line 495).
-- **Two modelling choices were made on headline years**: `p_beat_pool` conditional on still being valued, and `p_fit` shipped uncalibrated, were chosen on 2021 to 2023 ECE (line 491). The ECE split by year group lets a reader check them, but cannot separate tuning from thinner early training.
-- **The squad_fill baselines are greedy**; the agent optimises all slots jointly, so a jointly optimised baseline could do better (line 496).
-- **The example pick is fragile to its weights.** For the left-back request, the pick changes in 8 of 12 weight settings, and the runner-up grew more than the pick (see What it does).
+- **The agent ties a one-line rule.** Against "sign the youngest affordable player" it is statistically tied on growth, beat rate and hit rate, with leavers excluded and as losses (line 13), and no metric shows a real edge over it (line 15): the minutes-share lead it had at the prior weights is now a tie (+2.9 pp, 95% interval -3.7 to +9.8). Counted once per distinct pick, Youngest's median growth is higher (+90.5% against +86.7%, still a tie, line 14), and the agent is behind Youngest on median regret in that view (+0.49x, 95% interval +0.10 to +0.93, line 97). In squad_fill it also ties Youngest (line 17). Most of the agent's edge over real signings could come from preferring young, cheap players.
+- **Question by question, the edge over real signings is thin.** With picks that left counted as losses, the agent's pick grew more than the real signing in 54.7% (50.3 to 58.7) of questions: ahead of a coin flip, but only just (+4.7 pp, 95% interval +0.3 to +8.7, lines 12 and 107). Weighted once per distinct pick, the share beating the real signing is a tie with a coin flip (+0.8 pp, 95% interval -2.4 to +4.0, line 95), although median growth stays ahead in that view (+22.1 pp, 95% interval +7.7 to +42.4, same line). By window, 2020 and 2021 are ties with the real signings on median growth (lines 113 to 114).
+- **The agent's picks leave the covered leagues more often**: 9.7% against 3.1% for the real signings in sign_one (line 12), and agent squads lose 13.0% of members against 2.7% for the clubs' actual squads (line 17).
+- **Most real signings were not in the agent's pool.** The agent chooses only from players with 900+ minutes in the prior year. In the headline windows only 29.4% to 40.3% of real signings were in that pool (Windows table, lines 181 to 184); 2,048 of 3,346 questions had a real signing from outside it (line 279). The like-for-like row above is the fair comparison.
+- **Pick reuse.** 3,346 questions are answered by 589 distinct picks; one player answers up to 63 questions (line 19). The effective sample is the number of distinct picks, and the intervals are wide because of it.
+- **Minutes.** The agent's picks play less than the "most minutes" baseline's (behind by 15.7 pp, line 74), and in squad_fill (behind by 17.0 pp, line 365).
+- **Confidence is overstated on early windows.** Picks given 0.8 to 1.0 beat the pool 82.1% of the time against 83.0% predicted (line 414), but agent-pick ECE is 0.091 in 2018 to 2020 against 0.047 in 2021 to 2023 (line 446), and 0.170 in 2020 alone (line 456). The 80% interval covers 78.3% of the agent's picks in the headline windows (line 171), but 70.4% in 2020 (line 467).
+- **`p_left` calibrates badly in recent years**: ECE 0.118 for 2021 to 2023 (line 448), 0.157 in 2022 and 0.192 in 2023 (lines 458 to 459). The share of pool players with no valuation 24 months on rose to 18.7% (2022) and 24.1% (2023), and the cause is not verified (line 498).
+- **Two modelling choices were made on headline years**: `p_beat_pool` conditional on still being valued, and `p_fit` shipped uncalibrated, were chosen on 2021 to 2023 ECE (line 493). The ECE split by year group lets a reader check them, but cannot separate tuning from thinner early training.
+- **The squad_fill baselines are greedy**; the agent optimises all slots jointly, so a jointly optimised baseline could do better (line 499).
+- **The example pick is fragile to its weights.** For the left-back request, the pick changes in 8 of 12 weight settings; at the prior weights (lam 1.0, kappa 0.5) it was Bjorn Meijer, the runner-up at the default (see What it does).
 - **Live cost per ask is measured twice**: $0.0637 on 2026-11-24 and $0.0734 for an ask plus its clarification on 2026-11-25 (see Cost per run); the spread across requests is unknown.
 
 ## One more month
@@ -225,16 +225,16 @@ Each item names its source in `reports/backtest.md` (snapshot `2026-06-12-c629ed
 - **Model leaving.** Put `p_left` into the objective as a cost and recalibrate it on recent windows, and find out whether the rising "left" share is players leaving or valuations updating less often.
 - **Widen the pool.** Score players under 900 minutes (most real signings come from there) with a separate model and its own calibration.
 - **Wages and contracts.** Add a wage and contract-length source so value created is net of the full cost of a signing.
-- **Rescale the fit term.** Scale it by something other than price (a fixed euro value of a fit, or the forecast value), or cap `lam` below 1, then rerun the backtest (31 minutes of window compute) and compare budget spend and value created per euro.
-- **Learn the weights.** Fit lam and kappa per club from its past decisions instead of stating them.
+- **Rescale the fit term.** Scale it by something other than price (a fixed euro value of a fit, or the forecast value), or cap `lam` below 1 everywhere (the default is 0.5, but the sensitivity grid still tries 2, where the price weight turns negative), then rerun the backtest (29.8 minutes of window compute, `reports/backtest.md`, line 3) and compare budget spend and value created per euro.
+- **Learn the weights per club.** The defaults are tuned once, on the average 2018 and 2019 backtest question; fit lam and kappa per club from its own past decisions instead.
 - **Operations.** Re-host the pinned snapshot (for example as a release asset) so the fetch cannot break when upstream republishes; vendor HTMX so the panel works offline; record per-call LLM cost as its own row instead of per run.
 
 ## Open questions
 
-- Is Transfermarkt market value the right target for a club, or should the objective weigh minutes and sporting output more? The value target is partly circular (`reports/backtest.md`, line 497).
+- Is Transfermarkt market value the right target for a club, or should the objective weigh minutes and sporting output more? The value target is partly circular (`reports/backtest.md`, line 500).
 - How much of the edge over real signings is youth and price rather than the model? The tie with Youngest says it could be most of it.
 - What horizon does a club decide on? Everything here is 24 months.
 - Is "no valuation 24 months on" really leaving the covered leagues, or a change in how often the source updates values?
-- How should the price proxy handle release clauses, contracts near expiry and fee-paid loans (`reports/backtest.md`, line 498)?
+- How should the price proxy handle release clauses, contracts near expiry and fee-paid loans (`reports/backtest.md`, line 501)?
 - When the pick changes in most weight settings, as in the left-back example, should the agent show a set of near-equal picks instead of one?
-- What should the agent do with clubs outside the covered leagues, whose questions have no target league (`reports/backtest.md`, line 500)?
+- What should the agent do with clubs outside the covered leagues, whose questions have no target league (`reports/backtest.md`, line 503)?
