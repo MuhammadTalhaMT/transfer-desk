@@ -20,7 +20,7 @@ Every template accepts dicts and objects, because Jinja attribute access covers 
 
 ## Base keys: every page, every route
 
-`base.html` reads these on every page. The clock form and the banner render from them on every page, including Runs and Run detail.
+`base.html` reads these on every page. The header menu (with the clock form inside it) and the banner render from them on every page, including Runs and Run detail.
 
 | Key | Type | Required | Meaning |
 |---|---|---|---|
@@ -28,7 +28,7 @@ Every template accepts dicts and objects, because Jinja attribute access covers 
 | `today` | date, or a callable returning one | yes | The real date. |
 | `decision_date` | date or None | no | The as-of date an ask would use now (`routes.decision_date`): the clock when set, else the data end or today, whichever is earlier. |
 | `simulated` | bool | no | True when the clock is set. |
-| `data_version` | str | yes | Pinned snapshot id, shown on the band. |
+| `data_version` | str | yes | Pinned snapshot id: named in the strip's cite pop (and the footer). |
 | `page` | str | no | Nav highlight: `ask`, `queue`, `runs`, `run`, `backtest`. Each page template sets its own; routes may omit it. |
 | `pending_count` | int | no | Badge on the Queue tab. |
 | `static_url` | str | no | Default `/static`. |
@@ -37,6 +37,23 @@ Every template accepts dicts and objects, because Jinja attribute access covers 
 The SIMULATED CLOCK banner shows when the date asks are decided as of differs from `today`: `sim_clock` when the clock is set, else `decision_date` (with `simulated` false the banner says the clock is not set and the data ends on that date).
 - It fails closed: when either key is missing, it shows "CLOCK UNKNOWN".
 - Recommended wiring: inject `sim_clock`, `today` and `data_version` as Jinja globals, or through one dependency that every route merges in. Then no route can forget them.
+- The header menu button shows a red dot on exactly the same rule (`base.html` computes `_off` from the same keys), and the menu shows "Use latest data" only when `simulated` is true. On phones the menu sheet repeats the strip's label as a red heading (`.hm-clock`) on the same rule.
+
+Header hooks (navbar E). No new context keys; these ids are what app.js, the OOB badge swap and `tests/api/test_routes.py` rely on:
+
+| Hook | Where | Used by |
+|---|---|---|
+| `#menuBtn` (`aria-haspopup="menu"`, `aria-expanded`, `aria-controls="hmenu"`) | header, right | app.js opens and closes the menu |
+| `#hmenu` (`role="menu"`) | under the button; a full-width sheet at 900px and below | app.js; Esc, outside click and focus leaving close it |
+| `#clockForm`, `#clockDate`, `#dateBtn` (`data-cur`, `data-end`, `data-today`), `#dateLbl`, `#plus30` | first group in the menu | the date picker posts the form; `hx-disabled-elt="#clockForm button"` and `hx-indicator="#clockBusy"` are unchanged |
+| `.clock-grp` (`role="group"`, "Clock") | inside `#clockForm` (the form itself has no role) | groups the date row and "Use latest data" for assistive tech |
+| `#latestBtn` (`data-today`) | menu, only while the clock is set | app.js sets `#clockDate` to today's date and submits the form directly (not through the picker), which clears the clock; `#dateLbl` is left alone |
+| `.hm-clock` | top of `#hmenu` while the strip shows | phone-only heading (CSS hides it above 900px), `aria-hidden` |
+| `.clock-cite` | end of the strip's line | the strip's source: replay clock or data end, plus `data_version` |
+| `#modeSeg` (`menuitemradio` buttons with `data-mode`) | menu, "Detail" | Simple / Expert |
+| `#themeSeg` (`menuitemradio` buttons with `data-theme-set`) | menu, "Theme" | Light / Dark; replaces the old `#themeBtn` |
+| `nav.tabs`, `.tab-ink`, `#qbadge` | header, centre | the cream page segment; the Queue badge swapped out of band |
+| `#clockTxt` | the strip | eased in after a clock change |
 
 ## Ask: `ask.html` (`GET /`), with `partials/result.html` as the HTMX partial
 

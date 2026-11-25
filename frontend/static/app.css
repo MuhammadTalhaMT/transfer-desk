@@ -8,7 +8,7 @@
   --trim:#B3162D;--trim-text:#B3162D;--trim-ink:#FFFFFF;--trim-soft:#FBE3E6;--trim-deep:#8F1124;--bad-soft:#FBE3E6;
   --rail:#8F8A80;--ok:#2F7D4F;--ok-soft:#E3EFE6;--warn:#9A5B0B;--warn-soft:#F6EAD3;
   --btn:#15295E;--btn-ink:#F5EFDD;--focus:#15295E;--mark:#15295E;--mark-ink:#F5EFDD;
-  --ring:rgba(21,41,94,.15);--hover-ink:rgba(245,239,221,.08);
+  --ring:rgba(21,41,94,.15);--trim-dot:#F06A7E;
   --shadow:0 10px 24px rgba(14,29,69,.14),0 2px 6px rgba(14,29,69,.08);
   --shirt-shadow:drop-shadow(0 10px 12px rgba(14,29,69,.22));
   --btn-hover-shadow:0 6px 16px rgba(14,29,69,.25);
@@ -55,37 +55,83 @@ a{color:inherit;text-underline-offset:3px}
 .skip:focus{left:16px}
 svg.ico{width:16px;height:16px}
 
-/* header */
-header.top{background:var(--navy);color:var(--cream)}
-.hbar{display:flex;align-items:center;gap:32px;height:60px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;white-space:nowrap;text-decoration:none}
-.brand svg{width:22px;height:24px}
-nav.tabs{display:flex;height:60px;gap:2px;position:relative}
-nav.tabs a{display:flex;align-items:center;gap:8px;padding:3px 14px 0;color:var(--cream-2);font-weight:600;font-size:15px;height:60px;text-decoration:none;transition:color .2s}
-nav.tabs a[aria-current="page"]{color:var(--cream)}
+/* header: navbar E, a slim bar with the pages as one segmented control and one menu for the clock and the
+   view (frontend/DESIGN.md, Layout: Header). The red strip under it is the SIMULATED CLOCK. */
+header.top{position:relative;z-index:45;background:var(--navy);color:var(--cream)}
+.hbar{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;column-gap:16px;height:52px}
+.brand{justify-self:start;display:flex;align-items:center;gap:10px;min-width:0;max-width:100%;font-weight:700;font-size:15px;white-space:nowrap;text-decoration:none;color:var(--cream)}
+.brand svg{width:20px;height:22px;flex:none}
+.brand .bn{overflow:hidden;text-overflow:ellipsis}
+nav.tabs{position:relative;display:flex;padding:3px;border-radius:9px;background:var(--navy-2);border:1px solid var(--navy-3)}
+nav.tabs a{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;gap:7px;height:32px;padding:0 18px;border-radius:6px;color:var(--cream-2);font-weight:600;font-size:14.5px;white-space:nowrap;text-decoration:none;transition:color .25s}
 nav.tabs a:hover{color:var(--cream)}
-.tab-ink{position:absolute;bottom:0;height:3px;background:var(--cream);border-radius:2px 2px 0 0;left:0;width:0}
-.badge{background:var(--trim);color:var(--trim-ink);font-size:11.5px;font-weight:700;min-width:19px;height:19px;border-radius:10px;display:inline-grid;place-items:center;padding:0 5px}
+nav.tabs a[aria-current="page"]{color:var(--navy-2);font-weight:700}
+nav.tabs:not(.inked) a[aria-current="page"]{background:var(--cream)}
+.tab-ink{position:absolute;top:3px;bottom:3px;left:0;width:0;border-radius:6px;background:var(--cream);z-index:0}
+.badge{background:var(--trim);color:var(--trim-ink);font-size:11px;font-weight:700;min-width:18px;height:18px;border-radius:9px;display:inline-grid;place-items:center;padding:0 5px}
 .badge[hidden]{display:none}
-.hctl{margin-left:auto;display:flex;align-items:center;gap:10px}
-.hctl form{display:contents}
-.hbtn{height:36px;padding:0 12px;border-radius:7px;border:1px solid var(--navy-3);background:transparent;color:var(--cream);font-weight:600;display:inline-flex;align-items:center;gap:8px;transition:background .2s;white-space:nowrap}
-.hbtn:hover:not(:disabled){background:var(--hover-ink)}
-.hbtn:disabled{opacity:.45;cursor:not-allowed}
-.hbtn svg{width:16px;height:16px;color:var(--cream-2)}
-.hbtn.busy{opacity:.6;cursor:progress}
-.iconbtn{width:36px;padding:0;justify-content:center}
-.seg{position:relative;display:flex;padding:3px;border-radius:8px;background:var(--navy-2);border:1px solid var(--navy-3)}
-.seg button{position:relative;z-index:1;border:0;background:transparent;color:var(--cream-2);height:28px;padding:0 14px;border-radius:6px;font-weight:600;font-size:14px;transition:color .25s}
-.seg button[aria-pressed="true"]{color:var(--navy-2)}
-.seg .thumb{position:absolute;top:3px;bottom:3px;left:0;border-radius:6px;background:var(--cream);z-index:0}
+.brand:focus-visible,nav.tabs a:focus-visible,.mbtn:focus-visible{outline-color:var(--cream)}
+.hmenu-at{justify-self:end;position:relative}
+.mbtn{height:36px;padding:0 12px 0 10px;border-radius:8px;border:1px solid var(--cream);background:var(--navy-2);color:var(--cream);font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;transition:background .2s}
+.mbtn:hover{background:var(--navy-3)}
+.mb-dot{width:8px;height:8px;border-radius:50%;background:var(--trim-dot);flex:none}
+.mb-chev{width:12px;height:12px;flex:none;fill:none;stroke:var(--cream-2);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.mb-mode{display:inline-block}
+.mm-e{display:none}
+.is-expert .mm-s{display:none}
+.is-expert .mm-e{display:inline}
+.hmenu{position:absolute;right:0;top:calc(100% + 14px);z-index:50;width:280px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:12px;display:flex;flex-direction:column;gap:10px;visibility:hidden}
+.clock-grp{display:flex;flex-direction:column;gap:8px}
+.hm-clock{display:none}
+.hm-row{display:flex;gap:8px}
+.mi{height:38px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-weight:600;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;transition:background .2s}
+.mi:hover:not(:disabled){background:var(--ground)}
+.mi:disabled{opacity:.45;cursor:not-allowed}
+.mi svg{width:15px;height:15px;color:var(--muted)}
+#dateBtn{flex:1}
+.mi-latest{width:100%}
+.hm-line{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.hm-lbl{font-size:13px;font-weight:600;color:var(--muted)}
+.mseg{position:relative;display:flex;padding:3px;border-radius:8px;background:var(--ground)}
+.mseg button{position:relative;z-index:1;border:0;background:transparent;color:var(--muted);height:28px;padding:0 12px;border-radius:6px;font-weight:600;font-size:13.5px;transition:color .25s}
+.mseg button[aria-checked="true"]{color:var(--mark-ink)}
+.mseg .thumb{position:absolute;top:3px;bottom:3px;left:0;width:0;border-radius:6px;background:var(--mark);z-index:0}
 .clock{background:var(--trim);color:var(--trim-ink)}
-.clock .wrap{min-height:30px;display:flex;align-items:center;gap:4px 14px;font-size:13px;flex-wrap:wrap;padding-top:4px;padding-bottom:4px}
-.clock b{letter-spacing:.08em;font-weight:700}
-.clock .src{margin-left:auto;color:var(--trim-soft)}
+.clock .wrap{min-height:24px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0 10px;font-size:12px;line-height:1.35;text-align:center;padding-top:3px;padding-bottom:3px}
+.clock b{letter-spacing:.1em;font-weight:700}
+.clock .cite{margin-left:4px}
+.clock .cite-btn,.clock .cite-btn:hover,.clock .cite-btn[aria-expanded="true"]{color:var(--trim-ink)}
+.clock .cite-btn:focus-visible{outline-color:var(--trim-ink)}
+/* a 44px hit area around the 20px mark, without growing the strip */
+.clock .cite-btn{position:relative}
+.clock .cite-btn::before{content:"";position:absolute;inset:-12px}
 .clock-busy{display:none;background:var(--navy-2);color:var(--cream);font-size:13px}
 .clock-busy .wrap{min-height:30px;display:flex;align-items:center}
 .clock-busy.htmx-request{display:block}
+@media (max-width:900px){
+  .hbar{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand menu" "tabs tabs";height:auto}
+  .brand{grid-area:brand;height:56px}
+  .hmenu-at{grid-area:menu;position:static}
+  .mbtn{height:44px}
+  nav.tabs{grid-area:tabs;margin-bottom:10px;overflow-x:auto;scrollbar-width:none}
+  nav.tabs::-webkit-scrollbar{display:none}
+  nav.tabs a{flex:1 0 auto;height:44px;padding:0 14px}
+  nav.tabs a:focus-visible{outline-offset:-2px}
+  /* the strip's cite pop spans the strip (16px gutters) instead of centring on a mark near the edge */
+  .clock{position:relative}
+  .clock .cite{position:static}
+  .clock .cite-pop{left:16px;right:16px;transform:none;width:auto;max-width:none;top:calc(100% + 6px)}
+  .hm-clock{display:block;margin:-12px -16px 0;padding:4px 16px;min-height:24px;background:var(--trim);color:var(--trim-ink);font-size:12px;font-weight:700;letter-spacing:.1em;text-align:center}
+  .hmenu{left:0;right:0;top:56px;width:auto;border-radius:0 0 12px 12px;border-top:0;padding:12px 16px 16px;gap:12px}
+  .mi{height:44px}
+  .mseg button{height:44px;padding:0 16px}
+}
+@media (max-width:440px){
+  .brand{font-size:14px;gap:8px}
+  .hbar{column-gap:10px}
+  .mbtn{padding:0 10px 0 9px;gap:7px}
+  .mb-mode,.mb-cc{display:none}
+}
 
 /* flash */
 .flash{background:var(--trim-soft);color:var(--trim-deep);border-bottom:1px solid var(--line)}
@@ -500,9 +546,7 @@ table.nums.ivt td:first-child .small{font-weight:400}
 .dp-f{display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted);gap:10px}
 .dp-f button{border:0;background:transparent;font-weight:700;color:var(--ink);font-size:13px;padding:4px 0}
 
-/* port additions: header form, footer, queue facts, small states */
-.clock-form{display:contents}
-.brand{color:var(--cream)}
+/* port additions: footer, queue facts, small states */
 .foot{padding-top:28px;padding-bottom:40px}
 .foot p{max-width:90ch}
 .why.n2{grid-template-columns:1fr 1fr}
@@ -544,16 +588,6 @@ details.edit[open] .edit-form{position:absolute;right:0;top:calc(100% + 8px);z-i
 }
 @media (max-width:760px){
   .wrap{padding:0 16px}
-  .hbar{flex-wrap:wrap;height:auto;gap:0;padding-top:10px}
-  .brand{order:1;height:40px}
-  .brand .bn{display:none}
-  .hctl{order:2;margin-left:auto;gap:4px}
-  .hbtn{padding:0 9px;gap:6px}
-  .hbtn .hide-s{display:none}
-  .seg button{padding:0 6px;font-size:13px}
-  nav.tabs{order:3;width:100%;height:48px;overflow-x:auto;scrollbar-width:none}
-  nav.tabs a{height:48px;padding:3px 12px 0}
-  .clock .src{margin-left:0}
   .qrow{flex-direction:column}
   .qrow .btn{width:100%}
   .rail-bar{display:none}

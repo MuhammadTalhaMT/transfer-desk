@@ -3,26 +3,30 @@
     sim_clock; with it unset, routes pass `decision_date` (the data end when the snapshot stops before
     today) and `simulated` false, and the strip names that date and says the clock is not set.
     Fails closed: a missing sim_clock or today shows "CLOCK UNKNOWN" instead of nothing, so a past clock is
-    never hidden by a route omission. `today` may be a date or a callable. Red is reserved for this strip. -#}
+    never hidden by a route omission. `today` may be a date or a callable. Red is reserved for this strip.
+    Navbar E: one bold label and one short line, centred, then a cite button (keyboard and touch reachable)
+    naming the clock's source and the data version. base.html's menu button shows a red dot on the same rule. -#}
 {%- import "partials/macros.html" as m -%}
 {%- set _sim = sim_clock if sim_clock is defined else none -%}
 {%- set _unset = simulated is defined and simulated is false -%}
 {%- if _unset and decision_date is defined and decision_date is not none -%}{%- set _sim = decision_date -%}{%- endif -%}
 {%- set _today = ((today() if today is callable else today) if today is defined else none) -%}
 {%- set _dv = data_version if (data_version is defined and data_version) else none -%}
+{%- macro clock_cite() -%}
+<span class="cite clock-cite"><button type="button" class="cite-btn" aria-expanded="false" aria-label="Source for the simulated clock"><svg class="cite-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg></button><span class="cite-pop" role="note"><span class="cite-title">Source: the decision date</span><span class="cite-one"><span class="cite-row"><span class="cite-k">From</span> <span class="cite-v">{{ "the replay clock in app state" if not _unset else "the data end of the pinned snapshot" }}</span></span><span class="cite-row"><span class="cite-k">Data</span> <span class="cite-v">{% if _dv %}Transfermarkt datasets (CC0), data {{ _dv }}{% else %}not given to this page{% endif %}</span></span></span></span></span>
+{%- endmacro -%}
 {%- if _sim is none or _today is none -%}
 <div class="clock clock-unknown" role="status"><div class="wrap">
   <b id="clockTxt">CLOCK UNKNOWN{% if _sim is not none %}: {{ m.date(_sim) }}{% endif %}</b>
-  <span>This page was rendered without {{ "the simulated clock" if _sim is none else "today's date" }}. Treat every figure as possibly not as of today.</span>
+  <span>Rendered without {{ "the simulated clock" if _sim is none else "today's date" }}. Treat every figure as possibly not current.</span>{{ clock_cite() }}
 </div></div>
 {%- elif m.date(_sim) != m.date(_today) -%}
 <div class="clock" role="status"><div class="wrap">
   <b id="clockTxt">SIMULATED CLOCK: {{ m.date(_sim) }}</b>
   {%- if _unset %}
-  <span>The clock is not set and the data ends here, so every ask is decided as of this date.</span>
+  <span>The clock is not set and the data ends here.{{ clock_cite() }}</span>
   {%- else %}
-  <span>Every query, model and price is as of this date. Outcomes after it stay hidden until you reveal them.</span>
+  <span>Outcomes after this date stay hidden.{{ clock_cite() }}</span>
   {%- endif %}
-  {%- if _dv %}<span class="src">data {{ _dv }}, Transfermarkt datasets (CC0)</span>{% endif %}
 </div></div>
 {%- endif -%}

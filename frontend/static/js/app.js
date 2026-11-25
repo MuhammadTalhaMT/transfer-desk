@@ -1,6 +1,6 @@
 /* Transfer Decision Agent control panel: motion and small interactions only.
    Every word and number on screen is rendered by the server (Jinja). This file positions, animates and
-   toggles: help popovers, the Simple/Expert and theme switches, the date picker that posts the clock form,
+   toggles: help popovers, the header menu (clock, Simple/Expert, theme), the date picker that posts the clock form,
    the shirt re-hang (GSAP Flip) when #result changes, the Queue confirms and the Send motion, and the error
    flash. All durations, staggers, delays and offsets go through T(), which returns 0 under reduced motion. */
 (function () {
@@ -75,14 +75,17 @@
   }
 
   /* ------------------------------------------------------------ segmented thumbs and tab ink */
+  /* The header menu's segments (.mseg) are radio menu items (aria-checked); the in-page ones use aria-pressed. */
   function placeThumb(seg, animate) {
     if (!seg) return;
-    var on = $('[aria-pressed="true"]', seg), th = $(".thumb", seg);
+    var on = $('[aria-pressed="true"], [aria-checked="true"]', seg), th = $(".thumb", seg);
     if (!on || !th) return;
-    var v = { x: on.offsetLeft - (seg.classList.contains("mini-seg") ? 2 : 3), width: on.offsetWidth, left: 0 };
+    var v = { x: on.offsetLeft - (seg.classList.contains("mini-seg") ? 2 : 0), width: on.offsetWidth, left: 0 };
     if (animate && G) G.to(th, Object.assign(v, { duration: T(0.45), ease: "expo.out" }));
     else set(th, v);
   }
+  /* The tab ink is the cream segment behind the current page. CSS paints the current tab cream until the ink
+     is placed (nav.inked), so the bar is right before boot and without GSAP. */
   function placeInk(animate, target) {
     var ink = $(".tab-ink"), b = target || $('nav.tabs a[aria-current="page"]');
     if (!ink) return;
@@ -90,6 +93,7 @@
     var v = { x: b.offsetLeft, width: b.offsetWidth };
     if (animate && G) G.to(ink, Object.assign(v, { duration: T(0.5), ease: "expo.out" }));
     else set(ink, v);
+    if (G) ink.parentNode.classList.add("inked");
   }
 
   /* ------------------------------------------------------------ Simple / Expert */
@@ -98,9 +102,13 @@
     var ex = mode === "expert";
     var seg = $("#modeSeg");
     if (seg) {
-      $$("button", seg).forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-mode") === mode)); });
+      $$("button", seg).forEach(function (b) { b.setAttribute("aria-checked", String(b.getAttribute("data-mode") === mode)); });
       placeThumb(seg, animate);
     }
+    /* The menu button's detail word is swapped by CSS on html.is-expert; ease it in at the moment the class
+       flips (on collapse that is the end of the collapse), once per change. */
+    var wordIn = false;
+    var easeWord = function () { if (wordIn) return; wordIn = true; fromTo(".mb-mode", { autoAlpha: 0, y: T(4) }, { autoAlpha: 1, y: 0, duration: T(0.3), ease: "expo.out" }); };
     var lbl = $("#showWork .sw-lbl");
     var want = ex ? "Hide the working" : "Show the working";
     if (lbl) { if (animate) easeText(lbl, want); else lbl.textContent = want; }
@@ -113,17 +121,19 @@
     $$(".expert").forEach(function (el) {
       if (ex) {
         document.documentElement.classList.add("is-expert");
+        easeWord();
         G.fromTo(el, { height: 0 }, { height: "auto", duration: T(0.7), ease: "expo.out", clearProps: "height" });
         G.fromTo($$(".ex-card", el), { autoAlpha: 0, y: T(16) }, { autoAlpha: 1, y: 0, stagger: T(0.06), duration: T(0.6), ease: "expo.out", delay: T(0.05) });
         drawExpert(el);
       } else {
         G.to(el, { height: 0, duration: T(0.45), ease: "power3.inOut", onComplete: function () {
           document.documentElement.classList.remove("is-expert");
+          easeWord();
           G.set(el, { clearProps: "height" });
         } });
       }
     });
-    if (!$$(".expert").length) document.documentElement.classList.toggle("is-expert", ex);
+    if (!$$(".expert").length) { document.documentElement.classList.toggle("is-expert", ex); easeWord(); }
     store.set("tda-mode", mode);
   }
 
@@ -147,15 +157,19 @@
   function curTheme() {
     return document.documentElement.getAttribute("data-theme") || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   }
-  function paintThemeBtn() {
-    var b = $("#themeBtn"); if (!b) return;
-    var dark = curTheme() === "dark", u = $("use", b);
-    if (u) u.setAttribute("href", dark ? "#i-sun" : "#i-moon");
-    b.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+  function paintTheme(animate) {
+    var seg = $("#themeSeg"); if (!seg) return;
+    var cur = curTheme();
+    $$("button", seg).forEach(function (b) { b.setAttribute("aria-checked", String(b.getAttribute("data-theme-set") === cur)); });
+    placeThumb(seg, animate);
   }
-  function toggleTheme() {
-    var nx = curTheme() === "dark" ? "light" : "dark";
-    var flip = function () { document.documentElement.setAttribute("data-theme", nx); store.set("tda-theme", nx); paintThemeBtn(); };
+  function setTheme(nx) {
+    if (nx !== "light" && nx !== "dark") return;
+    if (nx === curTheme()) return;
+    var flip = function () { document.documentElement.setAttribute("data-theme", nx); store.set("tda-theme", nx); };
+    /* The thumb moves at once; the page dims, flips and comes back. */
+    var seg = $("#themeSeg");
+    if (seg) { $$("button", seg).forEach(function (b) { b.setAttribute("aria-checked", String(b.getAttribute("data-theme-set") === nx)); }); placeThumb(seg, true); }
     if (!G || !T(1)) { flip(); return; }
     G.to("main", { autoAlpha: 0.25, duration: T(0.15), ease: "power1.in", onComplete: function () {
       flip(); G.to("main", { autoAlpha: 1, duration: T(0.35), ease: "power2.out" });
@@ -205,12 +219,14 @@
     dp.style.left = Math.max(16, Math.min(r.left, window.innerWidth - 308)) + "px";
     dp.style.top = (r.bottom + 10) + "px";
     dpOpen = true; btn.setAttribute("aria-expanded", "true");
-    if (G) G.fromTo(dp, { autoAlpha: 0, y: T(-8), scale: RM.matches ? 1 : 0.98, transformOrigin: "20% 0" }, { autoAlpha: 1, y: 0, scale: 1, duration: T(0.35), ease: "expo.out" });
+    /* Visible at once (only opacity eases), so focus can land on a day in this same tick. */
+    if (G) { G.killTweensOf(dp); G.set(dp, { visibility: "visible" }); G.fromTo(dp, { opacity: 0, y: T(-8), scale: RM.matches ? 1 : 0.98, transformOrigin: "20% 0" }, { opacity: 1, y: 0, scale: 1, duration: T(0.35), ease: "expo.out" }); }
     else dp.style.visibility = "visible";
     var f = $(".dp-g .sel", dp) || $(".dp-g button:not(:disabled)", dp); if (f) f.focus();
   }
-  function closeDp() {
+  function closeDp(refocus) {
     if (!dpOpen) return; dpOpen = false;
+    if (refocus) { var db = $("#dateBtn"); if (db) db.focus(); }
     var btn = $("#dateBtn"); if (btn) btn.setAttribute("aria-expanded", "false");
     if (G) G.to("#dp", { autoAlpha: 0, y: T(-6), duration: T(0.16), ease: "power2.in" });
     else $("#dp").style.visibility = "hidden";
@@ -226,6 +242,54 @@
     if (form.requestSubmit) form.requestSubmit(); else form.submit();
   }
   var clockChanged = false;
+
+  /* ------------------------------------------------------------ header menu (clock and view) */
+  /* One menu button opens a card (a full-width sheet on phones) holding the clock row, Detail and Theme.
+     Esc and an outside click close it; focus goes to its first item on open and back to the button on a
+     keyboard close. Arrow keys, Home and End move through the items; Tab walks them in order and closes the
+     menu when focus leaves it. The date picker opens from inside and counts as inside. */
+  var menuOpen = false;
+  function menuItems() {
+    return $$('#hmenu [role="menuitem"], #hmenu [role="menuitemradio"]').filter(function (b) { return !b.disabled && b.offsetParent !== null; });
+  }
+  function openMenu() {
+    var mn = $("#hmenu"), btn = $("#menuBtn"); if (!mn || !btn || menuOpen) return;
+    closePop(true); closeCites();
+    menuOpen = true; btn.setAttribute("aria-expanded", "true");
+    $$(".mseg", mn).forEach(function (s) { placeThumb(s, false); });
+    var sheet = window.innerWidth <= 900;
+    if (G) {
+      /* Visible at once (only opacity eases), so focus can move into the menu in this same tick. */
+      G.killTweensOf(mn); /* a close still easing out must not hide the menu again */
+      G.set(mn, { visibility: "visible" });
+      G.fromTo(mn, { opacity: 0, y: T(-6), scale: RM.matches || sheet ? 1 : 0.98, transformOrigin: sheet ? "50% 0" : "100% 0" },
+        { opacity: 1, y: 0, scale: 1, duration: T(0.3), ease: "expo.out" });
+      G.to($(".mb-chev", btn), { rotation: 180, duration: T(0.3), ease: "expo.out", overwrite: true });
+    } else mn.style.visibility = "visible";
+    var first = menuItems()[0]; if (first) first.focus();
+  }
+  function closeMenu(refocus, instant) {
+    if (!menuOpen) return; menuOpen = false;
+    closeDp();
+    var mn = $("#hmenu"), btn = $("#menuBtn");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+    if (G) {
+      G.killTweensOf(mn);
+      G.to(mn, { autoAlpha: 0, y: T(-4), duration: instant ? 0 : T(0.16), ease: "power2.in" });
+      if (btn) G.to($(".mb-chev", btn), { rotation: 0, duration: instant ? 0 : T(0.25), ease: "power2.out", overwrite: true });
+    } else if (mn) mn.style.visibility = "hidden";
+    if (refocus && btn) btn.focus();
+  }
+  function menuKey(e) {
+    var items = menuItems(); if (!items.length) return;
+    var i = items.indexOf(document.activeElement), n = items.length, k = e.key, j = -1;
+    if (k === "ArrowDown" || k === "ArrowRight") j = i < 0 ? 0 : (i + 1) % n;
+    else if (k === "ArrowUp" || k === "ArrowLeft") j = i < 0 ? n - 1 : (i - 1 + n) % n;
+    else if (k === "Home") j = 0;
+    else if (k === "End") j = n - 1;
+    if (j < 0) return;
+    e.preventDefault(); items[j].focus();
+  }
 
   /* ------------------------------------------------------------ question field */
   function fitQ(q) { if (!q) return; q.style.height = "52px"; q.style.height = Math.max(52, q.scrollHeight + 2) + "px"; }
@@ -398,10 +462,11 @@
   }
 
   function boot() {
-    paintThemeBtn();
+    menuOpen = false;
+    paintTheme(false);
     placeInk(false);
     setMode(isExpert() ? "expert" : "simple", false);
-    $$(".seg, .mini-seg").forEach(function (s) { placeThumb(s, false); });
+    $$(".mseg, .mini-seg").forEach(function (s) { placeThumb(s, false); });
     fitQ($("#qInput"));
     hangIntro();
     backtestIntro();
@@ -413,6 +478,8 @@
   /* ------------------------------------------------------------ events */
   document.addEventListener("click", function (e) {
     var t = e.target;
+    if (t.closest("#menuBtn")) { if (menuOpen) closeMenu(false); else openMenu(); return; }
+    if (menuOpen && !t.closest("#hmenu") && !t.closest("#dp")) closeMenu(false);
     var q = t.closest(".q");
     if (q) { e.preventDefault(); e.stopPropagation(); openPop(q); return; }
     if (!t.closest("#pop")) closePop();
@@ -444,6 +511,14 @@
 
     var plus = t.closest("#plus30");
     if (plus && !plus.disabled) clockChanged = true;
+    /* "Use latest data": post today's date, which clears the clock. Submitted directly, not through
+       pickDate, so the date label is never rewritten to a date the page will not show. */
+    var lb = t.closest("#latestBtn");
+    if (lb && !lb.disabled) {
+      var ci = $("#clockDate"), cf = $("#clockForm"), td = lb.getAttribute("data-today");
+      if (ci && cf && td) { ci.value = td; clockChanged = true; if (cf.requestSubmit) cf.requestSubmit(); else cf.submit(); }
+      return;
+    }
 
     var mb = t.closest("#modeSeg button");
     if (mb) { setMode(mb.getAttribute("data-mode"), true); return; }
@@ -454,7 +529,8 @@
       if (goEx && ae) window.setTimeout(function () { ae.scrollIntoView({ behavior: RM.matches ? "auto" : "smooth", block: "start" }); }, RM.matches ? 0 : 120);
       return;
     }
-    if (t.closest("#themeBtn")) { toggleTheme(); return; }
+    var ts = t.closest("#themeSeg button[data-theme-set]");
+    if (ts) { setTheme(ts.getAttribute("data-theme-set")); return; }
     if (t.closest(".flash-x")) { hideFlash(); return; }
 
     /* Non-EU cap: move the thumb at once; the re-solve answer re-hangs the shirts. */
@@ -472,7 +548,13 @@
     if (cancel) { closeConfirm(cancel.closest(".confirm")); return; }
 
     var tab = t.closest("nav.tabs a");
-    if (tab && !e.metaKey && !e.ctrlKey && !e.shiftKey) placeInk(true, tab);
+    if (tab && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      /* Swap the label colours once the cream segment has mostly arrived (expo.out is about 88% there at
+         .15 of .5s), so the clicked label never turns navy on the navy well. */
+      var mark = function () { $$("nav.tabs a").forEach(function (a) { if (a === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }); };
+      placeInk(true, tab);
+      if (G && T(1)) G.delayedCall(T(0.15), mark); else mark();
+    }
 
     var row = t.closest("tr[data-href]");
     if (row && !t.closest("a, button")) { window.location.href = row.getAttribute("data-href"); }
@@ -484,11 +566,33 @@
   });
 
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { closePop(); closeDp(); closeCites(); return; }
+    if (e.key === "Escape") {
+      /* One layer per press: the date picker first, then the menu, each handing focus back to its opener. */
+      if (dpOpen) { closeDp(true); return; }
+      if (menuOpen) { closeMenu(true); return; }
+      closePop(); closeCites(); return;
+    }
+    if (menuOpen && e.target && e.target.closest && e.target.closest("#hmenu")) menuKey(e);
+    /* The picker sits at the end of <body>: keep Tab inside it while it is open, so Shift+Tab never jumps
+       to the footer. Esc or a pick hands focus back. */
+    if (dpOpen && e.key === "Tab" && e.target && e.target.closest && e.target.closest("#dp")) {
+      var dpb = $$("#dp button").filter(function (b) { return !b.disabled; });
+      if (dpb.length) {
+        var di = dpb.indexOf(e.target), dn = dpb.length;
+        e.preventDefault();
+        dpb[e.shiftKey ? (di <= 0 ? dn - 1 : di - 1) : (di < 0 || di >= dn - 1 ? 0 : di + 1)].focus();
+      }
+    }
     if (e.target && e.target.id === "qInput" && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       var f = $("#askForm"); if (f) { if (f.requestSubmit) f.requestSubmit(); else f.submit(); }
     }
+  });
+  /* Tab out of the menu closes it (focus stays where it went); the date picker counts as inside. */
+  document.addEventListener("focusout", function (e) {
+    if (!menuOpen || !e.target.closest || !e.target.closest("#hmenu, #dp, #menuBtn")) return;
+    var nx = e.relatedTarget;
+    if (nx && !nx.closest("#hmenu, #dp, #menuBtn")) closeMenu(false);
   });
   document.addEventListener("input", function (e) {
     if (e.target.id === "qInput") fitQ(e.target);
@@ -515,13 +619,15 @@
 
   window.addEventListener("scroll", function () { closePop(true); }, { passive: true });
   window.addEventListener("resize", function () {
-    placeInk(false); $$(".seg, .mini-seg").forEach(function (s) { placeThumb(s, false); }); closePop(true); closeDp(); fitQ($("#qInput"));
+    placeInk(false); $$(".mseg, .mini-seg").forEach(function (s) { placeThumb(s, false); }); closePop(true); closeDp(); fitQ($("#qInput"));
   });
 
   /* HTMX: lift the shirts while a question solves, keep the Flip state before #result is replaced, then
      re-hang; play the Queue motions; show failures in the flash. */
   document.addEventListener("htmx:beforeRequest", function (e) {
     var elt = e.detail.elt;
+    /* A clock change closes the menu, so the phone sheet never covers the "Working" note. */
+    if (elt && elt.closest && elt.closest("#clockForm")) closeMenu(true); /* focus to #menuBtn, not <body>, while it runs */
     if (elt && elt.id === "askForm") {
       hideFlash();
       var hs = $$("#result .hanger");
@@ -533,7 +639,7 @@
     var tg = e.detail.target;
     if (!e.detail.shouldSwap || !tg) return;
     if (tg.id === "result" && F) flipState = F.getState("#result .hanger");
-    if (tg === document.body) { closePop(true); closeDp(); }
+    if (tg === document.body) { closePop(true); closeDp(); closeMenu(false, true); }
   });
   document.addEventListener("htmx:load", function (e) {
     var el = e.target || e.detail.elt;
@@ -555,6 +661,16 @@
   document.addEventListener("htmx:responseError", function (e) { onFail(e, errText(e.detail.xhr)); });
   document.addEventListener("htmx:sendError", function (e) { onFail(e, errText(null)); });
   document.addEventListener("htmx:timeout", function (e) { onFail(e, "The request timed out. Nothing changed; try again."); });
+
+  /* A tab click moves aria-current before the page leaves; a Back from the back/forward cache restores that
+     DOM, so put the current tab back from body[data-page] and close the menu. */
+  window.addEventListener("pageshow", function (e) {
+    if (!e.persisted) return;
+    var pg = document.body.getAttribute("data-page"), href = { ask: "/", queue: "/queue", backtest: "/backtest", runs: "/runs", run: "/runs" }[pg];
+    $$("nav.tabs a").forEach(function (a) { if (a.getAttribute("href") === href) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+    closeMenu(false, true);
+    placeInk(false);
+  });
 
   var booted = false;
   function start() {

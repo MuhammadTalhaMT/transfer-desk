@@ -131,7 +131,9 @@ def test_reveal_blocked_live(env):
         # live mode: the snapshot ends before today, so the banner names the data end, not a set clock
         # (review C-I2; before that fix this page showed no banner at all)
         assert "The clock is not set" in page.text
-        assert "Outcomes after it stay hidden until you reveal them" not in page.text
+        assert "Outcomes after this date stay hidden" not in page.text
+        assert 'class="mb-dot"' in page.text  # the strip shows, so the menu button's dot does too
+        assert 'id="latestBtn"' not in page.text  # nothing to clear: the clock is already clear
     finally:
         client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
 
@@ -929,6 +931,132 @@ def test_clock_form_disables_itself_while_a_request_runs(env):
     form = re.search(r'<form id="clockForm"[^>]*>', html).group(0)
     assert 'hx-disabled-elt="#clockForm button"' in form and 'hx-indicator="#clockBusy"' in form
     assert 'class="clock-busy" id="clockBusy"' in html
+
+
+# ---------------------------------------------------------------- header (navbar E)
+
+
+def _menu(html):
+    assert 'id="hmenu"' in html, "the header menu is missing"
+    return '<div class="hmenu" id="hmenu"' + html.split('<div class="hmenu" id="hmenu"', 1)[1].split("</header>", 1)[0]
+
+
+def test_header_is_a_slim_bar_with_segmented_tabs_and_one_menu(env):
+    html = env["client"].get("/queue").text
+    header = html.split('<header class="top">', 1)[1].split("</header>", 1)[0]
+    nav = re.search(r'<nav class="tabs" aria-label="Pages">(.*?)</nav>', header, re.S).group(1)
+    assert [t for t in re.findall(r"<a href=\"([^\"]+)\"", nav)] == ["/", "/queue", "/backtest", "/runs"]
+    assert re.search(r'<a href="/queue" aria-current="page">Queue <span class="badge" id="qbadge"', nav)
+    assert nav.count('aria-current="page"') == 1 and 'class="tab-ink"' in nav
+    btn = re.search(r'<button type="button" class="mbtn" id="menuBtn"[^>]*>', header).group(0)
+    assert 'aria-haspopup="menu"' in btn and 'aria-expanded="false"' in btn and 'aria-controls="hmenu"' in btn
+    label = header.split(btn, 1)[1].split("</button>", 1)[0]
+    assert "1 Jul <span class=\"mb-cc\">20</span>22" in label
+    assert 'class="mb-dot"' in label  # the clock is in the past, so the strip and the dot both show
+    # the menu starts closed: no inline style opens it, and the CSS hides it until the button opens it
+    menu_tag = re.search(r'<div class="hmenu" id="hmenu"[^>]*>', header).group(0)
+    assert "style=" not in menu_tag and "hidden" not in menu_tag.replace('aria-hidden', '')
+    css = (Path(__file__).resolve().parents[2] / "frontend/static/app.css").read_text()
+    hmenu_rule = re.search(r"(?m)^\.hmenu\{([^}]*)\}", css).group(1)
+    assert "visibility:hidden" in hmenu_rule
+    # the button's word and the checked radio agree on the server render (Simple, which CSS shows until
+    # html.is-expert flips both; app.js re-syncs aria-checked from localStorage at boot)
+    assert '<span class="mm-s">Simple</span>' in label
+    assert re.search(r'role="menuitemradio" aria-checked="true" data-mode="simple"', html)
+    assert re.search(r'role="menuitemradio" aria-checked="false" data-mode="expert"', html)
+    assert re.search(r'role="menuitemradio" aria-checked="true" data-theme-set="light"', html)
+    # the old header controls are gone, not stacked under the new ones
+    for gone in ('id="themeBtn"', 'class="hctl"', 'class="hbtn'):
+        assert gone not in html, gone
+
+
+def test_header_menu_holds_the_clock_detail_and_theme_groups(env):
+    menu = _menu(env["client"].get("/").text)
+    assert 'role="menu" aria-label="Clock and view"' in menu
+    form_tag = re.search(r'<form id="clockForm"[^>]*>', menu).group(0)
+    assert "role=" not in form_tag and "aria-label" not in form_tag  # role="group" on a <form> is invalid ARIA
+    clock = re.search(r'<form id="clockForm"[^>]*>(.*?)</form>', menu, re.S).group(1)
+    grp_at = clock.find('<div class="clock-grp" role="group" aria-label="Clock">')
+    assert 0 <= grp_at < clock.index('<div class="hm-row">')  # the group wraps the date row inside the form
+    row = re.search(r'<div class="hm-row">(.*?)</div>', clock, re.S).group(1)
+    assert row.index('id="dateBtn"') < row.index('id="plus30"')  # date and +30 d share one row
+    assert 'role="menuitem" id="dateBtn" aria-haspopup="dialog" aria-expanded="false"' in row
+    assert 'data-cur="2022-07-01"' in row and 'id="dateLbl"' in row
+    assert re.search(r'role="menuitem" id="plus30" name="advance_days" value="30"', row)
+    latest = re.search(r'<button[^>]*id="latestBtn"[^>]*>([^<]*)</button>', clock)
+    assert latest and latest.group(1) == "Use latest data"  # shown while the clock is set
+    assert f'data-today="{date.today().isoformat()}"' in latest.group(0) and 'role="menuitem"' in latest.group(0)
+    assert "Back to today" not in menu
+    for gid, label, values in (("modeSeg", "Detail level", ("simple", "expert")), ("themeSeg", "Theme", ("light", "dark"))):
+        grp = re.search(rf'<div class="mseg" role="group" aria-label="{label}" id="{gid}">(.*?)</div>', menu, re.S)
+        assert grp, gid
+        radios = re.findall(r'<button type="button" role="menuitemradio" aria-checked="(true|false)" data-[a-z-]+="([a-z]+)"', grp.group(1))
+        assert [v for _, v in radios] == list(values) and [c for c, _ in radios] == ["true", "false"], gid
+    assert "aria-pressed" not in menu  # menu children are menu items, not toggle buttons
+
+
+def test_strip_and_dot_absent_when_the_clock_is_today(env):
+    """No route can produce today's date with the pinned snapshot (it ends before today), so render base.html
+    directly: the strip and the menu dot share one rule and both stay away when the date is today."""
+    tpl = env["client"].app.state.templates.get_template("base.html")
+    today = date.today()
+    html = tpl.render(page="ask", today=today, sim_clock=today, decision_date=today, simulated=False, data_version="v1",
+                      data_end=today, pending_count=0)  # fmt: skip
+    assert "SIMULATED CLOCK" not in html and "CLOCK UNKNOWN" not in html
+    assert 'class="mb-dot"' not in html and 'id="latestBtn"' not in html
+    past = tpl.render(page="ask", today=today, sim_clock=AS_OF, decision_date=AS_OF, simulated=True, data_version="v1",
+                      data_end=today, pending_count=0)  # fmt: skip
+    assert "SIMULATED CLOCK: 2022-07-01" in past and "Outcomes after this date stay hidden." in past
+    assert 'class="mb-dot"' in past and 'id="latestBtn"' in past
+    unknown = tpl.render(page="ask", today=today)  # a route that forgot sim_clock: fail closed, dot included
+    assert "CLOCK UNKNOWN" in unknown and 'class="mb-dot"' in unknown
+
+
+_T = date.today()
+_DATA_END = date(2026, 6, 12)
+_MISSING = object()
+
+
+@pytest.mark.parametrize(
+    "sim_clock, decision_date, simulated, today, strip",
+    [
+        (_T, _T, False, _T, None),  # live, clock on today
+        (_T, _MISSING, _MISSING, _T, None),  # bare contract, today
+        (AS_OF, AS_OF, True, _T, "SIMULATED CLOCK"),  # clock set in the past
+        (AS_OF, _MISSING, _MISSING, _T, "SIMULATED CLOCK"),  # set, extra keys omitted
+        (_T, _DATA_END, False, _T, "SIMULATED CLOCK"),  # unset, data ends before today
+        (_T, None, False, _T, None),  # unset, no data end given: falls back to sim_clock (today)
+        (_T, _DATA_END, True, _T, None),  # decision_date only counts while unset
+        (AS_OF, _T, False, _T, None),  # unset wins: decided as of today
+        (None, _MISSING, _MISSING, _T, "CLOCK UNKNOWN"),
+        (_MISSING, _MISSING, _MISSING, _T, "CLOCK UNKNOWN"),  # route forgot sim_clock
+        (_MISSING, _DATA_END, False, _T, "SIMULATED CLOCK"),  # unset with a data end still names it
+        (AS_OF, AS_OF, True, _MISSING, "CLOCK UNKNOWN"),  # route forgot today
+        (AS_OF, AS_OF, True, None, "CLOCK UNKNOWN"),
+        (_T, _MISSING, _MISSING, (lambda: _T), None),  # today as a callable
+        (AS_OF, _MISSING, _MISSING, (lambda: _T), "SIMULATED CLOCK"),
+    ],
+)
+def test_menu_dot_shows_exactly_when_the_strip_does(env, sim_clock, decision_date, simulated, today, strip):
+    """The dot on the menu button and the red strip under the bar run on one rule, so for every combination
+    of the base contract's clock keys (including missing ones) they appear together or not at all."""
+    tpl = env["client"].app.state.templates.get_template("base.html")
+    ctx = {"page": "ask", "data_version": "v1", "pending_count": 0}
+    for k, v in (("sim_clock", sim_clock), ("decision_date", decision_date), ("simulated", simulated), ("today", today)):
+        if v is not _MISSING:
+            ctx[k] = v
+    html = tpl.render(**ctx)
+    # the strip is the role=status block; the phone sheet heading repeats its label, so match the block
+    found = re.search(r'<div class="clock( clock-unknown)?" role="status"><div class="wrap">\s*<b id="clockTxt">([A-Z ]+)', html)
+    has_dot = 'class="mb-dot"' in html
+    assert has_dot == bool(found)
+    assert ('class="hm-clock"' in html) == has_dot  # the phone sheet heading follows the same rule
+    if strip is None:
+        assert not found
+    else:
+        assert found and found.group(2).strip() == strip
+        heading = re.search(r'<div class="hm-clock" aria-hidden="true">([^<]*)</div>', html).group(1)
+        assert heading == re.search(r'<b id="clockTxt">([^<]*)</b>', html).group(1)  # same words as the strip
 
 
 def _reject_row(client, con, payload, dv=None):

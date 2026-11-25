@@ -11,6 +11,11 @@
 {#- +30 d replays only a set clock that has data after it. -#}
 {%- set _can_advance = _simulated and _sim is not none and (_end is none or m.date(_sim) < m.date(_end)) -%}
 {%- set _adv_why = ("Set a past date first; the clock is not set, so there is nothing to replay." if not _simulated else ("The data ends on " ~ dlabel(_end) ~ ", so there is nothing after it to replay." if not _can_advance else "Advance the clock 30 days and replay dated rows against your watches")) -%}
+{#- The menu button's red dot follows the strip's rule exactly (partials/banner.html): the date asks are
+    decided as of is not today, or a date is missing (the strip then says CLOCK UNKNOWN). -#}
+{%- set _bsim = decision_date if (simulated is defined and simulated is false and decision_date is defined and decision_date is not none) else _sim -%}
+{%- set _off = _bsim is none or _today is none or m.date(_bsim) != m.date(_today) -%}
+{%- set _strip_lbl = ("CLOCK UNKNOWN" ~ ((": " ~ m.date(_bsim)) if _bsim is not none else "")) if (_bsim is none or _today is none) else ("SIMULATED CLOCK: " ~ m.date(_bsim)) -%}
 <!doctype html>
 <html lang="en">
 <head>
@@ -32,6 +37,12 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Graduate&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
 <link rel="icon" type="image/svg+xml" href="{{ _static }}/favicon.svg">
 <link rel="stylesheet" href="{{ _static }}/app.css">
+<noscript><style>
+/* Without JavaScript the menu cannot open: show the clock row in the bar (the +30 d form posts on its own). */
+.mbtn,.hm-clock,.hm-line,#latestBtn{display:none}
+.hmenu{visibility:visible;position:static;width:auto;padding:0;border:0;background:none;box-shadow:none}
+.hmenu-at{position:static}
+</style></noscript>
 <script src="{{ _static }}/vendor/htmx.min.js" defer></script>
 <script src="{{ _static }}/vendor/gsap.min.js" defer></script>
 <script src="{{ _static }}/vendor/Flip.min.js" defer></script>
@@ -48,10 +59,7 @@
   <symbol id="i-l" viewBox="0 0 14 14"><path d="M8.8 2.8L4.6 7l4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-r" viewBox="0 0 14 14"><path d="M5.2 2.8L9.4 7l-4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 16 16"><path d="M2.5 8h10.5M9 3.8L13.2 8 9 12.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-  <symbol id="i-moon" viewBox="0 0 16 16"><path d="M13.2 10.1A5.6 5.6 0 0 1 5.9 2.8a5.6 5.6 0 1 0 7.3 7.3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
-  <symbol id="i-sun" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.6M8 13.4V15M1 8h1.6M13.4 8H15M3 3l1.1 1.1M11.9 11.9L13 13M3 13l1.1-1.1M11.9 4.1L13 3"/></g></symbol>
   <symbol id="i-warn" viewBox="0 0 18 18"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M9 2.2l7.2 12.6H1.8z"/><path d="M9 7.2v3.6" stroke-linecap="round"/></g><circle cx="9" cy="12.9" r=".95" fill="currentColor"/></symbol>
-  <symbol id="i-fwd" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a5 5 0 1 0 1.5-3.6"/><path d="M4.2 1.8v2.8H7"/></g></symbol>
   <symbol id="i-doc" viewBox="0 0 12 12"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></symbol>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
@@ -59,25 +67,56 @@
   <div class="wrap hbar">
     <a class="brand" href="/" aria-label="Transfer Decision Agent, Ask"><svg viewBox="0 0 200 216" aria-hidden="true"><path d="M72 8Q100 26 128 8L172 24L198 76L162 92L154 72L154 210L46 210L46 72L38 92L2 76L28 24Z" fill="currentColor"/></svg><span class="bn">Transfer Decision Agent</span></a>
     <nav class="tabs" aria-label="Pages">
+      <span class="tab-ink" aria-hidden="true"></span>
       <a href="/" {% if page == "ask" %}aria-current="page"{% endif %}>Ask</a>
       <a href="/queue" {% if page == "queue" %}aria-current="page"{% endif %}>Queue {% include "partials/badge.html" %}</a>
       <a href="/backtest" {% if page == "backtest" %}aria-current="page"{% endif %}>Backtest</a>
       <a href="/runs" {% if page in ("runs", "run") %}aria-current="page"{% endif %}>Runs</a>
-      <span class="tab-ink" aria-hidden="true"></span>
     </nav>
-    <div class="hctl">
-      {#- One clock change at a time: the controls are disabled while a request runs (the server also answers
-          409 to a second one), and the busy note says why the page is waiting. The hidden date is what the
-          picker posts; today's date clears the clock. -#}
-      <form id="clockForm" class="clock-form" hx-post="/clock" hx-target="body" hx-swap="outerHTML" hx-indicator="#clockBusy" hx-disabled-elt="#clockForm button" action="/clock" method="post">
-        <input type="hidden" name="date" id="clockDate" value="{{ m.date(_sim) if _sim is not none else (m.date(_today) if _today is not none else '') }}">
-        <button type="button" class="hbtn" id="dateBtn" aria-haspopup="dialog" aria-expanded="false"
-                data-cur="{{ m.date(_dd) if _dd is not none else '' }}" data-end="{{ m.date(_end) if _end is not none else '' }}" data-today="{{ m.date(_today) if _today is not none else '' }}"
-                aria-label="Decision date, {{ dlabel(_dd) if _dd is not none else 'not known' }}. Choose another">{{ m.icon("cal") }}<span id="dateLbl">{{ dlabel(_dd) if _dd is not none else "Set date" }}</span></button>
-        <button type="submit" class="hbtn" id="plus30" name="advance_days" value="30" {% if not _can_advance %}disabled{% endif %} title="{{ _adv_why }}">{{ m.icon("fwd") }}<span>+30<span class="hide-s"> d</span></span></button>
-      </form>
-      <div class="seg" role="group" aria-label="Detail level" id="modeSeg"><span class="thumb"></span><button type="button" aria-pressed="true" data-mode="simple">Simple</button><button type="button" aria-pressed="false" data-mode="expert">Expert</button></div>
-      <button type="button" class="hbtn iconbtn" id="themeBtn" aria-label="Switch theme">{{ m.icon("moon") }}</button>
+    <div class="hmenu-at">
+      {#- One menu for the clock and the view. The red dot shows on the same rule as the strip under the bar
+          (the decision date is not today, or a date is missing). The detail word is swapped by CSS on
+          html.is-expert, so a reload in Expert never flashes "Simple". -#}
+      <button type="button" class="mbtn" id="menuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="hmenu">
+        {%- if _off %}<span class="mb-dot" aria-hidden="true"></span><span class="sr">Simulated clock, </span>{% endif -%}
+        <span class="sr">Clock and view: </span>
+        <span class="mb-txt"><span class="mb-date">{%- if _dd is not none and m.date(_dd) != "n/a" %}{% set _s = m.date(_dd) %}{{ _s[8:10]|int }} {{ _months[_s[5:7]|int - 1] }} <span class="mb-cc">{{ _s[:2] }}</span>{{ _s[2:4] }}{% else %}Set date{% endif -%}</span><span class="mb-mode">, <span class="mm-s">Simple</span><span class="mm-e">Expert</span></span></span>
+        <svg class="mb-chev" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5.2l4 4 4-4"/></svg>
+      </button>
+      <div class="hmenu" id="hmenu" role="menu" aria-label="Clock and view">
+        {%- if _off %}
+        {#- Phones: the sheet covers the strip, so the panel repeats its label at the top (CSS shows it at 900px
+            and below). The strip and the button already say it to assistive tech. -#}
+        <div class="hm-clock" aria-hidden="true">{{ _strip_lbl }}</div>
+        {%- endif %}
+        {#- One clock change at a time: the clock buttons are disabled while a request runs (the server also
+            answers 409 to a second one), and the busy note says why the page is waiting. The hidden date is
+            what the picker posts; today's date clears the clock. -#}
+        <form id="clockForm" class="clock-form" hx-post="/clock" hx-target="body" hx-swap="outerHTML" hx-indicator="#clockBusy" hx-disabled-elt="#clockForm button" action="/clock" method="post">
+          <input type="hidden" name="date" id="clockDate" value="{{ m.date(_sim) if _sim is not none else (m.date(_today) if _today is not none else '') }}">
+          <div class="clock-grp" role="group" aria-label="Clock">
+          <div class="hm-row">
+            <button type="button" class="mi" role="menuitem" id="dateBtn" aria-haspopup="dialog" aria-expanded="false"
+                    data-cur="{{ m.date(_dd) if _dd is not none else '' }}" data-end="{{ m.date(_end) if _end is not none else '' }}" data-today="{{ m.date(_today) if _today is not none else '' }}"
+                    aria-label="Decision date, {{ dlabel(_dd) if _dd is not none else 'not known' }}. Choose another">{{ m.icon("cal") }}<span id="dateLbl">{{ dlabel(_dd) if _dd is not none else "Set date" }}</span></button>
+            <button type="submit" class="mi mi-30" role="menuitem" id="plus30" name="advance_days" value="30" {% if not _can_advance %}disabled{% endif %} title="{{ _adv_why }}">+30 d</button>
+          </div>
+          {#- Clears the clock by posting today's date. The snapshot ends before today, so asks are then decided
+              as of the data end (the strip says the clock is not set); hence "latest data", not "today". -#}
+          {%- if _simulated and _today is not none %}
+          <button type="button" class="mi mi-latest" role="menuitem" id="latestBtn" data-today="{{ m.date(_today) }}" title="Clear the simulated clock. Asks are then decided as of the latest data.">Use latest data</button>
+          {%- endif %}
+          </div>
+        </form>
+        <div class="hm-line">
+          <span class="hm-lbl" id="modeLbl" aria-hidden="true">Detail</span>
+          <div class="mseg" role="group" aria-label="Detail level" id="modeSeg"><span class="thumb"></span><button type="button" role="menuitemradio" aria-checked="true" data-mode="simple">Simple</button><button type="button" role="menuitemradio" aria-checked="false" data-mode="expert">Expert</button></div>
+        </div>
+        <div class="hm-line">
+          <span class="hm-lbl" aria-hidden="true">Theme</span>
+          <div class="mseg" role="group" aria-label="Theme" id="themeSeg"><span class="thumb"></span><button type="button" role="menuitemradio" aria-checked="true" data-theme-set="light">Light</button><button type="button" role="menuitemradio" aria-checked="false" data-theme-set="dark">Dark</button></div>
+        </div>
+      </div>
     </div>
   </div>
 </header>
