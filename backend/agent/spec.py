@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, StrictInt, model_serializer
 
 SubPosition = Literal[
     "Goalkeeper",
@@ -56,6 +56,32 @@ class Constraints(BaseModel):
         ),
     )
     exclude_player_ids: list[int] = Field(default_factory=list)
+    squad_places_free: StrictInt | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "Registration places the club has free for these signings (LaLiga first team 25, Premier League 25 "
+            "with at most 17 non-homegrown); None means the rule is off. When set, a signing that needs a place "
+            "beyond these makes the solver choose who leaves (sale or loan). Strict: a bool is rejected"
+        ),
+    )
+    club_id: StrictInt | None = Field(
+        default=None,
+        description=(
+            "The buying club (Transfermarkt club_id). Set from the club profile in memory, never by the parse; "
+            "the squad rule reads this club's squad"
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_squad_fields(self, handler):
+        """Leave the squad fields out of a dump while they are unset, so a Spec without the rule serialises
+        exactly as it did before the fields existed (stored Specs, hashes and the backtest stay unchanged)."""
+        out = handler(self)
+        for k in ("squad_places_free", "club_id"):
+            if out.get(k) is None:
+                out.pop(k, None)
+        return out
 
 
 class Weights(BaseModel):
