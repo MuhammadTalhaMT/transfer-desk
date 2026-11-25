@@ -3,7 +3,7 @@
 backtest.json holds, in order: "data_version", "headline" (pooled headline metrics, sign_one also by
 position), and:
 - "panel": the Backtest page context, {available, windows, calibration, coverage_80, headline_years,
-  caveat} as ruled, plus "comparison" (the headline comparison with 95% intervals; see
+  caveat} (fixed keys), plus "comparison" (the headline comparison with 95% intervals; see
   panel_comparison). windows: [{as_of, agent_growth, agent_beat_rate, baselines: {name:
   {growth, beat_rate}}}], growth fractional (deflated by the season median), beat rates fractional.
   calibration: the reliability rows of the agent's distinct sign_one picks, all windows.
@@ -15,10 +15,16 @@ position), and:
   entry is {value, lo, hi} and every agent-minus-baseline difference adds a verdict (ahead / tie / behind).
   Each window has "positions"."sign_one": per sub_position, the question count and per strategy the
   beat_n / beats / valued / left counts and median growth.
+  "headline"."fair" and "report"."all_windows"."fair" (`fair_metrics`) hold value_per_budget and
+  above_age_curve, each {n, clusters_club, groups, strategies, diff, club} with main intervals on the report's
+  linked-pick groups and "club" on (window, buying club) clusters (above_age_curve's actual-signing diff is
+  paired and adds paired_n and share), plus pick_reuse {windows, overall} and distinct_picks {strategy:
+  {questions, distinct, distinct_players}}.
 Per-question rows (every sign_one question and squad_fill club-window, every strategy's pick and outcome)
 are in reports/backtest_cases.parquet, not in the JSON.
-Strategy keys everywhere in the file: agent, actual, max_mv, youngest, most_minutes, random (the real
-signing is `actual_signing` inside backend/backtest and `actual` in the file; columns likewise).
+Strategy keys everywhere in the file: agent, actual, max_mv, youngest, age_curve, most_minutes, random (the
+real signing is `actual_signing` inside backend/backtest and `actual` in the file; columns likewise). The
+panel block keeps its fixed baseline keys and carries no age_curve.
 Missing values are null; the file is written with allow_nan=False.
 """
 
@@ -54,10 +60,14 @@ LABELS = {
     "actual_signing": "Actual signing",
     "max_mv": "Highest MV",
     "youngest": "Youngest",
+    "age_curve": "Age curve",
     "most_minutes": "Most minutes",
     "random": "Random (1,000 draws)",
 }
 EARLY, LATE = (2018, 2020), (2021, 2023)
+# the panel's fixed per-window baseline keys (frontend/templates/backtest.html has a fixed row list); age_curve
+# is reported in backtest.md and under "report" in backtest.json, not on the panel
+PANEL_BASELINES = ["actual_signing", "max_mv", "youngest", "most_minutes", "random"]
 
 
 # ---------------------------------------------------------------- formatting
@@ -223,7 +233,7 @@ def panel_context(report: BacktestReport, an: dict | None = None) -> dict:
                 "as_of": w.as_of.isoformat(),
                 "agent_growth": m["agent"]["growth"],
                 "agent_beat_rate": m["agent"]["beat_rate"],
-                "baselines": {b: {"growth": m[b]["growth"], "beat_rate": m[b]["beat_rate"]} for b in bl.BASELINES},
+                "baselines": {b: {"growth": m[b]["growth"], "beat_rate": m[b]["beat_rate"]} for b in PANEL_BASELINES},
             }
         )
     a, b = report.headline_years
@@ -237,6 +247,364 @@ def panel_context(report: BacktestReport, an: dict | None = None) -> dict:
         "comparison": panel_comparison(report, an),
     }
     return _clean(ctx)
+
+
+# ---------------------------------------------------------------- fairer metrics
+
+
+def value_created_ll(df: pd.DataFrame, s: str) -> np.ndarray:
+    """Per question, strategy `s`'s value created with a leaver worth 0 at 24 months: 24-month value minus the
+    proxied price, minus the price when the pick left, 0 when the strategy made no pick (no money spent)."""
+    vc = st._f(df[f"{s}_value_created"])
+    price = st._f(df[f"{s}_price_eur"])
+    left = st._left(df[f"{s}_left"]) == 1
+    out = np.where(left, -price, vc)
+    ids = st._f(df[st.ID_COLS[s]]) if st.ID_COLS.get(s) in df else np.full(len(df), np.nan)
+    out = np.where(np.isnan(ids), 0.0, out)
+    return np.asarray(out, dtype=float)
+
+
+def club_clusters(df: pd.DataFrame) -> np.ndarray:
+    """Cluster label per question: its (window, buying club)."""
+    return pd.factorize(pd.Series(list(zip(df["as_of"].astype(str), df["to_club_id"].astype("int64")))))[0]
+
+
+def _fair_strategies(df: pd.DataFrame, cols: list[str]) -> list[str]:
+    return [s for s in st.STRATEGIES if all(f"{s}_{c}" in df for c in cols)]
+
+
+def _ci(point: float, boot: np.ndarray) -> dict:
+    lo, hi = st._interval(boot)
+    return {"value": float(point), "lo": lo, "hi": hi}
+
+
+def _diff(point: float, boot: np.ndarray) -> dict:
+    d = _ci(point, boot)
+    return d | {"verdict": st.verdict(d["lo"], d["hi"], True)}
+
+
+def _boot_ratio(num: np.ndarray, den: np.ndarray, M: np.ndarray) -> np.ndarray:
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return (M @ num) / (M @ den)
+
+
+def _boot_mean(x: np.ndarray, M: np.ndarray) -> np.ndarray:
+    return st._stat(x, np.ones(len(x)), M, median=False)[1]
+
+
+def _fair_figure(df: pd.DataFrame, values: dict[str, np.ndarray], boot, point, resamples: int, seed: int,
+                 paired: frozenset[str] = frozenset()) -> dict:
+    """Point estimates and 95% intervals for one fairer metric, under both clusterings.
+
+    Main ("strategies", "diff"): the report's linked-pick groups (stats.ClusterResampler; a strategy's own
+    interval on its pick and the real signing, agent minus a baseline on the agent's pick, the baseline's pick
+    and the real signing), the clustering every other interval in the report uses. Beside it ("club"):
+    (window, buying club) clusters, which ignore one player answering several clubs' questions and so run
+    narrower. Agent minus a baseline is recomputed on the same draw on both sides.
+
+    A baseline in `paired` is compared on the questions where both it and the agent have a value (NaN marks a
+    missing one): the point and every draw use those questions only, and the diff adds `paired_n` and `share`
+    (paired_n over all questions). Other baselines are compared on each side's own values.
+    """
+    labels = club_clusters(df)
+    Mc = st._multiplicities(labels, resamples, seed)
+    rs = st.ClusterResampler(df, resamples, seed)
+    out = {"n": int(len(df)), "clusters_club": int(labels.max() + 1), "groups": {}, "strategies": {}, "diff": {},
+           "club": {"strategies": {}, "diff": {}}}
+    for s, x in values.items():
+        out["strategies"][s] = _ci(point(x), boot(x, rs.M(s)))
+        out["groups"][s] = rs.units(s)
+        out["club"]["strategies"][s] = _ci(point(x), boot(x, Mc))
+    if "agent" in values:
+        for b in values:
+            if b == "agent":
+                continue
+            M = rs.M(("pair", b))
+            xa, xb, extra = values["agent"], values[b], {}
+            if b in paired:
+                both = ~np.isnan(xa) & ~np.isnan(xb)
+                xa, xb = np.where(both, xa, np.nan), np.where(both, xb, np.nan)
+                extra = {"paired_n": int(both.sum()), "share": float(both.mean()) if len(both) else np.nan}
+            d_point = point(xa) - point(xb)
+            out["diff"][b] = _diff(d_point, boot(xa, M) - boot(xb, M)) | {"groups": rs.units(("pair", b))} | extra
+            out["club"]["diff"][b] = _diff(d_point, boot(xa, Mc) - boot(xb, Mc)) | extra
+    return out
+
+
+def value_per_budget(df: pd.DataFrame, resamples: int = st.RESAMPLES, seed: int = st.SEED) -> dict:
+    """Value created per budget euro (research definition): sum over questions of `value_created_ll` / sum of budgets.
+
+    Intervals: `_fair_figure` (linked-pick groups as the main interval, (window, buying club) clusters beside it),
+    `resamples` draws from numpy seed `seed`. Strategies whose columns are missing are skipped.
+    """
+    strategies = _fair_strategies(df, ["value_created", "price_eur", "left"])
+    if df.empty or not strategies:
+        return {"n": int(len(df)), "clusters_club": 0, "groups": {}, "strategies": {}, "diff": {}, "club": {"strategies": {}, "diff": {}}}
+    budget = st._f(df["budget_eur"])
+    vc = {s: value_created_ll(df, s) for s in strategies}
+    return _fair_figure(df, vc, lambda x, M: _boot_ratio(x, budget, M), lambda x: float(x.sum() / budget.sum()), resamples, seed)
+
+
+def growth_above_age_curve(df: pd.DataFrame, resamples: int = st.RESAMPLES, seed: int = st.SEED) -> dict:
+    """Mean over valued picks of (realised 24-month log growth - the pick's age curve value), per strategy.
+
+    The age curve value is `{s}_age_curve` (baselines.age_curve_table: median log growth of the same position group
+    and integer age, outcomes dated before as_of). Picks that left, and picks with no curve value, are left out.
+    Intervals as in `value_per_budget`; each strategy also carries `n`, its picks with a value.
+    The real signing has a value only when it was in the 900-minute pool, so agent minus actual signing is paired:
+    computed on the questions where both have a value, with `paired_n` and `share` (see `_fair_figure`).
+    """
+    strategies = _fair_strategies(df, ["log_growth", "age_curve"])
+    if df.empty or not strategies:
+        return {"n": int(len(df)), "clusters_club": 0, "groups": {}, "strategies": {}, "diff": {}, "club": {"strategies": {}, "diff": {}}}
+    x = {s: st._f(df[f"{s}_log_growth"]) - st._f(df[f"{s}_age_curve"]) for s in strategies}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        out = _fair_figure(df, x, _boot_mean, lambda v: float(np.nanmean(v)) if (~np.isnan(v)).any() else np.nan, resamples, seed,
+                           paired=frozenset({"actual_signing"}))
+    for s in strategies:
+        out["strategies"][s]["n"] = int((~np.isnan(x[s])).sum())
+    return out
+
+
+def pick_reuse(df: pd.DataFrame) -> dict:
+    """The agent's pick reuse over solved questions: per window, questions, distinct picks and the most questions
+    one player answers; overall, distinct (window, player) picks, distinct players, the most questions one
+    (window, player) answers and the most one player answers across windows."""
+    out = {"windows": [], "overall": {"questions": 0, "distinct": 0, "distinct_players": 0, "max_reuse": 0, "max_reuse_player": 0}}
+    if df.empty or "agent_id" not in df:
+        return out
+    d = df[["as_of", "agent_id"]].dropna(subset=["agent_id"]).assign(as_of=lambda x: x["as_of"].astype(str), pid=lambda x: x["agent_id"].astype("int64"))
+    for a, g in d.groupby("as_of", sort=True):
+        c = g["pid"].value_counts()
+        out["windows"].append({"as_of": a, "questions": int(len(g)), "distinct": int(len(c)), "max_reuse": int(c.max())})
+    wp = d.groupby(["as_of", "pid"]).size()
+    pl = d["pid"].value_counts()
+    out["overall"] = {"questions": int(len(d)), "distinct": int(len(wp)), "distinct_players": int(len(pl)),
+                      "max_reuse": int(wp.max()) if len(wp) else 0, "max_reuse_player": int(pl.max()) if len(pl) else 0}
+    return out
+
+
+def distinct_picks(df: pd.DataFrame) -> dict:
+    """Per strategy with a pick column (agent and the deterministic baselines): questions it answered, distinct
+    (window, player) picks and distinct players."""
+    out = {}
+    for s in ["agent", *bl.DETERMINISTIC]:
+        col = st.ID_COLS[s]
+        if col not in df:
+            continue
+        d = df[["as_of", col]].dropna(subset=[col])
+        pid = d[col].astype("int64")
+        out[s] = {"questions": int(len(d)), "distinct": int(len(set(zip(d["as_of"].astype(str), pid)))), "distinct_players": int(pid.nunique())}
+    return out
+
+
+def fair_metrics(windows: list[WindowResult], resamples: int = st.RESAMPLES, seed: int = st.SEED) -> dict:
+    """Value per budget euro, growth above the age curve and pick reuse over the solved sign_one questions of `windows`.
+
+    Reads only each window's cases, so it runs on any checkpoint; growth above the age curve needs the
+    `{s}_age_curve` case columns (absent in checkpoints written before the age_curve baseline: then empty).
+    """
+    df, _ = st.sign_one_frame(windows)
+    return {
+        "value_per_budget": value_per_budget(df, resamples, seed),
+        "above_age_curve": growth_above_age_curve(df, resamples, seed),
+        "pick_reuse": pick_reuse(df),
+        "distinct_picks": distinct_picks(df),
+    }
+
+
+def _fair(report: BacktestReport, an: dict) -> dict:
+    """fair_metrics for the headline and for all windows, computed once per `an` and kept in it."""
+    if "fair" not in an:
+        an["fair"] = {"headline": fair_metrics(report.headline()), "all_windows": fair_metrics(report.windows)}
+    return an["fair"]
+
+
+def fair_lines(report: BacktestReport, an: dict) -> list[str]:
+    """The 'Value per budget euro, growth above the age curve, pick reuse' section of backtest.md."""
+    a, b = report.headline_years
+    f = _fair(report, an)
+    h, aw = f["headline"], f["all_windows"]
+    src = f"pinned snapshot `{report.data_version}` of transfermarkt-datasets ({DATASET_URL})"
+    L = [f"## Value per budget euro, growth above the age curve, pick reuse ({a} to {b})", ""]
+    vpb = h["value_per_budget"]
+    L.append(
+        f"sign_one, {vpb['n']:,} solved questions, windows as of 1 July {_years(report.headline())}, outcomes 24 months later. Source: {src}. "
+        f"95% intervals: bootstrap, {st.RESAMPLES:,} resamples, numpy seed {st.SEED}, agent minus a baseline recomputed on the same draw. "
+        "Method: the main interval resamples the same linked-pick groups as every other sign_one interval in this report; "
+        f"the (window, buying club) interval ({vpb['clusters_club']:,} clusters) is shown beside it for reference and is narrower because it ignores one player answering several clubs' questions. "
+        "Definitions are at the end."
+    )
+    L.append("")
+
+    def block(fig: dict, fmt, extra=None) -> list[list[str]]:
+        rows = []
+        for s_, x in fig["strategies"].items():
+            xc, d, dc = fig["club"]["strategies"].get(s_, {}), fig["diff"].get(s_), fig["club"]["diff"].get(s_)
+            row = [LABELS[s_], f"{fmt(x['value'])} ({fmt(x['lo'])} to {fmt(x['hi'])})", f"{fmt(xc.get('lo'))} to {fmt(xc.get('hi'))}"]
+            row += [extra(x)] if extra else []
+            paired = f", paired on {d['paired_n']:,} questions ({pct(d['share'])} of {fig['n']:,}; groups counted over all questions)" if d and "paired_n" in d else ""
+            row += [f"{_gap(d, _signed)}, {d['groups']:,} groups{paired}" if d else "", (_gap(dc, _signed) + paired) if dc else ""]
+            rows.append(row)
+        return rows
+
+    L.append("Value created per budget euro (a pick that left is worth 0 at 24 months):")
+    L.append("")
+    L.append(_table(["Strategy", "Value per budget EUR (linked-pick interval)", "(window, club) interval", "Agent minus this strategy, linked-pick groups",
+                     "Agent minus this strategy, (window, club) clusters"], block(vpb, num)))
+    L.append("")
+    ga = h["above_age_curve"]
+    if ga["strategies"]:
+        L.append("Growth above the age curve (mean log growth over valued picks with a curve value; the real signing only when it was in the 900-minute pool, "
+                 "so agent minus actual signing is computed on the questions where both have a value, and its row gives how many):")
+        L.append("")
+        L.append(_table(["Strategy", "Mean log growth above the age curve (linked-pick interval)", "(window, club) interval", "Picks",
+                         "Agent minus this strategy, linked-pick groups", "Agent minus this strategy, (window, club) clusters"],
+                        block(ga, _signed, lambda x: f"{x['n']:,}")))
+    else:
+        L.append("Growth above the age curve: not available (these window results carry no age curve values).")
+    L.append("")
+    frows = []
+    for w in report.windows:
+        c = w.counts.get("age_curve_basis")
+        if c:
+            tot = sum(c.values())
+            frows.append([w.as_of.isoformat(), f"{tot:,}", pct(c.get("age", 0) / tot if tot else np.nan), pct(c.get("none", 0) / tot if tot else np.nan)])
+    if frows:
+        L.append(f"Age curve cells: share of each window's pool on the age-only fallback (its position group and age have fewer than {bl.AGE_CURVE_MIN_N} growth rows), "
+                 "and with no curve value at all (the age is thin at every position, or no birth date):")
+        L.append("")
+        L.append(_table(["As of", "Pool", "Age-only fallback", "No curve value"], frows))
+        L.append("")
+    L.extend(age_curve_lines(report, src) if ga["strategies"] else [])
+    L.append(f"Agent pick reuse by window, all windows ({_years(report.windows)}):")
+    L.append("")
+    rows = [[r["as_of"], f"{r['questions']:,}", f"{r['distinct']:,}", str(r["max_reuse"])] for r in aw["pick_reuse"]["windows"]]
+    for label, o in ((f"Headline {a} to {b}", h["pick_reuse"]["overall"]), ("All windows", aw["pick_reuse"]["overall"])):
+        rows.append([label, f"{o['questions']:,}", f"{o['distinct']:,} ({o['distinct_players']:,} players)",
+                     f"{o['max_reuse']} ({o['max_reuse_player']} for one player across windows)"])
+    L.append(_table(["As of", "Questions", "Distinct picks", "Most questions for one pick"], rows))
+    L.append("")
+    dp = h.get("distinct_picks") or {}
+    if dp:
+        L.append(f"Distinct picks by strategy, headline {a} to {b} (the same solved questions; fewer distinct picks means one player answers more questions):")
+        L.append("")
+        L.append(_table(["Strategy", "Questions with a pick", "Distinct (window, player) picks", "Distinct players"],
+                        [[LABELS[k], f"{v['questions']:,}", f"{v['distinct']:,}", f"{v['distinct_players']:,}"] for k, v in dp.items()]))
+        L.append("")
+    return L
+
+
+def _range(lo, hi, fmt) -> str:
+    return "n/a" if lo is None else fmt(lo) if lo == hi else f"{fmt(lo)} to {fmt(hi)}"
+
+
+def age_curve_lines(report: BacktestReport, src: str) -> list[str]:
+    """Per window, what stands behind the age curve at ages 18 and 19 and how far it missed the window's pool there.
+    Empty when no window carries those counts (window results written before they existed)."""
+    ages = [str(a) for a in bl.YOUNG_AGES]
+    ws = [w for w in report.windows if "age_curve" in w.counts and "age_curve_pool_residual" in w.counts]
+    if not ws:
+        return []
+    rows, neg = [], {a: 0 for a in ages}
+    for w in ws:
+        c, r = w.counts["age_curve"], w.counts["age_curve_pool_residual"]
+        row = [w.as_of.isoformat(), c.get("outcome_max_date") or "n/a", f"{c.get('rows', 0):,}"]
+        for a in ages:
+            x = c["ages"].get(a, {})
+            if x.get("groups"):
+                row.append(f"{_range(x['value_min'], x['value_max'], _signed)} ({_range(x['rows_min'], x['rows_max'], lambda v: f'{v:,}')} rows; "
+                           f"own cell {x['own_cells']} of {x['groups']} groups)")
+            else:
+                row.append("n/a")
+        for a in ages:
+            x = r.get(a, {})
+            m = x.get("mean_residual")
+            row.append(f"{_signed(m)} ({x.get('n', 0):,})")
+            neg[a] += int(m is not None and not _nan(m) and m < 0)
+        rows.append(row)
+    a18, a19 = ages
+    min_n = ws[0].counts["age_curve"].get("min_n", bl.AGE_CURVE_MIN_N)
+    L = [
+        "The age curve value is a median (of ln growth per position group and age over the training cohorts), not a mean, so one breakout player does not move it. "
+        f"Per window, the table gives the training rows behind the age-{a18} and age-{a19} values "
+        f"(a position group's own cell when it has {min_n} growth rows, else every position at that age) and the mean residual, "
+        "realised 24-month log growth minus the curve value, of that window's valued pool players at those ages; negative means the curve over-predicted them. "
+        f"The mean residual is negative at {a18} in {neg[a18]} of {len(ws)} windows and at {a19} in {neg[a19]} of {len(ws)}. "
+        f"Source: {src}; windows as of 1 July {_years(ws)}, pool outcomes 24 months later; each curve reads only outcomes dated before its window's as_of "
+        "(the latest is in the second column).",
+        "",
+        _table(["As of", "Curve outcomes up to", "Curve growth rows", f"Age {a18} value (training rows)", f"Age {a19} value (training rows)",
+                f"Pool mean residual at {a18} (players)", f"Pool mean residual at {a19} (players)"], rows),
+        "",
+    ]
+    return L
+
+
+ABLATION_HEADER = [
+    "Rung", "Questions", "Agent median growth", "Agent minus Youngest, growth", "Beats position median", "Left",
+    "Value per budget EUR, agent", "Value per budget EUR, Youngest", "Agent minus Youngest, value per budget EUR",
+    "Growth above age curve, agent", "Agent minus Age curve, growth above age curve", "Distinct picks", "Most questions for one pick",
+]
+
+
+def _get(d, *keys):
+    for k in keys:
+        if not isinstance(d, dict):
+            return None
+        d = d.get(k)
+    return d
+
+
+def _signed(v, digits: int = 3) -> str:
+    return "n/a" if _nan(v) else f"{v:+.{digits}f}"
+
+
+def _gap(d, fmt, unit: str = "") -> str:
+    """'ahead, +0.391 (+0.171 to +0.621)': verdict, agent minus baseline, 95% interval; n/a without a value."""
+    if not isinstance(d, dict) or _nan(d.get("value")):
+        return "n/a"
+    rng = "" if _nan(d.get("lo")) or _nan(d.get("hi")) else f" ({fmt(d['lo'])} to {fmt(d['hi'])})"
+    return f"{d.get('verdict') or 'n/a'}, {fmt(d['value'])}{unit}{rng}"
+
+
+def pp(x) -> str:
+    return f"{x * 100:+.1f}"
+
+
+def _int(v) -> str:
+    return "n/a" if _nan(v) else f"{int(v):,}"
+
+
+def ablation_table(entries: list[tuple[str, dict]], source: str | None = None) -> str:
+    """Markdown ablation table, one row per rung. Each entry is (rung name, headline dict), the headline dict being
+    the `headline` block of that rung's reports/backtest.json (or `report_json(...)["headline"]`). Keys a rung's
+    JSON lacks (an earlier rung run before a metric existed) print as n/a.
+
+    `source`, when given, is printed under the table. Every report figure names its source and as-of date, and the
+    headline dicts carry neither, so the caller supplies that line (snapshot per rung, headline windows)."""
+    rows = []
+    for name, h in entries:
+        v = _get(h, "intervals", "sign_one", "valued") or {}
+        f = _get(h, "fair") or {}
+        rows.append([
+            name,
+            _int(v.get("n")),
+            spct(_get(v, "strategies", "agent", "growth", "value")),
+            _gap(_get(v, "diff", "youngest", "growth"), pp, " pp"),
+            pct(_get(v, "strategies", "agent", "beat_rate", "value")),
+            pct(_get(v, "strategies", "agent", "left_share", "value")),
+            num(_get(f, "value_per_budget", "strategies", "agent", "value")),
+            num(_get(f, "value_per_budget", "strategies", "youngest", "value")),
+            _gap(_get(f, "value_per_budget", "diff", "youngest"), _signed),
+            _signed(_get(f, "above_age_curve", "strategies", "agent", "value")),
+            _gap(_get(f, "above_age_curve", "diff", "age_curve"), _signed),
+            _int(_get(f, "pick_reuse", "overall", "distinct")),
+            _int(_get(f, "pick_reuse", "overall", "max_reuse")),
+        ])
+    table = _table(ABLATION_HEADER, rows)
+    return f"{table}\n\n{source}" if source else table
 
 
 # ---------------------------------------------------------------- markdown
@@ -481,7 +849,7 @@ def summary_lines(an: dict) -> list[str]:
     L.append(line)
     # 4. weak baselines
     rest = []
-    for b in ("max_mv", "most_minutes", "random"):
+    for b in ("age_curve", "max_mv", "most_minutes", "random"):
         if b not in val["diff"]:
             continue
         not_ahead = [METRIC_NAMES[m] for m in core if val["diff"][b][m]["verdict"] != "ahead" or ll["diff"].get(b, {}).get(m, {}).get("verdict") != "ahead"]
@@ -686,6 +1054,9 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
         L.append("No headline window in this run.")
         L.append("")
 
+    if head:
+        L.extend(fair_lines(report, an))
+
     # Per window counts
     L.append("## Windows")
     L.append("")
@@ -730,7 +1101,7 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
     # Baselines
     L.append("## Baselines")
     L.append("")
-    L.append("Agent against five baselines, sign_one, per window. Each figure: questions solved in that window, outcomes 24 months after its as_of. " f"Source: {src}.")
+    L.append(f"Agent against {len(bl.BASELINES)} baselines, sign_one, per window. Each figure: questions solved in that window, outcomes 24 months after its as_of. " f"Source: {src}.")
     L.append("")
     for w in ws:
         L.append(f"### As of {w.as_of.isoformat()}")
@@ -923,6 +1294,24 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
             "- Ahead, behind, tie: ahead or behind only when the 95% interval of agent minus baseline excludes zero, else tie. For beats actual signing the agent is compared with 50%.",
             "- Leavers counted as losses: growth -100% (ln value ratio minus infinity), never beats the position median, loses to a still-valued real signing, value created = minus the proxied price. Questions where both players left are dropped from the hit rate.",
             "- Once per distinct pick: each question weighted 1 / (questions answered by the same strategy with the same player in the same window); valued basis.",
+            "- Age curve (baseline): from the affordable pool, the player with the highest age curve value, ties to the lower proxied price, then the lower player_id. "
+            "The age curve value is the median realised 24-month log growth, ln(24-month value / as-of value), of players in the same position group (Goalkeeper, Defender, Midfield or Attack, Transfermarkt's grouping of sub_positions) and the same age in whole years at their cohort's as_of, "
+            "over the window's training cohorts (`training_cohorts(con, as_of)`: cohorts dated 1 July two or more years earlier, with every 24-month value dated before the window's as_of). "
+            f"A cell needs {bl.AGE_CURVE_MIN_N} growth rows; a thinner cell takes the median over every position at that age, and a player with neither has no value and is skipped. "
+            "Nothing from the evaluation window itself is read. "
+            "Within a sign_one question every candidate shares the signing's position group, so the curve value depends on age alone and the pick is the cheapest player at the best-predicted age; "
+            "the price tie-break keeps its spend, and so its value per budget euro, low by construction.",
+            "- Value created per budget euro: over solved questions, the sum of (24-month value - proxied price) over the sum of budgets. A pick that left is worth 0 at 24 months (value created = minus its price); "
+            "no pick creates 0 and its budget still counts. "
+            "Interval: the same linked-pick groups as every other sign_one interval here (one clustering across the report); a (window, buying club) cluster bootstrap is shown beside it for reference. "
+            "It does not tie together questions from different clubs that share a pick, so it is narrower.",
+            "- Growth above the age curve: realised 24-month log growth of a valued pick minus its age curve value (as defined for the Age curve baseline, as of the window's as_of), "
+            "averaged over valued picks with a curve value; picks that left are excluded. The real signing counts only when it was in the 900-minute pool (no age is recorded for the others), "
+            "so agent minus actual signing is computed on the questions where both have a value (the table gives how many); agent minus a baseline uses each side's own valued picks. "
+            "Same two intervals as value per budget euro.",
+            "- Pick reuse: per window, the agent's distinct picks and the most questions one player answers; overall, distinct (window, player) picks, distinct players, "
+            "the most questions one (window, player) answers and the most one player answers across windows. "
+            "Distinct picks by strategy: the same counts for the agent and each deterministic baseline over the headline's solved questions.",
             "- Price: as-of market value x median fee/value ratio over fee-paid transfers before as_of (`backend/data/price.py`), for picks and actual signings alike. Real fees appear only as `fee_check` in backtest.json.",
         ]
     )
@@ -1022,7 +1411,8 @@ def _case_columns() -> list[str]:
     for s_ in st.STRATEGIES:
         if s_ not in ("agent", "actual_signing"):
             cols.append(f"{s_}_id")
-        cols += [f"{s_}_log_growth", f"{s_}_dlog", f"{s_}_left", f"{s_}_beat", f"{s_}_minutes_share", f"{s_}_price_eur", f"{s_}_regret", f"{s_}_regret_ll"]
+        cols += [f"{s_}_log_growth", f"{s_}_dlog", f"{s_}_left", f"{s_}_beat", f"{s_}_minutes_share", f"{s_}_price_eur", f"{s_}_value_created",
+                 f"{s_}_age_curve", f"{s_}_regret", f"{s_}_regret_ll"]
     return list(dict.fromkeys(cols))
 
 
@@ -1118,9 +1508,10 @@ def report_json(report: BacktestReport, an: dict | None = None) -> dict:
         "headline_years": [a, b],
         "headline": {"sign_one": pooled(head) | {"by_position": by_position(head)}, "squad_fill": pooled_squads(head),
                      "coverage_pool": pooled_coverage(head, "pool"), "coverage_picks": pooled_coverage(head, "picks"),
-                     "intervals": an["headline"], "summary": summary_lines(an)} if head else {},
+                     "intervals": an["headline"], "summary": summary_lines(an), "fair": _fair(report, an)["headline"]} if head else {},
         "intervals_method": an["method"],
-        "all_windows": {"sign_one": pooled(report.windows), "squad_fill": pooled_squads(report.windows), "intervals": an["all_windows"]},
+        "all_windows": {"sign_one": pooled(report.windows), "squad_fill": pooled_squads(report.windows), "intervals": an["all_windows"],
+                        "fair": _fair(report, an)["all_windows"]},
         "ece": {
             f"{s[0]}_{s[1]}": {k: ece([w.ece_data.get(k) for w in _in(report.windows, s)]) for k in ["beat_pool", "beat_picks", "fit_pool", "left_pool"]}
             for s in (EARLY, LATE)

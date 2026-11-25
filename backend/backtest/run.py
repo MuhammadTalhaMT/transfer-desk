@@ -68,7 +68,7 @@ from backend.data.price import proxy_price
 from backend.models.beat import beat_label
 from backend.models.cohorts import GROWTH_HORIZON_DAYS, _growth, build_cohort, data_version
 from backend.models.fit import reliability as ece_reliability
-from backend.models.score import ModelBundle, train_models
+from backend.models.score import ModelBundle, train_models, training_cohorts
 from backend.solver.milp import KAPPA_GRID, LAM_GRID, solve
 
 POOL_MIN_MINUTES = 900  # the Spec default and the training cohort's pool definition
@@ -233,6 +233,9 @@ def decide_window(
     dv = data_version(con)
     base_pool = candidate_pool(con, as_of, [], None, POOL_MIN_MINUTES)
     scored = _score(bundle, base_pool, as_of, dv)
+    # age_curve baseline: median growth by position group and age over the training cohorts (outcomes before as_of)
+    curve = bl.age_curve_table(pd.concat(training_cohorts(con, as_of, horizon_days=horizon_days)), as_of)
+    scored = bl.with_age_curve(scored, curve)
     league_of = club_league_map(candidate_pool(con, as_of, [], None, 0))
     variant_pool = int(agent_min_minutes) != POOL_MIN_MINUTES
     by_league: dict[str | None, pd.DataFrame] = {} if variant_pool else {None: scored}
@@ -338,7 +341,7 @@ def decide_window(
                 row[f"{rule}_id"] = bl.pick(aff, rule)
         rows.append(row)
         rand.append(bl.random_ids(aff["player_id"].to_numpy(), rng))
-    cases = pd.DataFrame(rows)
+    cases = bl.attach_age_curve(pd.DataFrame(rows), scored)
     random_ids = np.vstack(rand) if rand else np.zeros((0, bl.RANDOM_DRAWS), dtype=np.int64)
 
     # squad_fill: clubs with 2+ priced signings in the window
@@ -393,6 +396,8 @@ def decide_window(
         "agent_min_minutes": int(agent_min_minutes),
         "agent_pool_size": int(len(agent_base)),
         "horizon_days": int(horizon_days),
+        "age_curve_basis": bl.age_curve_basis_counts(scored),
+        "age_curve": bl.age_curve_summary(curve),
     }
     info = {
         "test_as_of": bundle.test_as_of.isoformat(),
@@ -626,6 +631,8 @@ def evaluate_window(
         "pool_valued": int((~out.loc[out["in_pool"], "left"]).sum()),
         "pool_left": int(out.loc[out["in_pool"], "left"].sum()),
     }
+    if "age_curve" in scored:
+        counts["age_curve_pool_residual"] = bl.young_pool_residuals(scored, out)
     return WindowResult(
         as_of=as_of,
         data_version=dec.data_version,
@@ -1000,7 +1007,8 @@ def pooled(windows: list[WindowResult]) -> dict:
     if not windows:
         return {}
     sel = pd.concat([w.cases[w.cases["status"] == "optimal"] for w in windows], ignore_index=True)
-    strategies = ["agent", "actual_signing", *bl.DETERMINISTIC]
+    # a strategy missing from older checkpoints (no `{s}_dlog` column) is skipped
+    strategies = [s for s in ["agent", "actual_signing", *bl.DETERMINISTIC] if f"{s}_dlog" in sel]
     out = {s: strategy_metrics(sel, s) for s in strategies}
     rnd = {k: np.vstack([w.random[k][(w.cases["status"] == "optimal").to_numpy()] if len(w.cases) else w.random[k] for w in windows])
            for k in windows[0].random}
@@ -1013,7 +1021,7 @@ def pooled_squads(windows: list[WindowResult]) -> dict:
     if not frames:
         return {}
     sel = pd.concat(frames, ignore_index=True)
-    out = {s: _squad_metrics(sel, s) for s in ["agent", "actual_signing", *bl.DETERMINISTIC]}
+    out = {s: _squad_metrics(sel, s) for s in ["agent", "actual_signing", *bl.DETERMINISTIC] if f"{s}_dlog" in sel}
     rds = [{k: v[(w.squads["status"] == "optimal").to_numpy()] for k, v in w.squad_random.items()} for w in windows if w.squad_random]
     if rds:
         out["random"] = _squad_random_metrics({k: np.vstack([r[k] for r in rds]) for k in rds[0]})

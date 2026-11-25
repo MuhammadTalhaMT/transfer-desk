@@ -289,6 +289,8 @@ def sign_one_arrays(df: pd.DataFrame, view: str) -> dict[str, dict[str, np.ndarr
     actual = _lost(a_dlog, a_left) if view == "leavers_lost" else a_dlog
     out = {}
     for s in STRATEGIES:
+        if f"{s}_dlog" not in df:  # a strategy added after these results were computed (an older checkpoint)
+            continue
         left = _left(df[f"{s}_left"]) if f"{s}_left" in df else np.full(len(df), np.nan)
         dlog = _f(df[f"{s}_dlog"])
         beat = _f(df[f"{s}_beat"])
@@ -330,6 +332,8 @@ def squad_arrays(df: pd.DataFrame, view: str) -> dict[str, dict[str, np.ndarray]
     actual = _f(df[f"actual_signing_dlog{sfx}"])
     out = {}
     for s in STRATEGIES:
+        if f"{s}_dlog{sfx}" not in df:  # a strategy added after these results were computed (an older checkpoint)
+            continue
         growth = _f(df[f"{s}_dlog{sfx}"])
         out[s] = {
             "growth": growth,
