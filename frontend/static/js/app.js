@@ -407,7 +407,7 @@
     if (tok.length) G.from(tok, { scale: 0, transformOrigin: "50% 50%", duration: T(0.7), ease: "back.out(2)", delay: T(0.2) });
     if (dots.length) G.from(dots, { scale: 0, duration: T(0.4), stagger: { each: T(0.004) }, ease: "power2.out", delay: T(0.2) });
     if (used.length) G.from(used, { scaleX: 0, transformOrigin: "0 50%", duration: T(0.9), ease: "expo.out", delay: T(0.2) });
-    var mini = $("#euSeg"); if (mini) placeThumb(mini, false);
+    $$(".rules .mini-seg", why).forEach(function (s) { placeThumb(s, false); });
   }
   /* First paint of a result: the shirts swing on their pegs and the pick's figure counts up. */
   function hangIntro() {
@@ -589,7 +589,8 @@
     var sec = elt && elt.closest ? elt.closest(".explain-pending") : null;
     if (sec && explainFailed(sec, msg)) return;
     if (elt && elt.closest && elt.closest("#askForm")) restoreHangers();
-    if (elt && elt.closest && elt.closest("#euSeg")) { var seg = $("#euSeg"); revertSeg(seg); }
+    var rseg = elt && elt.closest ? elt.closest(".rules .mini-seg") : null;
+    if (rseg) revertSeg(rseg);
     flash(msg);
   }
   function restoreHangers() { var hs = $$("#result .hanger"); if (hs.length) to(hs, { y: 0, autoAlpha: 1, duration: T(0.3) }); to("#why", { autoAlpha: 1, duration: T(0.3) }); }
@@ -912,15 +913,6 @@
     if (ts) { setTheme(ts.getAttribute("data-theme-set")); return; }
     if (t.closest(".flash-x")) { hideFlash(); return; }
 
-    /* Non-EU cap: move the thumb at once; the re-solve answer re-hangs the shirts. */
-    var eb = t.closest("#euSeg button");
-    if (eb && !eb.disabled && eb.getAttribute("aria-pressed") !== "true") {
-      var seg = eb.parentNode, btns = $$("button", seg);
-      seg.setAttribute("data-prev", String(btns.findIndex(function (b) { return b.getAttribute("aria-pressed") === "true"; })));
-      btns.forEach(function (b) { b.setAttribute("aria-pressed", String(b === eb)); });
-      placeThumb(seg, true);
-    }
-
     var cf = t.closest("[data-confirm]");
     if (cf) { openConfirm(cf); return; }
     var cancel = t.closest("[data-cancel]");
@@ -1014,6 +1006,15 @@
      re-hang; play the Queue motions; show failures in the flash. */
   document.addEventListener("htmx:beforeRequest", function (e) {
     var elt = e.detail.elt;
+    /* Club rule switches (non-EU cap, age, foot, over 29, squad places): move the thumb at once; the re-solve
+       answer re-hangs the shirts, and a failed one puts the thumb back (onFail, revertSeg). This runs here,
+       not on click: htmx handles the click first and hx-disabled-elt has disabled every switch by then. */
+    if (elt && elt.matches && elt.matches(".rules .mini-seg button") && elt.getAttribute("aria-pressed") !== "true") {
+      var rs = elt.parentNode, rb = $$("button", rs);
+      rs.setAttribute("data-prev", String(rb.findIndex(function (b) { return b.getAttribute("aria-pressed") === "true"; })));
+      rb.forEach(function (b) { b.setAttribute("aria-pressed", String(b === elt)); });
+      placeThumb(rs, true);
+    }
     /* Runs: the clicked row shows as chosen and loading at once, before the trace arrives. */
     if (elt && elt.closest && elt.closest(".runs-list") && elt.matches("a[hx-get]")) {
       var tr0 = elt.closest("tr");

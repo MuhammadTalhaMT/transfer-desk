@@ -261,20 +261,68 @@ MAX_NON_EU = cx.MAX_NON_EU
 
 MAX_SQUAD_PLACES_FREE = 25  # a whole LaLiga or Premier League squad list; the largest value the resolve route accepts
 RULE_OFF = "off"
+MAX_OVER_29 = cx.MAX_OVER_29  # the largest "at most N over 29" the resolve route accepts (a whole squad list)
+AGE_FLOOR, AGE_CEIL = cx.AGE_FLOOR, cx.AGE_CEIL  # the validator's playing range
+FEET = {"left": "left", "right": "right", "both": "both", "any": None}
+
+
+def _bad(msg: str) -> HTTPException:
+    return HTTPException(400, f"Not re-solved: {msg}. Nothing changed.")
+
+
+def _rule_fields(max_over_29: str, age_min: str, age_max: str, foot: str) -> dict:
+    """The over-29, age and foot fields of the resolve form as overrides; a bad value is a 400 before any run."""
+    out: dict = {}
+    raw = max_over_29.strip()
+    if raw.lower() == RULE_OFF:
+        out["max_over_29"] = None
+    elif raw:
+        try:
+            n = int(raw)
+        except ValueError:
+            raise _bad(f"{raw!r} is not a number of players over 29") from None
+        if not 0 <= n <= MAX_OVER_29:
+            raise _bad(f"choose 0 to {MAX_OVER_29} players over 29, or {RULE_OFF!r} for no limit")
+        out["max_over_29"] = n
+    for key, raw, word in (("age_min", age_min.strip(), "lowest"), ("age_max", age_max.strip(), "highest")):
+        if raw.lower() == "none":
+            out[key] = None
+        elif raw:
+            try:
+                n = int(raw)
+            except ValueError:
+                raise _bad(f"{raw!r} is not an age") from None
+            if not AGE_FLOOR <= n <= AGE_CEIL:
+                raise _bad(f"choose a {word} age from {AGE_FLOOR} to {AGE_CEIL}, or 'none' for no bound")
+            out[key] = n
+    if out.get("age_min") is not None and out.get("age_max") is not None and out["age_min"] > out["age_max"]:
+        raise _bad(f"the age range {out['age_min']} to {out['age_max']} is empty")
+    raw = foot.strip().lower()
+    if raw:
+        if raw not in FEET:
+            raise _bad(f"{foot.strip()!r} is not a foot; choose left, right, both or any")
+        out["foot"] = FEET[raw]
+    return out
 
 
 @router.post("/runs/{run_id}/resolve", response_class=HTMLResponse)
 def resolve(request: Request, run_id: int, max_non_eu: str = Form(""), squad_places_free: str = Form(""),
+            max_over_29: str = Form(""), age_min: str = Form(""), age_max: str = Form(""), foot: str = Form(""),
             con=Depends(get_db)):  # fmt: skip
-    """Re-solve a stored run with another non-EU cap and/or another number of free squad places. No model call:
-    the stored Spec is re-solved as it stands, the new run is stored and linked to this one, and its explanation
-    waits for the user's "Write the explanation". Renders the Ask result for the new run.
+    """Re-solve a stored run with other club rules: the non-EU cap, the free squad places, at most N over 29, the
+    age range or the foot. No model call: the stored Spec is re-solved with the change, the new run is stored and
+    linked to this one, and its explanation waits for the user's "Write the explanation". Renders the Ask result
+    for the new run.
 
-    Form contract (an empty field and a missing field read the same):
-    - squad_places_free: "" leaves the squad rule as it is; "off" switches it off; 0 to 25 sets the free places.
-    - max_non_eu: 0 to 5 sets the cap; "none" removes it; "" removes it too when squad_places_free is "", which
-      is the cap-only post the Ask page sends, and leaves the cap as it is when squad_places_free is given."""
+    Form contract (an empty field and a missing field read the same, and leave that rule as it is):
+    - squad_places_free: "off" switches the squad rule off; 0 to 25 sets the free places.
+    - max_over_29: "off" removes the limit; 0 to 25 sets it.
+    - age_min, age_max: "none" removes that bound; 15 to 45 sets it. The Ask page sends both for a preset.
+    - foot: "any" removes the requirement; "left", "right" or "both" (two-footed only) sets it.
+    - max_non_eu: 0 to 5 sets the cap; "none" removes it; "" removes it too when every other field is "", which
+      is the cap-only post the Ask page sends, and leaves the cap as it is when another field is given."""
     overrides: dict = {}
+    overrides |= _rule_fields(max_over_29, age_min, age_max, foot)
     raw_places = squad_places_free.strip()
     if raw_places.lower() == RULE_OFF:
         overrides["squad_places_free"] = None

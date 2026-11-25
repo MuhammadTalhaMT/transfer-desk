@@ -41,6 +41,8 @@
 {%- set deals = deals if deals is defined else none -%}
 {%- set money_curve = money_curve if money_curve is defined else none -%}
 {%- set squad_fit = squad_fit if squad_fit is defined else none -%}
+{%- set rules = rules if (rules is defined and rules) else none -%}
+{%- set _badges = (rules.badges if rules else none) or {} -%}
 {%- set steps = steps if steps is defined else none -%}
 {%- import "partials/steps.html" as stp -%}
 {#- Reveal is offered only when the clock is in the past and the run is stored. -#}
@@ -151,7 +153,7 @@
 </details>
 {%- endif %}
 {%- if _srid %}
-<p class="resolved small muted">Re-solved from <a href="/?run_id={{ _srid }}">{{ m.catno("R", _srid) }}</a> with a new non-EU cap: no model call. {% if queued_proposal_id %}Filed in the Queue as {{ m.catno("P", queued_proposal_id) }}.{% else %}Not in the Queue until you file it.{% endif %}</p>
+<p class="resolved small muted">Re-solved from <a href="/?run_id={{ _srid }}">{{ m.catno("R", _srid) }}</a>{% set _chg = rules.change if rules else none %}{% if _chg %} ({{ _chg }}){% else %} with a new non-EU cap{% endif %}: no model call. {% if queued_proposal_id %}Filed in the Queue as {{ m.catno("P", queued_proposal_id) }}.{% else %}Not in the Queue until you file it.{% endif %}</p>
 {%- endif %}
 </div>
 {%- endif %}
@@ -290,7 +292,8 @@
       <div class="peg"><span class="peg-dot"></span><span class="peg-hook"></span>{{ m.shirt(sn, loop.index) }}</div>
       <div class="who"><div class="nm">{{ h.name }}</div>
         <div class="cl">{{ h.get("club_name") or "Club not on record" }}</div>
-        <div class="cl tagline">{{ h.sub_position }}{% if lg %}, {{ lg }}{% endif %}{% if h.get("age") is not none %}, age {{ h.age }}{% endif %}{% if h.get("foot") %}, {{ h.foot }} foot{% endif %}{% if cz %}, {{ cz }}{% endif %}{% if "is_eu" in h %}, {{ "EU" if h.is_eu is true else ("non-EU" if h.is_eu is false else "EU status unknown") }}{% endif %}{{ m.cite(h.get("citations"), ("players",), "Club, age, foot and citizenship of " ~ h.name, ("data", "Club on " ~ as_of ~ ": the latest transfer or appearance dated before it. Age in completed years on that date, from the date of birth. Foot and citizenship from the player row."), prov) }}</div></div>
+        <div class="cl tagline">{{ h.sub_position }}{% if lg %}, {{ lg }}{% endif %}{% if h.get("age") is not none %}, age {{ h.age }}{% endif %}{% if h.get("foot") %}, {{ h.foot }} foot{% endif %}{% set _bd = _badges.get(h.player_id|string) if first else none %}{% if not _bd %}{% if cz %}, {{ cz }}{% endif %}{% if "is_eu" in h %}, {{ "EU" if h.is_eu is true else ("non-EU" if h.is_eu is false else "EU status unknown") }}{% endif %}{% endif %}{{ m.cite(h.get("citations"), ("players",), "Club, age, foot and citizenship of " ~ h.name, ("data", "Club on " ~ as_of ~ ": the latest transfer or appearance dated before it. Age in completed years on that date, from the date of birth. Foot and citizenship from the player row."), prov) }}</div>
+        {%- if _bd %}<div class="cl"><span class="eu-badge {{ _bd.kind }}">{{ _bd.text }}</span>{{ m.cite(h.get("citations"), ("players",), "Citizenship of " ~ h.name, ("data", "Citizenship from the player row (one value per player, recorded at the snapshot date). EU, EEA or Swiss on " ~ as_of ~ " by backend/data/eu.py; a missing citizenship counts as non-EU, as the solver counts it." ~ (" Places counted against this run's non-EU cap of " ~ cap ~ "." if cap is not none else " This run sets no non-EU cap.")), prov) }}</div>{% endif %}</div>
       <div class="hl"><span class="fig kit" data-v="{{ pb if pb is not none else '' }}">{{ m.pct(pb) }}</span><span class="cap"><span class="cs">to beat the pool</span><span class="cl2">chance to beat a typical {{ rnoun }}</span>
         {%- if pb is not none %}{{ m.cite(none, (), "Chance to beat a typical " ~ rnoun ~ ", " ~ h.name, ("model", "Beat-pool classifier: the chance " ~ sn ~ "'s market value grows more over 24 months than the median " ~ rnoun ~ " of the whole position pool, scored on data before " ~ as_of ~ "."), prov) }}{% endif %}
         {%- if first and pb is not none %} {{ m.q("Chance to beat a typical " ~ rnoun, "Line up every " ~ rnoun ~ " in the pool, at any price. Will " ~ sn ~ "'s value grow more over two years than the one in the middle? " ~ m.pct(pb) ~ " means picks given this chance did that about " ~ ((pb * 10)|round|int) ~ " times in 10 in past seasons.", beat_help_src, "What does " ~ m.pct(pb) ~ " mean?",
@@ -371,6 +374,9 @@
 {%- set _picks = (picks if picks is defined else []) or [] -%}
 {%- set can_resolve = run_id is not none and _sol and _sol.status in ("optimal", "infeasible") -%}
 {%- set _choices = cap_choices if (cap_choices is defined and cap_choices) else range(6) -%}
+{%- set _euh = rules.eu_hint if rules else none -%}
+{#- One re-solve in flight disables every rule switch but the locked ones (htmx re-enables what it disabled). -#}
+{%- set _busy = ".rules .mini-seg button:not([data-locked])" -%}
 {%- set cap_rule %}
       <li><span class="ck {{ '' if cap is not none else 'off' }}">{{ m.icon("check") }}</span><div><div class="t">Non-EU cap {{ m.q("Non-EU cap", "Some leagues limit how many players from outside the EU a squad can register. Set how many non-EU places your club has free and the solver re-solves with that as a hard rule. A player whose citizenship is not on record counts as non-EU. Leagues have their own exceptions, dual nationals for example, so confirm a player's registration status before signing.", "Player citizenship in the Transfermarkt datasets snapshot" ~ (" " ~ data_version if data_version else "") ~ "; recorded at the snapshot date, so a later naturalisation shows as if it always held",
           expert=[{"f": "Σ x_i over players not EU, EEA or Swiss (or unknown) ≤ k"},
@@ -381,9 +387,15 @@
           {%- for v in [""] + (_choices|map("string")|list) %}
           {%- set lbl = "No cap" if v == "" else v %}
           {%- set on = (cap is none and v == "") or (cap is not none and v == cap|string) %}
-          <button type="button" aria-pressed="{{ 'true' if on else 'false' }}"{% if can_resolve and not on %} hx-post="/runs/{{ run_id }}/resolve" hx-vals='{{ {"max_non_eu": v}|tojson }}' hx-target="#result" hx-swap="outerHTML" hx-disabled-elt="#euSeg button"{% elif not can_resolve %} disabled{% endif %}>{{ lbl }}</button>
+          <button type="button" aria-pressed="{{ 'true' if on else 'false' }}"{% if _euh and v == _euh.value|string %} data-hint="laliga" aria-describedby="euHint"{% endif %}{% if can_resolve and not on %} hx-post="/runs/{{ run_id }}/resolve" hx-vals='{{ {"max_non_eu": v}|tojson }}' hx-target="#result" hx-swap="outerHTML" hx-disabled-elt="{{ _busy }}" hx-indicator="closest .mini-seg"{% elif not can_resolve %} disabled{% endif %}>{{ lbl }}</button>
           {%- endfor %}
         </div>
+        {%- if _euh %}
+        <p class="seg-hint" id="euHint"><span class="hint-dot" aria-hidden="true"></span>{{ _euh.league }} clubs commonly have {{ _euh.value }} non-EU places, so {{ _euh.value }} is marked. It is a hint, not a rule: sources differ (five registered, three per matchday). {{ m.q("LaLiga non-EU places", "A LaLiga club may only use a few players from outside the EU. The figure most often quoted is " ~ _euh.value ~ ", but sources disagree, so the marked button is a starting point. Pick the number of places your club really has free.", "Commonly cited LaLiga figure; Goal (2022) reports five registered and three per matchday. Stored as LALIGA_NON_EU_CAP in backend/agent/rigor.py",
+            expert=["LALIGA_NON_EU_CAP = " ~ _euh.value ~ " (backend/agent/rigor.py), shown only when the target league is ES1.",
+                    "Sources conflict: five non-EU players registered, three per matchday squad (Goal, 2022). The solver uses whatever cap is chosen; it never sets this one by itself.",
+                    "Places already held by the club's current non-EU players are not subtracted: the data sees one citizenship per player and no registration list."]) }}</p>
+        {%- endif %}
         <div class="s" style="margin-top:6px">
           {%- if cap is none and not _picks %}No selection meets the budget and positions even with no cap, so adding one cannot help; no model call is made.
           {%- elif cap is none %}No cap is set for this question, so this rule is off. Pick a number to re-solve as a club with that many non-EU places free; no model call is made.
@@ -400,6 +412,70 @@
             {%- if ns.using %}{{ ns.using|length }} of the {{ _picks|length }} picks take{{ "s" if ns.using|length == 1 else "" }} a non-EU place ({{ ns.using|length }} of {{ cap }} used): {{ ns.using|join(", ") }}.{% if ns.using|length < _picks|length %} The others hold an EU, EEA or Swiss citizenship.{% endif %}
             {%- else %}All {{ _picks|length }} picks hold an EU, EEA or Swiss citizenship, so none uses a place.{% endif %}
           {%- endif %}</div></div></li>
+{%- endset %}
+{#- One re-solve switch (age, foot, over 29, squad places): the same mini-seg and post as #euSeg. `opts` come from
+    context.rules_view: {label, vals (the resolve form fields), on}. A locked switch is shown, every button off. -#}
+{%- macro rseg(sid, aria, opts, rid, live, busy, locked=false, why=none) -%}
+<div class="mini-seg{{ ' is-locked' if locked else '' }}" id="{{ sid }}" role="group" aria-label="{{ aria }}"{% if locked and why %} title="{{ why }}"{% endif %}><span class="thumb"></span>
+  {%- for o in opts %}
+  <button type="button" aria-pressed="{{ 'true' if o.on else 'false' }}"{% if locked %} disabled data-locked{% elif live and not o.on %} hx-post="/runs/{{ rid }}/resolve" hx-vals='{{ o.vals|tojson }}' hx-target="#result" hx-swap="outerHTML" hx-disabled-elt="{{ busy }}" hx-indicator="closest .mini-seg"{% elif not live %} disabled{% endif %}>{{ o.label }}</button>
+  {%- endfor %}
+</div>
+{%- endmacro %}
+{%- set _pk = pick if (pick is defined and pick) else none -%}
+{%- set _sq = rules.squad if rules else none -%}
+{%- set more_rules %}
+      {%- if rules %}
+      {%- set _aset = c.age_min is not none or c.age_max is not none %}
+      <li><span class="ck {{ '' if _aset else 'off' }}">{{ m.icon("check") }}</span><div><div class="t">
+        {%- if not _aset %}Any age
+        {%- elif _pk and _pk.get("age") is not none %}Age {{ _pk.get("age") }}, {% if c.age_min is not none and c.age_min == c.age_max %}as asked{% elif c.age_max is not none and c.age_min is not none %}allowed {{ c.age_min }} to {{ c.age_max }}{% elif c.age_max is not none %}limit {{ c.age_max }}{% else %}at least {{ c.age_min }}{% endif %}
+        {%- else %}{% if _pk %}Age not in the data; {% endif %}{% if c.age_min is not none and c.age_min == c.age_max %}age {{ c.age_min }}{% elif c.age_max is not none and c.age_min is not none %}allowed {{ c.age_min }} to {{ c.age_max }}{% elif c.age_max is not none %}age limit {{ c.age_max }}{% else %}at least {{ c.age_min }}{% endif %}{% endif %}
+        {{ m.q("Age range", "How old a signing may be on the decision date. Pick a range to re-solve the same question with it; no model call is made. The answer comes back in a second or two.", "players.date_of_birth, age in completed years on " ~ as_of,
+            expert=[{"f": "Σ x_i over players with age ∉ [age_min, age_max] = 0"},
+                    "A filter row: age in completed years on the decision date. A player with no date of birth fails any age bound.",
+                    "Each option posts both bounds to POST /runs/{id}/resolve; a club's stated maximum age from memory still applies on top."]) }}</div>
+        {{ rseg("ageSeg", "Age range", rules.age, run_id, can_resolve, _busy) }}</div></li>
+      <li><span class="ck {{ '' if c.foot else 'off' }}">{{ m.icon("check") }}</span><div><div class="t">{% if c.foot == "both" %}Two-footed required{% elif c.foot %}{{ c.foot|capitalize }} foot required{% else %}Any foot{% endif %}
+        {{ m.q("Foot", "Which foot the signing must prefer. Left also accepts two-footed players, and so does Right. Two-footed accepts only them.", "players.foot in the Transfermarkt datasets snapshot" ~ (" " ~ data_version if data_version else ""),
+            expert=[{"f": "Σ x_i over players whose foot fails the requirement = 0"},
+                    "left admits left and both; right admits right and both; both admits both only. A missing foot fails any requirement (backend/solver/milp.py).",
+                    "Foot is the player's recorded one, assumed stable over his career."]) }}</div>
+        {{ rseg("footSeg", "Preferred foot", rules.foot, run_id, can_resolve, _busy) }}</div></li>
+      {%- set o29 = c.max_over_29 %}
+      <li><span class="ck {{ '' if o29 is not none else 'off' }}">{{ m.icon("check") }}</span><div><div class="t">{% if o29 is none %}No limit on players over 29{% elif o29 == 0 %}Nobody over 29{% else %}At most {{ o29 }} over 29{% endif %}
+        {{ m.q("Players over 29", "Older players rarely gain value. This rule limits how many signings may be 30 or older. With one signing the choice is simply no limit or nobody over 29.", "players.date_of_birth, age in completed years on " ~ as_of,
+            expert=[{"f": "Σ x_i over players aged 30+ ≤ m"},
+                    "A quota row, not a filter. A player with no date of birth counts as over 29 when the limit is set.",
+                    "The switch offers 0 up to one less than the number of signings (" ~ rules.n_sign ~ " here): a limit at or above it changes nothing."]) }}</div>
+        {{ rseg("o29Seg", "Players over 29", rules.over29, run_id, can_resolve, _busy) }}</div></li>
+      {%- endif %}
+{%- endset %}
+{%- set squad_rule %}
+      {%- if _sq %}
+      <li><span class="ck {{ 'off' if (_sq.locked or _sq.value is none) else '' }}">{{ m.icon("check") }}</span><div><div class="t">{% if _sq.value is none %}Free squad places: rule off{% else %}Free squad places: {{ _sq.value }}{% endif %}
+        {{ m.q("Free squad places", "A squad list has a fixed number of places. Say how many are free and the solver respects it: with no free place a signing means someone leaves, and it picks who to sell or loan. It needs your club, because it reads your current squad.", "Your club's squad from transfers and appearances before " ~ as_of ~ "; club from the club profile",
+            expert=[{"f": "squad_places:  P − D ≤ F"},
+                    "P counts signings that need a place, D counts departures (sell or loan), F is the free places. A player under 23 is filial and holds no place (backend/data/squad.py).",
+                    "The squad is every player at the club on the decision date with an appearance or an arrival in the 365 days before it; the real registration list is not in the data."]) }}</div>
+        {{ rseg("squadSeg", "Free squad places", _sq.options, run_id, can_resolve, _busy, locked=_sq.locked, why=_sq.reason) }}
+        {%- if _sq.locked %}<div class="s seg-note">{{ _sq.reason }}</div>
+        {%- elif _sq.value is not none and _sol and _sol.get("outgoing") %}<div class="s seg-note">No room for the signing, so someone leaves: see Our squad at this position below.</div>
+        {%- endif %}</div></li>
+      {%- endif %}
+      {%- if rules and rules.leagues %}
+      <li><span class="ck">{{ m.icon("check") }}</span><div><div class="t">Only from these leagues {{ m.q("Only from these leagues", "The question named where the signing must play now, so the pool holds only players at clubs in these leagues on the decision date.", "Club and league of each player on " ~ as_of ~ ", from transfers, appearances and league games before it",
+            expert=["A pool filter (candidate_pool in backend/data/asof.py), not a solver row: the league is the one his club played in that season, from games.competition_id.",
+                    "Set from the question only; there is no switch for it here."]) }}</div>
+        <div class="lg-chips">{% for lg in rules.leagues %}<span class="chip">{{ lg.name }}</span>{% endfor %}</div></div></li>
+      {%- endif %}
+      {%- if rules %}
+      <li class="unchecked"><span class="ck off"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 6h6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><div><div class="t">Homegrown and wage-cap rules are not checked {{ m.q("Rules not checked", "Some leagues also require players trained at home and cap what a club spends on wages. The public data has no academy history and no wages, so this answer cannot respect those rules. Check them yourself before an offer.", "Transfermarkt datasets snapshot" ~ (" " ~ data_version if data_version else "") ~ ": no academy, registration or wage tables",
+            expert=["Homegrown quotas (LaLiga, Premier League) need years at a club between 15 and 21; the snapshot has transfers from about 2000 but no youth registrations, so the count is unknowable.",
+                    "Wage caps (LaLiga's squad cost limit) need salaries; the snapshot has none, and the objective uses fees only.",
+                    "Neither is a row in the MILP. The formulation in the working lists every rule that is."]) }}</div>
+        <div class="s">The public data has no academy history and no wages.</div></div></li>
+      {%- endif %}
 {%- endset %}
 {#- Club rules help, used under a pick and on an infeasible run alike. -#}
 {%- set rules_q = m.q("Club rules", "The limits the answer must respect. Each one is a hard rule in the solver, not a preference.", "The question as understood (Spec constraints)",
@@ -490,6 +566,11 @@
           {%- else %}{{ gh.surname }} scored higher but costs {{ m.short(gh.price) }}, {{ m.short(gh.over) }} over.{% endif %}
           {{- m.cite(none, (), "Kept out by the budget", ("solver", "The solver's deciding constraint for this run: " ~ gh.sentence), prov) }}</div>{% endif %}</div></li>
       {%- endif %}
+      {%- if rules %}
+      {{ more_rules }}
+      {{ cap_rule }}
+      {{ squad_rule }}
+      {%- else %}
       {%- if c.age_min is not none or c.age_max is not none %}
       <li><span class="ck">{{ m.icon("check") }}</span><div><div class="t">{% if pick.get("age") is none %}Age not in the data; {% if c.age_min is not none and c.age_min == c.age_max %}the question asked for {{ c.age_min }}{% elif c.age_max is not none and c.age_min is not none %}allowed {{ c.age_min }} to {{ c.age_max }}{% elif c.age_max is not none %}limit {{ c.age_max }}{% else %}at least {{ c.age_min }}{% endif %}{% else %}Age {{ pick.get("age") }}, {% if c.age_min is not none and c.age_min == c.age_max %}as asked{% elif c.age_max is not none and c.age_min is not none %}allowed {{ c.age_min }} to {{ c.age_max }}{% elif c.age_max is not none %}limit {{ c.age_max }}{% else %}at least {{ c.age_min }}{% endif %}{% endif %}</div></div></li>
       {%- endif %}
@@ -500,6 +581,7 @@
       <li><span class="ck">{{ m.icon("check") }}</span><div><div class="t">At most {{ c.max_over_29 }} over 29</div></div></li>
       {%- endif %}
       {{ cap_rule }}
+      {%- endif %}
     </ul>
   </section>
 </div>
@@ -647,7 +729,9 @@
 <div class="why n1" id="why">
   <section aria-labelledby="w3"><h3 id="w3">Club rules {{ rules_q }}</h3>
     <ul class="rules">
+      {{ more_rules }}
       {{ cap_rule }}
+      {{ squad_rule }}
     </ul>
   </section>
 </div>

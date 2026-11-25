@@ -80,7 +80,8 @@ NOT_REQUESTED: Literal["not_requested"] = "not_requested"
 # The existing Retry (`reopen_explanation`, POST /explain/{id}/retry) moves it to pending: one call, on request.
 NOT_REQUESTED_ISSUE = ("No explanation was requested for this re-solve, so no model call was made. "
                        "Ask for one to have it written from the solver output.")  # fmt: skip
-RESOLVE_OVERRIDES = frozenset({"max_non_eu", "squad_places_free"})
+RESOLVE_OVERRIDES = frozenset({"max_non_eu", "squad_places_free", "max_over_29", "age_min", "age_max", "foot"})
+RESOLVE_FEET = ("left", "right", "both")  # Constraints.foot; None means any foot
 NEEDS_CLUB_QUESTION = "Which club is this for? Set it in the club profile so the agent can read your squad."
 
 
@@ -1145,22 +1146,68 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
 
 
 def _override(overrides: dict) -> dict:
-    """Check `overrides` before any run is written: `max_non_eu` (int >= 0, or None for no cap) and/or
-    `squad_places_free` (int >= 0, or None to switch the squad rule off). Returns only the keys given."""
+    """Check `overrides` before any run is written. Returns only the keys given.
+
+    - `max_non_eu`, `squad_places_free`, `max_over_29`: an int >= 0, or None (no cap, squad rule off, no limit);
+      squad_places_free at most validator.MAX_SQUAD_PLACES (25), or the validator would store a clarification run.
+    - `age_min`, `age_max`: an int from AGE_FLOOR to AGE_CEIL (15 to 45), or None for no bound; when both are
+      given the range must not be empty. A preset sends both, so the other bound never lingers.
+    - `foot`: "left", "right" or "both" (two-footed only), or None for any foot.
+    Bools are refused everywhere, never read as 0 or 1."""
+    from backend.agent.validator import AGE_CEIL, AGE_FLOOR, MAX_SQUAD_PLACES
+
     if not isinstance(overrides, dict) or not overrides:
         raise ValueError("overrides must be a non-empty dict, e.g. {'max_non_eu': 1}")
     unknown = sorted(set(overrides) - RESOLVE_OVERRIDES)
     if unknown:
         raise ValueError(f"cannot override {unknown}; supported: {sorted(RESOLVE_OVERRIDES)}")
     out = {}
-    for key, off in (("max_non_eu", "no cap"), ("squad_places_free", "squad rule off")):
+    for key, off in (("max_non_eu", "no cap"), ("squad_places_free", "squad rule off"), ("max_over_29", "no limit")):
         if key not in overrides:
             continue
         v = overrides[key]
         if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v < 0):
             raise ValueError(f"{key} must be an integer >= 0 or None ({off}), not {v!r}")
+        if key == "squad_places_free" and v is not None and v > MAX_SQUAD_PLACES:
+            # The validator would turn this into a stored clarification run; refuse here so nothing is written.
+            raise ValueError(f"squad_places_free must be at most {MAX_SQUAD_PLACES} (a whole squad list), not {v}")
         out[key] = v
+    for key in ("age_min", "age_max"):
+        if key not in overrides:
+            continue
+        v = overrides[key]
+        if v is not None and (isinstance(v, bool) or not isinstance(v, int) or not AGE_FLOOR <= v <= AGE_CEIL):
+            raise ValueError(f"{key} must be an age from {AGE_FLOOR} to {AGE_CEIL} or None (no bound), not {v!r}")
+        out[key] = v
+    if out.get("age_min") is not None and out.get("age_max") is not None and out["age_min"] > out["age_max"]:
+        raise ValueError(f"the age range {out['age_min']} to {out['age_max']} is empty")
+    if "foot" in overrides:
+        v = overrides["foot"]
+        if v is not None and v not in RESOLVE_FEET:
+            raise ValueError(f"foot must be one of {list(RESOLVE_FEET)} or None (any foot), not {v!r}")
+        out["foot"] = v
     return out
+
+
+def _age_text(lo: int | None, hi: int | None) -> str:
+    """"23 or younger", "23 to 29", "18 or older", "any age": an age range in the words the Ask page uses."""
+    if lo is None and hi is None:
+        return "any age"
+    if lo is None:
+        return f"{hi} or younger"
+    if hi is None:
+        return f"{lo} or older"
+    return f"age {lo}" if lo == hi else f"{lo} to {hi}"
+
+
+def _foot_text(v: str | None) -> str:
+    return {"left": "left-footed", "right": "right-footed", "both": "two-footed"}.get(v or "", "any foot")
+
+
+def _over_29_text(v: int | None) -> str:
+    if v is None:
+        return "no limit"
+    return "none over 29" if v == 0 else f"at most {v} over 29"
 
 
 def _no_explain(spec: Spec, payload: dict) -> tuple[str, Usage]:
@@ -1168,6 +1215,9 @@ def _no_explain(spec: Spec, payload: dict) -> tuple[str, Usage]:
 
 
 SQUAD_NOTE_PREFIX = "Squad places set to "
+AGE_NOTE_PREFIX = "Age range set to "
+FOOT_NOTE_PREFIX = "Foot set to "
+OVER_29_NOTE_PREFIX = "Over-29 limit set to "
 
 
 def _with_overrides(spec: Spec, ov: dict, notes: list[str]) -> Spec:
@@ -1179,6 +1229,12 @@ def _with_overrides(spec: Spec, ov: dict, notes: list[str]) -> Spec:
         stale += ("Non-EU cap set to ", llm.NON_EU_DROPPED_NOTE)
     if "squad_places_free" in ov:
         stale += (SQUAD_NOTE_PREFIX, llm.SQUAD_DROPPED_NOTE)
+    if "age_min" in ov or "age_max" in ov:
+        stale += (AGE_NOTE_PREFIX,)
+    if "foot" in ov:
+        stale += (FOOT_NOTE_PREFIX,)
+    if "max_over_29" in ov:
+        stale += (OVER_29_NOTE_PREFIX,)
     assumptions = [a for a in spec.assumptions if not a.startswith(stale)] + notes
     return spec.model_copy(deep=True, update={"constraints": c, "assumptions": assumptions})
 
@@ -1218,10 +1274,12 @@ def _drift(before: Spec, after: Spec) -> list[str]:
 def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
     """Re-solve a stored run's Spec with changed constraints, with no LLM call, and store it as a new run.
 
-    `overrides` supports `max_non_eu` (an int >= 0, or None for no cap) and `squad_places_free` (an int >= 0,
-    or None to switch the squad rule off), alone or together. Anything else raises ValueError before a run is
+    `overrides` supports `max_non_eu`, `squad_places_free`, `max_over_29`, `age_min`, `age_max` and `foot`
+    (checked by `_override`), alone or together. Anything else raises ValueError before a run is
     written; an unknown run, or one with no stored Spec, raises KeyError; a
-    source Spec that is not "ok" (it asked a question or was unsupported) raises ValueError.
+    source Spec that is not "ok" (it asked a question or was unsupported) raises ValueError. So does an override
+    the pipeline would turn into a stored question: an empty age range (after memory's stated maximum age), or
+    the squad rule with no club in the club profile for the target league. Nothing is written then.
 
     The new run goes through `run_request` with a parse function that returns the stored Spec with the
     override applied and no usage, so no parse call is made or billed. Memory is applied again, as for a
@@ -1253,17 +1311,40 @@ def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
         def places_text(v: int | None) -> str:
             return "rule off" if v is None else f"{v} free registration place{'s' if v != 1 else ''}"
 
+        c0 = spec.constraints
+        merged = c0.model_copy(update=ov)
+        if merged.age_min is not None and merged.age_max is not None and merged.age_min > merged.age_max:
+            raise ValueError(f"the age range {merged.age_min} to {merged.age_max} is empty")
         tail = f" on a re-solve of run R-{run_id:04d}; no new parse."
         notes = []
         if "max_non_eu" in ov:
-            notes.append(f"Non-EU cap set to {cap_text(ov['max_non_eu'])} (was {cap_text(spec.constraints.max_non_eu)}){tail}")
+            notes.append(f"Non-EU cap set to {cap_text(ov['max_non_eu'])} (was {cap_text(c0.max_non_eu)}){tail}")
         if "squad_places_free" in ov:
             notes.append(f"{SQUAD_NOTE_PREFIX}{places_text(ov['squad_places_free'])} "
-                         f"(was {places_text(spec.constraints.squad_places_free)}){tail}")  # fmt: skip
+                         f"(was {places_text(c0.squad_places_free)}){tail}")  # fmt: skip
+        if "age_min" in ov or "age_max" in ov:
+            notes.append(f"{AGE_NOTE_PREFIX}{_age_text(merged.age_min, merged.age_max)} "
+                         f"(was {_age_text(c0.age_min, c0.age_max)}){tail}")  # fmt: skip
+        if "foot" in ov:
+            notes.append(f"{FOOT_NOTE_PREFIX}{_foot_text(merged.foot)} (was {_foot_text(c0.foot)}){tail}")
+        if "max_over_29" in ov:
+            notes.append(f"{OVER_29_NOTE_PREFIX}{_over_29_text(merged.max_over_29)} "
+                         f"(was {_over_29_text(c0.max_over_29)}){tail}")  # fmt: skip
         # Memory is applied again in the pipeline; say so when that changes more than the override (review W1-5).
-        # The pipeline strips club_id before memory, so compare against the club the profile names now.
-        bare = spec.model_copy(deep=True, update={"constraints": spec.constraints.model_copy(update={"club_id": None})})
-        changed = _drift(spec, agent_memory.apply(bare, db=db))
+        # The pipeline strips club_id before memory, so compare against the club the profile names now. The
+        # comparison starts from the overridden constraints, so the override itself never reads as drift.
+        pre = spec.model_copy(deep=True, update={"constraints": merged})
+        bare = pre.model_copy(deep=True, update={"constraints": merged.model_copy(update={"club_id": None})})
+        after = agent_memory.apply(bare, db=db)
+        a = after.constraints
+        # Refuse here what the pipeline would turn into a stored question, so a refused re-solve changes nothing.
+        if a.age_min is not None and a.age_max is not None and a.age_min > a.age_max:
+            raise ValueError(f"the age range {a.age_min} to {a.age_max} is empty once memory applies the stated "
+                             f"maximum age {a.age_max}")  # fmt: skip
+        if a.squad_places_free is not None and a.club_id is None:
+            raise ValueError("the squad rule reads your club's squad, and the club profile names no club in "
+                             f"{a.target_league or 'this league'}; set the club in the club profile first")  # fmt: skip
+        changed = _drift(pre, after)
         if changed:
             notes[-1] += f" Memory changed since run R-{run_id:04d}: {', '.join(changed)}, so the pool differs too."
         try:

@@ -26,7 +26,7 @@ from typing import Any
 
 
 from backend.agent import prose
-from backend.agent.spec import Spec
+from backend.agent.spec import Constraints, Spec
 from backend.approvals.payload import shortlist_payload, stored_answer
 from backend.approvals.payload import positions as _positions
 from backend.data.citation import Citation
@@ -38,6 +38,10 @@ from backend.tools.registry import ToolLog
 
 ASK_KIND = "shortlist_to_club"
 MAX_NON_EU = 5  # the largest non-EU cap POST /runs/{id}/resolve accepts; the Ask cap control offers 0 to this
+MAX_OVER_29 = 25  # the largest "at most N over 29" POST /runs/{id}/resolve accepts (a whole squad list)
+SQUAD_CHOICES = 3  # the free squad places switch offers Off and 0 to this (plus the run's own value if larger)
+AGE_PRESETS = ((None, 23), (None, 26), (23, 29))  # the age switch after "Any"; the asked range is added when different
+from backend.agent.validator import AGE_CEIL, AGE_FLOOR  # noqa: E402  (the playing range the resolve route accepts)
 
 
 class RevealRefused(Exception):
@@ -188,7 +192,165 @@ def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None
                        target_league_name=ctx.get("target_league_name"), run_created_at=run.created_at,
                        data_version=run.data_version)  # fmt: skip
     ctx["queued_proposal_id"] = ask_proposal_id(con, run.id) if ctx.get("source_run_id") else None
+    ctx["rules"] = rules_view(con, run.id, spec, ctx["solution"], srow.payload)
     return ctx
+
+
+# ---------------------------------------------------------------- Club rules: the re-solve switches
+
+
+def _asked_constraints(con, payload: dict) -> Any:
+    """The constraints of the question as first solved: a re-solve chain is walked back through `source_run_id`
+    to its root run, so the asked age range and foot stay on offer after any number of re-solves. None when the
+    run is not a re-solve or a link is missing."""
+    seen: set[int] = set()
+    src, spec = payload.get("source_run_id") if isinstance(payload, dict) else None, None
+    while isinstance(src, int) and src not in seen and len(seen) < 50:
+        seen.add(src)
+        run = repo.get_run(con, src)
+        if run is None or not run.spec_id:
+            break
+        spec = repo.get_spec(con, run.spec_id) or spec
+        row = repo.latest_solution_for_spec(con, run.spec_id)
+        src = row.payload.get("source_run_id") if row is not None and isinstance(row.payload, dict) else None
+    return spec.constraints if spec is not None else None
+
+
+def _age_label(lo: int | None, hi: int | None) -> str:
+    """The age switch's words: "Any", "Up to 23", "23 to 29", "18 or older", "Age 21"."""
+    if lo is None and hi is None:
+        return "Any"
+    if lo is None:
+        return f"Up to {hi}"
+    if hi is None:
+        return f"{lo} or older"
+    return f"Age {lo}" if lo == hi else f"{lo} to {hi}"
+
+
+def _seg(choices: list[tuple[str, dict, bool]]) -> list[dict]:
+    """One switch: [{label, vals (the form fields it posts), on}]."""
+    return [{"label": lbl, "vals": vals, "on": on} for lbl, vals, on in choices]
+
+
+FOOT_WORDS = {"left": "left-footed", "right": "right-footed", "both": "two-footed"}
+
+
+def resolve_change(overrides: Any, constraints: Constraints | None = None) -> str | None:
+    """"foot: left-footed; non-EU cap: 0": what a re-solve changed, for the "Re-solved from" line. None when the
+    run stored no overrides (runs before the field, or a plain ask). The age text reads the run's merged
+    `constraints` when given: a post of age_max alone keeps the run's age_min, so it says "20 to 23", not "up to 23"."""
+    if not isinstance(overrides, dict) or not overrides:
+        return None
+    parts = []
+    if "max_non_eu" in overrides:
+        v = overrides["max_non_eu"]
+        parts.append("no non-EU cap" if v is None else f"non-EU cap: {v}")
+    if "age_min" in overrides or "age_max" in overrides:
+        lo, hi = ((constraints.age_min, constraints.age_max) if constraints is not None
+                  else (overrides.get("age_min"), overrides.get("age_max")))  # fmt: skip
+        parts.append(f"age: {_age_label(lo, hi).lower()}")
+    if "foot" in overrides:
+        parts.append(f"foot: {FOOT_WORDS.get(overrides['foot'] or '', 'any')}")
+    if "max_over_29" in overrides:
+        v = overrides["max_over_29"]
+        parts.append("no limit over 29" if v is None else f"over 29: {'none' if v == 0 else f'at most {v}'}")
+    if "squad_places_free" in overrides:
+        v = overrides["squad_places_free"]
+        parts.append("squad rule off" if v is None else f"free squad places: {v}")
+    return "; ".join(parts) or None
+
+
+def eu_badges(picks: list[dict], cap: int | None) -> dict[str, dict]:
+    """The pick card's citizenship badge, keyed by player_id (str): {text, kind ("eu", "non", "unknown")}.
+    A pick whose stored view has no `is_eu` key (runs before citizenship was kept) gets no badge.
+    Unknown citizenship counts as non-EU, as the solver counts it. With one pick under a cap the badge reads
+    "uses 1 of 3"; with several it names the places all picks use together."""
+    known = [p for p in picks if isinstance(p, dict) and "is_eu" in p]
+    using = sum(1 for p in known if p.get("is_eu") is not True)
+    out: dict[str, dict] = {}
+    for p in known:
+        cz = (p.get("citizenship") or "").strip() or None
+        if p.get("is_eu") is True:
+            text, kind = f"{cz + ', ' if cz else ''}EU citizen, no non-EU place used", "eu"
+        else:
+            if p.get("is_eu") is False and cz:
+                head, kind = cz, "non"
+                if cap is None:
+                    text = f"{head}, takes a non-EU place (no cap set)"
+                elif len(picks) == 1:
+                    text = f"{head}, uses 1 of {cap} non-EU place{'' if cap == 1 else 's'}"
+                else:
+                    text = f"{head}, uses a non-EU place ({using} of {cap} used)"
+            else:
+                kind = "unknown"
+                text = "Citizenship not recorded, counted as non-EU"
+                if cap is not None and len(picks) > 1:
+                    text += f" ({using} of {cap} used)"
+        out[str(p["player_id"])] = {"text": text, "kind": kind}
+    return out
+
+
+def rules_view(con, run_id: int, spec: Spec, sol: dict | None, payload: dict) -> dict:
+    """The Club rules switches and notes (frontend/CONTEXT.md, Ask, `rules`). Each switch is a list of options
+    {label, vals, on}; `vals` are the POST /runs/{id}/resolve fields that option sends. The options:
+
+    - age: Any, the presets in AGE_PRESETS, the asked range (from the root of a re-solve chain) and the current
+      range when neither is a preset. Every option sends both bounds ("none" for an open one).
+    - foot: Any, Left, Right, plus Two-footed when the run or the asked question uses it.
+    - over29: No limit, then 0 up to one less than the number of signings (a limit at or above it changes
+      nothing), plus the current value if larger. 0 reads "0", like the non-EU switch, so "No limit" and zero cannot be confused.
+    - squad: Off and 0 to SQUAD_CHOICES free places, plus the current value if larger. `locked` (with `reason`)
+      when the run has no buying club: the rule reads the club's squad, so there is nothing to re-solve with.
+    - eu_hint: LaLiga's commonly cited non-EU cap (rigor.LALIGA_NON_EU_CAP) when the target league is ES1.
+    - leagues: the source leagues as [{id, name}].
+    - badges: `eu_badges` of the picks. `change`: `resolve_change` of this run's overrides."""
+    from backend.agent.rigor import LALIGA_NON_EU_CAP
+
+    c = spec.constraints
+    asked = _asked_constraints(con, payload) or c
+    sol = sol or {}
+    picks = sol.get("picks") or []
+    n_sign = sum(s.count for s in c.slots) or 1
+
+    ranges: list[tuple[int | None, int | None]] = [(None, None), *AGE_PRESETS]
+    for r in ((asked.age_min, asked.age_max), (c.age_min, c.age_max)):
+        if r not in ranges:
+            ranges.append(r)
+    cur_age = (c.age_min, c.age_max)
+    age = _seg([(_age_label(lo, hi), {"age_min": "none" if lo is None else str(lo), "age_max": "none" if hi is None else str(hi)},
+                 (lo, hi) == cur_age) for lo, hi in ranges])  # fmt: skip
+
+    feet = [None, "left", "right"] + (["both"] if "both" in (c.foot, asked.foot) else [])
+    foot = _seg([({None: "Any", "left": "Left", "right": "Right", "both": "Two-footed"}[f], {"foot": f or "any"}, c.foot == f)
+                 for f in feet])  # fmt: skip
+
+    o29_vals: list[int | None] = [None, *range(n_sign)]
+    if c.max_over_29 is not None and c.max_over_29 not in o29_vals:
+        o29_vals.append(c.max_over_29)
+    over29 = _seg([("No limit" if v is None else str(v), {"max_over_29": "off" if v is None else str(v)},
+                    c.max_over_29 == v) for v in o29_vals])  # fmt: skip
+
+    sq_vals: list[int | None] = [None, *range(SQUAD_CHOICES + 1)]
+    if c.squad_places_free is not None and c.squad_places_free not in sq_vals:
+        sq_vals.append(c.squad_places_free)
+    squad = {
+        "options": _seg([("Off" if v is None else str(v), {"squad_places_free": "off" if v is None else str(v)},
+                          c.squad_places_free == v) for v in sq_vals]),  # fmt: skip
+        "value": c.squad_places_free,
+        "locked": c.club_id is None,
+        "reason": ("Needs your club: this rule reads your squad. Set the club in the club profile on the Queue "
+                   "page, then ask again.") if c.club_id is None else None,  # fmt: skip
+    }
+    hint = None
+    if c.target_league == "ES1":
+        hint = {"value": LALIGA_NON_EU_CAP, "league": "LaLiga"}
+    return {
+        "age": age, "foot": foot, "over29": over29, "squad": squad, "n_sign": n_sign,
+        "eu_hint": hint,
+        "leagues": [{"id": lg, "name": league_short(lg) or lg} for lg in c.source_leagues],
+        "badges": eu_badges(picks, c.max_non_eu),
+        "change": resolve_change(payload.get("overrides") if isinstance(payload, dict) else None, c),
+    }
 
 
 def _plain(v: Any) -> Any:
@@ -1543,16 +1705,18 @@ def question_parts(text: str) -> tuple[str, list[str]]:
     return " ".join(first.split()), [" ".join(a.split()) for a in answers if a.strip()]
 
 
-def ask_lead(spec: Spec, query: str, source_run_id: int | None = None) -> str:
+def ask_lead(spec: Spec, query: str, source_run_id: int | None = None, overrides: Any = None) -> str:
     """The proposal reason's opening sentence: the original question, any clarification, the decision date, the
-    budget, and for a re-solve the run it came from and its non-EU cap."""
+    budget, and for a re-solve the run it came from, its non-EU cap and any other rule the re-solve changed."""
     q, answers = question_parts(query)
     clar = "".join(f" (clarified: {a})" for a in answers)
     lead = f"Answer to \"{q}\"{clar} as of {spec.as_of.isoformat()}, budget {millions(spec.constraints.budget_eur)}."
     if source_run_id:
         cap = spec.constraints.max_non_eu
         rule = "no non-EU cap" if cap is None else f"at most {cap} non-EU player{'' if cap == 1 else 's'}"
-        lead += f" Re-solved from R-{int(source_run_id):04d} with {rule}."
+        other = (resolve_change({k: v for k, v in overrides.items() if k != "max_non_eu"}, spec.constraints)
+                 if isinstance(overrides, dict) else None)  # fmt: skip
+        lead += f" Re-solved from R-{int(source_run_id):04d} with {rule}{f' (changed: {other})' if other else ''}."
     return lead
 
 
@@ -1578,7 +1742,7 @@ def queue_shortlist(con, run_id: int, query: str) -> int | None:
     if existing is not None:
         return existing
     spec, srow = found[1], found[2]
-    lead = ask_lead(spec, query or spec.source_text or "", srow.payload.get("source_run_id"))
+    lead = ask_lead(spec, query or spec.source_text or "", srow.payload.get("source_run_id"), srow.payload.get("overrides"))
     payload = shortlist_payload(con, run_id, source="ask", reason=lead)
     res = ToolLog(con, run_id).call("propose_action", registry.propose_action, run_id, ASK_KIND, payload, db=con)
     return int(res.data["proposal_id"])
