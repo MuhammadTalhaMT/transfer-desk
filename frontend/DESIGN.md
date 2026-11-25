@@ -1,271 +1,557 @@
 ---
 name: Transfer Decision Agent control panel
-description: A sporting director's workbench where each recruitment problem is a numbered album slot and the solver's pick is the sticker placed in it.
+description: A dressing room for recruitment decisions. The shortlist hangs as match shirts on a steel peg rail, and the pick's shirt is pulled forward and carries the answer.
 colors:
-  paper: "#edf0f3"
-  sheet: "#ffffff"
-  sheet-2: "#f5f7f9"
-  ink: "#15181e"
-  ink-2: "#464d5a"
-  ink-3: "#5c6472"
-  rule: "#d6dbe2"
-  rule-2: "#b8bfc9"
-  slot-line: "#7a8392"
-  claret: "#6e1f36"
-  claret-2: "#85283f"
-  on-claret: "#fbf0f2"
-  on-claret-2: "#e6c3cd"
-  accent-soft: "#f6e8ec"
-  sim: "#f2c14e"
-  on-sim: "#1d1606"
-  ok: "#1c7347"
-  ok-soft: "#e1f1e7"
-  warn: "#875200"
-  warn-soft: "#faeed5"
-  err: "#b0301c"
-  err-soft: "#fbe5e0"
-  chart-pick: "#a3294f"
-  chart-runner-up: "#2a78d6"
-  chart-s3: "#16936a"
-  chart-s4: "#a87200"
-  chart-s5: "#6250d6"
-  chart-s6: "#d4571f"
-  chart-pool: "#848c99"
-  chart-grid: "#e7eaee"
+  ground: "#E7E4DE"
+  panel: "#F7F5F0"
+  paper: "#FFFFFF"
+  line: "#CFCAC0"
+  line-2: "#DDD8CF"
+  ink: "#151A2B"
+  muted: "#585D6C"
+  faint: "#8A8E99"
+  navy: "#15295E"
+  navy-2: "#0E1D45"
+  navy-3: "#3E5187"
+  kit: "#15295E"
+  cream: "#F5EFDD"
+  cream-2: "#C9CFE0"
+  club: "#8C7F66"
+  rail: "#8F8A80"
+  trim: "#B3162D"
+  trim-ink: "#FFFFFF"
+  trim-soft: "#FBE3E6"
+  ok: "#2F7D4F"
+  ok-soft: "#E3EFE6"
+  warn: "#9A5B0B"
+  warn-soft: "#F6EAD3"
+  ground-dark: "#0B1020"
+  panel-dark: "#121A30"
+  paper-dark: "#18213B"
+  line-dark: "#28324F"
+  line-2-dark: "#202943"
+  ink-dark: "#ECE8DE"
+  muted-dark: "#A3A9BA"
+  faint-dark: "#767E93"
+  navy-dark: "#0F1730"
+  navy-2-dark: "#0A1024"
+  navy-3-dark: "#2C3A63"
+  kit-dark: "#1B3170"
+  club-dark: "#B4A88F"
+  rail-dark: "#4B536A"
+  trim-dark: "#A81E33"
+  trim-text-dark: "#F06A7E"
+  trim-soft-dark: "#F7D7DC"
+  ok-dark: "#5DBB83"
+  ok-soft-dark: "#163223"
+  warn-dark: "#E3A84B"
+  warn-soft-dark: "#33270F"
 typography:
+  figure:
+    fontFamily: "Graduate, serif"
+    fontSize: "clamp(64px, 6.6vw, 92px)"
+    fontWeight: 400
+    lineHeight: 1
+    letterSpacing: "0.01em"
+  figure-backtest:
+    fontFamily: "Graduate, serif"
+    fontSize: "clamp(72px, 7vw, 104px)"
+    fontWeight: 400
+    lineHeight: 1
+    letterSpacing: "0.01em"
+  kit-lettering:
+    fontFamily: "Graduate, serif"
+    fontSize: "20px"
+    fontWeight: 400
+    letterSpacing: "1.5px"
+  figure-secondary:
+    fontFamily: "Schibsted Grotesk, system-ui, sans-serif"
+    fontSize: "30px"
+    fontWeight: 700
+    lineHeight: 1
+    letterSpacing: "-0.01em"
+  headline:
+    fontFamily: "Schibsted Grotesk, system-ui, sans-serif"
+    fontSize: "22px"
+    fontWeight: 700
+    letterSpacing: "-0.01em"
+  title-name:
+    fontFamily: "Schibsted Grotesk, system-ui, sans-serif"
+    fontSize: "23px"
+    fontWeight: 700
+    lineHeight: 1.3
+    letterSpacing: "-0.01em"
+  title:
+    fontFamily: "Schibsted Grotesk, system-ui, sans-serif"
+    fontSize: "16px"
+    fontWeight: 700
   body:
-    fontFamily: "Archivo, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: "Schibsted Grotesk, system-ui, sans-serif"
     fontSize: "15px"
     fontWeight: 400
     lineHeight: 1.45
-  figure-xl:
-    fontFamily: "Archivo, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "38px"
-    fontWeight: 820
-    lineHeight: 1
-    letterSpacing: "-0.01em"
-  slot-number:
-    fontFamily: "Archivo, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "26px"
-    fontWeight: 850
-    lineHeight: 1
-  pick-name:
-    fontFamily: "Archivo, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "26px"
-    fontWeight: 780
-    lineHeight: 1.1
-    letterSpacing: "-0.012em"
-  page-heading:
-    fontFamily: "Archivo, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "24px"
-    fontWeight: 750
-    letterSpacing: "-0.01em"
-  section-label:
-    fontFamily: "Archivo, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "13px"
-    fontWeight: 800
-    letterSpacing: "0.07em"
-  figure:
-    fontFamily: "Archivo, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "18px"
-    fontWeight: 680
+  body-fact:
+    fontFamily: "Schibsted Grotesk, system-ui, sans-serif"
+    fontSize: "17px"
+    fontWeight: 600
+  help:
+    fontFamily: "Schibsted Grotesk, system-ui, sans-serif"
+    fontSize: "14.5px"
+    fontWeight: 400
+    lineHeight: 1.5
   label:
-    fontFamily: "Archivo, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: "Schibsted Grotesk, system-ui, sans-serif"
+    fontSize: "13px"
+    fontWeight: 500
+  caption:
+    fontFamily: "Schibsted Grotesk, system-ui, sans-serif"
     fontSize: "12.5px"
     fontWeight: 500
-  chart-tick:
-    fontFamily: "Archivo, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "12px"
+  clock:
+    fontFamily: "Schibsted Grotesk, system-ui, sans-serif"
+    fontSize: "13px"
+    fontWeight: 700
+    letterSpacing: "0.08em"
+  formula:
+    fontFamily: "ui-monospace, SF Mono, Menlo, monospace"
+    fontSize: "13px"
     fontWeight: 400
-  mono:
-    fontFamily: "ui-monospace, SF Mono, Menlo, Consolas, monospace"
-    fontSize: "12px"
-    fontWeight: 400
+    lineHeight: 1.6
 rounded:
-  tag: "4px"
-  control: "6px"
-  card: "8px"
-  slot: "10px"
-  chip: "11px"
+  focus: "4px"
+  sm: "6px"
+  control: "7px"
+  md: "8px"
+  button: "9px"
+  field: "10px"
+  panel: "12px"
+  pill: "12px"
+  chip: "14px"
 spacing:
-  xs: "4px"
-  sm: "8px"
-  md: "16px"
-  lg: "28px"
-  gutter: "32px"
+  2xs: "6px"
+  xs: "10px"
+  sm: "14px"
+  md: "18px"
+  lg: "22px"
+  xl: "28px"
+  gutter: "40px"
+  gutter-mobile: "16px"
+  container: "1360px"
 components:
   button-primary:
-    backgroundColor: "{colors.claret}"
-    textColor: "{colors.on-claret}"
-    rounded: "{rounded.control}"
-    padding: "0 14px"
-    height: "36px"
-  button-primary-hover:
-    backgroundColor: "{colors.claret-2}"
-  button-default:
-    backgroundColor: "{colors.sheet}"
+    backgroundColor: "{colors.navy}"
+    textColor: "{colors.cream}"
+    rounded: "{rounded.button}"
+    padding: "0 22px"
+    height: "46px"
+  button-primary-dark:
+    backgroundColor: "{colors.cream}"
+    textColor: "{colors.navy-2}"
+    rounded: "{rounded.button}"
+  button-ghost:
     textColor: "{colors.ink}"
+    rounded: "{rounded.button}"
+    padding: "0 22px"
+    height: "46px"
+  button-ghost-hover:
+    backgroundColor: "{colors.panel}"
+  button-danger:
+    textColor: "{colors.trim}"
+    rounded: "{rounded.button}"
+    padding: "0 22px"
+    height: "46px"
+  button-danger-hover:
+    backgroundColor: "{colors.trim-soft}"
+  button-danger-dark:
+    textColor: "{colors.trim-text-dark}"
+  button-header:
+    textColor: "{colors.cream}"
     rounded: "{rounded.control}"
-    padding: "0 14px"
+    padding: "0 12px"
     height: "36px"
-  button-quiet:
-    backgroundColor: "transparent"
-    textColor: "{colors.ink-2}"
-    rounded: "{rounded.control}"
+  segmented-control:
+    backgroundColor: "{colors.navy-2}"
+    textColor: "{colors.cream-2}"
+    rounded: "{rounded.md}"
+    padding: "3px"
     height: "36px"
-  input:
-    backgroundColor: "{colors.sheet}"
+  segmented-thumb:
+    backgroundColor: "{colors.cream}"
+    textColor: "{colors.navy-2}"
+    rounded: "{rounded.sm}"
+    height: "28px"
+  mini-seg:
+    backgroundColor: "{colors.panel}"
+    textColor: "{colors.muted}"
+    rounded: "{rounded.md}"
+    padding: "2px"
+  mini-seg-thumb:
+    backgroundColor: "{colors.kit}"
+    textColor: "{colors.cream}"
+    rounded: "{rounded.sm}"
+    height: "28px"
+  mini-seg-thumb-dark:
+    backgroundColor: "{colors.cream}"
+    textColor: "{colors.navy-2-dark}"
+  input-question:
+    backgroundColor: "{colors.panel}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.control}"
-    padding: "8px 10px"
-  chip-ok:
+    rounded: "{rounded.field}"
+    padding: "14px 16px"
+    height: "52px"
+  chip:
+    backgroundColor: "{colors.panel}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.chip}"
+    padding: "3px 11px"
+  help-leaf:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.ink}"
+    typography: "{typography.help}"
+    rounded: "{rounded.field}"
+    padding: "14px 16px"
+    width: "320px"
+  clock-strip:
+    backgroundColor: "{colors.trim}"
+    textColor: "{colors.trim-ink}"
+    typography: "{typography.clock}"
+    height: "30px"
+  badge:
+    backgroundColor: "{colors.trim}"
+    textColor: "{colors.trim-ink}"
+    rounded: "{rounded.field}"
+    height: "19px"
+  pill-ok:
     backgroundColor: "{colors.ok-soft}"
     textColor: "{colors.ok}"
-    rounded: "{rounded.chip}"
-    height: "22px"
-  chip-warn:
+    rounded: "{rounded.pill}"
+    height: "24px"
+  pill-warn:
     backgroundColor: "{colors.warn-soft}"
     textColor: "{colors.warn}"
-    rounded: "{rounded.chip}"
-    height: "22px"
-  chip-err:
-    backgroundColor: "{colors.err-soft}"
-    textColor: "{colors.err}"
-    rounded: "{rounded.chip}"
-    height: "22px"
-  tag:
-    backgroundColor: "{colors.sheet}"
+    rounded: "{rounded.pill}"
+    height: "24px"
+  pill-idle:
+    backgroundColor: "{colors.line-2}"
+    textColor: "{colors.muted}"
+    rounded: "{rounded.pill}"
+    height: "24px"
+  panel:
+    backgroundColor: "{colors.panel}"
+    rounded: "{rounded.panel}"
+  hanger-pick:
+    backgroundColor: "{colors.panel}"
+    rounded: "{rounded.panel}"
+    padding: "14px 22px 0"
+  shirt:
+    backgroundColor: "{colors.kit}"
+    textColor: "{colors.cream}"
+    width: "100px"
+  shirt-pick:
+    backgroundColor: "{colors.kit}"
+    textColor: "{colors.cream}"
+    width: "150px"
+  shirt-dark:
+    backgroundColor: "{colors.kit-dark}"
+    textColor: "{colors.cream}"
+  date-picker:
+    backgroundColor: "{colors.paper}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.tag}"
-    padding: "1px 7px"
-  slot-tab:
-    backgroundColor: "{colors.claret}"
-    textColor: "{colors.on-claret}"
-    typography: "{typography.slot-number}"
+    rounded: "{rounded.panel}"
+    padding: "14px"
+    width: "292px"
+  date-day-selected:
+    backgroundColor: "{colors.kit}"
+    textColor: "{colors.cream}"
+    rounded: "{rounded.md}"
     height: "36px"
-  sticker:
-    backgroundColor: "{colors.sheet}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.control}"
-  band:
-    backgroundColor: "{colors.claret}"
-    textColor: "{colors.on-claret}"
-    height: "56px"
+  budget-track:
+    backgroundColor: "{colors.line-2}"
+    height: "10px"
+  budget-used:
+    backgroundColor: "{colors.kit}"
+    height: "10px"
+  budget-used-dark:
+    backgroundColor: "{colors.cream}"
+  meter:
+    backgroundColor: "{colors.line-2}"
+    height: "8px"
+  bar-agent:
+    backgroundColor: "{colors.kit}"
+    height: "14px"
+  bar-club:
+    backgroundColor: "{colors.club}"
+    height: "14px"
+  bar-other:
+    backgroundColor: "{colors.rail}"
+    height: "14px"
+  toast:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.ground}"
+    rounded: "{rounded.field}"
+    padding: "12px 14px 12px 18px"
 ---
 
 # Design System: Transfer Decision Agent control panel
 
-Recorded from the shipped build in `frontend/static/app.css` and `frontend/templates/`, 24 Nov 2026. Where the direction contract (`frontend/.impeccable/surfaces/templates-ask-html.md`) and the build differ, this file follows the build.
-
 ## Overview
 
-**Creative North Star: "The sticker album"**
+**Creative North Star: "The Dressing Room"**
 
-A recruitment problem is printed as a page of numbered slots. Each slot is a dashed frame with its number and position code; the solver's pick is a white sticker placed inside the frame, with a claret number tab. An empty slot stays dashed and prints what blocked it. Everything else on the page (the parsed Spec, the pool scatter, the value ranges, the formal problem, the sensitivity grid, the sources) is the apparatus that justifies the sticker.
+The shortlist is a row of match shirts hung on dressing-room pegs along a steel rail. The pick's shirt is pulled forward into a paper panel and carries the answer: one big kit-lettered figure (the chance to beat the pool) and three facts, each with a "?" that opens a plain-English help leaf with its source. Everything else in the room is quiet: a warm locker-room ground, flat paper panels with hairline borders, one navy kit, cream lettering, and a single red trim that only ever means "the clock is simulated" or "look at this".
 
-This is an Operate surface for one expert reader. Brand lives in the claret shell band, the slot grammar, and Archivo's width axis; the rest is quiet, tabular and cited. Every figure carries a source mark that opens its table, key, as-of date and data version.
+Density is moderate and readable for a CEO first. Simple mode shows the question as understood, the five shirts, the verdict line, the "why" band (pitch slot, league move, club rules) and the backtest record line. Expert mode reveals the formal problem, the price/value scatter, the sensitivity grid, the sources, calibration and the weight sweep. Nothing snaps: every state change is eased with GSAP, and the signature move is the shirts re-hanging (a Flip reorder, then an elastic swing on their pegs). Dark mode is the same room with the lights down: navy-black ground, the kit stays navy with cream trim.
+
+This world replaces the retired sticker-album world. It refuses the category defaults of a KPI dashboard, a chat transcript, or a data table as the hero.
 
 **Key Characteristics:**
-- Cool album-paper ground, white sheets, ink text; claret is the only brand colour and it means "the album" (band, slot tabs, primary actions).
-- One family, Archivo, ranked by weight, width and case rather than by many sizes.
-- Numbers are tabular in columns and proportional in hero figures, and each one has a source mark.
-- Charts are server-rendered SVG with one validated categorical palette and a table view.
-- The SIMULATED CLOCK strip is a full-width amber band whenever the clock is not today.
+- Shirts on a peg rail are the shortlist; rank is the shirt number; the pick is the only shirt in a panel.
+- One Graduate figure per screen; Schibsted Grotesk for everything else.
+- Red trim is rationed to the simulated clock and alerts.
+- Every technical term carries a "?" help leaf with a source line.
+- Simple for the CEO, Expert for the analyst; "Why these numbers" stays visible in Simple.
+- GSAP-eased motion everywhere; reduced motion collapses every duration to 0.
 
 ## Colors
 
+A warm neutral room, one navy kit, cream lettering, and a rationed red trim. Tokens that change with the theme have a `-dark` sibling in the frontmatter (`cream`, `cream-2` and `trim-ink` do not change); the draft defines them under `:root`, `@media (prefers-color-scheme: dark)` (unless `data-theme="light"`) and `:root[data-theme="dark"]`. Port all three blocks; the theme button sets `data-theme` on `<html>`.
+
+| CSS variable | Light | Dark | Role |
+|---|---|---|---|
+| `--ground` | #E7E4DE | #0B1020 | page ground, hover and selected rows, trace track |
+| `--panel` | #F7F5F0 | #121A30 | panels, pick hanger, inputs, chips |
+| `--paper` | #FFFFFF | #18213B | floating layers, sensitivity cells, confirm textarea |
+| `--line` | #CFCAC0 | #28324F | borders, dividers, off dots |
+| `--line-2` | #DDD8CF | #202943 | tracks, row rules, idle pill |
+| `--ink` | #151A2B | #ECE8DE | text, runner-up, budget cap, toast fill |
+| `--muted` | #585D6C | #A3A9BA | secondary text |
+| `--faint` | #8A8E99 | #767E93 | idle "?" glyph, diagonals |
+| `--navy` | #15295E | #0F1730 | header bar |
+| `--navy-2` | #0E1D45 | #0A1024 | segmented well, peg heads |
+| `--navy-3` | #3E5187 | #2C3A63 | header control borders |
+| `--kit` | #15295E | #1B3170 | shirts and navy fills carrying cream text; light-mode data marks |
+| `--kit-trim` | #F5EFDD | #F5EFDD | shirt lettering, collar and cuffs |
+| `--cream` | #F5EFDD | #F5EFDD | header text, thumbs, tab ink; dark-mode data marks |
+| `--cream-2` | #C9CFE0 | #C9CFE0 | inactive tabs, header icons |
+| `--club` | #8C7F66 | #B4A88F | "Clubs' real signings" series |
+| `--rail` | #8F8A80 | #4B536A | peg rail, baselines, benched shirts |
+| `--trim` | #B3162D | #A81E33 | clock strip and badge fill |
+| `--trim-text` | #B3162D | #F06A7E | red text and strokes (danger button, bench tag, data-end ring) |
+| `--trim-ink` | #FFFFFF | #FFFFFF | text on the clock strip |
+| `--trim-soft` | #FBE3E6 | #F7D7DC | red wash (danger hover, Rejected pill, failed check) |
+| `--ok` / `--ok-soft` | #2F7D4F / #E3EFE6 | #5DBB83 / #163223 | passed, Approved |
+| `--warn` / `--warn-soft` | #9A5B0B / #F6EAD3 | #E3A84B / #33270F | Waiting, Sweep next, note icon |
+| `--btn` / `--btn-ink` | #15295E / #F5EFDD | #F5EFDD / #0E1D45 | primary button fill and text |
+| `--focus` | #15295E | #F5EFDD | focus outline |
+| `--hatch` | rgba(21,41,94,.10) | rgba(245,239,221,.07) | practice-year shading, not-run sweep cells |
+| `--shadow` | see Elevation | see Elevation | floating layers |
+
 ### Primary
-- **Claret** (`#6e1f36`, dark `#4f1626`): the shell band, slot number tabs, primary buttons, the rank chip of the pick in tables. Hover `#85283f`. Text on claret is `#fbf0f2`, secondary `#e6c3cd`.
+- **Kit Navy** (`navy` / `kit`): the header bar, shirt fabric, primary buttons, the pick's data marks in light mode (price meter, range tick, budget used, dot array "on", agent bar, pick dot, calibration line, LLM bars in the run trace), the selected date and the mini-seg thumb. In dark, `navy` deepens for the header (`navy-dark`) and `kit` lifts to `kit-dark`, which stays on navy fills that carry cream text (shirts, the pitch token and zone, the selected date, the pick cell in the sensitivity grid).
+- **Dressing Room Navy Deep** (`navy-2`): segmented control well, peg heads, empty-state pegs, text on cream thumbs.
+- **Header Line Navy** (`navy-3`): 1px borders of header buttons and the segmented control.
+
+### Secondary
+- **Kit Cream** (`cream`): shirt names, numbers, collar and cuff trim; header text; the active tab ink and segmented thumb; text on navy buttons. In dark mode cream also becomes the data colour: meters, budget used, dots, agent bar, pick dot, calibration line, LLM trace bars, big figures, the mini-seg thumb and the primary button fill all flip to cream, because thin navy marks vanish on a navy-black ground.
+- **Cream Muted** (`cream-2`): inactive tabs and header icons.
+
+### Tertiary
+- **Red Trim** (`trim`, dark fill `trim-dark`, dark text and strokes `trim-text-dark`, wash `trim-soft`): the SIMULATED CLOCK strip and alerts only. Text on the strip is `trim-ink`.
+- **Club Warm Neutral** (`club`, dark `club-dark`): the comparison series "Clubs' real signings" in backtest bars and the summer-by-summer strip.
 
 ### Neutral
-- **Album paper** (`#edf0f3`, dark `#0e1014`): page ground. Cool, never cream.
-- **Sheet** (`#ffffff`, dark `#171a20`) and **sheet-2** (`#f5f7f9`, dark `#1d2128`): cards, stickers, the runner-up swap.
-- **Ink** ramp `#15181e` / `#464d5a` / `#5c6472`: primary text, labels, muted text. All three pass 4.5:1 on sheet and paper.
-- **Rules** `#d6dbe2` / `#b8bfc9`, and **slot line** `#7a8392` for the dashed frames.
-
-### State
-- **Simulated clock** amber `#f2c14e` with `#1d1606` text. Used only for the clock strip and the queue count.
-- **Ok / warn / err** `#1c7347` / `#875200` / `#b0301c`, each with a soft fill. Always paired with a glyph and a word in a chip.
-
-### Chart roles
-Validated with the dataviz palette checker against white (light) and `#171a20` (dark), all checks passing: pick / agent `#a3294f` (dark `#e0668c`), runner-up / actual signing `#2a78d6` (`#3987e5`), then `#16936a` (`#199e70`), `#a87200` (`#c98500`), `#6250d6` (`#9085e9`), `#d4571f` (`#d95926`) in that fixed order. Worst adjacent CVD separation is dE 9.5 light, 8.4 dark. Every mark clears 3:1 against its surface (WCAG 1.4.11): the lowest light series is `#16936a` at 3.88:1 on white, pool dots `#848c99` 3.39:1 (dark `#67707e`, 3.48:1), alternative bands `#7d8592` 3.72:1. Grid `#e7eaee` (`#252a32`) is decoration and stays below 3:1 on purpose. Every chart also has a table view, and backtest gaps are drawn, never dropped.
+- **Locker Ground** (`ground`): page background; also hover/selected row fill and run-trace track.
+- **Panel Paper** (`panel`): panels, the pick hanger, inputs, chips, mini-seg well.
+- **White Leaf** (`paper`): floating layers (help leaf, tooltip, date picker), sensitivity cells, the confirm textarea.
+- **Hairline** (`line`): panel borders, section dividers, chip borders, other-player tokens on the pitch, off dots.
+- **Soft Hairline** (`line-2`): meter and bar tracks, table row rules, idle pill.
+- **Steel Rail** (`rail`): the peg rail and hooks, field hover border, baseline bars, scatter points, benched shirts, dashed close-call chip.
+- **Ink** (`ink`): text, runner-up marks, the budget cap line, toast fill. **Muted** (`muted`) for secondary text and captions; **Faint** (`faint`) for idle "?" glyphs and diagonals.
+- **Status**: `ok` / `ok-soft` for passed rules and Approved; `warn` / `warn-soft` for Waiting, "Sweep next" and the honest-read note icon.
 
 ### Named Rules
-**The One Claret Rule.** Claret means the album: band, slot tab, primary action. Band claret is never a chart fill or a state; the pick series uses its brighter relative #a3294f so the pick reads as the album's own.
-**The Paired State Rule.** A state colour never appears without its glyph and its word.
+**The Red Trim Rule.** Red (`trim`, `trim-dark`, `trim-text-dark`) appears only on the SIMULATED CLOCK strip and on alerts: the Queue badge, the "Needs a non-EU place" bench tag, the destructive Reject and Confirm rejection buttons, the Rejected pill, a failed-rule check, and the data-end ring in the date picker. It is never a chart series, a brand accent or a decoration.
+
+**The Club Series Rule.** Comparison series are never red. "Clubs' real signings" uses `club` (warm neutral); the runner-up uses `ink` (an outlined mark); baselines use `rail`. Only the agent or pick series uses `kit` (cream in dark).
+
+**The Navy Kit Rule.** Shirts stay navy in both themes (`kit`, `kit-dark` in dark) with cream collar, cuff trim and lettering. Benched shirts drop to `rail`. Navy stays wherever it is a fill carrying cream text (shirts, pitch token, selected date, sensitivity pick cell); thin data marks and bare figures flip to cream in dark.
 
 ## Typography
 
-**Family:** Archivo (Google Fonts, variable, width 62 to 125, weight 100 to 900), with `ui-monospace` for keys, hashes and LP text.
+**Display Font:** Graduate (with serif fallback), kit lettering
+**Body Font:** Schibsted Grotesk 400 to 800 (with system-ui, sans-serif)
+**Label/Mono Font:** ui-monospace, SF Mono, Menlo for the formal problem only
+
+**Character:** Graduate is the collegiate block lettering printed on a shirt; it is the kit, not the interface. Schibsted Grotesk is a sturdy newsroom grotesk that keeps every label, fact and number plain.
 
 ### Hierarchy
-- **Figure XL** 38px / 820 / width 80%: the calibrated confidence on a sticker. Proportional numerals.
-- **Slot number** 26px / 850 / width 72%: the number in a slot tab and the proposal catalogue number.
-- **Pick name** 26px / 780 / width 88%.
-- **Page heading** 24px / 750 / width 88%.
-- **Figure** 18px / 680, tabular: price, EV, fit, objective on a sticker.
-- **Section label** 13px / 800 / uppercase / tracking 0.07em / width 92%, set on a 2px ink rule: "Understood as", "Shortlist", "Formal problem". It is the heading of its section, never a label above another heading.
-- **Body** 15px / 400 / 1.45. **Labels** 12.5px / 500 in ink-2. **Chart ticks** 12px. Nothing ships below 12px.
+- **Figure** (Graduate 400, clamp(64px, 6.6vw, 92px), line-height 1): the pick's chance to beat the pool. Backtest uses **Figure Backtest** (clamp(72px, 7vw, 104px)). Colour `kit`, cream in dark. Counts up on entry.
+- **Kit lettering** (Graduate 400, 17px for names over 7 characters, else 20px, 1.5px tracking, set on an arc; the number at 96px): inside the shirt SVG (200 by 216 viewBox), uppercase surname, rank as the number.
+- **Figure Secondary** (700, 24 to 30px, line-height 1, -0.01em): non-pick shirt figures (24px) and the league-move percentage (30px). Schibsted, never Graduate.
+- **Headline** (700, 22px, -0.01em): page titles such as "1 waiting for you".
+- **Title Name** (700, 23px, 1.3): the pick's player name. Other hangers use 15px 700.
+- **Title** (700, 16px): section and card titles, always followed by a "?" where the term needs one.
+- **Body** (400, 15px, 1.45): base text. Why-band paragraphs run 14px muted at max 42ch.
+- **Body Fact** (600, 17px): the pick's three fact values; 16px on smaller hangers, 14px on mobile cards.
+- **Help** (400, 14.5px, 1.5): help leaf body; heading 13px 700; source 12px muted.
+- **Label** (500, 13px) and **Caption** (500, 12.5px): chips, fact labels, meta, legends, table headers (600).
+- **Clock** (700, 13px, 0.08em tracking): "SIMULATED CLOCK yyyy-mm-dd" written in capitals in the copy.
+- **Formula** (mono 13px, 1.6): the formal problem block only.
 
 ### Named Rules
-**The Width Axis Rule.** Rank with width and weight before size: condensed heavy for numbers and names, normal width for prose.
-**The Tabular Column Rule.** Figures in tables, totals and timelines use tabular lining numerals; hero figures use proportional numerals.
+**The One Big Figure Rule.** Graduate is used only for shirt names and numbers and for the ONE big figure per screen (the pick's chance on Ask, the headline rate on Backtest). Every other number, including secondary figures, is Schibsted Grotesk.
+
+**The No Tabular Rule.** Never set `font-variant-numeric: tabular-nums`. In Schibsted Grotesk it makes punctuation tabular and opens gaps around decimal points and percent signs. Align numbers with grid columns or `text-align: right` instead.
 
 ## Layout
 
-- Max width 1600px, 32px gutters (16px on phones).
-- Ask page: query bar full width; below it a 290px Spec column (sticky on desktop) beside the answer. The answer opens with the hero: slots (330 to 410px) beside the pool scatter, then value ranges, explanation, shortlist, formal problem with the sensitivity grid, and rigor.
-- Queue: proposal list beside a watches column. Runs: totals strip over a table. Run detail: totals, timeline, then tool calls.
-- Breakpoints: 1240px (hero stacks), 1080px (band wraps to two rows), 1000px (side columns stack; the Spec becomes a two-column sheet), 760px (phone), 520px (minor chart ticks hidden).
+- **Container:** max 1360px, centred, 40px side padding (16px at 760px and below). Main has 28px top and 72px bottom padding.
+- **Header:** navy bar 60px tall: brand (shirt mark plus name, 16px 700), tabs (60px tall, cream ink bar 3px under the active tab), then right-aligned controls with 10px gaps: date button, +30 d, Simple/Expert segmented switch, theme button. The red clock strip sits directly under it (min 30px, 13px text, source note right-aligned).
+- **Ask:** question row (field plus 52px Solve, 10px gap), "Understood as" chips (6px gap). Then the peg rail: a grid of `minmax(460px, 2.7fr)` for the pick plus four `minmax(0, 1fr)` columns, 10px column gap. Each hanger spans six subgrid rows (peg and shirt, name, figure, price, value, plays) so facts align across all five shirts. The rail bar runs 14px past both edges. Below: actions row (primary, ghost, then the verdict line taking the rest), then the why band (three columns at 1.15fr / 1fr / 1.1fr divided by hairlines), then the record line. Expert content is a two-column grid with 18px gaps.
+- **Queue:** proposal panel as a three-column grid (mini rail, text, actions), 28px gaps, 24px by 26px padding; confirm panel spans the full width below.
+- **Backtest:** hero figure panel and bars panel at `minmax(280px, .9fr)` / 1.6fr with 22px gap; full-width summer strip and "Why these numbers" panels below.
+- **Runs:** full-width table panel, then the run trace (Gantt of 150px name, track, 70px duration).
+- **Breakpoint 1100px:** pick column narrows to `minmax(340px, 2fr)`, shirts 96px and pick shirt 160px, why band becomes two columns with the third spanning, Expert and Backtest grids go to one column.
+- **Breakpoint 760px:** header wraps (brand and controls on row one, tabs full width at 48px on row two; date button and +30 d hidden), question row stacks with a full-width Solve, the rail bar hides and the rail becomes a horizontal scroller (`scroll-snap-type: x mandatory`) of 168px hanger cards with the pick at `calc(100vw - 48px)`, plus the "Swipe for 2 to 5" hint. Why band, proposal and bar rows go single column; action buttons flex to fill; tables reflow into two-column grid rows.
+- **Rhythm:** 6 / 10 / 14 / 18 / 22 / 28px steps; panels pad 20 to 26px.
 
 ## Elevation & Depth
 
-Flat by default. Two shadows only: the **sticker** shadow, which lifts a filled sticker off its dashed frame, and the **popover** shadow for citation popovers. Cards use a 1px rule, not a shadow.
+The room is flat. Panels sit on the ground with a 1px `line` border and no shadow; sections are divided by hairlines, not cards. Depth is reserved for things that float above the room and for the pick's shirt.
+
+### Shadow Vocabulary
+- **Floating layer** (`box-shadow: 0 10px 24px rgba(14,29,69,.14), 0 2px 6px rgba(14,29,69,.08)`; dark `0 12px 28px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.3)`): help leaf, chart tooltip, date picker, toast.
+- **Pick shirt** (`filter: drop-shadow(0 10px 12px rgba(14,29,69,.22))`): the pick's shirt only, so it reads as pulled forward off the rail.
+- **Primary hover** (`box-shadow: 0 6px 16px rgba(14,29,69,.25)`): primary button hover.
+- **Bench tag** (`box-shadow: 0 4px 10px rgba(0,0,0,.08)`): the tilted "Needs a non-EU place" tag.
 
 ### Named Rules
-**The Only Lift Rule.** The sticker is the only element that floats. A second floating card on the page competes with the pick.
+**The Flat Room Rule.** Panels never carry shadows. A shadow means the thing is floating (popover, picker, toast) or is the pick's shirt.
 
 ## Shapes
 
-Radii: 4px tags, 6px controls and stickers, 8px cards, 10px slot frames, 11px chips. Slot frames are 1.5px dashed `slot-line`; a filled frame dims its dash to `rule-2` so the sticker leads. Chart bars are at most 24px wide with a 3px rounded data end and a square baseline.
+Soft, practical corners: 12px for panels, the pick hanger and the date picker; 10px for fields, help leaf and toast; 9px for buttons; 8px for segmented wells, sensitivity cells, date cells and the formula block; 6px for thumbs; 14px for chips and 12px for pills. Peg heads, dots, tokens and "?" glyphs are circles. The shirt is a fixed SVG silhouette (`#shirt` symbol: V collar arc, set-in sleeves with cuff stroke) and is the only figurative shape; the brand mark is the same silhouette in cream. Dashed borders carry meaning: an editable chip, the close-call chip, a runner-up cell in the sensitivity grid, the over-budget ghost on the budget bar, and the not-run sweep cells (hatched with `--hatch`).
 
 ## Components
 
 ### Buttons
-Default (sheet, 1px rule-2 border), primary (claret), quiet (transparent until hover), danger (err, reject confirmation only). 36px tall, 6px radius, 14px / 600. The ask bar's submit is 52px tall.
+- **Shape:** 9px radius, 46px tall (52px in the question row), 0 22px padding, 15px 700, icon 17px with a 9px gap.
+- **Primary:** navy fill with cream text; in dark, cream fill with deep navy text. Hover adds the primary hover shadow; active moves down 1px. Busy state hides the label and shows a 18px ring spinner.
+- **Ghost:** transparent with a 1px `ink` border; hover fills `panel`.
+- **Danger (Reject, Confirm rejection):** transparent, 1px border and text in red trim (`trim-text-dark` in dark); hover fills `trim-soft`.
+- **Quiet (Cancel):** 40px, muted text, hover ink.
+- **Header buttons:** 36px, 7px radius, 1px `navy-3` border, cream text, hover `rgba(245,239,221,.08)`; disabled at 45% opacity with a title explaining why (for example "Data ends on 12 Jun 2026").
+- **Focus:** 2px outline in `navy` (cream in dark), 2px offset, 4px radius, on every interactive element.
 
-### Chips
-22px pills: glyph plus word, coloured by state (ok, warn, err, run, pending). Used for run status, proposal status, Spec status, solver status, reveal hit or miss.
+### Segmented control (Simple / Expert)
+- Navy-2 well, 1px `navy-3` border, 3px padding, 8px radius; 28px buttons, 14px 600. A cream thumb (6px radius) slides behind the pressed button with GSAP; the pressed label turns `navy-2`. Buttons use `aria-pressed`.
+- **Mini segmented control** (non-EU places: No cap, 0, 1, 2, 3): panel well with a 1px `line` border, 2px padding; `kit` thumb with cream text (cream thumb with deep navy text in dark). Changing it re-solves and, if the pick changes, re-hangs the shirts.
 
-### Cards / Containers
-White sheet, 1px rule, 8px radius. Error, warning and infeasible cards use the soft state fill with no border stripe.
+### Peg rail and hanger (signature)
+- **Rail:** 4px `rail` bar at the top of the shortlist. Each hanger has a peg (16px `navy-2` circle with a 3px `rail` ring), a 2px by 9px hook, then the shirt hung from `transform-origin: 50% 0` so it swings from the peg.
+- **Shirt:** 100px wide (150px for the pick), `kit` fill, cream trim and lettering: surname on the collar arc, rank as the number.
+- **Pick hanger:** the only hanger with a `panel` fill and `line` border (12px radius); shows name 23px, club, tagline (position, league, age, foot, nationality), the Graduate figure with a 17px 600 caption "chance to beat a typical left-back" and a "?", then three fact rows (label with "?", value, meta: price meter of the budget, value range meter with q10 and q90 labels and a tick at the estimate, minutes last season). Fact rows are 54px with a hairline above.
+- **Other hangers:** name 15px, club, Schibsted figure 24px with "to beat the pool", and the three values only (no labels, no "?" on the figure).
+- **Benched:** when the non-EU cap removes a player, the shirt turns `rail`, the number clears, text goes muted, the peg fades to 55%, and a paper tag rotated -4deg reads "Needs a non-EU place" in red trim text.
+- **Mobile:** every hanger becomes a bordered panel card in the horizontal scroller.
 
-### Inputs / Fields
-Sheet background, 1px rule-2 border, focus ring is a 3px accent-soft halo with a pick-colour border.
+### Help leaf ("?")
+- A 22px circular button with an 18px outlined question-mark SVG in `faint`; hover and open turn it `kit` (cream in dark). It has an `aria-label` naming the term and `aria-expanded`.
+- The leaf is a fixed `paper` card, max 320px (or viewport minus 32px), 10px radius, floating shadow, 14px by 16px padding: a 13px 700 heading, a plain-English body (14.5px, 1.5), and "Source: ..." in 12px muted. It positions below the button (above when there is no room), stays 16px inside the viewport, and closes on outside click, Escape, scroll, or a second press.
 
-### Navigation
-The claret band: brand mark and name, tabs (Ask, Queue with a pending count, Backtest, Runs) underlined 3px in on-claret when current, the clock form, and the data version.
+### Question field and chips
+- Auto-growing textarea from 52px, `panel` fill, 1px `line` border, 10px radius, 16px text; hover border `rail`; focus border `kit` with a 3px ring. Enter submits, Shift+Enter adds a line.
+- "Understood as" chips: `panel`, 1px `line` border, 14px radius, 3px by 11px, 13.5px 500. An editable or memory-applied chip uses a dashed border.
 
-### Slot and sticker (signature)
-`article.slot` is a dashed frame. Filled: a claret tab (number, position, budget cap), then the sticker: name, club, age, foot, id; confidence as a figure plus a 20-cell icon array ("about k in 20"); a 2x2 grid of price, EV, fit and objective; the value interval in EUR; the reveal block when revealed; actions. Empty: the tab is dashed and the body prints "Unfilled" with the binding constraints.
+### Date picker
+- Header button with a calendar icon and "12 Jun 2026". Opens a 292px `paper` dialog (12px radius, floating shadow, 14px padding): month header with 32px prev/next buttons, Monday-first 7-column grid of 36px day buttons (8px radius, hover `ground`), the selected day in `kit` with cream text, the data-end day ringed in red trim, days after the data end disabled. Footer: "Data ends ..." and a "Latest data" button. Picking a date swaps the clock text and shows a toast. "+30 d" is disabled when it would pass the data end.
 
-### Citation mark
-A 12px page glyph after each figure, built as a button. Hover, focus or click opens a popover with the matching rows (table, key, as-of date, data version); Esc closes it. A figure no dataset row produces directly (model output, solver output, the price proxy, backtest figures) shows its derivation instead, never another figure's rows. The popover text stays in the DOM, visually hidden when closed, so screen readers read it after the button. On phones it opens as a fixed bottom sheet.
+### Budget bar
+- 30px tall: a 10px `line-2` track, a `kit` (cream in dark) used segment, a 2px by 24px `ink` cap line at the budget, and a dashed 10px ghost marking the best player the budget excluded, with 11.5px muted labels ("limit 15M", the excluded player's name) and a muted sentence under it.
 
-### Charts
-Pool scatter (log-log price against EV, budget line, over-budget zone, EV = price diagonal, pick and runner-up labelled), value-range rows (q10 to q90 band, median tick, price diamond, actual ring after reveal), confidence icon array, sensitivity grid (lambda by kappa, changed cells marked), grouped columns with a fixed y-axis column, reliability plot with bin counts, tool-call timeline. Every mark has a `<title>` source; every chart has a table view.
+### Pitch slot
+- SVG pitch (420 by 260): `panel` turf, `rail` markings at 1.4px, other positions as 9px `line` circles, the requested zone as a `kit` rectangle at 14% opacity, and the pick as a 17px `kit` token with cream initials.
+
+### Dot array (league move)
+- A move line "From league" to "To league" with an arrow (dashed when the move changes league). Then a 25-column grid of 3px-gap dots, one per past mover, `kit` (cream in dark) for those who became regulars, `line` for the rest, with a `role="img"` label. Then the Figure Secondary percentage and "of N players who made this move became regulars".
+
+### Club rules list
+- 22px circular checks: `ok-soft` with `ok` tick when passed, `trim-soft` with a darker red when failed. Each rule has a 600 title, an optional visual (budget bar, mini segmented control) and a 13px muted explanation.
+
+### Bar rows (backtest)
+- Grid of 200px name, track, 64px value; 40px rows; 14px `line-2` track with a 7px radius. Fills: agent `kit` (cream in dark), clubs' real signings `club`, baselines `rail`. An optional 12px muted verdict sits under the track. Followed by an honest-read note with a `warn` triangle icon.
+
+### Window strip (summer by summer)
+- SVG dumbbell per summer: `line-2` gridlines at 60 to 90%, a 2px `rail` connector, the clubs' dot (`club`, r 6) and the agent dot (`kit`, cream in dark, r 7). Practice years (2018, 2019) sit under a `--hatch` shaded block labelled in the legend "Practice years, not in the headline". Narrow screens redraw at a 400 by 220 viewBox.
+
+### Verdict line
+- Beside the actions: "Why {Pick} first:" in 700 then a plain reason built from the numbers (value gap, playing chance, where the runner-up is stronger). When the sensitivity grid is split, a dashed `rail` close-call chip follows ("Close call: 5 of 12 tested weightings pick Rots") with its own "?".
+
+### Toast
+- Fixed bottom centre, `ink` fill with `ground` text, 10px radius, floating shadow, 14px text; optional underlined "Undo" button. Auto-hides after 5.2s.
+
+### Confirm panel and approval
+- Approve or Reject opens a full-width confirm panel inside the proposal (hairline above): a labelled textarea (optional note for approval; a required reason of at least 3 characters for rejection, kept with the decision), then Confirm and Cancel. The confirm button takes the primary or danger style to match.
+- The proposal's mini rail shows the five shirts (64px pick, 46px others) on a 3px rail. Approving sends the shirts off the rail and a green "Sent to the club" tag appears; rejecting drops and dims them. The status pill changes (Waiting, Approved, Rejected, each with a dot and a word, never colour alone), the badge pops out, and a toast offers Undo.
+
+### Pills, tables, Expert cards
+- **Pills:** 24px, 12px radius, 12.5px 700 with a 7px dot: ok, warn, idle (`line-2` and muted), bad (`trim-soft`).
+- **Tables:** 12.5px muted headers over a `line` rule, rows split by `line-2`; Runs rows are clickable and keyboard-selectable, with `ground` hover and a 3px `kit` inset bar on the selected row.
+- **Expert cards:** panels padded 20px by 22px: formula block (mono on `ground`, `line-2` border, 8px radius) with a definition list; price/value scatter (rail points, hollow when over budget, pick filled `kit`, runner-up ringed `ink`, muted dashed budget line, faint diagonal); sensitivity grid of 46px cells (pick `kit`, runner-up dashed `rail`, other `warn-soft`, current setting outlined 3px `ink`); numbered sources; calibration plot; hatched sweep grid.
+
+### Motion
+GSAP 3.12.5 with the Flip plugin. Every duration passes through `const T = s => RM ? 0 : s`, where `RM` is `matchMedia('(prefers-reduced-motion: reduce)').matches`; the CSS also disables animations and transitions under reduced motion. Figures count up by tweening a plain object (`{v: 0}`) and writing `Math.round(o.v) + '%'` in `onUpdate`.
+
+| Moment | Spec |
+|---|---|
+| Re-hang (non-EU change moves the pick) | `Flip.from(state, {duration: .8, ease: 'expo.inOut', nested: true, absolute: false, scale: false})` over hangers, shirts and figures; then shirts from a random -7 to 7deg to 0, 1.4s `elastic.out(1, 0.35)`, delay .3, stagger .04; pick figure counts up 1.2s `expo.out`; verdict fades up 6px, .5s `power2.out`, delay .5 |
+| Solve | hangers lift 10px and fade to .25, .35s `power2.in`, stagger .05; reorder; drop back .6s `expo.out`, stagger .07; shirts swing from a random -9 to 9deg, 1.5s `elastic.out(1, 0.3)`, stagger .05 |
+| First load | shirts swing from -8, 6, -5, 7, -6deg, 1.8s `elastic.out(1, 0.3)`, stagger .08, delay .15; pick figure counts up |
+| Why band redraw | pitch token scales in .7s `back.out(2)`; dots scale in .4s `power2.out`, stagger .004; budget used grows from the left, .9s `expo.out` |
+| Simple to Expert | expert block height 0 to auto, .7s `expo.out`; cards fade up 16px, .6s `expo.out`, stagger .06; collapse .45s `power3.inOut` |
+| Tabs / views | ink bar .5s `expo.out`; old view out 6px up, .16s `power2.in`; new view in from 10px, .45s `expo.out` |
+| Segmented thumbs | slide .45s `expo.out` |
+| Help leaf | in from 6px with scale .97, .32s `expo.out`; out .18s `power2.in` |
+| Date picker | in from 8px with scale .98, .35s `expo.out`; out .16s `power2.in`; month slide 16px, .12s out, .3s `expo.out` in; clock text swaps .15s out, .35s `expo.out` in |
+| Theme switch | main dims to .25 in .15s `power1.in`, returns in .35s `power2.out` |
+| Queue intro | mini shirts swing from a random -12 to 12deg, 1.4s `elastic.out(1, .3)`, stagger .05 |
+| Approve | shirts tilt -6deg, .18s `power1.out`, stagger .03; slide 320px right and fade, .7s `expo.in`, stagger .05; "Sent to the club" rises 8px, .4s `power2.out`; badge scales out .3s `back.in(2)` |
+| Reject | shirts drop 10px to .35 opacity, .6s `power2.inOut`, stagger .04 |
+| Undo | shirts return .6s `expo.out`; badge scales in .4s `back.out(2)` |
+| Confirm panel | open height .5s `expo.out`; close .3s `power2.inOut` |
+| Toast | in from 16px, .4s `expo.out`; out .25s |
+| Charts | backtest figure counts up 1.2s `expo.out`; bars grow 1.1s `expo.out`, stagger .07; strip connectors .6s `expo.out`, dots .5s `back.out(2)`; scatter dots .5s `back.out(2)`, random stagger .008; calibration line draws 1.2s `expo.out`; trace bars .7s `expo.out`, stagger .05 |
+| CSS hovers | colour and background .2s; segmented label colour .25s; shirt fill .4s; button press .15s |
+
+**The Re-hang Rule.** When the ranking changes, the shirts re-hang: Flip carries each shirt and figure to its new place, then the shirts swing on their pegs with an elastic ease and settle. Ranks never swap in place.
+
+**The Eased Everything Rule.** No state change snaps: opening, closing, reordering, view and clock-text swaps, and chart entrances are GSAP tweens on `expo`, `power`, `back` or `elastic` eases. The busy spinner (linear rotation) and native scroll snapping on the mobile rail are not state changes and are exempt.
+
+**The Zero Duration Rule.** Every GSAP duration goes through `T(s)`, so reduced motion sets every duration to 0 and lands each state instantly with the same final layout.
+
+**The Sent Not Stamped Rule.** Approval is shown as the shirts leaving the Queue rail and a "Sent to the club" tag appearing. No rubber stamps, seals or ink marks.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** print the parsed problem before the answer, and the binding constraint inside an empty slot.
-- **Do** put a source mark on every figure and a table view under every chart.
-- **Do** show the SIMULATED CLOCK strip whenever the clock is not today.
-- **Do** assign chart hues in the fixed order above; the pick is always the first series.
+- **Do** keep red trim to the SIMULATED CLOCK strip and alerts (badge, bench tag, destructive reject, Rejected pill, failed rule, data-end ring).
+- **Do** draw "Clubs' real signings" in `club`, the runner-up in `ink`, baselines in `rail`, and the agent or pick in `kit` (cream in dark).
+- **Do** keep shirts navy in both themes with cream collar, cuff trim and lettering, and flip thin data marks and bare figures to cream in dark.
+- **Do** use Graduate only for shirt lettering and one big figure per screen.
+- **Do** give every technical term a "?" help leaf in plain English with a "Source:" line, reachable by keyboard.
+- **Do** keep Simple for the CEO and put the formal problem, scatter, sensitivity grid, sources, calibration and sweep behind Expert; keep "Why these numbers" visible in Simple.
+- **Do** ease every state change with GSAP and route every duration through `T(s)`; count figures up from a plain object.
+- **Do** re-hang the shirts (Flip plus elastic swing) whenever the ranking changes.
+- **Do** pair every status colour with a word and a dot (Waiting, Approved, Rejected).
+- **Do** port both dark blocks: the `prefers-color-scheme` media block and `[data-theme="dark"]`.
 
 ### Don't:
-- **Don't** use band claret (#6e1f36) as a chart fill or a state colour.
-- **Don't** add a label above a heading; the slot tab is the only label that sits on top of a name, because it is the slot itself.
-- **Don't** use a coloured side stripe on cards; use the soft state fill.
-- **Don't** add a second floating card next to the sticker.
-- **Don't** set text below 12px.
+- **Don't** use red for a chart series, a brand accent or decoration.
+- **Don't** set `tabular-nums`; it makes punctuation tabular in Schibsted Grotesk.
+- **Don't** set any second number in Graduate, and don't use Graduate for headings or labels.
+- **Don't** put shadows on panels; shadows are for floating layers and the pick's shirt.
+- **Don't** let any state change snap, and don't add a duration that bypasses `T(s)`.
+- **Don't** show approval with rubber stamps or seals.
+- **Don't** hide a technical term without its "?" leaf, or write help text without a source.
+- **Don't** use em dashes in any copy.
+- **Don't** invent a logo; the shirt silhouette in the header is the only mark.
