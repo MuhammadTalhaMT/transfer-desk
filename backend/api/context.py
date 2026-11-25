@@ -168,6 +168,9 @@ def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None
         name = league_display(spec.constraints.target_league)
         if name:
             ctx["target_league_name"] = name
+    if spec.status == "needs_clarification":
+        get = getattr(repo, "get_clarify", None)  # the stored quick answers; runs before it have none
+        ctx["clarify"] = clarify_view(get(con, run.id) if get else None, spec)
     if srow is None or spec.status != "ok":
         return ctx
     # Everything below comes from the stored run: a later page view never rescores the pool, so the
@@ -180,6 +183,7 @@ def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None
     if view.get("pool_points") is not None:  # an empty stored pool is a count (0), not a missing one
         ctx["pool_points"] = view["pool_points"]
     ctx["solution"] = solution_view(srow.solution, view.get("players"))
+    ctx["steps"] = steps_view(repo.list_tool_calls(con, run.id))
     ctx |= ask_display(spec, ctx["solution"], ctx.get("pool_points"), srow.payload, report_path,
                        target_league_name=ctx.get("target_league_name"), run_created_at=run.created_at)  # fmt: skip
     ctx["queued_proposal_id"] = ask_proposal_id(con, run.id) if ctx.get("source_run_id") else None
@@ -633,6 +637,538 @@ def sens_view(sol: dict, lam: float, kappa: float, squad: bool = False) -> dict 
             "squad": squad}  # fmt: skip
 
 
+# ---------------------------------------------------------------- Ask charts (on the face of the answer)
+#
+# "Best deals within your budget", "What more money buys" and "Our squad at this position". The geometry is
+# laid out here in fixed viewBoxes, one wide (desktop) and one narrow (phone) per chart, swapped by CSS at
+# 760 px like the working strip, so a label that fits the viewBox fits the screen. app.js only reads the
+# drawn positions and the tooltip strings below; it never computes a position or formats a figure.
+# Every key comes from the run's stored view (build contract section 1); a run stored before a key existed
+# gets None and the chart is not drawn.
+
+def signed(v: Any) -> str:
+    """+EUR 0.40M, −EUR 0.30M: a term of a sum, with a real minus sign."""
+    f = _num(v)
+    if f is None:
+        return "n/a"
+    return ("−" if f < 0 else "+") + money(abs(f))
+
+
+def tick(v: float) -> str:
+    """Axis label: 0, 500k, 2.5M, −1M."""
+    if abs(v) < 1:
+        return "0"
+    a = abs(v)
+    t = f"{a / 1e6:g}M" if a >= 1e6 else f"{a / 1e3:g}k"
+    return ("−" if v < 0 else "") + t
+
+
+def _tick1(v: float) -> str:
+    """One decimal at most, for a label beside a dot: 1.2M, 850k, −0.3M."""
+    a = abs(v)
+    t = f"{round(a / 1e6, 1):g}M" if a >= 95e4 else f"{round(a / 1e3):g}k"
+    return ("−" if v < 0 else "") + t
+
+
+_STEPS = [m * 10**e for e in range(4, 10) for m in (1, 2, 2.5, 5)]
+
+
+def _nice(span: float, n: int) -> float:
+    return next((t for t in _STEPS if span / t <= n), _STEPS[-1])
+
+
+def _segments(*parts: Any) -> list[dict]:
+    """A lede as segments: plain strings, and ("b", text) for the one or two names set in bold."""
+    out = []
+    for p in parts:
+        if isinstance(p, tuple):
+            out.append({"t": p[1], "b": True})
+        elif p:
+            out.append({"t": p, "b": False})
+    return out
+
+
+DEAL_SIZES = {"w": (1120, 400, 76), "m": (680, 340, 64), "n": (340, 300, 48)}  # viewBox width, height, over-budget strip width
+POS_ABBR = {
+    "Goalkeeper": "GK", "Centre-Back": "CB", "Left-Back": "LB", "Right-Back": "RB", "Defensive Midfield": "DM",
+    "Central Midfield": "CM", "Attacking Midfield": "AM", "Left Midfield": "LM", "Right Midfield": "RM",
+    "Left Winger": "LW", "Right Winger": "RW", "Second Striker": "SS", "Centre-Forward": "CF",
+}  # fmt: skip
+
+
+def _label_place(lab: list[dict], dots: list[dict], box: tuple[float, float, float, float], cw: float = 6.9) -> list[dict]:
+    """Place a "Surname 1.2M" label beside each of `lab` (the pick first). Hard rules: inside the plot, clear of
+    the marked dots and of labels already placed. Among the offsets that pass, the one covering the fewest plain
+    dots wins (the text has a halo, so a dot under it stays readable); if none passes, the label is pinned to the
+    top edge with a leader line."""
+    x0, y0, x1, y1 = box
+    placed, out = [], []
+    keyd = [d for d in dots if d["c"] in ("pk", "ru")]
+    for d in lab:
+        w, h = len(d["text"]) * cw + 6, 15.0
+        best, best_cost = None, None
+        for n, (ox, oy) in enumerate(((10, -8), (-w - 10, -8), (-w / 2, -16), (10, -18), (-w - 10, -18), (-w / 2, 22), (12, 14),
+                                      (-w - 12, 14), (-w / 2, -32), (14, -34), (-w - 14, -34))):  # fmt: skip
+            bx, by = d["x"] + ox, d["y"] + oy - h + 4
+            bb = (bx, by, bx + w, by + h)
+            if bb[0] < x0 or bb[2] > x1 or bb[1] < y0 - 2 or bb[3] > y1:
+                continue
+            def covers(o: dict, pad: float) -> bool:
+                return o["x"] + pad > bb[0] and o["x"] - pad < bb[2] and o["y"] + pad > bb[1] and o["y"] - pad < bb[3]
+            # its own dot needs only clearance; the other marked dot needs room, or the label reads as his
+            if any(covers(o, o["r"] + (1 if o is d else 14)) for o in keyd) or any(p[0] < bb[2] and p[2] > bb[0] and p[1] < bb[3] and p[3] > bb[1] for p in placed):
+                continue
+            cost = sum(1 for o in dots if o["c"] not in ("pk", "ru") and covers(o, 2)) + n * 0.3
+            if best_cost is None or cost < best_cost:
+                best, best_cost = bb, cost
+        if best is None:
+            fx = min(max(x0, d["x"] - w / 2), x1 - w)
+            best = (fx, y0, fx + w, y0 + h)
+        placed.append(best)
+        ex, ey = min(max(d["x"], best[0]), best[2]), (best[1] if d["y"] < best[1] else best[3])
+        lead = (round(d["x"], 1), round(d["y"], 1), round(ex, 1), round(ey, 1)) if math.hypot(ex - d["x"], ey - d["y"]) > 14 else None
+        out.append({"x": round(best[0] + 3, 1), "y": round(best[1] + h - 4, 1), "text": d["text"], "cls": d["c"], "lead": lead,
+                    "box": tuple(round(v, 1) for v in best)})  # fmt: skip
+    return out
+
+
+def _deal_svg(pts: list[dict], budget: float, cap: float, size: str, show_all: bool, yr: tuple[float, float]) -> dict:
+    """One layout of one deals panel: price (log) across, score up. `show_all` False cuts the axis just past
+    the budget and stacks the over-budget players in a strip on the right; True widens the axis to them and
+    shades the part past the budget."""
+    W, H, strip_w = DEAL_SIZES[size]
+    narrow = size == "n"
+    over = sorted((p for p in pts if p["price"] > budget), key=lambda p: (p["price"], p["i"]))
+    plot = pts if show_all else [p for p in pts if p["price"] <= budget]
+    ml, mt, mb = 52, 26, 42
+    mr = strip_w if (over and not show_all) else 16
+    pw, ph = W - ml - mr, H - mt - mb
+    prices = [p["price"] for p in plot] or [budget]
+    lx0 = math.log10(min(prices) * 0.8)
+    lx1 = math.log10(max(max(prices), budget) * 1.06 if show_all else budget * 1.06)
+    y0, y1 = yr
+
+    def X(v: float) -> float:
+        return ml + (math.log10(v) - lx0) / (lx1 - lx0) * pw
+
+    def Y(v: float) -> float:
+        return mt + (1 - (min(max(v, y0), y1) - y0) / (y1 - y0)) * ph
+
+    dots: list[dict] = []
+    groups: dict[float, list[dict]] = {}
+    for p in plot:
+        groups.setdefault(p["price"], []).append(p)
+    for g in groups.values():
+        g = sorted(g, key=lambda p: p["score"])
+        sp = min(3.4, 20 / len(g))
+        for k, p in enumerate(g):
+            off = 0 if p["kind"] in ("pk", "ru") or len(g) == 1 else (1 if k % 2 else -1) * math.ceil(k / 2) * sp
+            far = cap < budget and cap < p["price"] <= budget
+            cls = p["kind"] if p["kind"] in ("pk", "ru") else "pt" + (" off" if p["price"] > budget else "") + (" far" if far else "")
+            dots.append({"i": p["i"], "pid": p["pid"], "x": X(p["price"]) + off, "y": Y(p["score"]), "c": cls,
+                         "r": 6.5 if p["kind"] == "pk" else 5.5 if p["kind"] == "ru" else 3.0, "text": p["label"]})  # fmt: skip
+    strip = None
+    if over and not show_all:
+        sx, sw = ml + pw + 12, mr - 16
+        strip = {"x": round(sx, 1), "w": round(sw, 1), "n": len(over), "cx": round(sx + sw / 2, 1)}
+        for k, p in enumerate(over):
+            dots.append({"i": p["i"], "pid": p["pid"], "x": sx + 6 + (k * 7.3) % max(sw - 12, 1), "y": Y(p["score"]),
+                         "c": "pt off strip", "r": 2.2, "text": p["label"]})  # fmt: skip
+    yt = []
+    step = _nice(y1 - y0, 4 if narrow else 6)
+    t = math.ceil(y0 / step) * step
+    while t <= y1:
+        yt.append({"y": round(Y(t), 1), "t": tick(t)})
+        t += step
+    xt, last = [], -1e9
+    for v in (1e5, 2e5, 5e5, 1e6, 2e6, 5e6, 1e7, 2e7, 5e7, 1e8, 2e8):
+        lv = math.log10(v)
+        if lv < lx0 or lv > lx1 or (narrow and str(int(v))[0] == "2"):
+            continue
+        xx = X(v)
+        if xx - last < 40:
+            continue
+        last = xx
+        xt.append({"x": round(xx, 1), "t": tick(v)})
+    bx = X(budget)
+    band = None
+    if cap < budget:
+        cx = X(max(cap, 10**lx0))
+        band = {"x": round(cx, 1), "w": round(bx - cx, 1)}
+    key = sorted((d for d in dots if d["c"] in ("pk", "ru")), key=lambda d: d["c"] != "pk")
+    labels = _label_place(key, dots, (ml, mt, ml + pw, mt + ph))
+    order = {"pt off strip": 0}
+    dots.sort(key=lambda d: (order.get(d["c"], 1), {"ru": 2, "pk": 3}.get(d["c"], 1)))
+    for d in dots:
+        d["x"], d["y"] = round(d["x"], 1), round(d["y"], 1)
+        d.pop("text", None)
+    return {"w": W, "h": H, "ml": ml, "mt": mt, "pw": round(pw, 1), "ph": ph, "yt": yt, "xt": xt,
+            "zero": round(Y(0), 1) if y0 < 0 < y1 else None, "bud_x": round(bx, 1), "band": band,
+            "beyond": {"x": round(bx, 1), "w": round(ml + pw - bx, 1)} if show_all and ml + pw - bx > 1 else None,
+            "strip": strip, "dots": dots, "labels": labels, "bud_t": f"Budget {tick(budget)}", "cap_t": f"{tick(cap)} left"}  # fmt: skip
+
+
+def deals_view(spec: Spec, sol: dict, pool_points: list[dict] | None) -> dict | None:
+    """"Best deals within your budget": every pool player's score (the solver's own coefficient, stored as
+    `score_eur`) against his price. sign_one: one panel. squad_fill: one panel per picked position, where the
+    money a pick can spend is the budget minus the other picks' prices; the band between that and the budget
+    is shaded. None when a point lacks score_eur (runs stored before the key) or nothing was picked."""
+    picks = sol.get("picks") or []
+    pts_all = [p for p in pool_points or [] if (_num(p.get("price_eur")) or 0) > 0]
+    if not picks or len(pts_all) < 2 or any(_num(p.get("score_eur")) is None for p in pts_all):
+        return None
+    budget = float(spec.constraints.budget_eur)
+    as_of = spec.as_of.isoformat() if hasattr(spec.as_of, "isoformat") else str(spec.as_of)
+    squad = spec.problem_type == "squad_fill"
+    ru_sol = sol.get("runner_up")
+    pick_ids = {p["player_id"] for p in picks}
+    panels = []
+    seen_pos: list[str] = []
+    for pick in picks if squad else picks[:1]:
+        pos = pick["sub_position"]
+        if pos in seen_pos:
+            continue
+        seen_pos.append(pos)
+        others = [p for p in picks if p["sub_position"] != pos]
+        cap = budget - sum(float(p["price_eur"]) for p in others) if squad else budget
+        rows = [p for p in pts_all if p.get("sub_position") == pos] if squad else pts_all
+        if len(rows) < 2:
+            continue
+        here = [p for p in rows if p["player_id"] == pick["player_id"]]
+        if not here:
+            continue
+        if squad:
+            nxt = sorted((p for p in rows if p["player_id"] not in pick_ids and float(p["price_eur"]) <= cap),
+                         key=lambda p: -float(p["score_eur"]))  # fmt: skip
+            ru_id = nxt[0]["player_id"] if nxt else None
+        else:
+            ru_id = ru_sol["player_id"] if ru_sol else None
+        afford = sorted((p for p in rows if float(p["price_eur"]) <= cap), key=lambda p: (-float(p["score_eur"]), p["player_id"]))
+        rank = {p["player_id"]: k + 1 for k, p in enumerate(afford)}
+        pts, tips = [], []
+        for i, p in enumerate(rows):
+            price, score = float(p["price_eur"]), float(p["score_eur"])
+            kind = "pk" if p["player_id"] == pick["player_id"] else "ru" if p["player_id"] == ru_id else "pt"
+            pts.append({"i": i, "pid": p["player_id"], "price": price, "score": score, "kind": kind,
+                        "label": f"{surname(p.get('name', ''))} {_tick1(score)}"})  # fmt: skip
+            if price > budget:
+                note = f"Over the budget by {money(price - budget)}."
+            elif price > cap:
+                note = f"Within the budget, but more than the {money(cap)} left after {_and([surname(o['name']) for o in others])}."
+            else:
+                note = f"Rank {rank[p['player_id']]} of {len(afford)} you can afford" + (" here." if squad else ".")
+            if kind == "pk":
+                note = "The pick. " + note
+            elif kind == "ru":
+                note = ("The runner-up. " if not squad else "Next best within the money left. ") + note
+            tips.append({"pid": p["player_id"], "name": p.get("name", ""), "head": f"{money(score)} score",
+                         "sub": f"{pos}, price {money(price)}",
+                         "rows": [["Value in 2 years", signed(p.get("ev_eur"))], ["Fee", signed(-price)],
+                                  ["Minutes bonus", signed(p.get("fit_bonus_eur"))], ["Risk", signed(-(_num(p.get("risk_eur")) or 0))],
+                                  ["Plays regularly", pct(p.get("p_fit"))]],
+                         "note": note,
+                         "src": f"score_eur stored with this run: the solver's own coefficient; models and data as of {as_of}"})  # fmt: skip
+        def yrange(sel: list[dict]) -> tuple[float, float]:
+            sc = [p["score"] for p in sel] or [0.0]
+            smin, smax = min(0.0, min(sc)), max(0.0, max(sc))
+            pad = (smax - smin) * 0.14 or 1e5
+            return smin - pad * 0.6, smax + pad
+
+        # The y range follows the drawn players; in the budget view an over-budget score outside it sits on the
+        # strip's edge (its tooltip keeps the real figure).
+        yr = {"in": yrange([p for p in pts if p["price"] <= budget]), "all": yrange(pts)}
+        lay = {k: {s: _deal_svg(pts, budget, cap, s, k == "all", yr[k]) for s in DEAL_SIZES} for k in ("in", "all")}
+        pk_pt = next(p for p in pts if p["kind"] == "pk")
+        ru_pt = next((p for p in pts if p["kind"] == "ru"), None)
+        plural = pos_noun(pos, True)
+        top = afford[0] if afford else None
+        above = sum(1 for p in afford if float(p["score_eur"]) > pk_pt["score"])
+        ru_name = surname(next(p for p in rows if p["player_id"] == ru_id)["name"]) if ru_pt else None
+        tail = [f" ({money(pk_pt['score'])}); next is ", ("b", ru_name), f" ({money(ru_pt['score'])})."] if ru_pt else [f" ({money(pk_pt['score'])})."]
+        if squad:
+            lede = _segments(f"With {_and([surname(o['name']) for o in others])} at {money(sum(float(o['price_eur']) for o in others))}, "
+                             f"{money(cap)} is left for a {pos_noun(pos)}: ", ("b", pick["name"]),
+                             " scores highest within it" if top and top["player_id"] == pick["player_id"] else " is the best that meets every rule",
+                             *tail)  # fmt: skip
+        else:
+            lede = _segments(("b", pick["name"]),
+                             f" has the highest score of the {len(afford):,} {plural} within {money(budget)}" if above == 0
+                             else f" is the best score that meets every rule ({above} {'player' if above == 1 else 'players'} in budget "
+                                  f"{'scores' if above == 1 else 'score'} higher but {'is' if above == 1 else 'are'} ruled out by another rule of the question)",
+                             *tail)  # fmt: skip
+        n_over = sum(1 for p in pts if p["price"] > budget)
+        panels.append({"key": f"deals{len(panels)}", "position": pos, "plural": plural, "cap": cap,
+                       "capped": cap < budget, "n": len(rows), "n_afford": len(afford), "n_over": n_over,
+                       "layouts": lay, "tips": tips, "lede": lede,
+                       "aria": f"{len(rows)} {plural}, price against score; {pick['name']} is the pick",
+                       "top": [{"rank": k + 1, "pid": p["player_id"], "name": p.get("name", ""), "price": money(p["price_eur"]),
+                                "score": money(p["score_eur"]), "kind": "pk" if p["player_id"] == pick["player_id"] else "ru" if p["player_id"] == ru_id else ""}
+                               for k, p in enumerate(afford[:10])]})  # fmt: skip
+    if not panels:
+        return None
+    return {"panels": panels, "squad": squad, "budget": budget, "n_over": sum(p["n_over"] for p in panels),
+            "lam": float(spec.weights.lam), "kappa": float(spec.weights.kappa),
+            "ru_label": "Next best" if squad else "Runner-up"}  # fmt: skip
+
+
+CURVE_SIZES = {"w": (1120, 320), "m": (680, 280), "n": (340, 250)}
+
+
+def curve_view(budget_curve: list[dict] | None, pool_points: list[dict] | None, as_of: str) -> dict | None:
+    """"What more money buys": the stored re-solves of the same question at other budgets (only the budget
+    changed), as a step line of the best total score. None when the run stored no curve."""
+    pts = sorted((p for p in budget_curve or [] if _num(p.get("budget_eur")) and _num(p.get("objective_eur")) is not None),
+                 key=lambda p: float(p["budget_eur"]))  # fmt: skip
+    if len(pts) < 2:
+        return None
+    price = {pt.get("player_id"): _num(pt.get("price_eur")) for pt in pool_points or []}
+    steps = []
+    for i, p in enumerate(pts):
+        picks = p.get("picks") or []
+        key = tuple(sorted(str(q.get("player_id")) for q in picks))
+        cost = [price.get(q.get("player_id")) for q in picks]
+        steps.append({"budget": float(p["budget_eur"]), "obj": float(p["objective_eur"]), "asked": bool(p.get("asked")),
+                      "names": _and([q.get("name", "") for q in picks]) if picks else "nobody",
+                      "short": " + ".join(surname(q.get("name", "")) for q in picks) or "nobody",
+                      "pid": picks[0].get("player_id") if picks else None,
+                      "cost": sum(cost) if picks and all(c is not None for c in cost) else None,
+                      "changed": i == 0 or key != steps[-1]["key"], "key": key})  # fmt: skip
+    a = next((i for i, s in enumerate(steps) if s["asked"]), None)
+    b0, b1 = steps[0]["budget"], steps[-1]["budget"]
+    if b1 <= b0:
+        return None
+    objs = [s["obj"] for s in steps]
+    y0, y1 = min(0.0, min(objs)), max(objs)
+    y1 = y1 + (y1 - y0) * 0.12 if y1 > y0 else y0 + 1e5
+    sizes = {}
+    for sz, (W, H) in CURVE_SIZES.items():
+        narrow = sz == "n"
+        ml, mr, mt, mb = 58, 22, 30, 40
+        pw, ph = W - ml - mr, H - mt - mb
+
+        def X(v: float) -> float:
+            return ml + (v - b0) / (b1 - b0) * pw
+
+        def Y(v: float) -> float:
+            return mt + (1 - (v - y0) / (y1 - y0)) * ph
+
+        d = ""
+        for i, s in enumerate(steps):
+            nx = X(steps[i + 1]["budget"]) if i < len(steps) - 1 else X(s["budget"])
+            d += f"{'L' if i else 'M'}{X(s['budget']):.1f} {Y(s['obj']):.1f} L{nx:.1f} {Y(s['obj']):.1f} "
+        xt, last = [], -1e9
+        for s in steps:
+            xx = X(s["budget"])
+            if xx - last < (46 if narrow else 40):
+                continue
+            last = xx
+            xt.append({"x": round(xx, 1), "t": tick(s["budget"])})
+        yt, step = [], _nice(y1 - y0, 4)
+        t = math.ceil(y0 / step) * step
+        while t <= y1:
+            yt.append({"y": round(Y(t), 1), "t": tick(t)})
+            t += step
+        dots = [{"i": i, "pid": s["pid"], "x": round(X(s["budget"]), 1), "y": round(Y(s["obj"]), 1),
+                 "c": "pk" if s["asked"] else "sp", "r": 6 if s["asked"] else 4} for i, s in enumerate(steps)]  # fmt: skip
+        # Labels beside the points: the asked budget's pick first, then (wide and mid) each point where the pick
+        # changes. A label must clear the step line, the budget line, the other points and the labels already
+        # placed; it tries above, above to the right, above to the left, then below. A change label with no
+        # clear spot is dropped (its point still has a tooltip); the asked one takes its first spot regardless.
+        segs = []  # (x0, y0, x1, y1) pieces of the drawn step line, plus the budget line
+        for i, s in enumerate(steps):
+            nx = X(steps[i + 1]["budget"]) if i < len(steps) - 1 else X(s["budget"])
+            segs.append((X(s["budget"]), Y(s["obj"]), nx, Y(s["obj"])))
+            if i < len(steps) - 1:
+                segs.append((nx, Y(s["obj"]), nx, Y(steps[i + 1]["obj"])))
+        if a is not None:
+            segs.append((X(steps[a]["budget"]), mt, X(steps[a]["budget"]), mt + ph))
+
+        def hits(bb: tuple[float, float, float, float], skip: int) -> bool:
+            for x0, sy0, x1, sy1 in segs:
+                if min(x0, x1) - 1 <= bb[2] and max(x0, x1) + 1 >= bb[0] and min(sy0, sy1) - 1 <= bb[3] and max(sy0, sy1) + 1 >= bb[1]:
+                    return True
+            if any(o[0] < bb[2] and o[2] > bb[0] and o[1] < bb[3] and o[3] > bb[1] for o in boxes):
+                return True
+            return any(k != skip and dd["x"] + dd["r"] + 2 > bb[0] and dd["x"] - dd["r"] - 2 < bb[2] and dd["y"] + dd["r"] + 2 > bb[1]
+                       and dd["y"] - dd["r"] - 2 < bb[3] for k, dd in enumerate(dots))  # fmt: skip
+
+        want = ([a] if a is not None else []) + ([] if narrow else [i for i, s in enumerate(steps) if s["changed"] and i != a])
+        labels, boxes = [], []
+        for i in want:
+            s = steps[i]
+            txt = s["short"] + (f" {_tick1(s['obj'])}" if i == a else "")
+            if narrow and len(s["key"]) > 1:  # two surnames do not fit beside a point on a phone; the cards below name them
+                txt = _tick1(s["obj"])
+            w = len(txt) * (7.4 if i == a else 7.0) + 4
+            x, py = X(s["budget"]), Y(s["obj"])
+            spots = []
+            for dy, mode in ((-12, "mid"), (-12, "right"), (-12, "left"), (22, "mid"), (22, "right"), (-28, "right")):
+                lx = x - w / 2 if mode == "mid" else x + 8 if mode == "right" else x - 8 - w
+                lx = min(max(lx, ml), W - mr - w)
+                bb = (lx, py + dy - 12, lx + w, py + dy + 3)
+                if bb[1] < 2:
+                    continue
+                spots.append(bb)
+            pick = next((bb for bb in spots if not hits(bb, i)), None)
+            if pick is None:
+                if i != a or not spots:
+                    continue
+                pick = spots[0]
+            boxes.append(pick)
+            labels.append({"x": round(pick[0] + 2, 1), "y": round(pick[3] - 3, 1), "anchor": "start", "text": txt, "cur": i == a})
+        sizes[sz] = {"w": W, "h": H, "ml": ml, "mt": mt, "pw": pw, "ph": ph, "path": d.strip(), "xt": xt, "yt": yt,
+                     "dots": dots, "labels": labels, "bud_x": round(X(steps[a]["budget"]), 1) if a is not None else None,
+                     "zero": round(Y(0), 1) if y0 < 0 < y1 else None}  # fmt: skip
+    tips = []
+    for i, s in enumerate(steps):
+        rows = []
+        if s["cost"] is not None:
+            rows += [["Price" if len(s["key"]) == 1 else "Total price", money(s["cost"])], ["Money left", money(s["budget"] - s["cost"])]]
+        if i:
+            rows.append([f"Change from {money(steps[i - 1]['budget'])}", signed(s["obj"] - steps[i - 1]["obj"])])
+        tips.append({"pid": s["pid"], "name": s["names"], "head": f"{money(s['obj'])} best score",
+                     "sub": f"At {money(s['budget'])}: {s['names']}", "rows": rows,
+                     "note": "Your budget: this is the answer above." if s["asked"] else ("Same pick as the step before." if not s["changed"] else ""),
+                     "src": f"Re-solve of this question at {money(s['budget'])}, only the budget changed (tool call budget_curve; as of {as_of})"})  # fmt: skip
+    lede = []
+    if a is not None:
+        sa = steps[a]
+        j = next((k for k in range(a + 1, len(steps)) if steps[k]["changed"]), None)
+        if j is not None:
+            sj = steps[j]
+            lede = _segments(f"Another {money(sj['budget'] - sa['budget'])} ({money(sj['budget'])} in all) buys ", ("b", sj["names"]),
+                             f", scored {money(sj['obj'] - sa['obj'])} higher.",
+                             f" Past that, {money(b1 - sj['budget'])} more adds {money(steps[-1]['obj'] - sj['obj'])}." if j < len(steps) - 1 else "")  # fmt: skip
+        else:
+            more = steps[-1]["obj"] - sa["obj"]
+            lede = _segments(f"Up to {money(b1)}, more money buys the same answer, ", ("b", sa["names"]),
+                             f", and adds {money(more)} to the score." if more > 1 else ".")  # fmt: skip
+        k = next((k for k in range(a - 1, -1, -1) if steps[k + 1]["changed"]), None)
+        if k is not None:
+            lede += _segments(f" At {money(steps[k]['budget'])} the best is ", ("b", steps[k]["names"]), f", {money(sa['obj'] - steps[k]['obj'])} lower.")
+    # Budgets at which nothing can be signed come back with objective_eur null and no picks: they are not drawn,
+    # but the page says where the line starts.
+    empty = [float(p["budget_eur"]) for p in budget_curve or [] if _num(p.get("budget_eur")) and _num(p.get("objective_eur")) is None]
+    nobody = money(max(e for e in empty if e < b0)) if any(e < b0 for e in empty) else None
+    return {"sizes": sizes, "tips": tips, "n": len(steps), "lede": lede, "asked": a, "lo": b0, "hi": b1, "nobody": nobody,
+            "steps": [{"budget": money(s["budget"]), "names": s["short"] if s["changed"] else "same " + ("pick" if len(s["key"]) < 2 else "picks"), "full": s["names"],
+                       "changed": s["changed"], "score": money(s["obj"]), "asked": s["asked"], "pid": s["pid"], "i": i} for i, s in enumerate(steps)]}  # fmt: skip
+
+
+def squad_view(squad_fit: dict | None, sol: dict) -> dict | None:
+    """"Our squad at this position": the signing and the club's own players at his position with their share
+    of league minutes, the registration list with the solver's departure, and that departure's figures.
+    Only when the make-room rule fired (the run stored squad_fit)."""
+    if not isinstance(squad_fit, dict) or not squad_fit.get("rows"):
+        return None
+    sf = squad_fit
+    pos = sf.get("position")
+    picks = {p["player_id"]: p for p in sol.get("picks") or []}
+    rows = []
+    for r in sf["rows"]:
+        share = _num(r.get("minutes_share"))
+        rows.append({"pid": r.get("player_id"), "name": r.get("name", ""), "age": int(math.floor(r["age"])) if _num(r.get("age")) is not None else None,
+                     "share": share, "w": round((share or 0) * 100, 1), "status": r.get("status")})  # fmt: skip
+    rows.sort(key=lambda r: (r["status"] != "signing", -(r["share"] or 0)))
+    cells = []
+    for c in sf.get("cells") or []:
+        cells.append({"pid": c.get("player_id"), "name": c.get("name") or "", "sur": surname(c.get("name") or ""),
+                      "pos": POS_ABBR.get(c.get("pos") or "", (c.get("pos") or "")[:2].upper()),
+                      "age": int(math.floor(c["age"])) if _num(c.get("age")) is not None else None,
+                      "status": c.get("status") or ("empty" if not c.get("name") and c.get("player_id") is None else "holding"),
+                      "mode": "loaned" if c.get("mode") == "loan" else "sold"})  # fmt: skip
+    def norm(raw: dict) -> dict:  # A's stored names first, the contract's names as a fallback
+        def pick(*keys: str) -> Any:
+            return next((raw[k] for k in keys if raw.get(k) is not None), None)
+
+        age = _num(pick("age", "age_years"))
+        return {"name": raw.get("name") or "", "sur": surname(raw.get("name") or ""), "player_id": raw.get("player_id"),
+                "mode": "loaned" if raw.get("mode") == "loan" else "sold", "age": int(math.floor(age)) if age is not None else None,
+                "position": pick("sub_position", "position"), "price": _num(pick("price_eur")),
+                "ev": _num(pick("ev_eur", "expected_value_24m_eur")), "share": _num(pick("minutes_share", "league_minutes_share")),
+                "obj": _num(pick("objective_contrib", "objective_contribution_eur"))}  # fmt: skip
+
+    raws = [d for d in sf.get("departures") or [] if isinstance(d, dict)] or ([sf["departure"]] if isinstance(sf.get("departure"), dict) else [])
+    deps = [norm(d) for d in raws]
+    dep = deps[0] if deps else {}
+    sig = next((r for r in rows if r["status"] == "signing"), None)
+    pk = picks.get(sig["pid"]) if sig else None
+    mode = dep.get("mode", "sold")
+    lede = []
+    if sig and dep:
+        lede = _segments(("b", sig["name"]),
+                         " (" + ", ".join(x for x in [str(sig["age"]) if sig["age"] is not None else "", (pk or {}).get("club_name") or "",
+                                                       money(pk["price_eur"]) if pk else ""] if x) + f") joins at {pos_noun(pos)}. ",
+                         ("b", _and([d["name"] for d in deps])),
+                         (" (" + ", ".join(x for x in [str(dep["age"]) if dep["age"] is not None else "", pos_noun(dep["position"]) if dep["position"] else "",
+                                                        f"{pct(dep['share'])} of league minutes" if dep["share"] is not None else ""] if x) +
+                          f") is {mode} to make room: no place on the list was free, and the solver chose him as the departure that keeps the best total score."
+                          if len(deps) == 1 else " leave to make room: no place on the list was free, and the solver chose them as the departures that keep the best total score."))  # fmt: skip
+    return {"position": pos, "plural": pos_noun(pos, True), "as_of": sf.get("as_of"), "rows": rows, "cells": cells,
+            "places": sf.get("places"), "held": sf.get("held"), "mode": mode, "lede": lede,
+            "filial": [r for r in rows if r["status"] == "filial"],
+            "dep": dep or None, "deps": deps,
+            "minutes_source": sf.get("minutes_source") or f"appearances in the 365 days before {sf.get('as_of')}"}  # fmt: skip
+
+
+CLARIFY_SLOT = {"league": "Your league", "budget": "Budget", "position": "Position", "squad_places": "Squad places free",
+                "non_eu_places": "Non-EU places free", "club": "Your club"}  # fmt: skip
+CLARIFY_WHY = {
+    "league": "Each player is scored for a move into your league, so the agent needs it before it can compare anyone.",
+    "budget": "The budget decides who is affordable, so the agent needs it before it can solve.",
+    "position": "The pool is built one position at a time, so the agent needs the position first.",
+    "squad_places": "The squad rule needs to know how many registration places are free.",
+    "non_eu_places": "The non-EU rule needs to know how many non-EU places are free.",
+    "club": "The squad rule reads your current squad, so the agent needs to know your club.",
+}  # fmt: skip
+
+
+def clarify_view(clarify: dict | None, spec: Spec) -> dict | None:
+    """The clarification exchange: what was understood, the one missing slot, the question, and the quick
+    answers the run stored (`repo.get_clarify`). None when the run stored none; the page then shows the plain
+    question and a free-text answer."""
+    if not isinstance(clarify, dict) or not clarify.get("question"):
+        return None
+    opts = [o for o in clarify.get("options") or [] if isinstance(o, dict) and o.get("value")]
+    slot = clarify.get("slot") or ""
+    first, answers = question_parts(spec.source_text or "")
+    return {"slot": slot, "missing": CLARIFY_SLOT.get(slot, slot.replace("_", " ").capitalize() or "One detail"),
+            "question": clarify["question"], "why": CLARIFY_WHY.get(slot), "options": opts[:8], "more": opts[8:],
+            "understood": [u for u in clarify.get("understood") or [] if isinstance(u, dict) and u.get("label")],
+            "answers": answers, "first": first,
+            # every other gap the run found (`missing`, in the order they are asked); each gets its own question next
+            "later": [CLARIFY_SLOT.get(g, str(g).replace("_", " ").capitalize()) for g in clarify.get("missing") or [] if g and g != slot]}  # fmt: skip
+
+
+STEP_DETAIL = {"query_players": "{n} in the pool", "estimate_value": "{n} scored", "squad_as_of": "{n} players in the squad",
+               "budget_curve": "{n} budgets"}  # fmt: skip
+
+
+def steps_view(calls: list[Any]) -> dict | None:
+    """The finished run's steps, for the "Show the steps" panel under the summary line: the same stages the
+    progress view ticked through (backend/api/progress.STAGES), rebuilt from the stored tool_calls rows, so a
+    run opened later shows them too. Each: {key, label, state "done", ms, detail, source}. None without rows."""
+    from backend.api.progress import STAGES
+
+    by: dict[str, list[Any]] = {}
+    for c in calls:
+        by.setdefault(c.tool, []).append(c)
+    out = []
+    for key, label in STAGES:
+        rows = by.get(key) or []
+        if not rows:
+            continue
+        ids = [r.id for r in rows]
+        n = rows[-1].row_count
+        detail = (f"{len(rows)} {'player' if len(rows) == 1 else 'players'}" if key == "player_history"
+                  else STEP_DETAIL[key].format(n=f"{n:,}") if key in STEP_DETAIL and n is not None else None)  # fmt: skip
+        out.append({"key": key, "label": label, "state": "done", "ms": int(sum(r.duration_ms or 0 for r in rows)), "detail": detail,
+                    "source": f"tool_calls row {ids[0]}" if len(ids) == 1 else f"tool_calls rows {min(ids)} to {max(ids)}"})  # fmt: skip
+    if not out:
+        return None
+    return {"stages": out, "n": len(out), "total_ms": sum(s["ms"] for s in out)}
+
+
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
@@ -822,6 +1358,7 @@ def ask_display(spec: Spec, sol: dict, pool_points: list[dict] | None, payload: 
             pool_by_pos.append({"position": p, "noun": pos_noun(p), "plural": pos_noun(p, True), "n": len(pts),
                                 "in_reach": sum(1 for pt in pts if (_num(pt.get("price_eur")) or 0) <= budget)})  # fmt: skip
     pool_label = _and([pos_noun(p, True) for p in positions]) if positions else "players"
+    view = payload.get("view") if isinstance(payload.get("view"), dict) else {}
     report = _read_report(report_path)
     records = [r for r in (record_view(report, payload, p) for p in (positions if squad else positions[:1])) if r]
     return {
@@ -833,6 +1370,9 @@ def ask_display(spec: Spec, sol: dict, pool_points: list[dict] | None, payload: 
         "settle": settle_view(pick, league_short(spec.constraints.target_league), spec.constraints.target_league) if pick else None,
         "target_short": league_short(spec.constraints.target_league),
         "scatter": scatter_view(pool_points, budget),
+        "deals": deals_view(spec, sol, pool_points),
+        "money_curve": curve_view(view.get("budget_curve"), pool_points, spec.as_of.isoformat()),
+        "squad_fit": squad_view(view.get("squad_fit"), sol),
         "sens": sens_view(sol, float(spec.weights.lam), float(spec.weights.kappa), squad=squad),
         "records": records,
         "record": records[0] if records else None,

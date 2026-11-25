@@ -1,0 +1,23 @@
+{#- The run's steps, shared by the progress view (partials/progress.html, live) and the "Show the steps" panel
+    under a finished answer (partials/result.html, rebuilt from the stored tool_calls rows by
+    context.steps_view). A stage: {key, label, state: done | running | waiting | skipped, ms, detail, source}.
+    Every duration and count names the tool_calls row it came from. -#}
+{%- import "partials/macros.html" as m -%}
+
+{%- macro dur(ms) -%}{% if ms is none %}{% elif ms < 1000 %}{{ ms }} ms{% else %}{{ "%.1f"|format(ms / 1000) }} s{% endif %}{%- endmacro %}
+
+{%- macro list(stages, live=false) -%}
+<ol class="steps"{% if live %} aria-label="Steps, in order"{% endif %}>
+  {%- for s in stages %}
+  {%- set fail = s.detail and s.detail.startswith("Failed") %}
+  <li class="step {{ s.state }}{{ ' fail' if fail else '' }}" data-key="{{ s.key }}">
+    <span class="mk" aria-hidden="true">{{ m.icon("warn" if fail else "check") }}<i class="rg"></i></span>
+    <span class="t">{{ s.label }}<span class="sr">{% if s.state == "done" %}, done{% elif s.state == "running" %}, working{% else %}, waiting{% endif %}</span></span>
+    <span class="tm">{% if s.ms is not none %}{{ dur(s.ms) }}{% elif s.state == "running" %}working{% endif %}</span>
+    {%- if s.detail or s.source %}
+    <span class="d">{% if s.detail %}<span>{{ s.detail }}</span>{% endif %}{% if s.source %}<span class="src">{{ s.source }}</span>{% endif %}</span>
+    {%- endif %}
+  </li>
+  {%- endfor %}
+</ol>
+{%- endmacro %}

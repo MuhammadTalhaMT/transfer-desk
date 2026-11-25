@@ -205,6 +205,14 @@ def list_tool_calls(con: sqlite3.Connection, run_id: int) -> list[ToolCallRow]:
 # ---------------------------------------------------------------- specs and solutions
 
 
+def get_clarify(con: sqlite3.Connection, run_id: int) -> dict | None:
+    """The quick answers stored for a run that asked a question (`orchestrator.clarify_for`, logged as the run's
+    `clarify` tool call): {"slot", "missing", "question", "options", "understood"}. None for any other run."""
+    row = con.execute("select args_json from tool_calls where run_id = ? and tool = 'clarify' order by id desc limit 1",
+                      (run_id,)).fetchone()  # fmt: skip
+    return _loads(row["args_json"]) if row else None
+
+
 def insert_spec(con: sqlite3.Connection, spec: Spec, version: int = 1) -> int:
     cur = con.execute("insert into specs(version, json) values (?, ?)", (version, spec.model_dump_json()))
     con.commit()

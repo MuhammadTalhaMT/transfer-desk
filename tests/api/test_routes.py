@@ -38,6 +38,17 @@ ORIGIN = "http://localhost"
 def client_for(app) -> TestClient:
     """A browser on the panel's own page: Host localhost, and Origin on every request."""
     return TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
+
+
+def post_ask(client: TestClient, data: dict):
+    """POST /ask as the page does (HX-Request). The pipeline runs as a job (backend/api/progress.py): run it
+    inline and return the finished poll, which is exactly what the blocking /ask returned before the job."""
+    from backend.api import progress
+
+    progress.jobs_for(client.app).mode = "inline"
+    r = client.post("/ask", data=data, headers=HX)
+    m = re.search(r'hx-get="(/ask/job/[^"]+)"', r.text)
+    return client.get(m.group(1), headers=HX) if r.status_code == 200 and m else r
 # A frozen copy of reports/backtest.json (report.windows and report.all_windows dropped: the panel reads
 # neither), so a backtest rewriting the live report never changes what these tests see.
 REPORT = Path(__file__).parent / "fixtures" / "backtest.json"
@@ -84,7 +95,7 @@ def env(tmp_path_factory):
         with client_for(app) as client:
             r = client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
             assert r.status_code == 200 and r.headers.get("HX-Refresh") == "true"
-            ask = client.post("/ask", data={"query": PDF_QUERY}, headers=HX)
+            ask = post_ask(client, {"query": PDF_QUERY})
             con = connect(db_path)
             run = repo.list_runs(con)[0]
             yield {"client": client, "db_path": db_path, "con": con, "ask": ask, "run": run, "tmp": tmp}
@@ -146,7 +157,7 @@ def test_runs_page_without_key(tmp_path):
             r = client.get(path)
             assert r.status_code == 200, (path, r.text[:300])
             assert "Traceback" not in r.text
-        r = client.post("/ask", data={"query": PDF_QUERY}, headers=HX)
+        r = post_ask(client, {"query": PDF_QUERY})
         assert r.status_code == 200
         assert "could not finish this request" in r.text
         assert "export ANTHROPIC_API_KEY" in r.text
@@ -436,7 +447,7 @@ def test_ask_while_models_warm_is_503(tmp_path):
     app = create_app(tmp_path / "app.db", parse=fake_parse, explain=grounded_explain, warm=False, scheduler=False)
     with client_for(app) as client:
         app.state.warmer = Busy()
-        r = client.post("/ask", data={"query": PDF_QUERY}, headers=HX)
+        r = post_ask(client, {"query": PDF_QUERY})
     assert r.status_code == 503
     assert "still training" in r.json()["detail"]
     con = connect(tmp_path / "app.db")
@@ -505,7 +516,8 @@ def test_stored_run_page_never_rescores(env, monkeypatch):
     assert r.status_code == 200
     stored = repo.latest_solution_for_spec(env["con"], env["run"].spec_id).payload["view"]
     assert stored["pool_points"] and stored["model_bundle"].startswith("test_as_of=2022-07-01")
-    assert 'id="scatter"' in r.text and stored["model_bundle"] in r.text
+    # a run that stored scores draws "Best deals" on the face in place of the old price-against-value scatter
+    assert 'id="deals"' in r.text and 'id="scatter"' not in r.text and stored["model_bundle"] in r.text
     pick = stored["players"][str(repo.latest_solution_for_spec(env["con"], env["run"].spec_id).solution.picks[0].player_id)]
     assert pick["club_name"] in r.text
 
@@ -532,7 +544,7 @@ def test_squad_proposal_lists_each_price_and_the_total(tmp_path):
                      backtest_path=REPORT, warm=False, scheduler=False)  # fmt: skip
     with client_for(app) as client:
         assert client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX).status_code == 200
-        assert client.post("/ask", data={"query": "Fill a centre-back and a striker with 8M EUR"}, headers=HX).status_code == 200
+        assert post_ask(client, {"query": "Fill a centre-back and a striker with 8M EUR"}).status_code == 200
         con = connect(tmp_path / "app.db")
         try:
             (prop,) = repo.list_proposals(con)
@@ -667,7 +679,7 @@ def deferred(tmp_path_factory):
         mp.delenv("ANTHROPIC_API_KEY", raising=False)
         with client_for(app) as client:
             client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
-            ask = client.post("/ask", data={"query": PDF_QUERY}, headers=HX)
+            ask = post_ask(client, {"query": PDF_QUERY})
             con = connect(tmp / "app.db")
             yield {"client": client, "con": con, "ask": ask, "run": repo.list_runs(con)[0], "explain": explain}
             con.close()
@@ -708,7 +720,7 @@ def test_explain_timeout_shows_the_failure_card(deferred):
     client, con, explain = deferred["client"], deferred["con"], deferred["explain"]
     explain.mode = "timeout"
     try:
-        assert client.post("/ask", data={"query": PDF_QUERY}, headers=HX).status_code == 200
+        assert post_ask(client, {"query": PDF_QUERY}).status_code == 200
         run = repo.list_runs(con)[0]
         page = client.get(f"/?run_id={run.id}")
         assert f'hx-post="/explain/{run.id}"' in page.text  # a stored pending run asks again on view
@@ -727,7 +739,7 @@ def test_failure_card_retries_only_the_explanation(deferred):
     client, con, explain = deferred["client"], deferred["con"], deferred["explain"]
     explain.mode = "timeout"
     try:
-        assert client.post("/ask", data={"query": PDF_QUERY}, headers=HX).status_code == 200
+        assert post_ask(client, {"query": PDF_QUERY}).status_code == 200
         run = repo.list_runs(con)[0]
         card = client.post(f"/explain/{run.id}", headers=HX)
         assert f'hx-post="/explain/{run.id}/retry"' in card.text and "Retry the explanation" in card.text
@@ -1111,8 +1123,8 @@ def test_example_questions_ask_through_the_solve_form(env):
     form = re.search(r'<form class="qrow" id="askForm"[^>]*>', html).group(0)
     assert 'hx-indicator="#solveBtn"' in form
     assert 'hx-disabled-elt="#solveBtn, .examples button"' in form
-    ex = html.split('<div class="examples">', 1)[1].split("</div>", 1)[0]
-    forms = re.findall(r'<form action="/ask" method="post"><input type="hidden" name="query" value="([^"]+)"><button type="submit" data-ask="([^"]+)">', ex)
+    ex = html.split('<div class="tryone examples">', 1)[1].split("</ul>", 1)[0]
+    forms = re.findall(r'<form action="/ask" method="post"><input type="hidden" name="query" value="([^"]+)"><button type="submit" class="try-ex" data-ask="([^"]+)">', ex)
     assert len(forms) == 3 and all(a == b for a, b in forms)
     assert "hx-post" not in ex  # no request of their own: they go through #askForm
     js = (Path(__file__).resolve().parents[2] / "frontend/static/js/app.js").read_text()
@@ -1414,7 +1426,7 @@ def squad_env(tmp_path_factory):
         mp.delenv("ANTHROPIC_API_KEY", raising=False)
         with client_for(app) as client:
             assert client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX).status_code == 200
-            assert client.post("/ask", data={"query": SQUAD_Q}, headers=HX).status_code == 200
+            assert post_ask(client, {"query": SQUAD_Q}).status_code == 200
             con = connect(db_path)
             run = repo.list_runs(con)[0]
             assert client.post(f"/explain/{run.id}", headers=HX).status_code == 200
@@ -1453,8 +1465,11 @@ def test_squad_labels_follow_each_picks_own_position(squad_env):
         mine = [p for p in pts if p["sub_position"] == pos]
         reach = sum(1 for p in mine if p["price_eur"] <= 8_000_000)
         assert f"{len(mine):,} {plural}, {reach:,} affordable" in chips, pos
-    # the scatter speaks of both positions
-    assert f"Each dot is one of the {nouns[0]}s and {nouns[1]}s in the pool" in html
+    # "Best deals" draws one panel per picked position, each cut at the money left after the other pick
+    deals = html.split('id="deals"', 1)[1].split("</section>", 1)[0]
+    assert deals.count('<div class="deal-panel"') == 2
+    for pos in order:
+        assert f"<h4>{pos}</h4>" in deals, pos
     # one record line per position, each from that position's headline row
     raw = json.loads(REPORT.read_text())
     lines = re.findall(r'<p class="record">(.*?)</p>', html, re.S)
@@ -1776,7 +1791,7 @@ def test_ask_pushes_the_run_url_for_every_status(status_env):
     try:
         seen = {}
         for q in ("A left back under 3M who fits LaLiga", "CLARIFY a left back", "INFEASIBLE left back", "BOOM left back"):
-            r = client.post("/ask", data={"query": q}, headers=HX)
+            r = post_ask(client, {"query": q})
             assert r.status_code == 200, r.text[:300]
             rid = _pushed(r)
             run = repo.get_run(con, rid)
@@ -1784,7 +1799,7 @@ def test_ask_pushes_the_run_url_for_every_status(status_env):
             seen[q.split()[0]] = (rid, run.status)
         assert seen["CLARIFY"][1] == "needs_clarification" and seen["BOOM"][1] == "error"
         # answering the question is a new run, and its URL is pushed too
-        r = client.post("/ask", data={"query": "CLARIFY a left back", "clarification": "3M"}, headers=HX)
+        r = post_ask(client, {"query": "CLARIFY a left back", "clarification": "3M"})
         assert r.status_code == 200 and _pushed(r) > seen["BOOM"][0]
         assert repo.get_run(con, _pushed(r)).status == "ok"
         # a plain form post (no JS) is a full page, so it needs no header
@@ -1797,7 +1812,7 @@ def test_run_url_reopens_every_status(status_env):
     client = status_env["client"]
     ids = {}
     for q in ("A left back under 3M who fits LaLiga", "CLARIFY a left back", "INFEASIBLE left back", "BOOM left back"):
-        ids[q.split()[0]] = _pushed(client.post("/ask", data={"query": q}, headers=HX))
+        ids[q.split()[0]] = _pushed(post_ask(client, {"query": q}))
     pages = {k: client.get(f"/?run_id={v}") for k, v in ids.items()}
     for k, r in pages.items():
         assert r.status_code == 200 and "Traceback" not in r.text, k
@@ -1810,7 +1825,7 @@ def test_run_url_reopens_every_status(status_env):
     assert 'id="euSeg"' in inf  # the infeasible card keeps the control that can fix it
     assert "stub parse failure" in pages["BOOM"].text
     # the question run's form still answers it
-    r = client.post("/ask", data={"query": "CLARIFY a left back", "clarification": "3M"}, headers=HX)
+    r = post_ask(client, {"query": "CLARIFY a left back", "clarification": "3M"})
     assert r.status_code == 200 and "class=\"hanger pick" in r.text
     # Back after htmx's history cache is gone: htmx swaps this answer into <body>, so it must be the full page
     restore = HX | {"HX-History-Restore-Request": "true"}
@@ -1870,7 +1885,7 @@ def test_age_rule_that_leaves_nobody_says_zero(status_env):
     from backend.api import context as cx
 
     client = status_env["client"]
-    rid = _pushed(client.post("/ask", data={"query": "NOBODY left back"}, headers=HX))
+    rid = _pushed(post_ask(client, {"query": "NOBODY left back"}))
     con = connect(status_env["db_path"])
     try:
         ctx = cx.ask_context(con, rid)
@@ -1883,8 +1898,144 @@ def test_age_rule_that_leaves_nobody_says_zero(status_env):
 
 def test_weights_row_names_the_earlier_default(status_env):
     client = status_env["client"]
-    old = client.get(f"/?run_id={_pushed(client.post('/ask', data={'query': 'PRIOR left back'}, headers=HX))}").text
+    old = client.get(f"/?run_id={_pushed(post_ask(client, {'query': 'PRIOR left back'}))}").text
     row = re.search(r"<dt>Weights</dt><dd>(.*?)</dd>", old).group(1)
     assert "the earlier hand-set default, which reports/sweep.md calls the prior" in row and "set for this question" not in row
-    new = client.get(f"/?run_id={_pushed(client.post('/ask', data={'query': 'A left back under 3M'}, headers=HX))}").text
+    new = client.get(f"/?run_id={_pushed(post_ask(client, {'query': 'A left back under 3M'}))}").text
     assert "the default, tuned on the 2018 and 2019 backtest windows" in new
+
+
+# ---------------------------------------------------------------- the ask flow: charts, clarification, progress
+
+
+def test_stored_run_face_has_deals_money_steps_and_the_low_end_line(env):
+    """The PDF run draws "Best deals" and "What more money buys" from the stored view, puts the low-end line on
+    the pick card, and closes its steps under a summary rebuilt from the run's own tool_calls rows."""
+    from backend.api import context as cx
+
+    con, run = env["con"], env["run"]
+    ctx = cx.ask_context(con, run.id, report_path=REPORT)
+    deals, mc, steps = ctx["deals"], ctx["money_curve"], ctx["steps"]
+    assert deals and len(deals["panels"]) == 1
+    pn = deals["panels"][0]
+    for lay in ("in", "all"):
+        for sz in ("w", "m", "n"):
+            dots = pn["layouts"][lay][sz]["dots"]
+            assert [d["c"] for d in dots].count("pk") == 1  # the pick is marked once in every drawing
+    tip = next(iter(pn["tips"].values())) if isinstance(pn["tips"], dict) else pn["tips"][0]
+    assert tip["src"] and {r[0] for r in tip["rows"]} >= {"Value in 2 years", "Fee", "Minutes bonus", "Risk"}
+    assert mc and mc["asked"] is not None and len(mc["steps"]) >= 2
+    assert all(s["src"].startswith("Re-solve of this question") for s in mc["tips"])
+    rows = {t.tool for t in repo.list_tool_calls(con, run.id)}
+    assert steps and [s["key"] for s in steps["stages"]] == [k for k in ("parse_request", "query_players", "estimate_value", "squad_as_of", "solve_spec", "budget_curve", "player_history", "backtest_spec") if k in rows]
+    assert all(s["source"].startswith("tool_calls row") for s in steps["stages"])
+    html = env["client"].get(f"/?run_id={run.id}").text
+    assert 'id="money"' in html and 'id="runSummary"' in html and 'aria-controls="stepsBox"' in html
+    assert re.search(r'<span class="lowline">Low end EUR [\d.]+[MK]?, (below|above|at) his EUR [\d.]+[MK]? fee</span>', html)
+    assert "—" not in html.split('id="charts"', 1)[1]  # no em dashes in the new sections
+
+
+def test_steps_view_groups_rows_per_stage_and_names_them():
+    from types import SimpleNamespace as NS
+
+    from backend.api.context import steps_view
+
+    def row(i, tool, n=None, ms=10):
+        return NS(id=i, tool=tool, row_count=n, duration_ms=ms)
+
+    v = steps_view([row(1, "parse_request", ms=4200), row(2, "query_players", 320, 250), row(3, "solve_spec", 1),
+                    row(4, "player_history", 40), row(5, "player_history", 41), row(6, "explain")])  # fmt: skip
+    assert [s["key"] for s in v["stages"]] == ["parse_request", "query_players", "solve_spec", "player_history"]
+    assert v["stages"][1]["detail"] == "320 in the pool" and v["stages"][1]["source"] == "tool_calls row 2"
+    assert v["stages"][3]["detail"] == "2 players" and v["stages"][3]["source"] == "tool_calls rows 4 to 5"
+    assert v["total_ms"] == 4200 + 250 + 10 + 20 and v["n"] == 4
+    assert steps_view([row(1, "explain")]) is None
+
+
+def test_curve_view_steps_marks_the_asked_budget_and_names_where_nobody_fits():
+    from backend.api.context import curve_view
+
+    def pt(b, obj, pid=None, asked=False):
+        return {"budget_eur": b, "objective_eur": obj, "asked": asked,
+                "picks": [{"player_id": pid, "name": f"Player {pid}", "sub_position": "Left-Back"}] if pid else []}  # fmt: skip
+
+    curve = [pt(1e6, None), pt(2e6, 5e5, 1), pt(3e6, 9e5, 2, asked=True), pt(4e6, 9e5, 2), pt(6e6, 2e6, 3)]
+    pool = [{"player_id": 1, "price_eur": 1.5e6}, {"player_id": 2, "price_eur": 2.5e6}, {"player_id": 3, "price_eur": 5e6}]
+    v = curve_view(curve, pool, "2022-07-01")
+    assert v["n"] == 4 and v["asked"] == 1 and v["nobody"] == "EUR 1.00M"
+    assert [s["names"] for s in v["steps"]] == ["3", "2", "same pick", "3"] or [s["changed"] for s in v["steps"]] == [True, True, False, True]
+    w = v["sizes"]["w"]
+    assert [d["c"] for d in w["dots"]].count("pk") == 1 and w["bud_x"] is not None
+    assert any(lab["cur"] for lab in w["labels"])  # the asked budget's pick is always labelled
+    assert v["tips"][2]["note"] == "Same pick as the step before."
+    assert curve_view([pt(1e6, None)], pool, "2022-07-01") is None and curve_view(None, pool, "2022-07-01") is None
+
+
+def test_squad_view_reads_every_departure_loans_and_empty_places():
+    from backend.api.context import squad_view
+
+    sf = {"position": "Left-Back", "as_of": "2022-07-01", "places": 3, "held": 3, "minutes_source": "appearances: club 150",
+          "rows": [{"player_id": 9, "name": "New Back", "age": 20.4, "minutes_share": None, "status": "signing"},
+                   {"player_id": 7, "name": "Old Back", "age": 29, "minutes_share": 0.7, "status": "holding"}],
+          "departures": [{"player_id": 5, "name": "Gone Mid", "age": 30, "sub_position": "Defensive Midfield", "price_eur": 1.6e7,
+                          "ev_eur": 7e6, "minutes_share": 0.53, "objective_contrib": 6e6, "mode": "sell"},
+                         {"player_id": 6, "name": "Lent Wing", "age": 21, "sub_position": "Left Winger", "price_eur": 2e6,
+                          "ev_eur": 1e6, "minutes_share": 0.1, "objective_contrib": -2e5, "mode": "loan"}],
+          "cells": [{"player_id": 7, "name": "Old Back", "pos": "Left-Back", "age": 29, "status": "holding"},
+                    {"player_id": 5, "name": "Gone Mid", "pos": "Defensive Midfield", "age": 30, "status": "sold"},
+                    {"player_id": 6, "name": "Lent Wing", "pos": "Left Winger", "age": 21, "status": "sold", "mode": "loan"},
+                    {"player_id": 9, "name": "New Back", "pos": "Left-Back", "age": 20, "status": "signing"},
+                    {"player_id": None, "name": None, "pos": None, "age": None, "status": None}]}  # fmt: skip
+    v = squad_view(sf, {"picks": [{"player_id": 9, "price_eur": 1.2e7, "club_name": "Rennes"}]})
+    assert [r["status"] for r in v["rows"]] == ["signing", "holding"] and v["rows"][0]["share"] is None
+    assert [(d["name"], d["mode"]) for d in v["deps"]] == [("Gone Mid", "sold"), ("Lent Wing", "loaned")]
+    assert v["dep"]["ev"] == 7e6 and v["dep"]["share"] == 0.53 and v["dep"]["obj"] == 6e6
+    assert [c["mode"] for c in v["cells"] if c["status"] == "sold"] == ["sold", "loaned"] and v["cells"][-1]["status"] == "empty"
+    lede = "".join(x["t"] for x in v["lede"])
+    assert "Gone Mid and Lent Wing" in lede and "departures that keep the best total score" in lede
+    assert squad_view(None, {}) is None and squad_view({"rows": []}, {}) is None
+
+
+def test_clarify_view_lists_the_asked_slot_first_and_the_later_gaps():
+    from backend.api.context import clarify_view
+
+    spec = Spec(problem_type="sign_one", as_of=AS_OF, constraints=Constraints(budget_eur=3e6, slots=[]), status="needs_clarification",
+                clarification_question="Which position?", source_text="someone under 3M")  # fmt: skip
+    c = {"slot": "position", "missing": ["position", "league"], "question": "Which position should I fill?",
+         "options": [{"value": f"P{i}", "label": f"P{i}"} for i in range(10)], "understood": [{"slot": "budget", "label": "Budget", "value": "EUR 3,000,000"}]}  # fmt: skip
+    v = clarify_view(c, spec)
+    assert v["missing"] == "Position" and v["later"] == ["Your league"] and len(v["options"]) == 8 and len(v["more"]) == 2
+    assert v["why"] and v["first"] == "someone under 3M" and v["understood"][0]["label"] == "Budget"
+    assert clarify_view(None, spec) is None and clarify_view({"slot": "budget"}, spec) is None
+
+
+def test_progress_partial_shows_the_running_step_and_the_clarified_answer():
+    from jinja2 import Environment, FileSystemLoader, StrictUndefined
+
+    from backend.api.app import FRONTEND
+
+    env = Environment(loader=FileSystemLoader(FRONTEND / "templates"), autoescape=True, undefined=StrictUndefined)
+    st = [{"key": "parse_request", "label": "Reading your question", "state": "done", "ms": 4210, "detail": None, "source": "tool_calls row 52"},
+          {"key": "query_players", "label": "Building the pool", "state": "running", "ms": None, "detail": None, "source": None},
+          {"key": "squad_as_of", "label": "Reading your squad", "state": "skipped", "ms": None, "detail": None, "source": None},
+          {"key": "solve_spec", "label": "Solving", "state": "waiting", "ms": None, "detail": None, "source": None}]  # fmt: skip
+    html = env.get_template("partials/progress.html").render(job="J1", query="someone under 3M\n\nAnswer to your question: Left-Back", stages=st, done=False)
+    assert html.lstrip().startswith('<div id="result" class="result progress"')  # app.js applies polls in place by this prefix
+    assert 'hx-get="/ask/job/J1"' in html and 'hx-trigger="every 500ms"' in html
+    assert '<h2 id="work-h" aria-live="polite">Building the pool</h2>' in html
+    assert "<span>Your answer</span>Left-Back" in html and "<span>You asked</span>someone under 3M" in html
+    assert "Reading your squad" not in html and "4.2 s" in html and "tool_calls row 52" in html
+    done = env.get_template("partials/progress.html").render(job="J1", query="q", stages=[dict(s, state="done") for s in st], done=False)
+    assert "Putting the answer together" in done
+
+
+def test_hx_ask_returns_progress_then_the_answer_and_unknown_jobs_404(env):
+    from backend.api import progress
+
+    client = env["client"]
+    progress.jobs_for(client.app).mode = "inline"
+    r = client.post("/ask", data={"query": PDF_QUERY}, headers=HX)
+    assert r.status_code == 200 and 'class="result progress"' in r.text and r.headers.get("X-Job-Id")
+    done = client.get(f"/ask/job/{r.headers['X-Job-Id']}", headers=HX)
+    assert done.status_code == 200 and 'class="result progress"' not in done.text and 'id="runSummary"' in done.text
+    assert client.get("/ask/job/no-such-job", headers=HX).status_code == 404

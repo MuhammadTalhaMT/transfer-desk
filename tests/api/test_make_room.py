@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from backend.agent import memory
 from backend.agent.cost import Usage
 from backend.agent.spec import Constraints, PositionSlot, Spec
+from backend.api import progress
 from backend.api.app import create_app
 from backend.store import repo
 from backend.store.db import connect
@@ -56,7 +57,10 @@ def env(tmp_path_factory):
             con = connect(db_path)
             memory.use_demo_club(db=con)
             assert client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX).status_code == 200
-            assert client.post("/ask", data={"query": QUERY}, headers=HX).status_code == 200
+            progress.jobs_for(app).mode = "inline"  # POST /ask runs the job before it returns its progress partial
+            ask = client.post("/ask", data={"query": QUERY}, headers=HX)
+            assert ask.status_code == 200
+            assert client.get(f"/ask/job/{ask.headers['X-Job-Id']}", headers=HX).status_code == 200
             run = repo.list_runs(con)[0]
             yield {"client": client, "con": con, "run": run}
             con.close()

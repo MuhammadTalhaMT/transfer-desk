@@ -440,6 +440,7 @@
     whyIn();
     flipState = null;
     syncWork(res);
+    chartsIn();
   }
 
   /* ------------------------------------------------------------ queue */
@@ -514,8 +515,77 @@
     fromTo(node, { autoAlpha: 0 }, { autoAlpha: 1, duration: T(0.35) });
     return true;
   }
+  /* ---------- Progress (partials/progress.html) ----------
+     The progress view is #result and polls GET /ask/job/{job} every 500 ms. Each poll that is still running is
+     applied in place (the step rows that changed, the heading) instead of swapped, so the spinner and the
+     elapsed time run on. Solve stays off while it is on screen. A failed poll (404 after a server restart, a
+     500, no answer) replaces it with an error card, which ends the polling. */
+  var progTick = null;
+  function setBusy(on) {
+    var sb = $("#solveBtn"); if (!sb) return;
+    sb.disabled = !!on; sb.classList.toggle("busy", !!on);
+    if (on) sb.setAttribute("aria-busy", "true"); else sb.removeAttribute("aria-busy");
+  }
+  function progressIn(el) {
+    setBusy(true);
+    el._t0 = el._t0 || Date.now();
+    var elx = $(".el", el);
+    if (progTick) window.clearInterval(progTick);
+    progTick = window.setInterval(function () {
+      if (!el.isConnected) { window.clearInterval(progTick); progTick = null; return; }
+      if (elx) elx.textContent = ((Date.now() - el._t0) / 1000).toFixed(1) + " s";
+    }, 100);
+    fromTo($(".work", el), { autoAlpha: 0, y: T(8) }, { autoAlpha: 1, y: 0, duration: T(0.35), ease: "expo.out" });
+  }
+  function progressMorph(el, html) {
+    var tpl = document.createElement("template"); tpl.innerHTML = html;
+    var nu = tpl.content.querySelector("#result"); if (!nu) return;
+    var h = $("#work-h", el), nh = $("#work-h", nu);
+    if (h && nh && h.textContent !== nh.textContent) h.textContent = nh.textContent;
+    var ol = $(".steps", el), nol = $(".steps", nu); if (!ol || !nol) return;
+    var olds = $$(".step", ol), news = $$(".step", nol);
+    if (olds.length !== news.length) { ol.replaceWith(nol); return; }
+    news.forEach(function (n, i) {
+      var o = olds[i];
+      if (o.getAttribute("data-key") !== n.getAttribute("data-key")) { o.replaceWith(n); return; }
+      if (o.className === n.className && o.innerHTML === n.innerHTML) return;
+      var ticked = !o.classList.contains("done") && n.classList.contains("done");
+      o.replaceWith(n);
+      if (ticked) fromTo($(".mk", n), { scale: 0.6 }, { scale: 1, duration: T(0.35), ease: "back.out(2.5)" });
+    });
+  }
+  function progressFail(el, msg) {
+    if (progTick) { window.clearInterval(progTick); progTick = null; }
+    var box = document.createElement("div");
+    box.id = "result"; box.className = "result"; box.setAttribute("data-run", "");
+    box.innerHTML = '<section class="panel card bad" role="alert" aria-labelledby="err-h"><div class="card-icon">' +
+      '<svg class="ico" aria-hidden="true"><use href="#i-warn"/></svg><div><h2 id="err-h"></h2><p class="err-msg"></p>' +
+      '<p class="muted small"></p></div></div></section>';
+    $("#err-h", box).textContent = "The progress of this question was lost";
+    $(".err-msg", box).textContent = msg;
+    $(".muted", box).textContent = "The page stopped checking. Nothing else changed.";
+    el.replaceWith(box);
+    setBusy(false);
+  }
+  function toggleSteps(btn) {
+    var box = $("#" + btn.getAttribute("aria-controls")); if (!box) return;
+    var open = btn.getAttribute("aria-expanded") !== "true";
+    btn.setAttribute("aria-expanded", String(open));
+    btn.textContent = btn.getAttribute(open ? "data-hide" : "data-show");
+    if (G) G.killTweensOf(box);
+    if (open) {
+      box.hidden = false;
+      fromTo(box, { height: 0, autoAlpha: 0 }, { height: "auto", autoAlpha: 1, duration: T(0.45), ease: "expo.out", clearProps: "height" });
+    } else if (G && T(1)) {
+      G.to(box, { height: 0, autoAlpha: 0, duration: T(0.35), ease: "power2.in", onComplete: function () { box.hidden = true; G.set(box, { clearProps: "height,opacity,visibility" }); } });
+    } else {
+      box.hidden = true;
+    }
+  }
+
   function onFail(e, msg) {
     var elt = e.detail && e.detail.elt;
+    if (elt && elt.id === "result" && elt.classList.contains("progress")) { progressFail(elt, msg); return; }
     var sec = elt && elt.closest ? elt.closest(".explain-pending") : null;
     if (sec && explainFailed(sec, msg)) return;
     if (elt && elt.closest && elt.closest("#askForm")) restoreHangers();
@@ -561,16 +631,219 @@
     $$(".mseg, .mini-seg").forEach(function (s) { placeThumb(s, false); });
     fitQ($("#qInput"));
     hangIntro();
+    chartsIn();
     backtestIntro();
     queueIntro();
     runsIntro();
     if (clockChanged) { clockChanged = false; var ct = $("#clockTxt"); if (ct) fromTo(ct, { autoAlpha: 0, y: T(6) }, { autoAlpha: 1, y: 0, duration: T(0.35), ease: "expo.out" }); }
   }
 
+  /* ------------------------------------------------------------ charts on the face (Best deals, Our squad,
+     What more money buys). The server drew every position and wrote every tooltip string (the JSON beside each
+     chart, script.ctips); this only finds the nearest point, shows its strings with textContent, steps through
+     points with the arrow keys, drags along the money curve, and rings one player everywhere (data-pid). */
+  var ctip = null, pinned = null, selPid = null, chartIdx = new WeakMap();
+  function tipsFor(svg) {
+    var host = svg.closest("[data-chart]"), s = host && $("script.ctips", host);
+    if (!s) return [];
+    if (!s._tips) { try { s._tips = JSON.parse(s.textContent); } catch (err) { s._tips = []; } }
+    return s._tips;
+  }
+  function tipEl() {
+    if (ctip) return ctip;
+    ctip = document.createElement("div");
+    ctip.className = "ctip"; ctip.id = "ctip"; ctip.setAttribute("role", "status");
+    document.body.appendChild(ctip);
+    return ctip;
+  }
+  function add(p, tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; p.appendChild(e); return e; }
+  function showTip(d, cx, cy) {
+    if (!d) return;
+    var el = tipEl();
+    el.textContent = "";
+    add(el, "div", "tv", d.head);
+    if (d.name && d.sub && d.sub.indexOf(d.name) < 0) add(el, "div", "tl", d.name);
+    if (d.sub) add(el, "div", "ts", d.sub);
+    if (d.rows && d.rows.length) { var dl = add(el, "dl"); d.rows.forEach(function (r) { add(dl, "dt", "", r[0]); add(dl, "dd", "", r[1]); }); }
+    if (d.note) add(el, "div", "tn", d.note);
+    if (d.src) add(el, "div", "tsrc", "Source: " + d.src);
+    var w = el.offsetWidth, h = el.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
+    var x = cx + 14, y = cy - h - 12;
+    if (x + w > vw - 8) x = Math.max(8, cx - w - 14);
+    if (y < 8) y = Math.min(vh - h - 8, cy + 16);
+    el.style.transform = "translate(" + Math.round(x) + "px," + Math.round(y) + "px)";
+    el.style.visibility = "visible"; el.style.opacity = "1";
+  }
+  function hideTip() {
+    pinned = null;
+    if (ctip) { ctip.style.visibility = "hidden"; ctip.style.opacity = "0"; ctip.classList.remove("pinned"); }
+    $$("#charts .hov").forEach(function (h) { h.setAttribute("cx", -20); h.setAttribute("cy", -20); });
+    $$("#charts .xh").forEach(function (h) { h.setAttribute("x1", -10); h.setAttribute("x2", -10); });
+  }
+  function setSel(pid) {
+    pid = pid == null ? null : String(pid);
+    if (pid && pid === selPid) pid = null;
+    selPid = pid;
+    $$("#result .is-sel").forEach(function (e) { e.classList.remove("is-sel"); });
+    document.documentElement.classList.toggle("ch-has-sel", !!pid);
+    if (!pid) return;
+    $$('#result [data-pid="' + (window.CSS && CSS.escape ? CSS.escape(pid) : pid) + '"]').forEach(function (e) { e.classList.add("is-sel"); });
+  }
+  /* Viewbox to screen for one SVG point, and the points of a drawing in reading order (left to right). */
+  function scr(svg, x, y) { var m = svg.getScreenCTM(); return m ? { x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f, k: m.a } : { x: 0, y: 0, k: 1 }; }
+  function pts(svg) {
+    var c = chartIdx.get(svg);
+    if (c) return c;
+    c = $$(".dots circle", svg).map(function (e) { return { el: e, i: +e.getAttribute("data-i"), pid: e.getAttribute("data-pid"), x: +e.getAttribute("cx"), y: +e.getAttribute("cy") }; });
+    c.sort(function (a, b) { return a.x - b.x || a.y - b.y; });
+    chartIdx.set(svg, c);
+    return c;
+  }
+  function nearest(svg, ev, xOnly) {
+    var m = svg.getScreenCTM(); if (!m) return null;
+    var inv = m.inverse(), px = inv.a * ev.clientX + inv.c * ev.clientY + inv.e, py = inv.b * ev.clientX + inv.d * ev.clientY + inv.f;
+    var best = null, bd = Infinity;
+    pts(svg).forEach(function (p) { var d = xOnly ? Math.abs(p.x - px) : (p.x - px) * (p.x - px) + (p.y - py) * (p.y - py); if (d < bd) { bd = d; best = p; } });
+    if (!best || xOnly) return best;
+    var lim = 22 / (m.a || 1);
+    return bd <= lim * lim ? best : null;
+  }
+  function point(svg, p, ex, ey) {
+    if (!p) return;
+    svg._cur = p;
+    var hov = $(".hov", svg); if (hov) { hov.setAttribute("cx", p.x); hov.setAttribute("cy", p.y); }
+    var xh = $(".xh", svg); if (xh) { xh.setAttribute("x1", p.x); xh.setAttribute("x2", p.x); }
+    var s = scr(svg, p.x, p.y);
+    showTip(tipsFor(svg)[p.i], ex == null ? s.x : ex, ey == null ? s.y : ey);
+  }
+  function chartSvg(t) { return t && t.closest ? t.closest("#charts .plot svg") : null; }
+  var dragging = null;
+  document.addEventListener("pointermove", function (e) {
+    var svg = chartSvg(e.target);
+    if (dragging) { point(dragging, nearest(dragging, e, true), e.clientX, e.clientY - 30); return; }
+    if (!svg || e.pointerType !== "mouse" || pinned) return;
+    var curve = svg.classList.contains("csvg"), p = nearest(svg, e, curve);
+    if (p) { point(svg, p, e.clientX, e.clientY); svg.style.cursor = "pointer"; }
+    else { hideTip(); svg.style.cursor = ""; }
+  });
+  document.addEventListener("pointerout", function (e) {
+    var svg = chartSvg(e.target);
+    if (svg && e.pointerType === "mouse" && !dragging && !pinned && !svg.contains(e.relatedTarget)) hideTip();
+  });
+  document.addEventListener("pointerdown", function (e) {
+    var svg = chartSvg(e.target);
+    if (!svg || !svg.classList.contains("csvg")) return;
+    dragging = svg;
+    try { svg.setPointerCapture(e.pointerId); } catch (err) { /* old browser */ }
+    point(svg, nearest(svg, e, true), e.clientX, e.clientY - 30);
+  });
+  document.addEventListener("pointerup", function (e) {
+    if (!dragging) return;
+    var svg = dragging; dragging = null;
+    var p = nearest(svg, e, true);
+    if (e.pointerType === "mouse") { if (p) setSel(p.pid); }
+    else { pinned = svg; if (ctip) ctip.classList.add("pinned"); } /* touch: the reading stays until the next tap */
+  });
+  /* Click: a mouse rings the player; a tap pins his tooltip (tap him again, or anywhere else, to close). */
+  function chartClick(e) {
+    var svg = chartSvg(e.target);
+    if (svg && !svg.classList.contains("csvg")) {
+      var p = nearest(svg, e, false);
+      if (!p) { hideTip(); return true; }
+      if (e.pointerType === "touch" || e.pointerType === "pen") {
+        if (pinned === p.el) { hideTip(); return true; }
+        point(svg, p); pinned = p.el; tipEl().classList.add("pinned"); return true;
+      }
+      setSel(p.pid); return true;
+    }
+    if (svg) return true;
+    var row = e.target.closest && e.target.closest("#charts [data-pid]:not(circle), #result .hanger[data-pid]");
+    if (row && !e.target.closest("a, button, input, .cite, .q, summary")) {
+      setSel(row.getAttribute("data-pid"));
+      if (row.matches(".steps-l li")) {
+        var mv = $$("#money svg").filter(function (s) { return s.getClientRects().length; })[0], i = +row.getAttribute("data-i");
+        if (mv) point(mv, pts(mv).filter(function (q) { return q.i === i; })[0]);
+      }
+      return true;
+    }
+    if (pinned && !(e.target.closest && e.target.closest("#ctip"))) hideTip();
+    return false;
+  }
+  function chartKey(e) {
+    var svg = e.target && e.target.matches && e.target.matches("#charts .plot svg") ? e.target : null;
+    if (svg) {
+      var list = pts(svg), cur = list.indexOf(svg._cur);
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        cur = Math.max(0, Math.min(list.length - 1, (cur < 0 ? 0 : cur + (e.key === "ArrowRight" ? 1 : -1))));
+        point(svg, list[cur]); return true;
+      }
+      if ((e.key === "Enter" || e.key === " ") && svg._cur) { e.preventDefault(); setSel(svg._cur.pid); return true; }
+      return false;
+    }
+    var row = e.target && e.target.closest && e.target.closest("#charts [data-pid][tabindex]");
+    if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setSel(row.getAttribute("data-pid")); return true; }
+    return false;
+  }
+  document.addEventListener("focusin", function (e) {
+    var svg = e.target && e.target.matches && e.target.matches("#charts .plot svg") ? e.target : null;
+    if (!svg) return;
+    var list = pts(svg);
+    point(svg, svg._cur || list.filter(function (p) { return p.el.classList.contains("pk"); })[0] || list[0]);
+  });
+  document.addEventListener("focusout", function (e) {
+    if (e.target && e.target.matches && e.target.matches("#charts .plot svg") && !pinned) hideTip();
+  });
+  /* The over-budget switch: CSS swaps the two drawings; each dot then glides from where it was (same data-i). */
+  document.addEventListener("change", function (e) {
+    if (!e.target.classList || !e.target.classList.contains("ovr")) return;
+    hideTip();
+    var sec = e.target.closest(".deals"); if (!sec || !G || !T(1)) return;
+    var on = e.target.checked, from = on ? "lay-in" : "lay-all", into = on ? "lay-all" : "lay-in";
+    $$(".deal-panel", sec).forEach(function (pn) {
+      var b = $$("svg." + into, pn).filter(function (s) { return s.getBoundingClientRect().width > 0; })[0]; if (!b) return;
+      var sz = (b.getAttribute("class").match(/sz-[wmn]/) || [""])[0], a = $("svg." + from + "." + sz, pn); if (!a) return;
+      var old = {};
+      $$(".dots circle", a).forEach(function (c) { old[c.getAttribute("data-i")] = [c.getAttribute("cx"), c.getAttribute("cy")]; });
+      $$(".dots circle", b).forEach(function (c) {
+        var o = old[c.getAttribute("data-i")];
+        if (o) G.fromTo(c, { attr: { cx: o[0], cy: o[1] } }, { attr: { cx: c.getAttribute("cx"), cy: c.getAttribute("cy") }, duration: T(0.6), ease: "expo.inOut" });
+      });
+      G.fromTo($$(".lab, .lead, .beyond, .strip", b), { autoAlpha: 0 }, { autoAlpha: 1, duration: T(0.4), delay: T(0.35) });
+      G.fromTo($$(".axt, .gr, .tk", b), { autoAlpha: 0.2 }, { autoAlpha: 1, duration: T(0.45), ease: "power2.out" });
+    });
+  });
+  /* Entrance: each chart draws in the first time it scrolls into view. Reduced motion shows the final state. */
+  var chartIO = null;
+  function chartsIn() {
+    selPid = null; document.documentElement.classList.remove("ch-has-sel"); hideTip();
+    var cs = $$("#charts .chart");
+    if (!cs.length || !G || !T(1)) return;
+    var play = function (sec) {
+      $$(".plot svg", sec).forEach(function (svg) {
+        if (svg.classList.contains("csvg")) {
+          var path = $(".stepl", svg), len = path && path.getTotalLength ? path.getTotalLength() : 0;
+          if (len) G.fromTo(path, { strokeDasharray: len, strokeDashoffset: len }, { strokeDashoffset: 0, duration: T(0.9), ease: "expo.out", clearProps: "strokeDasharray,strokeDashoffset" });
+        }
+        var dots = $$(".dots circle", svg);
+        G.from(dots, { attr: { r: 0 }, duration: T(0.35), ease: "expo.out", stagger: { amount: T(0.4), from: "start" }, delay: T(0.15) });
+      });
+      var bars = $$(".sq-lb .mb i, .places li", sec);
+      if (bars.length) G.from(bars, { autoAlpha: 0, x: T(-6), duration: T(0.4), ease: "expo.out", stagger: T(0.015) });
+    };
+    if (!("IntersectionObserver" in window)) { cs.forEach(play); return; }
+    if (chartIO) chartIO.disconnect();
+    chartIO = new IntersectionObserver(function (es) {
+      es.forEach(function (en) { if (en.isIntersecting) { chartIO.unobserve(en.target); play(en.target); } });
+    }, { rootMargin: "0px 0px -15% 0px" });
+    cs.forEach(function (c) { chartIO.observe(c); });
+  }
+
   /* ------------------------------------------------------------ events */
   document.addEventListener("click", function (e) {
     var t = e.target;
     if (t.closest("#menuBtn")) { if (menuOpen) closeMenu(false); else openMenu(); return; }
+    if (chartClick(e)) return;
     if (menuOpen && !t.closest("#hmenu") && !t.closest("#dp")) closeMenu(false);
     var q = t.closest(".q");
     if (q) { e.preventDefault(); e.stopPropagation(); openPop(q); return; }
@@ -587,6 +860,8 @@
       if (af.requestSubmit) af.requestSubmit(); else window.htmx.trigger(af, "submit");
       return;
     }
+    var stt = t.closest("#stepsT");
+    if (stt) { toggleSteps(stt); return; }
     var pt = t.closest("#popTabs [role=tab]");
     if (pt) { selectPopTab(pt, true); return; }
 
@@ -678,8 +953,11 @@
       /* One layer per press: the date picker first, then the menu, each handing focus back to its opener. */
       if (dpOpen) { closeDp(true); return; }
       if (menuOpen) { closeMenu(true); return; }
+      if (ctip && ctip.style.visibility === "visible") { hideTip(); return; }
+      if (selPid) { setSel(null); return; }
       closePop(); closeCites(); return;
     }
+    if (chartKey(e)) return;
     if (menuOpen && e.target && e.target.closest && e.target.closest("#hmenu")) menuKey(e);
     if (popFor && e.target && e.target.closest && e.target.closest("#pop")) popKey(e);
     /* The picker sits at the end of <body>: keep Tab inside it while it is open, so Shift+Tab never jumps
@@ -754,12 +1032,15 @@
       hideFlash();
       var hs = $$("#result .hanger");
       if (hs.length) to(hs, { y: T(-10), autoAlpha: 0.25, duration: T(0.35), ease: "power2.in", stagger: T(0.05) });
-      to("#why", { autoAlpha: 0.2, duration: T(0.3) });
+      if ($("#why")) to("#why", { autoAlpha: 0.2, duration: T(0.3) });
     }
   });
   document.addEventListener("htmx:beforeSwap", function (e) {
     var tg = e.detail.target;
     if (!e.detail.shouldSwap || !tg) return;
+    if (tg.id === "result" && tg.classList.contains("progress") && /^\s*<div id="result" class="result progress"/.test(e.detail.serverResponse || "")) {
+      e.detail.shouldSwap = false; progressMorph(tg, e.detail.serverResponse); return;
+    }
     if (tg.id === "result" && F) flipState = F.getState("#result .hanger");
     if (tg.id === "result" || tg === document.body) { closePop(true); keepWork(); }
     if (tg === document.body) { closeDp(); closeMenu(false, true); }
@@ -767,7 +1048,10 @@
   document.addEventListener("htmx:load", function (e) {
     var el = e.target || e.detail.elt;
     if (!el || !el.id && !el.classList) return;
-    if (el.id === "result") { rehang(); return; }
+    if (el.id === "result") {
+      if (el.classList.contains("progress")) { progressIn(el); return; }
+      setBusy(false); rehang(); return;
+    }
     if (el.classList && el.classList.contains("prop")) { propActed(el); return; }
     if (el.id === "explain") { fromTo(el, { autoAlpha: 0, y: T(8) }, { autoAlpha: 1, y: 0, duration: T(0.4), ease: "expo.out" }); return; }
     if (el.id === "qTitle") { fromTo(el, { autoAlpha: 0, y: T(6) }, { autoAlpha: 1, y: 0, duration: T(0.35), ease: "expo.out" }); placeInk(true); return; }
@@ -792,6 +1076,8 @@
      nothing is loading, mark the row whose trace is actually shown again (a 404 keeps the previous run). */
   document.addEventListener("htmx:afterRequest", function (e) {
     var el = e.detail && e.detail.elt;
+    /* hx-disabled-elt turns Solve back on when the (now instant) POST returns: keep it off while progress shows. */
+    if (el && (el.id === "askForm" || el.id === "result") && $("#result.progress")) window.setTimeout(function () { if ($("#result.progress")) setBusy(true); }, 0);
     if (!el || !el.closest || !el.closest(".runs-list") || e.detail.successful) return;
     var tr1 = el.closest("tr"); if (tr1) tr1.classList.remove("is-loading");
     if (!$(".runs-list tr.is-loading")) runsSync();
@@ -830,6 +1116,7 @@
      loading and marked over the old trace; on Ask the shirts lifted and dimmed and #why faded by the next ask.
      Put both back to rest. */
   document.addEventListener("htmx:historyRestore", function () {
+    if ($("#result.progress")) { window.location.reload(); return; } /* a snapshot taken mid-ask would poll again */
     runsSync();
     var lifted = $$("#result .hanger, #why");
     if (!lifted.length) return;

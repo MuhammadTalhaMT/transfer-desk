@@ -119,8 +119,26 @@ Use one item per eligible pool player at the Spec's positions and age range. Eac
 | `source_run_id` | int or None | Set on a re-solve: "Re-solved from R-xxxx". The primary button then posts `/runs/{run_id}/queue`. |
 | `queued_proposal_id` | int or None | On a re-solve, the ask draft already filed for this run, if any ("Filed in the Queue as P-xxxx"). |
 | `cap_choices` | `[int]` | Non-EU cap buttons after "No cap": 0 to `MAX_NON_EU` (5), the range the resolve route accepts. Also set when the solve is infeasible, which shows the cap rule on its own. |
+| `deals` | `{panels, squad, budget, n_over, lam, kappa, ru_label}` or None | "Best deals within your budget" on the face (`deals_view`). None when any stored pool point lacks `score_eur`, fewer than 2 points, or no picks; the old scatter then stays in the working. One panel per position (squad_fill: two, each cut at the money left after the other pick, the stretch beyond shaded). A panel: `{position, h, lede (segments), tips ({index: {pid, head, sub, rows [[label, value]], note, src}}), layouts {in, all} x {w, m, n}, table (top 10), aria}`. A layout is a drawn SVG: `{w, h, ml, mt, pw, ph, yt, xt, zero, bud_x, band, strip, dots [{i, pid, x, y, c, r}], labels [{x, y, text, cls, lead}], bud_t, cap_t}`. `in` cuts the log price axis just past the budget and stacks over-budget players in a strip; `all` widens it to every price. Sizes: wide 1120, mid 680, narrow 340 units across, picked by the plot's own width (container queries). |
+| `money_curve` | `{sizes {w, m, n}, tips, n, lede, asked, lo, hi, nobody, steps}` or None | "What more money buys" (`curve_view`), from `view.budget_curve`: the same question re-solved at other budgets. A size: `{w, h, ml, mt, pw, ph, path, xt, yt, dots [{i, pid, x, y, c ("pk" asked, "sp")}], labels [{x, y, anchor, text, cur}], bud_x, zero}`. Labels avoid the step line, the budget line and each other; a change label with no clear spot is dropped. Budgets with `objective_eur` null (nobody can be signed) are not drawn; `nobody` names the highest of them below the line. `steps`: `[{budget, names (surnames, or "same pick"), full, score, asked, pid, i}]`. None when fewer than 2 budgets solved. |
+| `squad_fit` | `{position, plural, as_of, rows, cells, places, held, mode, lede, filial, dep, deps, minutes_source}` or None | "Our squad at this position" (`squad_view`), only when the make-room rule fired (the run stored `view.squad_fit`). `rows`: the signing first, then the club's players at his position by share of league minutes (`share` None for the signing). `deps`: every departure in `squad_fit.departures`, each `{name, sur, player_id, mode ("sold" or "loaned"), age, position, price, ev, share, obj}`; `dep` is the first. `cells`: the registration list, `{pid, name, sur, pos, age, status ("holding", "signing", "sold", "empty"), mode}`; a loaned player is status "sold" with mode "loaned"; a cell with no name and no player is "empty". |
+| `steps` | `{stages, n, total_ms}` or None | The closed "Show the steps" panel under a finished answer (`steps_view`), rebuilt from the run's `tool_calls` rows in `progress.STAGES` order, so a run opened later shows it too. Each stage as in Progress below, state "done". |
+| `clarify` | dict or None | Set for a `needs_clarification` run from `repo.get_clarify` (`clarify_view`): `{slot, missing (label of the asked slot), question, why, options (first 8 of [{value, label}]), more (the rest), understood [{slot, label, value}], answers, first, later (labels of the other gaps in `missing`)}`. None: the page shows the plain question and a free-text answer. |
 
 `rigor` list items that are mappings with `text` print the text, then a muted line built from `breaks_if`, `source` and `citations`. Other mappings print as `key value` pairs.
+
+### Progress: `partials/progress.html`
+
+`POST /ask` with `HX-Request` starts the pipeline as a job and returns this partial at once (header `X-Job-Id`). Its root is `<div id="result" class="result progress" hx-get="/ask/job/{job}" hx-trigger="every 500ms">`. Context (`backend/api/progress.py` `progress_context`):
+
+| Key | Shape | Meaning |
+|---|---|---|
+| `job` | str | The job id the partial polls. |
+| `query` | str | What was asked; after a clarification, the question, then "Answer to your question:" and each answer. The partial shows "You asked" and one "Your answer" line per answer. |
+| `stages` | `[{key, label, state, ms, detail, source}]` | Pipeline order. `state`: done, running, waiting or skipped (skipped stages are not shown). `source`: "tool_calls row N" or "tool_calls rows N to M". A `detail` starting "Failed" marks the step in the warn colour. |
+| `done` | bool | Always False here: the finished poll returns `partials/result.html` instead. |
+
+The steps are drawn by `partials/steps.html` (`list(stages)`, `dur(ms)`), shared with the `steps` panel of a finished answer. app.js applies each running poll in place (only the step rows that changed and the heading), keeps Solve disabled and spinning while the partial is on screen, and replaces it with an error card on a failed poll (404 after a server restart or after 10 minutes, a 500, no answer), which ends the polling. Back to a history entry saved mid-ask reloads the page.
 
 ### Why this pick: `partials/explain.html`
 
@@ -241,6 +259,8 @@ trace: {bars: [{tool, label, ms, start (percent), width (percent), llm: bool, ro
 
 `label` comes from `TOOL_LABEL` in `backend/api/context.py` (`resolve_run` reads "Re-solve"). Model calls (`parse_request`, `explain`) set `llm`.
 
+Row clicks swap only the trace: each run link is `hx-get="/runs?run_id=N" hx-select="#runDetail" hx-target="#runDetail" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#runDetail" hx-sync="closest tbody:replace"`. The clicked row shows a spinner and `aria-selected` at once, `#runDetail` is `aria-busy` while it loads, and focus moves to the trace heading (`#tr-h`) when it lands. A click on the row already loading or already shown sends nothing. Cmd, Ctrl, Shift or middle click opens the run in a new tab like any link. Without JS the link is a plain `/runs?run_id=N` page load.
+
 ## Run detail: `run_detail.html` (`GET /runs/{id}`)
 
 Base keys, plus:
@@ -343,7 +363,8 @@ Calibration bin:
 | Method | Path | Form fields | Returns |
 |---|---|---|---|
 | GET | `/` | none | `ask.html` |
-| POST | `/ask` | `query`, `clarification` (optional) | `partials/result.html`: Ask keys minus the page chrome, plus `sim_clock`, `today`, `data_version` |
+| POST | `/ask` | `query`, `clarification` (optional) | With `HX-Request`: `partials/progress.html` at once, header `X-Job-Id` (see Progress). A plain form post blocks and returns the page. |
+| GET | `/ask/job/{job}` | none | While the job runs: `partials/progress.html`. Once finished: `partials/result.html` (Ask keys minus the page chrome, plus `sim_clock`, `today`, `data_version`) with `HX-Push-Url: /?run_id={id}`, so the address bar names the run and Back returns to the previous answer at rest. 404 for an unknown or expired job (kept 10 minutes). |
 | POST | `/explain/{run_id}` | none | `partials/explain.html` (see Why this pick). Always 200 for a stored run, a timeout or a server error included; 404 for an unknown run. |
 | POST | `/explain/{run_id}/retry` | none | `partials/explain.html`. Moves a failed or unavailable explanation back to pending (the returned partial then posts `/explain/{run_id}`); the ask is not re-run. A passed or running explanation is returned as it stands. 404 for an unknown run. |
 | POST | `/reveal/{run_id}` | none | `partials/result.html` with `reveal` filled. 400 when the clock is today (see Errors). |

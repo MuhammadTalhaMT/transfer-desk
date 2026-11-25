@@ -35,7 +35,7 @@ import time
 from datetime import timedelta
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Callable, Literal
+from typing import Any, Callable, Literal, get_args
 
 import anthropic
 import pandas as pd
@@ -43,9 +43,10 @@ import pandas as pd
 from backend.agent import llm, rigor
 from backend.agent import memory as agent_memory
 from backend.agent.cost import Usage, cost_usd
-from backend.agent.spec import Spec
+from backend.agent.spec import Spec, SubPosition
 from backend.agent.validator import Vocab, validate
 from backend.data import squad as squad_data
+from backend.solver import milp
 from backend.solver.solution import Departure, Pick, Solution
 from backend.store import repo
 from backend.store.db import connect
@@ -55,6 +56,11 @@ from backend.tools.registry import ToolError, ToolLog
 log = logging.getLogger(__name__)
 
 ParseFn = Callable[[str, date, list[str]], tuple[Spec, Usage]]
+# Live progress (backend/api/progress.py): run_request calls it with plain dicts, never raising into the run:
+#   {"event": "run", "run_id": int}                          the run row exists
+#   {"event": "call", "tool", "row_id", "ms", "detail", "error"} a tool_calls row was written
+#   {"event": "spec", "status": str, "squad_rule": bool}     the Spec after memory and validation
+ProgressFn = Callable[[dict], None]
 ExplainFn = Callable[[Spec, dict], tuple[str, Usage]]
 ExplanationCheck = Literal["pending", "running", "passed", "failed", "unavailable", "skipped"]
 DEFER: Literal["defer"] = "defer"
@@ -375,7 +381,8 @@ def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: 
 
 # ---------------------------------------------------------------- what the run page draws
 
-VIEW_VERSION = 2  # 2: per-player league, citizenship, is_eu, minutes and adaptation keys
+VIEW_VERSION = 3  # 2: per-player league, citizenship, is_eu, minutes and adaptation keys; 3: scores, weights,
+# budget_curve, squad_fit
 
 
 def _eligible(spec: Spec, scored: pd.DataFrame) -> pd.DataFrame:
@@ -393,12 +400,120 @@ def _eligible(spec: Spec, scored: pd.DataFrame) -> pd.DataFrame:
     return df[keep]
 
 
+def _f(v: Any) -> float | None:
+    return None if v is None or pd.isna(v) else float(v)
+
+
+def pool_points(spec: Spec, sol: Solution, scored: pd.DataFrame) -> list[dict]:
+    """The eligible pool (`_eligible`) with a positive price and EV, one dict per player: player_id, name,
+    sub_position, price_eur, ev_eur, p_beat_pool, is_pick, is_runner_up, and the solver's score terms:
+    score_eur (c_i = ev - price + lam * p_fit * price - kappa * downside, computed by `milp._coef`, the function
+    the MILP builds its objective with), p_fit, downside_eur, fit_bonus_eur (lam * p_fit * price), risk_eur
+    (kappa * downside) and affordable (price <= budget_eur, the budget every position shares). EUR floats are
+    unrounded, like price_eur and ev_eur. A missing p_fit or downside gives None for the terms it feeds."""
+    picks = {p.player_id for p in sol.picks}
+    ru = sol.runner_up.player_id if sol.runner_up else None
+    lam, kappa = spec.weights.lam, spec.weights.kappa
+    budget = spec.constraints.budget_eur
+    el = _eligible(spec, scored)
+    coef = milp._coef(el, lam, kappa) if len(el) else pd.Series(dtype=float)
+    out = []
+    for r, c in zip(el.itertuples(), coef):
+        if not (pd.notna(r.price_eur) and pd.notna(r.ev_eur) and r.price_eur > 0 and r.ev_eur > 0):
+            continue
+        p_fit, down = _f(getattr(r, "p_fit", None)), _f(getattr(r, "downside_eur", None))
+        out.append({
+            "player_id": int(r.player_id), "name": str(r.name), "sub_position": str(r.sub_position),
+            "price_eur": float(r.price_eur), "ev_eur": float(r.ev_eur), "p_beat_pool": float(r.p_beat_pool),
+            "is_pick": int(r.player_id) in picks, "is_runner_up": int(r.player_id) == ru,
+            "score_eur": _f(c), "p_fit": p_fit, "downside_eur": down,
+            "fit_bonus_eur": None if p_fit is None else lam * p_fit * float(r.price_eur),
+            "risk_eur": None if down is None else kappa * down,
+            "affordable": bool(float(r.price_eur) <= budget),
+        })  # fmt: skip
+    return out
+
+
+POSITION_ORDER = {p: i for i, p in enumerate(get_args(SubPosition))}
+
+
+def squad_fit(spec: Spec, sol: Solution, scored: pd.DataFrame, squad: pd.DataFrame | None,
+              outgoing: list[dict]) -> dict | None:  # fmt: skip
+    """The "Our squad" picture, only when the make-room rule fired (the solution has departures); else None.
+
+    - position: the first pick's sub_position; as_of: the decision date (ISO).
+    - rows: every pick at that position (status "signing", minutes_share None) and every own player at it, read
+      from the same squad frame and the same rule as the solver: minutes_share as `milp._prepare` reads it (NaN 0,
+      clipped to 0..1), status "holding" when `squad.places(own=True)` says he holds a registration place, else
+      "filial". Own players are ordered by minutes_share, highest first.
+    - held: own players who hold a place; places: held + squad_places_free (the places the rule works with).
+    - cells: one per held place (status "held", or "sold" with "mode" "sell" | "loan" for a departure), then one
+      per pick that needs a place (status "signing"), then max(0, free - signings needing a place) "empty" cells
+      (player_id None). So len(cells) = places + number of departures. Cells run in position order, then by
+      minutes_share.
+    - departure: the first entry of the view's squad.outgoing; departures: all of them.
+    - minutes_source: the appearances citation minutes_share is read from."""
+    if not sol.outgoing or squad is None or not sol.picks:
+        return None
+    c = spec.constraints
+    league, as_of = c.target_league, spec.as_of
+    own = squad.copy()
+    own["minutes_share"] = pd.to_numeric(own["minutes_share"], errors="coerce").fillna(0.0).clip(0.0, 1.0)
+    own["holds"] = squad_data.places(own, league, as_of, own=True).values
+    gone = {d.player_id: d.mode for d in sol.outgoing}
+    by_id = scored.drop_duplicates("player_id").set_index("player_id")
+
+    def age_of(v: Any) -> int | None:
+        return None if v is None or pd.isna(v) else int(math.floor(float(v)))
+
+    position = sol.picks[0].sub_position
+    signings = [p for p in sol.picks if p.sub_position == position]
+    rows = [{"player_id": p.player_id, "name": p.name,
+             "age": age_of(by_id.loc[p.player_id, "age"]) if p.player_id in by_id.index else None,
+             "minutes_share": None, "status": "signing"} for p in signings]  # fmt: skip
+    at_pos = own[own["sub_position"] == position].sort_values(["minutes_share", "player_id"], ascending=[False, True])
+    rows += [{"player_id": int(r.player_id), "name": str(r.name), "age": age_of(r.age),
+              "minutes_share": float(r.minutes_share), "status": "holding" if r.holds else "filial"}
+             for r in at_pos.itertuples()]  # fmt: skip
+
+    held = own[own["holds"]].copy()
+    held["_order"] = held["sub_position"].map(POSITION_ORDER).fillna(len(POSITION_ORDER))
+    held = held.sort_values(["_order", "minutes_share", "player_id"], ascending=[True, False, True])
+    cells = []
+    for r in held.itertuples():
+        cell = {"player_id": int(r.player_id), "name": str(r.name), "pos": str(r.sub_position), "age": age_of(r.age),
+                "status": "sold" if int(r.player_id) in gone else "held"}  # fmt: skip
+        if int(r.player_id) in gone:
+            cell["mode"] = gone[int(r.player_id)]
+        cells.append(cell)
+    pick_rows = pd.DataFrame([{"player_id": p.player_id, "age": by_id.loc[p.player_id, "age"] if p.player_id in by_id.index
+                               else None} for p in sol.picks])  # fmt: skip
+    needs = squad_data.places(pick_rows, league, as_of, own=False).tolist()
+    for p, need in zip(sol.picks, needs):
+        if need:
+            cells.append({"player_id": p.player_id, "name": p.name, "pos": p.sub_position,
+                          "age": age_of(by_id.loc[p.player_id, "age"]) if p.player_id in by_id.index else None,
+                          "status": "signing"})  # fmt: skip
+    free = int(c.squad_places_free or 0)
+    cells += [{"player_id": None, "name": None, "pos": None, "age": None, "status": "empty"}
+              for _ in range(max(0, free - sum(needs)))]  # fmt: skip
+    dv = scored.attrs.get("data_version") or "unknown"
+    cite = squad_data.squad_citations(c.club_id, as_of, dv)[0] if c.club_id is not None else None
+    return {
+        "position": position, "as_of": as_of.isoformat(), "rows": rows,
+        "places": int(len(held)) + free, "held": int(len(held)), "cells": cells,
+        "departure": outgoing[0] if outgoing else None, "departures": outgoing,
+        "minutes_source": f"{cite.table}: {cite.key}" if cite is not None else None,
+    }  # fmt: skip
+
+
 def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: str | None,
-                squad: pd.DataFrame | None = None) -> dict:  # fmt: skip
+                squad: pd.DataFrame | None = None, budget_curve: list | None = None) -> dict:  # fmt: skip
     """Everything the run page draws besides the Solution, frozen at run time so a later page view never
     rescores the pool with another bundle or snapshot: the pool scatter (`pool_points`, the same price and
-    EV columns the solver used), the model bundle line, and for every listed player (picks, alternatives,
-    runner-up), keyed by str(player_id):
+    EV columns the solver used, with each player's score terms), `weights` ({"lam", "kappa"} the scores use),
+    `budget_curve` (the `budget_curve` tool's points, or None when it failed), the model bundle line, and for
+    every listed player (picks, alternatives, runner-up), keyed by str(player_id):
     - club_name (str | None), age (int | None, completed years), foot (str | None);
     - league_id (str | None, the as-of league, e.g. "FR1"), league_name (str | None, `memory.LEAGUE_NAMES`,
       else the id);
@@ -409,23 +524,14 @@ def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: s
       player's league into the target league who became regulars, and how many movers; None when the
       player already plays in the target league or no target league was given.
     Frames scored before these columns existed give None for the missing keys.
+    With departures (the make-room rule fired) the view also has `squad_fit` (see `squad_fit`).
 
     With the squad rule on (`squad_places_free` set) the view also has `squad`: places_free (int), club_id (int |
     None), club_name (str | None), league_id (str | None), registration_rule (str), sources (list of URLs for
     that rule), players (int | None: squad size), holding_place (int | None: squad players who hold a
     registration place) and outgoing (list of {player_id, name, sub_position, age (int | None), mode ("sell" |
     "loan"), price_eur, ev_eur, minutes_share, objective_contrib}). Without it there is no `squad` key."""
-    picks = {p.player_id for p in sol.picks}
-    ru = sol.runner_up.player_id if sol.runner_up else None
-    points = [
-        {
-            "player_id": int(r.player_id), "name": str(r.name), "sub_position": str(r.sub_position),
-            "price_eur": float(r.price_eur), "ev_eur": float(r.ev_eur), "p_beat_pool": float(r.p_beat_pool),
-            "is_pick": int(r.player_id) in picks, "is_runner_up": int(r.player_id) == ru,
-        }
-        for r in _eligible(spec, scored).itertuples()
-        if pd.notna(r.price_eur) and pd.notna(r.ev_eur) and r.price_eur > 0 and r.ev_eur > 0
-    ]  # fmt: skip
+    points = pool_points(spec, sol, scored)
     listed = {p.player_id for p in [*sol.picks, *sol.top_alternatives, *([sol.runner_up] if sol.runner_up else [])]}
     players = {}
     for _, r in scored.drop_duplicates("player_id").iterrows():
@@ -445,7 +551,8 @@ def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: s
                 "adaptation_n": _int(r.get("adaptation_n")) if rate is not None else None,
             }
     out = {"version": VIEW_VERSION, "data_version": scored.attrs.get("data_version"), "model_bundle": model_bundle,
-           "pool_points": points, "players": players}  # fmt: skip
+           "pool_points": points, "players": players,
+           "weights": {"lam": spec.weights.lam, "kappa": spec.weights.kappa}, "budget_curve": budget_curve}  # fmt: skip
     c = spec.constraints
     if c.squad_places_free is not None:
         name = None
@@ -467,6 +574,13 @@ def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: s
                 for d in sol.outgoing
             ],
         }  # fmt: skip
+        try:  # its own guard: a failure here must not cost the run its pool chart and budget curve
+            fit = squad_fit(spec, sol, scored, squad, out["squad"]["outgoing"])
+        except Exception:
+            log.exception("squad_fit failed; the view is stored without it")
+            fit = None
+        if fit is not None:
+            out["squad_fit"] = fit
     return out
 
 
@@ -481,6 +595,183 @@ def _bundle_label(citations: list) -> str | None:
     return None
 
 
+# ---------------------------------------------------------------- live progress
+
+PLURAL = {
+    "Goalkeeper": "goalkeepers", "Centre-Back": "centre-backs", "Left-Back": "left-backs", "Right-Back": "right-backs",
+    "Defensive Midfield": "defensive midfielders", "Central Midfield": "central midfielders",
+    "Attacking Midfield": "attacking midfielders", "Left Midfield": "left midfielders",
+    "Right Midfield": "right midfielders", "Left Winger": "left wingers", "Right Winger": "right wingers",
+    "Second Striker": "second strikers", "Centre-Forward": "centre-forwards",
+}  # fmt: skip
+
+
+def _n(k: int, one: str, many: str | None = None) -> str:
+    return f"{k} {one if k == 1 else (many or one + 's')}"
+
+
+class _Tap:
+    """Turns logged calls into progress events. Every detail is a count read from the call's own result."""
+
+    def __init__(self, fn: ProgressFn | None, run_id: int | None):
+        self.fn, self.run_id = fn, run_id
+        self.spec: Spec | None = None
+        self.scored: pd.DataFrame | None = None
+
+    def emit(self, event: dict) -> None:
+        if self.fn is None:
+            return
+        try:
+            self.fn(event)
+        except Exception:
+            log.exception("run %s: the progress callback failed", self.run_id)
+
+    def call(self, tool: str, row_id: int | None, ms: int, data: Any, error: str | None) -> None:
+        if self.fn is None:
+            return
+        detail = None
+        if error is None:
+            try:
+                detail = self.detail(tool, data)
+            except Exception:
+                log.exception("run %s: progress detail for %s failed", self.run_id, tool)
+        self.emit({"event": "call", "tool": tool, "row_id": row_id, "ms": ms, "detail": detail, "error": error})
+
+    def observe(self, name: str, res: Any, row_id: int, ms: int, error: str | None) -> None:
+        """`ToolLog` observer."""
+        data = res.data if res is not None else None
+        if name == "estimate_value" and isinstance(data, pd.DataFrame):
+            self.scored = data
+        self.call(name, row_id, ms, data, error)
+
+    def detail(self, tool: str, data: Any) -> str | None:
+        if tool == "parse_request" and isinstance(data, Spec):
+            c = data.constraints
+            pos = _n(sum(sl.count for sl in c.slots), "player")
+            return f"{pos}, budget EUR {c.budget_eur:,}" if c.budget_eur > 0 else f"{pos}, no budget read"
+        if tool == "query_players" and isinstance(data, pd.DataFrame):
+            positions = sorted(set(data["sub_position"].dropna())) if "sub_position" in data else []
+            leagues = int(data["league_id"].nunique()) if "league_id" in data else 0
+            who = (_n(len(data), positions[0].lower(), PLURAL.get(positions[0])) if len(positions) == 1
+                   else f"{_n(len(data), 'player')} at {_n(len(positions), 'position')}")  # fmt: skip
+            return f"{who} in {_n(leagues, 'league')}"
+        if tool == "estimate_value" and isinstance(data, pd.DataFrame):
+            return f"{_n(len(data), 'player')} scored"
+        if tool == "squad_as_of" and isinstance(data, pd.DataFrame):
+            return f"{_n(len(data), 'player')} in your squad"
+        if tool == "solve_spec" and isinstance(data, Solution):
+            if data.status != "optimal":
+                return "no selection fits every constraint"
+            out = f"{_n(len(data.picks), 'pick')}"
+            if self.spec is not None and self.scored is not None:
+                aff = sum(p["affordable"] for p in pool_points(self.spec, data, self.scored))
+                out = f"{aff} affordable, {out}"
+            if data.outgoing:
+                out += f", {_n(len(data.outgoing), 'player')} leaving"
+            return out
+        if tool == "budget_curve" and isinstance(data, list):
+            return f"{_n(len(data), 'budget')} solved"
+        if tool == "backtest_spec" and isinstance(data, dict):
+            if data.get("available"):
+                return f"{_n(len(data.get('windows') or []), 'past window')} with known outcomes"
+            return "no past window with known outcomes"
+        return None
+
+
+# ---------------------------------------------------------------- clarification options
+
+def _league_choices(vocab: Vocab) -> list[dict]:
+    """Every domestic league in the snapshot: the display name (`memory.LEAGUE_NAMES`, else the snapshot's name in
+    title case), named leagues first in that table's order, the rest by id."""
+    def name(lid: str) -> str:
+        if lid in agent_memory.LEAGUE_NAMES:
+            return agent_memory.LEAGUE_NAMES[lid]
+        label = vocab.league_labels.get(lid, lid)
+        m = re.search(r",\s*([^)]+)\)$", label)
+        return m.group(1).replace("-", " ").title() if m else lid
+
+    order = list(agent_memory.LEAGUE_NAMES)
+    ids = sorted(vocab.competitions, key=lambda i: (order.index(i) if i in order else len(order), i))
+    return [{"value": f"{name(i)} ({i})", "label": name(i)} for i in ids]
+
+
+FEE_BUDGET_QUESTION = "What is the fee budget in euros?"  # llm.check_parsed's fixed budget question
+# Words that name each gap in a clarification question, to order the gaps the way the question asks them.
+GAP_WORDS = {
+    "budget": ("budget",), "league": ("league",), "position": ("position",), "non_eu_places": ("non-eu",),
+    "squad_places": ("squad place", "registration place"), "club": ("which club",),
+}  # fmt: skip
+
+
+def clarify_for(spec: Spec, vocab: Vocab, db=None) -> dict:
+    """The quick answers for a needs_clarification Spec, worked out from its fields and the validator's checks, never
+    from the model's wording. The question is stored exactly as shown.
+
+    The gaps come from the Spec's fields: "budget" (no positive budget, or the parse check's fee-budget question),
+    "league" (no target league, or a league id not in the snapshot), "position" (no slots), "non_eu_places" (a
+    negative cap), "squad_places" (more free places than a squad list), "club" (the squad rule without a club).
+    `missing` lists them in the order the stored question asks about them (the first mention of the gap's word
+    in the question; a gap the question never names goes last, in the validator's order above), so `slot`, the
+    first of them, is always the question asked first and the buttons answer it. No gap: slot "other".
+    options: league, every snapshot league as {"value": "LaLiga (ES1)", "label": "LaLiga"}; position, the 13
+    sub_positions; anything else, none (free text).
+    understood: [{"slot", "label", "value"}] for what the Spec already holds, the asked slot left out."""
+    c = spec.constraints
+    q = spec.clarification_question or ""
+    gaps = []  # validator order (validator._issues): budget, league, position, non-EU, squad places; then club
+    if c.budget_eur <= 0 or FEE_BUDGET_QUESTION in q:
+        gaps.append("budget")
+    if (c.target_league is None or c.target_league not in vocab.competitions
+            or any(s not in vocab.competitions for s in c.source_leagues)):  # fmt: skip
+        gaps.append("league")
+    if not c.slots:
+        gaps.append("position")
+    if c.max_non_eu is not None and c.max_non_eu < 0:
+        gaps.append("non_eu_places")
+    if c.squad_places_free is not None and c.squad_places_free > 25:
+        gaps.append("squad_places")
+    if c.squad_places_free is not None and c.club_id is None:
+        gaps.append("club")
+    ql = q.lower()
+
+    def asked_at(gap: str) -> float:
+        hits = [i for w in GAP_WORDS[gap] if (i := ql.find(w)) >= 0]
+        return min(hits) if hits else math.inf
+
+    rank = {g: i for i, g in enumerate(gaps)}
+    gaps = sorted(gaps, key=lambda g: (asked_at(g), rank[g]))
+    slot = gaps[0] if gaps else "other"
+    if slot == "league":
+        options = _league_choices(vocab)
+    elif slot == "position":
+        options = [{"value": p, "label": p} for p in get_args(SubPosition)]
+    else:
+        options = []
+
+    understood = []
+
+    def add(key: str, label: str, value: str | None) -> None:
+        if value and key not in gaps:
+            understood.append({"slot": key, "label": label, "value": value})
+
+    add("position", "Position", ", ".join(f"{s.count} x {s.position}" if s.count > 1 else s.position for s in c.slots))
+    add("budget", "Budget", f"EUR {c.budget_eur:,}" if c.budget_eur > 0 else None)
+    if c.target_league in vocab.competitions:
+        add("league", "League", agent_memory.LEAGUE_NAMES.get(c.target_league) or c.target_league)
+    if c.age_min is not None or c.age_max is not None:
+        ages = (f"{c.age_min} to {c.age_max}" if c.age_min is not None and c.age_max is not None
+                else f"up to {c.age_max}" if c.age_max is not None else f"{c.age_min} or older")  # fmt: skip
+        add("ages", "Ages", ages)
+    add("foot", "Foot", f"{c.foot}-footed" if c.foot in ("left", "right") else ("two-footed" if c.foot else None))
+    if c.squad_places_free is not None:
+        add("squad_places", "Free squad places", str(c.squad_places_free))
+    if c.max_non_eu is not None:
+        add("non_eu_places", "Non-EU places", str(c.max_non_eu))
+    add("date", "Decision date", spec.as_of.isoformat())
+    return {"slot": slot, "missing": gaps, "question": spec.clarification_question, "options": options,
+            "understood": understood}  # fmt: skip
+
+
 # ---------------------------------------------------------------- the run
 
 
@@ -488,13 +779,14 @@ def _default_as_of(vocab: Vocab) -> date:
     return min(date.today(), vocab.data_end)
 
 
-def _log_llm(db, run_id: int | None, tool: str, usage: Usage | None, ms: int, extra: dict, result: Any) -> None:
+def _log_llm(db, run_id: int | None, tool: str, usage: Usage | None, ms: int, extra: dict, result: Any) -> int | None:
     """One `tool_calls` row for a billed LLM call (parse or explain): its own duration, tokens and cost.
 
     LLM calls are not registry tools and carry no Citation; the row exists so the run trace and the
-    latency split (parse, tools, explain) are on record. A failed write is logged, never raised."""
+    latency split (parse, tools, explain) are on record. A failed write is logged, never raised. Returns the
+    row id, or None when nothing was written."""
     if db is None or run_id is None:
-        return
+        return None
     try:
         cost = None
         if usage is not None:
@@ -511,9 +803,10 @@ def _log_llm(db, run_id: int | None, tool: str, usage: Usage | None, ms: int, ex
             "cost_usd": cost,
             **extra,
         }
-        repo.insert_tool_call(db, run_id, tool, args, registry.result_hash(result), None, [], ms)
+        return repo.insert_tool_call(db, run_id, tool, args, registry.result_hash(result), None, [], ms)
     except Exception:
         log.exception("run %s: logging the %s call failed", run_id, tool)
+        return None
 
 
 def _explain(explain: ExplainFn, spec: Spec, payload: dict, meter: _Meter, db=None,
@@ -581,6 +874,7 @@ def run_request(
     vocab: Vocab | None = None,
     explain_when: ExplainWhen | None = None,
     link: dict | None = None,
+    progress: ProgressFn | None = None,
 ) -> RunResult:
     """Run one request and store it. `parse`/`explain` default to the live LLM calls; tests inject fakes.
 
@@ -600,6 +894,10 @@ def run_request(
 
     `link` is set by `resolve_run` only: {"source_run_id": int, "overrides": dict}. It is stored in the
     solution payload and logged as a `resolve_run` tool call in place of the parse row.
+
+    `progress`, when given, is told what happens as it happens (`ProgressFn`): the run id once the row exists,
+    each logged call with its row id, duration and a short detail of real counts from its result, and the
+    Spec's status after validation. A progress callback that raises is logged and ignored.
     """
     parse = parse or llm.parse_request
     explain = explain or llm.explain
@@ -625,8 +923,10 @@ def run_request(
     res = RunResult(run_id=run_id, spec=None, solution=None, explanation=None, rigor=None, error=None,
                     status="error", data_version=dv,
                     source_run_id=(link or {}).get("source_run_id"))  # fmt: skip
+    tap = _Tap(progress, run_id)
+    tap.emit({"event": "run", "run_id": run_id})
     try:
-        _pipeline(res, text, as_of, parse, explain, db, vocab, meter, explain_when, link)
+        _pipeline(res, text, as_of, parse, explain, db, vocab, meter, explain_when, link, tap)
     except llm.LLMError as exc:
         meter.add(exc.usage)
         res.status, res.error = "error", _llm_message(exc)
@@ -662,9 +962,11 @@ def _degrade(res: RunResult, step: str, exc: Exception) -> None:
 
 def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, explain: ExplainFn, db,
               vocab: Vocab | None, meter: _Meter,
-              explain_when: ExplainWhen | None = None, link: dict | None = None) -> None:  # fmt: skip
+              explain_when: ExplainWhen | None = None, link: dict | None = None,
+              tap: "_Tap | None" = None) -> None:  # fmt: skip
     """Fills `res`; raises on failures up to and including the solver, degrades after it."""
     run_id = res.run_id
+    tap = tap or _Tap(None, run_id)
     vocab = vocab or registry.vocab()
     as_of = as_of or _default_as_of(vocab)
     memory = [line] if (line := repo.club_profile_line(db)) else []
@@ -674,13 +976,16 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         spec, usage = parse(text, as_of, memory)
     except llm.LLMError as exc:  # billed before failing: keep the call on the trace
         if exc.usage is not None:
-            _log_llm(db, run_id, "parse_request", exc.usage, round((time.perf_counter() - t_parse) * 1000),
-                     {"error": f"{type(exc).__name__}: {exc}"}, {"error": str(exc)})  # fmt: skip
+            ms = round((time.perf_counter() - t_parse) * 1000)
+            row = _log_llm(db, run_id, "parse_request", exc.usage, ms,
+                           {"error": f"{type(exc).__name__}: {exc}"}, {"error": str(exc)})  # fmt: skip
+            tap.call("parse_request", row, ms, None, f"{type(exc).__name__}: {exc}")
         raise
     meter.add(usage)
     if usage is not None:  # a watch re-solve reuses its stored Spec: no model call, no row
-        _log_llm(db, run_id, "parse_request", usage, round((time.perf_counter() - t_parse) * 1000),
-                 {"status": spec.status}, spec.model_dump(mode="json"))  # fmt: skip
+        ms = round((time.perf_counter() - t_parse) * 1000)
+        row = _log_llm(db, run_id, "parse_request", usage, ms, {"status": spec.status}, spec.model_dump(mode="json"))
+        tap.call("parse_request", row, ms, spec, None)
     link_extra: dict = {}
     if link:  # a re-solve: the decision log names its source run and the changed constraint, no model call
         link_extra = {"source_run_id": link.get("source_run_id"), "overrides": link.get("overrides"),
@@ -701,12 +1006,20 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
     res.spec = spec
     spec_id = repo.insert_spec(db, spec)
     repo.update_run(db, run_id, spec_id=spec_id)
+    tap.spec = spec
+    tap.emit({"event": "spec", "status": spec.status, "squad_rule": spec.constraints.squad_places_free is not None})
     if spec.status != "ok":
         res.status = spec.status
+        if spec.status == "needs_clarification":
+            try:
+                cl = clarify_for(spec, vocab, db)
+                repo.insert_tool_call(db, run_id, "clarify", cl, registry.result_hash(cl), len(cl["options"]), [], 0)
+            except Exception:
+                log.exception("run %s: storing the clarification options failed", run_id)
         res.rigor = rigor.build(spec, None, None)
         return
 
-    tools = ToolLog(db, run_id)
+    tools = ToolLog(db, run_id, tap.observe)
     cur = registry.duck()
     try:
         pool = tools.call("query_players", registry.query_players, spec, con=cur)
@@ -724,6 +1037,12 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         else:
             sol = tools.call("solve_spec", registry.solve_spec, spec, scored=scored.data, con=cur).data
         squad_frame = squad.data if squad is not None else None
+        curve = None
+        try:
+            curve = tools.call("budget_curve", registry.budget_curve, spec, scored=scored.data, solution=sol,
+                               squad=squad_frame).data  # fmt: skip
+        except Exception as exc:
+            _degrade(res, "budget curve", exc)
 
         # The answer exists from here on: store it, then add what the later steps can.
         res.solution = sol
@@ -736,7 +1055,8 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         parsed = res.parsed_spec.model_dump(mode="json") if res.parsed_spec else None
         view = None
         try:
-            view = view_extras(spec, sol, scored.data, _bundle_label(scored.citations), squad=squad_frame)
+            view = view_extras(spec, sol, scored.data, _bundle_label(scored.citations), squad=squad_frame,
+                               budget_curve=curve)  # fmt: skip
         except Exception as exc:
             _degrade(res, "pool chart data", exc)
         first = {"explanation": None, "explanation_check": res.explanation_check, "parsed_spec": parsed, "view": view}

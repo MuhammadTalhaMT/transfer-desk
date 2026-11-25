@@ -543,6 +543,20 @@ Soft, practical corners: 12px for panels, the pick hanger and the date picker; 1
 - **Tables:** 12.5px muted headers over a `line` rule, rows split by `line-2`; Runs rows are clickable and keyboard-selectable, with `ground` hover and a 3px `kit` inset bar on the selected row.
 - **Expert cards:** panels padded 20px by 22px: formula block (mono on `ground`, `line-2` border, 8px radius) with a definition list; price/value scatter (rail points, hollow when over budget, pick filled `kit`, runner-up ringed `ink`, muted dashed budget line, faint diagonal); sensitivity grid of 46px cells (pick `kit`, runner-up dashed `rail`, other `warn-soft`, current setting outlined 3px `ink`); numbered sources; calibration plot; hatched sweep grid.
 
+### Ask flow: empty state, clarification, progress
+- **Empty Ask.** An intro panel: "Say what you need" with the three slots of a good question (position and age, budget, your league) as dashed fill-ins, a ghost rail of five dashed shirts beside it, and "Try one": three example rows, each a mini pitch, the question, its kind and a "Solve" arrow. An example fills the question field and submits the Ask form.
+- **Clarification.** The chips show what was understood; the missing slot is a dashed chip with an empty bar. A panel asks the one question (kick "One question before solving", the question as h2, why the agent needs it), quick answers as buttons (8, then "N more"), and a free-text answer with "Answer and solve". An aside lists what the agent has (green ticks) and what it still needs (dashed rings; other gaps marked "asked next"). Earlier answers in the same exchange show above as "asked" rows.
+- **Progress.** A panel headed by the running step (aria-live) with the elapsed time on the right; the steps list on the left, "You asked" and "Your answer" in a paper card on the right (stacked on a phone). A step: a 24px ring (spinning mark arc while running, green tick when done, warn when failed), its label, its time, and a muted line with its count and its `tool_calls` row. Below, a ghost rail of five dashed shirts on the rail bar: "The shirts hang here as soon as the solver has chosen."
+- **Summary and steps.** Above a finished rail: a tick, "Answered in X s, N steps, run R-xxxx", and a "Show the steps" text button that eases the same steps list open and closed.
+
+### Charts on the face
+Server-drawn SVG (geometry in `backend/api/context.py`), three drawings per chart (1120, 680, 340 units across) so text renders at 11 to 13px; the plot's own width picks one with container queries. Ink and mark only: dots in `--rail`, the pick filled `--mark` with a halo, the runner-up a hollow `--ink` ring, over-budget players paler, the budget a dashed line, beyond the money left a `--hatch` band. Labels carry a `--panel` halo stroke and are placed to clear the marked dots, the line and each other. Red (`--trim`) never appears in a chart.
+- **Best deals within your budget.** Score (EUR) up, price (log) across, cut just past the budget with over-budget players stacked in a strip ("over", "+N"); a switch shows them on a widened axis, each dot gliding from its old place. A lede names the pick and the runner-up with their scores. Tooltip: the score split (value in 2 years, fee, minutes bonus, risk, plays regularly) and its source. Top 10 as a table under a disclosure. squad_fill: two panels side by side, each cut at the money left after the other pick.
+- **What more money buys.** The best score at each re-solved budget as a step line; the asked budget a filled dot on a dashed "Your budget" line; points where the pick changes are labelled with surnames. Hover or drag snaps to the nearest budget; arrow keys step; a card per budget below names the pick (surnames, "same pick").
+- **Our squad at this position.** Players at the position with a share-of-minutes bar (the signing first, "new"); each departure's figures (sale fee, value in 2 years, league minutes, score of the move, each with its source); the registration list as a grid of cells, the departure struck through and marked sold or loaned, the signing in `--ok-soft`.
+- **Pick card.** One line under the value figure: "Low end EUR X, below his EUR Y fee".
+- **Linked selection.** Clicking a player (dot, table row, squad row, step card, hanger) rings him everywhere and dims the rest to .16; Esc clears. Tooltips follow the pointer, pin on tap, and open on keyboard focus.
+
 ### Motion
 GSAP 3.12.5 with the Flip plugin. Every duration passes through `const T = s => RM ? 0 : s`, where `RM` is `matchMedia('(prefers-reduced-motion: reduce)').matches`; the CSS also disables animations and transitions under reduced motion. Figures count up by tweening a plain object (`{v: 0}`) and writing `Math.round(o.v) + '%'` in `onUpdate`.
 
@@ -566,6 +580,9 @@ GSAP 3.12.5 with the Flip plugin. Every duration passes through `const T = s => 
 | Confirm panel | open height .5s `expo.out`; close .3s `power2.inOut` |
 | Toast | in from 16px, .4s `expo.out`; out .25s |
 | Charts | backtest figure counts up 1.2s `expo.out`; bars grow 1.1s `expo.out`, stagger .07; strip connectors .6s `expo.out`, dots .5s `back.out(2)`; scatter dots .5s `back.out(2)`, random stagger .008; calibration line draws 1.2s `expo.out`; trace bars .7s `expo.out`, stagger .05 |
+| Progress | panel fades up 8px, .35s `expo.out`; each poll replaces only the step rows that changed; a step's tick scales in from .6, .35s `back.out(2.5)`; the running ring spins linearly; the elapsed time counts in tenths |
+| Show the steps | the steps panel height 0 to auto with fade, .45s `expo.out`; closes .35s `power2.in`; the label swaps between "Show the steps" and "Hide the steps" |
+| Face charts | on entering view: the money step line draws, dots grow from r 0; the over-budget switch moves each dot from its old place to its new one |
 | CSS hovers | colour and background .2s; segmented label colour .25s; shirt fill .4s; button press .15s |
 
 **The Re-hang Rule.** When the ranking changes, the shirts re-hang: Flip carries each shirt and figure to its new place, then the shirts swing on their pegs with an elastic ease and settle. Ranks never swap in place.

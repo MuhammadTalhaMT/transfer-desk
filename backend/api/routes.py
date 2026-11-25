@@ -130,7 +130,11 @@ def ask_page(request: Request, run_id: int | None = None, con=Depends(get_db)):
 
 @router.post("/ask", response_class=HTMLResponse)
 def ask(request: Request, query: str = Form(""), clarification: str = Form(""), con=Depends(get_db)):
+    """Validate, then run the ask. With HX-Request the pipeline runs as a job (backend/api/progress.py) and this
+    returns partials/progress.html at once (ctx job, query, stages, done; header X-Job-Id); the page polls
+    GET /ask/job/{job}. A plain form post (no JS) blocks and returns the page, as before."""
     from backend.agent.orchestrator import defer_explain, run_request
+    from backend.api import progress
 
     cfg = request.app.state.cfg
     text = query.strip()
@@ -148,17 +152,32 @@ def ask(request: Request, query: str = Form(""), clarification: str = Form(""), 
             f"(started {secs} s ago; a new month takes 40 to 100 s). Nothing was run. Ask again in a minute.",
             headers={"Retry-After": "30"},
         )
+    if _is_htmx(request):
+        try:
+            job = progress.jobs_for(request.app).start(text, lambda j: progress.run_ask(j, cfg, text, as_of),
+                                                       key=(text, as_of.isoformat()))  # fmt: skip
+        except progress.JobsFull:
+            raise HTTPException(429, f"{progress.MAX_RUNNING} questions are already running. Nothing was run. "
+                                     "Ask again when one has finished.", headers={"Retry-After": "10"}) from None  # fmt: skip
+        response = _render(request, "partials/progress.html", progress.progress_context(job))
+        response.headers["X-Job-Id"] = job.id
+        return response
     # The decision renders as soon as the solve finishes; "Why this pick" asks POST /explain/{run_id}.
     res = run_request(text, as_of, "user", parse=cfg.parse, explain=cfg.explain, db=con,
                       explain_when=defer_explain)  # fmt: skip
-    if res.run_id is None:
-        return _ask_page(request, con, dict(EMPTY_ASK) | {"error": res.error})
-    if res.status == "ok" and res.spec is not None and res.solution is not None:
+    if res.run_id is not None and res.status == "ok" and res.spec is not None and res.solution is not None:
         try:
             cx.queue_shortlist(con, res.run_id, text)
         except Exception:
             log.exception("run %s: queueing the shortlist proposal failed", res.run_id)
-    ctx = cx.ask_context(con, res.run_id, report_path=cfg.backtest_path)
+    return _ask_result(request, con, res)
+
+
+def _ask_result(request: Request, con, res) -> HTMLResponse:
+    """The answer for a finished ask (blocking POST /ask, or the last poll of its job)."""
+    if res.run_id is None:
+        return _ask_page(request, con, dict(EMPTY_ASK) | {"error": res.error})
+    ctx = cx.ask_context(con, res.run_id, report_path=request.app.state.cfg.backtest_path)
     # The fresh result carries what the store keeps as JSON in typed form (citations as objects).
     if res.rigor is not None:
         ctx["rigor"] = cx.rigor_view(res.rigor)
@@ -168,6 +187,26 @@ def ask(request: Request, query: str = Form(""), clarification: str = Form(""), 
     if _is_htmx(request):  # every stored run, answered or not, reopens from its URL (reload, Back, a shared link)
         response.headers["HX-Push-Url"] = f"/?run_id={res.run_id}"
     return response
+
+
+@router.get("/ask/job/{job_id}", response_class=HTMLResponse)
+def ask_job(request: Request, job_id: str, con=Depends(get_db)):
+    """One poll of an ask job: partials/progress.html while it runs; once finished, exactly what the blocking
+    POST /ask returns for that run (result partial and HX-Push-Url). Unknown or expired: 404."""
+    from backend.api import progress
+
+    job = progress.jobs_for(request.app).get(job_id)
+    if job is None:
+        raise HTTPException(404, "This question's progress is no longer available (it finished more than 10 minutes "
+                                 "ago, or the server restarted). Open it from Runs, or ask again.")  # fmt: skip
+    if not job.done.is_set():
+        return _render(request, "partials/progress.html", progress.progress_context(job))
+    if job.result is None:
+        response = _ask_page(request, con, dict(EMPTY_ASK) | {"error": job.error or "The ask stopped on the server. Ask again."})
+        if job.run_id is not None and _is_htmx(request):  # the run row exists: reload and Back reopen it
+            response.headers["HX-Push-Url"] = f"/?run_id={job.run_id}"
+        return response
+    return _ask_result(request, con, job.result)
 
 
 @router.post("/explain/{run_id}", response_class=HTMLResponse)

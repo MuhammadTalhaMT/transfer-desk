@@ -37,6 +37,12 @@
 {%- set pool_noun = pool_noun if (pool_noun is defined and pool_noun) else noun -%}
 {%- set fitm = fit_minutes if (fit_minutes is defined and fit_minutes) else none -%}
 {%- set queued_proposal_id = queued_proposal_id if queued_proposal_id is defined else none -%}
+{%- set clarify = clarify if clarify is defined else none -%}
+{%- set deals = deals if deals is defined else none -%}
+{%- set money_curve = money_curve if money_curve is defined else none -%}
+{%- set squad_fit = squad_fit if squad_fit is defined else none -%}
+{%- set steps = steps if steps is defined else none -%}
+{%- import "partials/steps.html" as stp -%}
 {#- Reveal is offered only when the clock is in the past and the run is stored. -#}
 {%- set _sim = sim_clock if sim_clock is defined else none -%}
 {%- set _today = ((today() if today is callable else today) if today is defined else none) -%}
@@ -54,18 +60,50 @@
 {%- endif %}
 
 {%- if spec is none and not error %}
-<section class="panel empty-ask" aria-labelledby="empty-h">
-  <svg viewBox="0 0 240 120" aria-hidden="true"><rect x="0" y="16" width="240" height="5" rx="2.5" fill="var(--rail)"/><circle class="pg" cx="120" cy="18" r="9"/><path class="shirt-ghost" d="M98 34Q120 48 142 34L176 46L196 86L168 98L162 84L162 116L78 116L78 84L72 98L44 86L64 46Z"/></svg>
-  <div>
-    <h2 id="empty-h">Ask one question: a position, a budget, and what "fit" means</h2>
-    <p class="muted" style="margin-top:6px;max-width:60ch">The answer comes back as a shortlist on the rail, best first, with each player's chance of beating a typical player at that position, his price, his value in two years and how likely he is to play. Show the working for the maths and every source.</p>
-    <div class="examples">
-      {%- for ex in ["We need a left-back aged 23 or younger. Budget is 15 million euros. Who should we sign?", "Fill a centre-back and a striker with 8M EUR total, nobody over 27", "A right winger under 5M with resale upside, left-footed"] %}
+{#- Empty Ask: what a good question holds (the three slots), what comes back (a ghost rail), and three examples.
+    The examples keep the .examples [data-ask] hook: app.js fills #qInput and submits #askForm with them. -#}
+<section class="panel intro" aria-labelledby="empty-h">
+  <div class="intro-top">
+    <div>
+      <h2 id="empty-h">Say what you need: a position, a budget and your league</h2>
+      <p class="anat" aria-label="Example: a left-back aged 23 or younger, 15 million euros, for a Premier League club">
+        We need a <span class="slot"><b>left-back aged 23 or younger</b><small>Position and age</small></span>.
+        Budget is <span class="slot"><b>15 million euros</b><small>Budget</small></span>.
+        We play in the <span class="slot"><b>Premier League</b><small>Your league</small></span>.
+      </p>
+      <p class="anat-note">Leave one out and the agent asks before it solves.</p>
+    </div>
+    <div class="ghost-rail">
+      <svg viewBox="0 0 520 220" role="img" aria-label="What comes back: up to five shirts on a rail, best first">
+        <rect x="0" y="16" width="520" height="5" rx="2.5" class="gr-bar"/>
+        <rect x="6" y="6" width="196" height="208" rx="12" class="gr-panel"/>
+        <g transform="translate(104 0)"><circle cx="0" cy="18" r="9" class="gr-peg"/><path d="M0 27v9" class="gr-hook"/>
+          <g transform="translate(-54 36) scale(.54)"><path class="gr-shirt p" d="M72 8Q100 26 128 8L172 24L198 76L162 92L154 72L154 210L46 210L46 72L38 92L2 76L28 24Z"/></g>
+          <text class="gr-num p" x="0" y="128" font-size="44">1</text></g>
+        <rect x="26" y="162" width="64" height="16" rx="4" class="gr-fig"/><rect x="98" y="166" width="84" height="8" rx="4" class="gr-line"/>
+        <rect x="26" y="190" width="156" height="6" rx="3" class="gr-line"/><rect x="26" y="202" width="120" height="6" rx="3" class="gr-line"/>
+        {%- for n in range(2, 6) %}
+        <g transform="translate({{ 254 + (n - 2) * 72 }} 0)"><circle cx="0" cy="18" r="9" class="gr-peg"/><path d="M0 27v9" class="gr-hook"/><g transform="translate(-38 36) scale(.38)"><path class="gr-shirt" d="M72 8Q100 26 128 8L172 24L198 76L162 92L154 72L154 210L46 210L46 72L38 92L2 76L28 24Z"/></g><text class="gr-num" x="0" y="104" font-size="30">{{ n }}</text></g>
+        {%- endfor %}
+      </svg>
+      <p class="gr-cap"><b>Up to five players come back, best first,</b> each with his chance to beat a typical player at that position, his price, his value in two years and how likely he is to play.</p>
+    </div>
+  </div>
+  <div class="tryone examples">
+    <h3 id="try-h">Try one</h3>
+    <ul class="ex-list" aria-labelledby="try-h">
+      {%- for ex, kind, zones in [
+            ("We need a left-back aged 23 or younger. Budget is 15 million euros. Who should we sign?", "One player, one position", [(12, 3, 18, 12)]),
+            ("Fill a centre-back and a striker with 8M EUR total, nobody over 27", "Two players, one shared budget", [(11, 17, 14, 14), (54, 17, 14, 14)]),
+            ("A right winger under 5M with resale upside, left-footed", "One player, with a preferred foot", [(50, 33, 18, 12)])] %}
       {#- Without JS each example is its own plain form post. With JS, app.js fills #qInput and submits #askForm,
           so an example gets Solve's spinner and #askForm's hx-disabled-elt turns every example off while it runs. -#}
-      <form action="/ask" method="post"><input type="hidden" name="query" value="{{ ex }}"><button type="submit" data-ask="{{ ex }}">{{ ex }}</button></form>
+      <li><form action="/ask" method="post"><input type="hidden" name="query" value="{{ ex }}"><button type="submit" class="try-ex" data-ask="{{ ex }}">
+        <svg class="mp" viewBox="0 0 76 48" aria-hidden="true"><rect class="turf" x=".5" y=".5" width="75" height="47" rx="3"/><path class="ln" d="M38 1v46M1 14h9v20H1M75 14h-9v20h9"/><circle class="ln" cx="38" cy="24" r="6"/>{% for z in zones %}<rect class="mz" x="{{ z[0] }}" y="{{ z[1] }}" width="{{ z[2] }}" height="{{ z[3] }}" rx="2"/>{% endfor %}</svg>
+        <span class="tx">{{ ex }}<span class="k">{{ kind }}</span></span>
+        <span class="go">Solve{{ m.icon("arrow") }}</span></button></form></li>
       {%- endfor %}
-    </div>
+    </ul>
   </div>
 </section>
 {%- endif %}
@@ -82,7 +120,8 @@
   {%- elif c.age_min is not none and c.age_max is not none %}<span class="chip">Age {{ c.age_min }} to {{ c.age_max }}</span>
   {%- elif c.age_max is not none %}<span class="chip">Age {{ c.age_max }} or younger</span>
   {%- elif c.age_min is not none %}<span class="chip">Age {{ c.age_min }} or older</span>{% endif %}
-  {%- if spec.status == "needs_clarification" and not c.budget_eur %}<span class="chip edit">Budget to be asked</span>
+  {%- if spec.status == "needs_clarification" and not c.budget_eur and clarify and clarify.slot == "budget" %}
+  {%- elif spec.status == "needs_clarification" and not c.budget_eur %}<span class="chip edit">Budget to be asked</span>
   {%- else %}<span class="chip">Budget {{ m.money(c.budget_eur) }}{% if spec.problem_type == "squad_fill" %} total{% endif %}</span>{% endif %}
   {%- if c.foot %}<span class="chip">{{ c.foot|capitalize }} foot</span>{% endif %}
   {%- if c.target_league %}<span class="chip">Joins {{ target_short or c.target_league }}</span>{% endif %}
@@ -97,6 +136,7 @@
               {"f": "affordable: price_eur ≤ " ~ m.int(c.budget_eur)},
               "Source: candidate_pool in backend/data/asof.py; the counts are this run's stored pool_points."]) }}
   {%- elif pool_n %}<span class="chip">{{ pool_n }} {{ plural }}, {{ pool_in_reach }} affordable</span>{% endif %}
+  {%- if clarify %}<span class="chip slot-empty"><span>{{ clarify.missing }}</span><i aria-hidden="true"></i><span class="sr">(not given yet)</span></span>{% endif %}
   {%- for note in (spec.applied_from_memory or []) %}
   <span class="chip edit">From memory: {{ note }}<button type="button" class="x" hx-post="/preferences/remove" hx-vals='{{ {"note": note}|tojson }}' hx-target="closest .chip" hx-swap="outerHTML" aria-label="Stop applying: {{ note }}">{{ m.icon("x") }}</button></span>
   {%- endfor %}
@@ -117,19 +157,60 @@
 {%- endif %}
 
 {%- if spec.status == "needs_clarification" %}
+{%- set clar_form %}
+  <form class="reply free" hx-post="/ask" hx-target="#result" hx-swap="outerHTML" hx-indicator="#clarBtn" hx-disabled-elt="#clarBtn, .quick button" action="/ask" method="post">
+    <input type="hidden" name="query" value="{{ spec.source_text }}">
+    <label for="clar-answer" class="{{ 'sr' if clarify else 'field-label' }}">{{ "Or type your answer" if clarify and (clarify.options or clarify.more) else "Your answer" }}</label>
+    <input id="clar-answer" class="input" name="clarification" type="text" required autocomplete="off"{% if clarify and (clarify.options or clarify.more) %} placeholder="Or type your answer"{% endif %}>
+    <button type="submit" class="btn btn-primary" id="clarBtn"><span class="lbl">Answer and solve</span><span class="spin" aria-hidden="true"></span></button>
+  </form>
+  <p class="ask-note">Nothing is solved until the problem is unambiguous. The pool, prices and scores are not touched yet.</p>
+{%- endset %}
+{%- macro quick(o, qtext) %}<form hx-post="/ask" hx-target="#result" hx-swap="outerHTML" hx-disabled-elt=".quick button, #clarBtn" action="/ask" method="post"><input type="hidden" name="query" value="{{ qtext }}"><input type="hidden" name="clarification" value="{{ o.value }}"><button type="submit">{{ o.label or o.value }}</button></form>{% endmacro %}
+{%- if clarify %}
+{#- The clarification exchange: earlier answers, then the one question with its quick answers (each its own
+    form, so it works without JS) and free text, beside what the agent already has with the missing slot open. -#}
+{%- for a in clarify.answers %}
+<div class="asked"><span class="n">Your answer{% if clarify.answers|length > 1 %} {{ loop.index }}{% endif %}</span><span class="aa">{{ a }}</span></div>
+{%- endfor %}
+<section class="panel ask-q" aria-labelledby="clar-h">
+  <div>
+    <p class="kick">One question before solving</p>
+    <h2 id="clar-h">{{ clarify.question }}</h2>
+    {%- if clarify.why %}<p class="sub">{{ clarify.why }}</p>{% endif %}
+    {%- if clarify.options %}
+    <span class="qa-lbl" id="qa-l">Tap an answer</span>
+    <div class="quick" role="group" aria-labelledby="qa-l">
+      {%- for o in clarify.options %}{{ quick(o, spec.source_text) }}{% endfor %}
+      {%- if clarify.more %}
+      <details class="more-opts"><summary>{{ clarify.more|length }} more</summary><div class="quick">{% for o in clarify.more %}{{ quick(o, spec.source_text) }}{% endfor %}</div></details>
+      {%- endif %}
+    </div>
+    {%- endif %}
+    {{ clar_form }}
+  </div>
+  <aside class="ask-side" aria-labelledby="need-h">
+    <h3 id="need-h">What the agent has</h3>
+    <ul class="need">
+      {%- for u in clarify.understood %}
+      <li><span class="ck">{{ m.icon("check") }}</span><span>{{ u.label }} <span class="v">{{ u.value }}</span></span></li>
+      {%- endfor %}
+      <li class="open"><span class="ck open" aria-hidden="true"></span><span>{{ clarify.missing }} <span class="sr">(missing)</span></span></li>
+      {%- for g in clarify.later %}
+      <li class="open later"><span class="ck open" aria-hidden="true"></span><span>{{ g }} <span class="v">asked next</span></span></li>
+      {%- endfor %}
+    </ul>
+  </aside>
+</section>
+{%- else %}
 <section class="panel card warn" aria-labelledby="clar-h">
   <div class="card-icon">{{ m.icon("warn") }}<div>
   <h2 id="clar-h">One question before solving</h2>
   <p class="question">{{ spec.clarification_question }}</p>
-  <form class="reply" hx-post="/ask" hx-target="#result" hx-swap="outerHTML" hx-indicator="#clarBtn" action="/ask" method="post">
-    <input type="hidden" name="query" value="{{ spec.source_text }}">
-    <label for="clar-answer" class="field-label" style="margin-top:12px">Your answer</label>
-    <div class="row"><input id="clar-answer" class="input" style="flex:1;min-width:200px" name="clarification" type="text" required autocomplete="off">
-      <button type="submit" class="btn btn-primary" id="clarBtn"><span class="lbl">Answer and solve</span><span class="spin" aria-hidden="true"></span></button></div>
-  </form>
-  <p class="muted small" style="margin-top:10px">Nothing is solved until the problem is unambiguous. The pool, prices and scores are not touched yet.</p>
+  {{ clar_form }}
   </div></div>
 </section>
+{%- endif %}
 
 {%- elif spec.status == "unsupported" %}
 <section class="panel card warn" aria-labelledby="uns-h">
@@ -176,6 +257,16 @@
 </section>
 {%- endif %}
 
+{%- if rails and steps and run_id is not none %}
+{#- The finished run's steps, closed: the same list the progress view ticked through, from the stored rows. -#}
+<div class="summary" id="runSummary">
+  <span class="ck" aria-hidden="true">{{ m.icon("check") }}</span>
+  <span><b>Answered in {{ stp.dur(steps.total_ms) }}</b>, {{ steps.n }} steps, run R-{{ "%04d"|format(run_id) }}</span>
+  <button type="button" id="stepsT" aria-expanded="false" aria-controls="stepsBox" data-show="Show the steps" data-hide="Hide the steps">Show the steps</button>
+</div>
+<div class="steps-box" id="stepsBox" hidden><div class="panel work done">{{ stp.list(steps.stages) }}</div></div>
+{%- endif %}
+
 {%- if rails %}
 {%- set beat_help_src = "Beat-pool model, trained only on outcomes realised before " ~ as_of ~ (", bundle " ~ model_bundle if model_bundle else "") -%}
 {%- for rl in rails %}
@@ -195,7 +286,7 @@
     {%- set lg = h.get("league_name") -%}
     {%- set cz = h.get("citizenship") -%}
     {%- set mins = h.get("prev_minutes") -%}
-    <article class="hanger {{ 'pick' if first else '' }}" data-flip-id="p-{{ h.player_id }}" aria-label="Rank {{ loop.index }}, {{ h.name }}">
+    <article class="hanger {{ 'pick' if first else '' }}" data-flip-id="p-{{ h.player_id }}" data-pid="{{ h.player_id }}" aria-label="Rank {{ loop.index }}, {{ h.name }}">
       <div class="peg"><span class="peg-dot"></span><span class="peg-hook"></span>{{ m.shirt(sn, loop.index) }}</div>
       <div class="who"><div class="nm">{{ h.name }}</div>
         <div class="cl">{{ h.get("club_name") or "Club not on record" }}</div>
@@ -219,7 +310,8 @@
                   "Q: the conformal offset (CQR), the ceil((n + 1) × 0.8)-th smallest conformity score on the calibration cohort; it can be negative, which narrows the range. The ends are clamped at q50 (apply_cqr in backend/models/value.py). All of it assumes he is still valued in 24 months.",
                   "Coverage is checked on past summers: reports/backtest.json, headline.coverage_pool."]) }}{% endif %}</span>
         <span>{{ m.money(h.ev_eur) }}{{ m.cite(h.get("citations"), ("player_valuations",), "Value in 2 years of " ~ h.name, ("model", "Median (q50) of the value model's 24-month growth forecast, applied to his latest market value before " ~ as_of ~ "."), prov) }}</span>
-        <span class="meta">{% if lo is not none and hi is not none and hi > lo %}<span class="vr"><span class="meter" role="img" aria-label="80% range {{ m.money(lo) }} to {{ m.money(hi) }}"><span class="tick" style="left:{{ [[(h.ev_eur - lo) / (hi - lo) * 100, 0]|max, 100]|min }}%"></span></span><span class="lo">{{ m.short(lo) }}</span><span class="hi">{{ m.short(hi) }}{{ m.cite(none, (), "80% range of " ~ h.name ~ ", " ~ m.short(lo) ~ " to " ~ m.short(hi), ("model", "q10 and q90 of the value model's conformal 24-month growth interval, applied to the same latest market value as the middle figure."), prov) }}</span></span>{% endif %}</span></div>
+        <span class="meta">{% if lo is not none and hi is not none and hi > lo %}<span class="vr"><span class="meter" role="img" aria-label="80% range {{ m.money(lo) }} to {{ m.money(hi) }}"><span class="tick" style="left:{{ [[(h.ev_eur - lo) / (hi - lo) * 100, 0]|max, 100]|min }}%"></span></span><span class="lo">{{ m.short(lo) }}</span><span class="hi">{{ m.short(hi) }}{{ m.cite(none, (), "80% range of " ~ h.name ~ ", " ~ m.short(lo) ~ " to " ~ m.short(hi), ("model", "q10 and q90 of the value model's conformal 24-month growth interval, applied to the same latest market value as the middle figure."), prov) }}</span></span>{% endif %}
+        {%- if first and lo is not none %}{% set _lo, _fee = m.money(lo), m.money(h.price_eur) %}<span class="lowline">Low end {{ _lo }}, {{ "at" if _lo == _fee else ("below" if lo < h.price_eur else "above") }} his {{ _fee }} fee</span>{% endif %}</span></div>
       <div class="fact"><span class="lbl">Plays regularly {% if first %}{{ m.q("Plays regularly", "How likely he is to play regular minutes next season in the league he would join: " ~ (m.int(fitm) if fitm else "the threshold of") ~ " or more league minutes" ~ (", about ten full matches" if fitm == 900 else "") ~ ".", "Fit model; minutes from appearances before " ~ as_of ~ "; threshold stored with this run",
           expert=[{"f": "p_fit = P( target-league minutes, season after as_of ≥ " ~ (m.int(fitm) if fitm else "threshold") ~ " )"},
                   "Minutes count from the decision date to 1 September of the next year. The target league is the buying club's league when the question names one, else his own; a player outside it is scored as a mover.",
@@ -242,7 +334,7 @@
   {%- endif %}
   <button type="button" class="btn btn-ghost work-btn" id="showWork" aria-controls="askExpert" aria-expanded="false" data-show="Show the working" data-hide="Hide the working"><span class="lbl sw-lbl">Show the working</span></button>
   {%- if reveal_open and not reveal and picks %}
-  <button type="button" class="btn btn-ghost" hx-post="/reveal/{{ run_id }}" hx-target="#result" hx-swap="outerHTML">{% if picks|length > 1 %}Reveal what happened to {{ "both" if picks|length == 2 else "all " ~ picks|length }} picks by {{ by_date }}{% else %}Reveal what happened by {{ by_date }}{% endif %}</button>
+  <button type="button" class="btn btn-ghost reveal-btn" hx-post="/reveal/{{ run_id }}" hx-target="#result" hx-swap="outerHTML">{% if picks|length > 1 %}Reveal what happened to {{ "both" if picks|length == 2 else "all " ~ picks|length }} picks by {{ by_date }}{% else %}Reveal what happened by {{ by_date }}{% endif %}</button>
   {%- endif %}
   {%- if verdict %}
   <div class="verdict-line" id="verdict">
@@ -382,6 +474,131 @@
 {%- if record_stale and explanation is defined and explanation %}
 <p class="record-note small muted">The explanation below was written against an earlier backtest, so its figures can differ from the line above.</p>
 {%- endif %}
+<div class="charts" id="charts">
+{#- On the face, under the why band: "Best deals within your budget", "Our squad at this position" and "What more
+    money buys". Server-drawn SVG from backend/api/context.py (deals_view, squad_view, curve_view), a wide and a
+    narrow drawing of each swapped by CSS at 760 px; the over-budget switch shows one of two pre-drawn layouts
+    with no JS. app.js adds the tooltips (strings from the JSON beside each chart), keyboard steps, the money
+    curve's drag, and the linked highlight (data-pid) across charts, tables and the rail. -#}
+{%- macro lede(segs) %}{% for s in segs %}{% if s.b %}<b>{{ s.t }}</b>{% else %}{{ s.t }}{% endif %}{% endfor %}{% endmacro %}
+{%- macro deal_svg(L, cls, aria) %}
+<svg class="dsvg {{ cls }}" viewBox="0 0 {{ L.w }} {{ L.h }}" tabindex="0" role="img" aria-label="{{ aria }}. Arrow keys move between players, Enter highlights one.">
+  {%- for t in L.yt %}<line class="gr" x1="{{ L.ml }}" x2="{{ L.ml + L.pw }}" y1="{{ t.y }}" y2="{{ t.y }}"/><text class="axt" x="{{ L.ml - 8 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.t }}</text>{% endfor %}
+  {%- for t in L.xt %}<line class="tk" x1="{{ t.x }}" x2="{{ t.x }}" y1="{{ L.mt + L.ph }}" y2="{{ L.mt + L.ph + 4 }}"/><text class="axt" x="{{ t.x }}" y="{{ L.mt + L.ph + 18 }}" text-anchor="middle">{{ t.t }}</text>{% endfor %}
+  <text class="axt ttl" x="{{ L.ml + L.pw / 2 }}" y="{{ L.h - 4 }}" text-anchor="middle">Price, EUR (log scale)</text>
+  <text class="axt ttl" text-anchor="middle" transform="translate(13 {{ L.mt + L.ph / 2 }}) rotate(-90)">Score, EUR</text>
+  {%- if L.zero is not none %}<line class="zero" x1="{{ L.ml }}" x2="{{ L.ml + L.pw }}" y1="{{ L.zero }}" y2="{{ L.zero }}"/>{% if L.w > 400 %}<text class="zl" x="{{ L.ml + 6 }}" y="{{ L.zero + 15 }}">score 0: worth what you pay</text>{% endif %}{% endif %}
+  {%- if L.band %}<rect class="beyond" x="{{ L.band.x }}" y="{{ L.mt }}" width="{{ L.band.w }}" height="{{ L.ph }}"/><line class="cap" x1="{{ L.band.x }}" x2="{{ L.band.x }}" y1="{{ L.mt }}" y2="{{ L.mt + L.ph }}"/><text class="axt" x="{{ L.band.x - 5 }}" y="{{ L.mt + L.ph - 6 }}" text-anchor="end">{{ L.cap_t }}</text>{% endif %}
+  {%- if L.beyond %}<rect class="beyond" x="{{ L.beyond.x }}" y="{{ L.mt }}" width="{{ L.beyond.w }}" height="{{ L.ph }}"/>{% endif %}
+  <line class="bud" x1="{{ L.bud_x }}" x2="{{ L.bud_x }}" y1="{{ L.mt }}" y2="{{ L.mt + L.ph }}"/><text class="axt" x="{{ L.bud_x - 5 }}" y="{{ L.mt - 9 }}" text-anchor="end">{{ L.bud_t }}</text>
+  {%- if L.strip %}<rect class="strip" x="{{ L.strip.x }}" y="{{ L.mt }}" width="{{ L.strip.w }}" height="{{ L.ph }}" rx="4"/><text class="axt" x="{{ L.strip.cx }}" y="{{ L.mt - 9 }}" text-anchor="middle">over</text><text class="axt" x="{{ L.strip.cx }}" y="{{ L.mt + L.ph + 18 }}" text-anchor="middle">+{{ L.strip.n }}</text>{% endif %}
+  <g class="dots">{% for d in L.dots %}<circle class="{{ d.c }}" data-i="{{ d.i }}" data-pid="{{ d.pid }}" cx="{{ d.x }}" cy="{{ d.y }}" r="{{ d.r }}"/>{% endfor %}</g>
+  {%- for b in L.labels %}{% if b.lead %}<line class="lead" x1="{{ b.lead[0] }}" y1="{{ b.lead[1] }}" x2="{{ b.lead[2] }}" y2="{{ b.lead[3] }}"/>{% endif %}<text class="lab{{ ' lab-ru' if b.cls == 'ru' else '' }}" x="{{ b.x }}" y="{{ b.y }}">{{ b.text }}</text>{% endfor %}
+  <circle class="hov" r="9" cx="-20" cy="-20"/>
+</svg>
+{%- endmacro %}
+{%- if deals %}
+{%- set dl = deals %}
+<section class="panel chart deals" id="deals" aria-labelledby="deals-h">
+  <div class="ch-h"><h3 id="deals-h">Best deals within your budget {{ m.q("Best deals within your budget", "Each dot is one player in the pool. Further right costs more; higher is a better deal on the solver's score: his value in two years, minus the fee, plus a bonus for minutes he is likely to play, minus a charge for the value he could lose. Above the 0 line he is worth more than he costs. The highest dot you can afford wins unless another rule of the question rules him out.", "score_eur of every pool player, stored with this run; models and data as of " ~ as_of, "What is the score?",
+      expert=[{"f": obj_f},
+              "downside_i = ev_i − value low end = mv·(exp(q50) − exp(min(q10 − Q, q50))) (backend/models/score.py). Minutes bonus: λ·p_fit_i·price_i. Risk: κ·downside_i.",
+              "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ ". y is score_eur, the exact coefficient the MILP maximised (_coef in backend/solver/milp.py); x is price_eur on a log scale, cut just past the budget, with over-budget players in the strip on the right unless shown.",
+              ("One panel per picked position: with one shared budget each pick must leave room for the others, so the dashed line is the budget minus the other picks' prices and the shaded band is money that pick cannot spend." if dl.squad else "The runner-up is the solver's own (Solution.runner_up), not simply the second-highest dot.")]) }}</h3>
+    {%- if dl.n_over %}<label class="sw-t"><input type="checkbox" class="ovr"> Show over-budget players ({{ dl.n_over }})</label>{% endif %}</div>
+  <div class="{{ 'deal-pair' if dl.panels|length > 1 else '' }}">
+  {%- for pn in dl.panels %}
+  <div class="deal-panel" data-chart="{{ pn.key }}">
+    {%- if dl.squad %}<h4>{{ pn.position }}</h4>{% endif %}
+    <p class="ch-lede">{{ lede(pn.lede) }}{{ m.cite(none, (), "Scores in this chart", ("solver", "score_eur stored with this run for each of the " ~ pn.n ~ " " ~ pn.plural ~ ": the objective coefficient the MILP used, ev − price + λ·p_fit·price − κ·downside."), prov) }}</p>
+    <div class="plot">
+      {%- for lk in ("in", "all") %}{% for sz in ("w", "m", "n") %}{{ deal_svg(pn.layouts[lk][sz], "lay-" ~ lk ~ " sz-" ~ sz, pn.aria ~ (", over-budget players shown" if lk == "all" else "")) }}{% endfor %}{% endfor %}
+    </div>
+    <script type="application/json" class="ctips">{{ pn.tips|tojson }}</script>
+    {%- if pn.top %}
+    <details class="ch-table"><summary>Top {{ pn.top|length }} you can afford{% if dl.squad %} at {{ pn.position }}{% endif %}, as a table</summary>
+      <table><thead><tr><th scope="col">#</th><th scope="col">Player</th><th scope="col">Price</th><th scope="col">Score</th></tr></thead><tbody>
+      {%- for r in pn.top %}<tr data-pid="{{ r.pid }}" tabindex="0"><td>{{ r.rank }}</td><td>{{ r.name }}{% if r.kind == "pk" %} <em>pick</em>{% elif r.kind == "ru" %} <em>{{ dl.ru_label|lower }}</em>{% endif %}</td><td>{{ r.price }}</td><td>{{ r.score }}</td></tr>{% endfor %}
+      </tbody></table></details>
+    {%- endif %}
+  </div>
+  {%- endfor %}
+  </div>
+  <div class="legend"><span><i class="lg-pk"></i>Pick</span><span><i class="lg-ru"></i>{{ dl.ru_label }}</span><span><i class="lg-pt"></i>Affordable</span>{% if dl.squad %}<span><i class="lg-far"></i>More than the money left</span>{% endif %}<span><i class="lg-off"></i>Over budget</span></div>
+</section>
+{%- endif %}
+{%- if squad_fit %}
+{%- set sq = squad_fit %}
+<section class="panel chart" id="squad" aria-labelledby="squad-h">
+  <h3 id="squad-h">Our squad at this position {{ m.q("Our squad at this position", "Your squad had no free registration place, so a signing means someone leaves. On the left, every player at this position after the move and how much he played; on the right, the registration list with the departure marked.", sq.minutes_source ~ "; squad as of " ~ (sq.as_of or as_of), "Why does someone leave?",
+      expert=[{"f": "squad_places:  P − D ≤ F,   F = free places"},
+              "P counts signings that need a place; D counts departures (sell or loan). A player under 23 is filial here and holds no place (backend/data/squad.py places).",
+              {"f": "sell_j = price_j − ev_j − λ·share_j·price_j + κ·downside_j;   loan_j = −λ·share_j·price_j"},
+              "The departure is the own player with the highest of those two terms, chosen in the same solve as the signing; a sale's fee is not added to the budget (backend/solver/milp.py)."]) }}</h3>
+  {%- if sq.lede %}<p class="ch-lede">{{ lede(sq.lede) }}</p>{% endif %}
+  <div class="sq">
+    <div class="sq-pos"><h4>{{ sq.plural|capitalize }} after the move</h4>
+      <ul class="sq-lb">
+        {%- for r in sq.rows %}
+        <li class="{{ 'new' if r.status == 'signing' else ('fil' if r.status == 'filial' else '') }}"{% if r.pid is not none %} data-pid="{{ r.pid }}"{% endif %} tabindex="0" data-tipline="{{ r.name }}{% if r.age is not none %}, {{ r.age }}{% endif %}: {{ 'signing' if r.status == 'signing' else m.pct(r.share) ~ ' of league minutes' ~ (', filial, holds no place' if r.status == 'filial' else ', holds a place') }}">
+          <span class="nm">{{ r.name }}{% if r.status == "signing" %} <em>signing</em>{% elif r.status == "filial" %} <em>filial</em>{% endif %}</span><span class="ag">{{ r.age if r.age is not none else "" }}</span><span class="mb" aria-hidden="true"><i style="width:{{ r.w }}%"></i></span><span class="mv">{{ "new" if r.status == "signing" else m.pct(r.share) }}</span></li>
+        {%- endfor %}
+      </ul>
+      <p class="sq-n">Bar: share of league minutes in the 365 days before {{ sq.as_of or as_of }}.{{ m.cite(none, (), "League minutes share", ("data", sq.minutes_source ~ ", the same figure the squad rule reads."), prov) }}</p>
+      {%- for dp in sq.deps %}
+      <dl class="dep"><dt>{{ dp.name }}, {{ dp.mode }}</dt>
+        <dd><span>{{ "Sale fee" if dp.mode == "sold" else "Price" }} (price proxy)</span><b>{{ m.money(dp.price) }}</b></dd>
+        <dd><span>Value in 2 years</span><b>{{ m.money(dp.ev) }}</b></dd>
+        <dd><span>League minutes</span><b>{{ m.pct(dp.share) }}</b></dd>
+        <dd><span>Score of the move {{ m.cite(none, (), "Score of the departure", ("solver", "The departure's objective term as this run solved it (Solution.outgoing): " ~ ("sell = price − ev − λ·share·price + κ·downside" if dp.mode == "sold" else "loan = −λ·share·price") ~ "."), prov) }}</span><b>{{ m.money(dp.obj) }}</b></dd>
+      </dl>{% endfor %}
+    </div>
+    <div class="sq-list"><h4>Registration list{% if sq.places %}, {{ sq.places }} places{% endif %}</h4>
+      <ol class="places">
+        {%- for c in sq.cells %}
+        <li class="{{ c.status }}"{% if c.pid is not none %} data-pid="{{ c.pid }}"{% endif %} aria-label="{{ c.name or 'Empty place' }}{% if c.pos %}, {{ c.pos }}{% endif %}{% if c.age is not none %}, {{ c.age }}{% endif %}{% if c.status == 'signing' %}, signing{% elif c.status == 'sold' %}, {{ c.mode }} to make room{% endif %}">
+          {%- if c.status == "empty" %}<span>empty</span>
+          {%- else %}<b>{{ c.sur }}</b><span>{{ c.pos }}{% if c.age is not none %} {{ c.age }}{% endif %}{% if c.status == "signing" %} <em>in</em>{% elif c.status == "sold" %} <em>{{ c.mode }}</em>{% endif %}</span>{% endif %}</li>
+        {%- endfor %}
+      </ol>
+      <p class="sq-n">{% if sq.held is not none %}{{ sq.held }} places held before the move{% if sq.places %}, {{ sq.places - sq.held }} free{% endif %}.{% endif %}{% if sq.filial %} Filial, holding no place: {% for r in sq.filial %}{{ r.name }}{% if r.age is not none %} {{ r.age }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}{% if sq.deps | selectattr("mode", "equalto", "sold") | list %} The sale fee is not added to the budget.{% endif %}</p>
+    </div>
+  </div>
+</section>
+{%- endif %}
+{%- if money_curve %}
+{%- set mc = money_curve %}
+<section class="panel chart" id="money" aria-labelledby="money-h">
+  <h3 id="money-h">What more money buys {{ m.q("What more money buys", "We solved the same question again at other budgets, changing nothing else. Each step is the best score the solver can reach with that much money; a flat stretch means more money buys the same answer.", mc.n ~ " re-solves of this run's question, only the budget changed (tool call budget_curve)", "How was this made?",
+      expert=["Each point re-solves the same Spec (as of " ~ as_of ~ ", λ " ~ w_lam ~ ", κ " ~ w_kap ~ ", the same rules and pool) with only the budget changed, from " ~ m.money(mc.lo) ~ " to " ~ m.money(mc.hi) ~ ".",
+              {"f": "y(B) = max Σ c_i·x_i  subject to  Σ price_i·x_i ≤ B"},
+              "The line steps: a budget between two points buys at least what the lower point buys. Drag across the chart or use the arrow keys to read each step."]) }}</h3>
+  {%- if mc.lede %}<p class="ch-lede">{{ lede(mc.lede) }}</p>{% endif %}
+  <div class="plot" data-chart="money">
+    {%- for sz in ("w", "m", "n") %}{% set L = mc.sizes[sz] %}
+    <svg class="csvg sz-{{ sz }}" viewBox="0 0 {{ L.w }} {{ L.h }}" tabindex="0" role="img" aria-label="Best score at each of {{ mc.n }} budgets from {{ m.money(mc.lo) }} to {{ m.money(mc.hi) }}. Arrow keys move between budgets.">
+      {%- for t in L.yt %}<line class="gr" x1="{{ L.ml }}" x2="{{ L.ml + L.pw }}" y1="{{ t.y }}" y2="{{ t.y }}"/><text class="axt" x="{{ L.ml - 8 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.t }}</text>{% endfor %}
+      {%- for t in L.xt %}<text class="axt" x="{{ t.x }}" y="{{ L.mt + L.ph + 18 }}" text-anchor="middle">{{ t.t }}</text>{% endfor %}
+      <text class="axt ttl" x="{{ L.ml + L.pw / 2 }}" y="{{ L.h - 4 }}" text-anchor="middle">Budget, EUR</text>
+      <text class="axt ttl" text-anchor="middle" transform="translate(13 {{ L.mt + L.ph / 2 }}) rotate(-90)">Best score, EUR</text>
+      {%- if L.zero is not none %}<line class="zero" x1="{{ L.ml }}" x2="{{ L.ml + L.pw }}" y1="{{ L.zero }}" y2="{{ L.zero }}"/>{% endif %}
+      {%- if L.bud_x is not none %}<line class="bud" x1="{{ L.bud_x }}" x2="{{ L.bud_x }}" y1="{{ L.mt }}" y2="{{ L.mt + L.ph }}"/><text class="axt" x="{{ L.bud_x - 5 }}" y="{{ L.mt - 14 }}" text-anchor="end">Your budget</text>{% endif %}
+      <path class="stepl" d="{{ L.path }}"/>
+      <g class="dots">{% for d in L.dots %}<circle class="{{ d.c }}" data-i="{{ d.i }}"{% if d.pid is not none %} data-pid="{{ d.pid }}"{% endif %} cx="{{ d.x }}" cy="{{ d.y }}" r="{{ d.r }}"/>{% endfor %}</g>
+      {%- for b in L.labels %}<text class="labm{{ ' cur' if b.cur else '' }}" x="{{ b.x }}" y="{{ b.y }}" text-anchor="{{ b.anchor }}">{{ b.text }}</text>{% endfor %}
+      <line class="xh" x1="-10" x2="-10" y1="{{ L.mt }}" y2="{{ L.mt + L.ph }}"/><circle class="hov" r="9" cx="-20" cy="-20"/>
+      <rect class="hit" x="{{ L.ml }}" y="{{ L.mt }}" width="{{ L.pw }}" height="{{ L.ph + 24 }}"/>
+    </svg>
+    {%- endfor %}
+    <script type="application/json" class="ctips">{{ mc.tips|tojson }}</script>
+  </div>
+  {%- if mc.nobody %}<p class="sq-n">At {{ mc.nobody }} or less nobody fits every rule, so the line starts at {{ m.money(mc.lo) }}.</p>{% endif %}
+  <ol class="steps-l" aria-label="Each budget and what it buys">
+    {%- for s in mc.steps %}<li class="{{ 'cur' if s.asked else '' }}"{% if s.pid is not none %} data-pid="{{ s.pid }}"{% endif %} data-i="{{ s.i }}" tabindex="0" title="{{ s.full }}"><span>{{ s.budget }}{% if s.asked %}, your budget{% endif %}</span><b>{{ s.names }}</b><span>Best score {{ s.score }}</span></li>{% endfor %}
+  </ol>
+</section>
+{%- endif %}
+</div>
 {%- elif _sol and _sol.status == "infeasible" and can_resolve %}
 <div class="why n1" id="why">
   <section aria-labelledby="w3"><h3 id="w3">Club rules {{ rules_q }}</h3>
@@ -425,7 +642,7 @@
       <details class="lp"><summary>LP file as sent to the solver</summary><pre tabindex="0">{{ solution.lp_text }}</pre></details>
       {%- endif %}
     </section>
-    {%- if scatter %}
+    {%- if scatter and not deals %}
     {%- set sc = scatter %}
     <section class="panel ex-card"><h3>Price against value in 2 years {{ m.q("How to read this chart", "Each dot is one of the " ~ pool_label ~ " in the pool. Further right costs more; higher is worth more in two years. Dots above the dotted diagonal gain value. The grey dashed line is the budget; hollow dots sit beyond it.", sc.n ~ " eligible " ~ pool_label ~ ", as of " ~ as_of ~ (", data " ~ data_version if data_version else ""),
       expert=["x: price_eur; y: ev_eur (q50 value in 2 years). Both axes log10, the same columns the solver read.",

@@ -420,6 +420,17 @@ def solve_spec(spec: Spec, *, scored: pd.DataFrame | None = None, squad: pd.Data
     return ToolResult(sol, cites, len(sol.picks))
 
 
+def budget_curve(spec: Spec, *, scored: pd.DataFrame, solution: Solution, squad: pd.DataFrame | None = None) -> ToolResult:
+    """The Spec re-solved at other budgets over the same scored pool (`backend/solver/curve.py`): about ten budgets
+    from a third of the asked one to double it, the asked one taken from `solution`. No new data is read, so it
+    carries no citations; the pool's are on query_players and estimate_value."""
+    from backend.solver.curve import budget_curve as _curve
+
+    use_squad = squad if spec.constraints.squad_places_free is not None else None
+    points = _curve(spec, scored, use_squad, solution=solution)
+    return ToolResult(points, [], len(points))
+
+
 def _add_years(d: date, years: int) -> date:
     try:
         return d.replace(year=d.year + years)
@@ -577,11 +588,25 @@ def result_hash(data: Any) -> str:
     return h.hexdigest()
 
 
-class ToolLog:
-    """Runs tools for one run and records each call in `tool_calls`. A failing tool is logged, then re-raised."""
+ToolObserver = Callable[[str, "ToolResult | None", int, int, "str | None"], None]
 
-    def __init__(self, db: sqlite3.Connection, run_id: int):
-        self.db, self.run_id = db, run_id
+
+class ToolLog:
+    """Runs tools for one run and records each call in `tool_calls`. A failing tool is logged, then re-raised.
+
+    `observer(name, result, row_id, duration_ms, error)`, when given, is told about every logged call (result None
+    and error set when the tool failed). It feeds live progress; an observer that raises is logged and ignored."""
+
+    def __init__(self, db: sqlite3.Connection, run_id: int, observer: ToolObserver | None = None):
+        self.db, self.run_id, self.observer = db, run_id, observer
+
+    def _tell(self, name: str, res: "ToolResult | None", row_id: int, ms: int, error: str | None) -> None:
+        if self.observer is None:
+            return
+        try:
+            self.observer(name, res, row_id, ms, error)
+        except Exception:
+            log.exception("run %s: the progress observer failed on %s", self.run_id, name)
 
     def call(self, name: str, fn: Callable[..., ToolResult], *args: Any, **kwargs: Any) -> ToolResult:
         logged_args = {
@@ -594,8 +619,11 @@ class ToolLog:
         except Exception as exc:
             ms = round((time.perf_counter() - t0) * 1000)
             logged_args["error"] = f"{type(exc).__name__}: {exc}"
-            repo.insert_tool_call(self.db, self.run_id, name, logged_args, None, None, [], ms)
+            row_id = repo.insert_tool_call(self.db, self.run_id, name, logged_args, None, None, [], ms)
+            self._tell(name, None, row_id, ms, logged_args["error"])
             raise
         ms = round((time.perf_counter() - t0) * 1000)
-        repo.insert_tool_call(self.db, self.run_id, name, logged_args, result_hash(res.data), res.row_count, res.citations, ms)
+        row_id = repo.insert_tool_call(self.db, self.run_id, name, logged_args, result_hash(res.data), res.row_count,
+                                       res.citations, ms)  # fmt: skip
+        self._tell(name, res, row_id, ms, None)
         return res
