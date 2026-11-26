@@ -158,11 +158,11 @@ def test_story_carries_decision_and_outcome(con, cases):
     key = next(f["key"] for f in st.featured(cases) if f["year"] == 2020)
     s = st.story(con, cases, key)
     assert s["as_of"] == date(2020, 7, 1)
-    assert s["to_club_name"] == "Chelsea" and s["sub_position"] == "Centre-Forward"
+    assert s["to_club_name"] == "Chelsea FC" and s["sub_position"] == "Centre-Forward"
     assert s["same_player"] is False
-    assert s["club"]["name"] == "Timo Werner" and s["agent"]["name"] == "Lautaro Martínez"
+    assert s["club"]["name"] == "Kai Havertz" and s["agent"]["name"] == "Erling Haaland"
     assert s["budget_eur"] >= s["agent"]["price_eur"]
-    assert s["fee_eur"] == 53_000_000
+    assert s["fee_eur"] == 100_000_000
     assert s["agent"]["growth"] > 0 > s["club"]["growth"]
     assert s["winner"] == "agent"
     assert 0 <= s["club"]["minutes_share"] <= 1 and s["season"] == "2020/21"

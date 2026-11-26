@@ -341,7 +341,7 @@ def test_calibrated_probabilities_never_certain(con, bundle_2022):
 
 
 def test_fit_label_follows_the_club_he_played_for(con):
-    """The fit label counts minutes for the club the move went to (data upgrade task 2, round 2).
+    """The fit label counts minutes for the club the move went to.
 
     Kovacic was on loan at Chelsea, back at Real Madrid on 1 July 2019 and bought by Chelsea that day. He
     is not a summer move (he already played there), but he is labelled at Chelsea, where he played, and

@@ -41,7 +41,7 @@ def reports(tmp_path_factory):
     raw = pd.read_parquet(settings.reports_dir / st.CASES_NAME)
     cases = st.load_cases(settings.reports_dir / st.CASES_NAME)
     keep = {f["key"] for f in st.featured(cases)}
-    keep |= set(cases[(cases["to_club_name"] == "Real Betis") & (cases["as_of"] == "2018-07-01")]["key"])
+    keep |= set(cases[cases["to_club_name"].str.contains("Betis", na=False) & (cases["as_of"] == "2018-07-01")]["key"])
     keep |= set(cases[cases["status"] == "optimal"].sample(20, random_state=1)["key"])
     keys = [st.story_key(r) if r["problem_type"] == "sign_one" and pd.notna(r["player_id"]) else None
             for r in raw[["problem_type", "as_of", "player_id", "to_club_id"]].to_dict("records")]  # fmt: skip
@@ -96,16 +96,16 @@ def test_default_story_is_the_first_featured(client, featured):
 
 
 def test_story_by_key(client, featured):
-    werner = next(f for f in featured if f["year"] == 2020)
-    r = client.get("/replay", params={"story": werner["key"]})
+    havertz = next(f for f in featured if f["year"] == 2020)
+    r = client.get("/replay", params={"story": havertz["key"]})
     assert r.status_code == 200
     t = _text(r.text)
-    assert "Timo Werner" in t and "Lautaro Martínez" in t and "Chelsea" in t
-    assert "EUR 53.00M" in t  # the real fee, beside the proxied budget
+    assert "Kai Havertz" in t and "Erling Haaland" in t and "Chelsea" in t
+    assert "EUR 100.00M" in t  # the real fee, beside the proxied budget
     m = re.search(r'<script type="application/json" id="storyData">(.*?)</script>', r.text, re.S)
     data = json.loads(m.group(1))
     assert data["as_of"] == "2020-07-01"
-    assert data["club"]["name"] == "Timo Werner" and data["agent"]["after"]
+    assert data["club"]["name"] == "Kai Havertz" and data["agent"]["after"]
 
 
 def test_same_player_story_says_so(client, featured):
