@@ -52,3 +52,13 @@ API-Football raw responses are not committed. They are fetched with the user's o
 - Season totals carry no pitch locations, pressing or runs.
 - API-Football stats start in 2014 to 2016 in most leagues, so the earliest training cohorts have NaN style features.
 - Whether a signing plays also depends on price, competition for the place and the manager's choice, which this family does not see.
+
+## Addendum, 26 Nov 2026, before the first test run
+
+Written after the features and their coverage were computed (no outcomes read with them) and before `scripts/tactical_test.py` has run on real outcomes. It changes which arm decides.
+
+- **Deciding arm:** base plus parts 1 to 3 (Transfermarkt: system, role, manager) plus the club context family (`rel_club_mv`, `club_ppg`, `club_euro_games` at the label club, as in `scripts/feature_selection.py`). Rule unchanged: movers' log loss falls in both 2018 and 2019, adopted only if the interval is below zero in both years.
+- **Why the change:** coverage of part 4 (API-Football style) on the training cohorts is 0% for the 2018 window (cohorts 2013 to 2015) and 42.7% of one cohort for 2019, so the model cannot learn it there; adding it mostly adds variance. A model that needs API-Football inputs also cannot be rebuilt by someone without a paid key. Parts 1 to 3 are filled for 87.4% and 90.2% of 2018 and 2019 movers.
+- **Disclosure:** club context was tested on these same 2018 and 2019 movers before (`reports/features.md`, Fit model: -0.0040 [-0.0347, +0.0253] and -0.0329 [-0.0578, -0.0093]); it is included because it was the strongest family there, so this arm is partly chosen on seen tune results. To show what the tactical parts add on their own, the report also gives base plus club context (as before) and the increment of the deciding arm over it, with its interval.
+- **Information only, not used to decide:** base plus parts 1 to 3 alone; base plus part 4 alone; base plus all four parts plus club context; base plus `incumbent_minutes_share` (depth chart, also tested before: -0.0001 and -0.0231 within the target club family).
+- If adopted, part 4 still ships as the description panel only, never as a model input.
