@@ -111,6 +111,15 @@ SYSTEM_ASSUMPTIONS = [
 ]
 
 
+FLOOR_ASSUMPTION = {
+    "text": "The beat floor ranks candidates by w = (1 - p_left) * p_beat_pool, the models' chance that a player is "
+            "still valued in a covered league in 24 months and above his position's median. It reads the ranking of "
+            "w against the best on offer, not its level: p_left under-predicts leaving in 2022 and 2023 (reports/"
+            "backtest.md), so w is not a calibrated promise there.",
+    "breaks_if": "the classifiers rank players badly at this position or price band, or the floor leaves a small "
+                 "set of candidates so one player answers many questions.",
+}  # fmt: skip
+
 SQUAD_OBJECTIVE = (
     " + sum_j (sell_j * (price_eur_j - ev_eur_j - lam * minutes_share_j * price_eur_j + kappa * downside_eur_j)"
     " - loan_j * lam * minutes_share_j * price_eur_j), sell_j and loan_j binary per own player j who holds a place"
@@ -211,6 +220,11 @@ def _formulation(spec: Spec, solution: Solution | None, pool: pd.DataFrame | Non
                     "non-EU)")  # fmt: skip
     if c.exclude_player_ids:
         cons.append(f"exclusions: {len(c.exclude_player_ids)} player(s) excluded")
+    if spec.weights.theta > 0:
+        cons.append(f"beat_floor: sum_i (w_i - {spec.weights.theta:g} * W(position_i)) * x_i >= 0, "
+                    "w_i = (1 - p_left_i) * p_beat_pool_i (his chance of staying in a covered league and beating his "
+                    "position's median), W(p) = the highest w among the candidates at p who fit the budget and the "
+                    "rules on their own")  # fmt: skip
     squad_on = c.squad_places_free is not None
     if squad_on:
         f = c.squad_places_free
@@ -239,7 +253,8 @@ def _formulation(spec: Spec, solution: Solution | None, pool: pd.DataFrame | Non
         "constraints": cons,
         "pool_definition": pool_def,
         "variables": f"x_i binary for each of {len(pool) if pool is not None else 0} candidates in the requested positions",
-        "weights": {"lam": spec.weights.lam, "kappa": spec.weights.kappa},
+        "weights": {"lam": spec.weights.lam, "kappa": spec.weights.kappa,
+                    **({"theta": spec.weights.theta} if spec.weights.theta > 0 else {})},
         "status": solution.status if solution is not None else spec.status,
         "solver": solution.solver if solution is not None else None,
         "lp_text": solution.lp_text if solution is not None else "",
@@ -383,6 +398,8 @@ def build(
         assumptions.append({**NON_EU_ASSUMPTION, "source": "system"})
     if spec.constraints.squad_places_free is not None:
         assumptions += [{**a, "source": "system"} for a in _squad_assumptions(spec, squad)]
+    if spec.weights.theta > 0:
+        assumptions.append({**FLOOR_ASSUMPTION, "source": "system"})
     return {
         "formulation": _formulation(spec, solution, pool),
         "sources": _sources(solution, [*(extra_sources or []), *(c for d in disagreements for c in d["citations"])]),

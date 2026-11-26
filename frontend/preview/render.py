@@ -315,6 +315,13 @@ if solve is not None:
     inf_d = json.loads(inf.model_dump_json())
     pages["ask-infeasible.html"] = ("ask.html", ask_ctx(spec_dict(spec_inf), inf_d, pool_points=pool_points(spec_inf, inf_d)))
 
+    # The beat floor at theta 0.9 on the same left-back question: the formulation block states theta and the row.
+    spec_fl = SPEC_LB.model_copy(update={"weights": Weights(lam=SPEC_LB.weights.lam, kappa=SPEC_LB.weights.kappa, theta=0.9)})
+    fl = solve(spec_fl, pool)
+    fl_d = with_mv(json.loads(fl.model_dump_json()))
+    pages["ask-floor.html"] = ("ask.html", ask_ctx(spec_dict(spec_fl), fl_d, None, rigor_for(spec_fl, fl_d, lb_pool_ids), None, run_id=45,
+                                                   pool_points=pool_points(spec_fl, fl_d)))
+
     # The main pick's real outcome lost to its pool, so ask-reveal.html shows a miss. Search a few real
     # problems on the same pool for a pick that beat its pool, to show the hit state honestly.
     for budget, pos, lam, kappa in [(b, pos, l, k) for pos in ("Centre-Forward", "Left-Back") for b in (1_000_000, 2_000_000, 3_000_000, 5_000_000, 10_000_000) for l, k in ((1.0, 0.5), (0.0, 0.0), (2.0, 1.0))]:

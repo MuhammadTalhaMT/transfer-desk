@@ -461,3 +461,25 @@ def test_resolve_change_reads_age_from_the_merged_constraints():
     assert cx.resolve_change({"age_max": 23}, c) == "age: 20 to 23"
     assert cx.resolve_change({"foot": "left"}, c) == "foot: left-footed"
     assert cx.resolve_change({"age_max": 23}) == "age: up to 23"  # no Spec to merge with: the stored override only
+
+
+def test_beat_floor_help_says_squad_fill_holds_on_average(env):
+    """Review M6: for squad_fill the beat floor holds on average across the signings, not for each one."""
+    from backend.agent.spec import Weights
+
+    ctx = cx.ask_context(env["con"], env["run"].id, report_path=REPORT)
+    tpl = env["app"].state.templates.get_template("partials/result.html")
+    spec = ctx["spec"].model_copy(update={"weights": Weights(lam=0.5, kappa=0.0, theta=0.9)})
+    one = tpl.render(**(ctx | {"spec": spec}))
+    assert "Beat floor" in one and "must be at least 90% of the best chance" in one
+    assert "on average across the signings" not in one
+    squad = tpl.render(**(ctx | {"spec": spec.model_copy(update={"problem_type": "squad_fill"})}))
+    assert "on average across the signings, so one signing can fall below it" in squad
+    plain = tpl.render(**ctx)
+    assert "Beat floor" not in plain and "\u2014" not in squad
+
+
+def test_method_constants_leave_theta_out_while_it_is_zero():
+    """Review M9: with the default theta 0 the weights serialise as before the floor (lam and kappa only)."""
+    w = cx.method_constants()["weights"]
+    assert "theta" not in w and {"lam", "kappa", "source"} <= set(w)

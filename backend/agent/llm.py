@@ -670,7 +670,7 @@ _KEY_CLASS = {
     **dict.fromkeys(("age_min", "age_max", "max_over_29", "max_non_eu", "min_prev_minutes", "fit_threshold_minutes",
                      "horizon_months", "horizon_years", "candidates_in_pool", "count", "age_years",
                      "prev_season_minutes", "adaptation_sample_n", "days_since_valuation", "growth_log_q10_q50_q90",
-                     "weight_settings_tested", "settings_where_pick_changes", "lam", "kappa", "questions", "n",
+                     "weight_settings_tested", "settings_where_pick_changes", "lam", "kappa", "theta", "questions", "n",
                      "squad_places_free", "squad_players", "squad_players_holding_a_place",
                      "candidates_at_positions_and_ages", "candidates_without_ea_profile", "candidates_meeting_threshold"),
                     "count"),

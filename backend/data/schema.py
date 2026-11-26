@@ -38,6 +38,10 @@ SCORE_COLUMNS: list[str] = [
     "downside_eur",
     "p_fit",
     "p_beat_pool",
+    # P(no valuation in the 24-month window: the player left the covered leagues). The growth quantiles, ev_eur
+    # and p_beat_pool all condition on the player still being valued. The solver's beat floor reads it
+    # (w = (1 - p_left) * p_beat_pool), so every scored frame carries it.
+    "p_left",
 ]
 
 SCORED_COLUMNS: list[str] = CANDIDATE_COLUMNS + SCORE_COLUMNS

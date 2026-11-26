@@ -19,7 +19,7 @@ from backend.data.schema import CANDIDATE_COLUMNS, SCORED_COLUMNS
 from backend.models.beat import beat_label
 from backend.models.cohorts import GROWTH_HORIZON_DAYS, GROWTH_WINDOW_DAYS, build_cohort
 from backend.models.fit import fit_rows
-from backend.models.score import EXTRA_SCORE_COLUMNS, ModelBundle, training_cohorts, train_models
+from backend.models.score import ModelBundle, training_cohorts, train_models
 
 from tests.poison import POISON_OPEN, poisoned_view_sql
 from tests.models.conftest import TEST_AS_OF
@@ -53,8 +53,8 @@ def test_bundle_records_outcome_bound(bundle_2022):
 def test_scored_columns(con, bundle_2022):
     pool = _pool(con)
     scored = _score(bundle_2022, con, pool)
-    assert list(scored.columns) == SCORED_COLUMNS + EXTRA_SCORE_COLUMNS
-    assert list(scored.columns[: len(SCORED_COLUMNS)]) == SCORED_COLUMNS
+    assert list(scored.columns) == SCORED_COLUMNS
+    assert SCORED_COLUMNS[-1] == "p_left"  # same column order as before p_left joined the contract
     assert len(scored) == len(pool)
     assert scored[["growth_q10", "growth_q50", "growth_q90"]].notna().all().all()
     assert (scored["growth_q10"] <= scored["growth_q50"]).all()

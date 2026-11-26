@@ -175,15 +175,18 @@ class ClusterResampler:
     player one strategy uses for many questions, or that both strategies pick, is drawn as one block.
     """
 
-    def __init__(self, df: pd.DataFrame, resamples: int, seed: int):
+    def __init__(self, df: pd.DataFrame, resamples: int, seed: int, id_cols: dict[str, str] | None = None):
+        """`id_cols` adds strategies beyond ID_COLS (name -> pick column), e.g. the sweep's beat-floor cells; the
+        pair ("pair", name) then links the agent's pick, that column's pick and the real signing, as for a baseline."""
         self.df, self.resamples, self.seed = df, resamples, seed
+        self.id_cols = {**ID_COLS, **(id_cols or {})}
         self._m: dict = {}
         self._n: dict = {}
 
     def _cols(self, key) -> list[str]:
         if isinstance(key, tuple):  # ("pair", baseline)
-            return ["agent_id", ID_COLS[key[1]], "player_id"]
-        return list(dict.fromkeys([ID_COLS[key], "player_id"]))
+            return ["agent_id", self.id_cols[key[1]], "player_id"]
+        return list(dict.fromkeys([self.id_cols[key], "player_id"]))
 
     def M(self, key) -> np.ndarray:
         if key not in self._m:

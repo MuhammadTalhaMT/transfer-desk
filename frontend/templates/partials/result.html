@@ -254,6 +254,7 @@
 {#- Expert help: the objective as milp.py applies it, the weights this run used, and the re-solve grid as this
     run's sensitivity cells hold it (LAM_GRID and KAPPA_GRID in backend/solver/milp.py when there are none). -#}
 {%- set w_lam, w_kap = spec.weights.lam, spec.weights.kappa -%}
+{%- set w_theta = (spec.weights.theta|default(0)) or 0 -%}
 {%- set obj_f = "c_i = ev_i − price_i + λ·p_fit_i·price_i − κ·downside_i" -%}
 {%- set gns = namespace(l=[], k=[]) -%}
 {%- if sens %}{% for r in sens.rows %}{% set gns.l = gns.l + ["%g"|format(r.lam)] %}{% endfor %}{% for k in sens.kappas %}{% set gns.k = gns.k + ["%g"|format(k)] %}{% endfor %}{% endif -%}
@@ -770,7 +771,7 @@
     <section class="panel ex-card"><h3>The problem, written down {{ m.q("The problem, written down", "The question becomes a small maths problem: choose players to get the most value for the money without breaking the club's rules. A solver finds the best answer and proves it is the best.", "Mixed-integer program, " ~ ((formulation.solver if formulation and formulation.solver is defined else none) or "PuLP with HiGHS"),
       expert=[{"f": "max Σ c_i·x_i,   " ~ obj_f},
               "downside_i = ev_i − value low end = mv·(exp(q50) − exp(min(q10 − Q, q50))), the low end after the conformal offset Q (backend/models/score.py). The fit term is in EUR through price, so λ = 1 values a certain fit at the fee paid.",
-              "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ "; x_i ∈ {0, 1}, one per eligible candidate.",
+              "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ ((", θ " ~ w_theta ~ " (beat floor)") if w_theta > 0 else "") ~ "; x_i ∈ {0, 1}, one per eligible candidate.",
               "HiGHS with a zero relative MIP gap, so the answer is proven optimal; ties go to the lower player_id (backend/solver/milp.py)."]) }}</h3>
       <div class="formula">maximise &Sigma; x<sub>i</sub> (EV<sub>i</sub> &minus; price<sub>i</sub> + &lambda;&middot;p_fit<sub>i</sub>&middot;price<sub>i</sub> &minus; &kappa;&middot;downside<sub>i</sub>)<br>subject to &Sigma; price<sub>i</sub>&middot;x<sub>i</sub> &le; {{ m.int(budget) }}
         {%- for s in c.slots %}<br>&Sigma; x<sub>i</sub> = {{ s.count }} over {{ s.position }}{% endfor %}
@@ -778,11 +779,19 @@
         {%- if c.foot %}<br>foot<sub>i</sub> = {{ c.foot }}{% endif %}
         {%- if c.max_over_29 is not none %}<br>&Sigma; x<sub>i</sub> over 29 &le; {{ c.max_over_29 }}{% endif %}
         {%- if cap is not none %}<br>&Sigma; x<sub>i</sub> non-EU &le; {{ cap }}{% endif %}
+        {%- if w_theta > 0 %}<br>&Sigma; (w<sub>i</sub> &minus; {{ w_theta }}&middot;W<sub>pos(i)</sub>)&middot;x<sub>i</sub> &ge; 0, w<sub>i</sub> = (1 &minus; p_left<sub>i</sub>)&middot;p_beat<sub>i</sub>{% endif %}
         <br>x<sub>i</sub> &isin; {0,1}</div>
       <dl class="kv">
         {%- if formulation and formulation.variables is defined %}<dt>Candidates</dt><dd>{{ candidates_text or formulation.variables }}
           <span class="src-note">Source: the x_i count is the formulation's variables line (backend/agent/rigor.py); the after-rules and affordable counts are this run's stored pool_points (orchestrator _eligible).</span></dd>{% endif %}
         <dt>Weights</dt><dd>&lambda; = {{ spec.weights.lam }}, &kappa; = {{ spec.weights.kappa }} ({% if spec.weights.lam == 0.5 and spec.weights.kappa == 0 %}the default, tuned on the 2018 and 2019 backtest windows, reports/sweep.md{% elif spec.weights.lam == 1.0 and spec.weights.kappa == 0.5 %}the earlier hand-set default, which reports/sweep.md calls the prior; the default is now &lambda; = 0.5, &kappa; = 0{% else %}set for this question; the default is &lambda; = 0.5, &kappa; = 0{% endif %}; the grid tests others)</dd>
+        {%- if w_theta > 0 %}
+        <dt>Beat floor {{ m.q("Beat floor", ("The signings' chances" if spec.problem_type == "squad_fill" else "Each signing's chance") ~ " of still being valued in a covered league in two years and growing more than the typical player at his position must be at least " ~ ((w_theta * 100)|round|int) ~ "% of the best chance on offer at that position among players the club could sign on its own (inside the budget and the rules)" ~ (", on average across the signings, so one signing can fall below it if the others are above it" if spec.problem_type == "squad_fill" else "") ~ ". Among those, the solver still takes the most value for the money.", "w = (1 - p_left) x p_beat_pool from this run's model bundle; the row beat_floor in backend/solver/milp.py; test plan in docs/superpowers/specs/2026-11-26-beat-floor-design.md", "What is the beat floor?",
+              expert=["beat_floor: Σ (w_i − θ·W(pos_i))·x_i ≥ 0, θ = " ~ w_theta ~ ". W(p) is the highest w among the candidates at p who fit the budget, the filters and any zero-cap quota on their own, so a player the budget excludes never moves it.",
+                      "Sign_one: the pick needs w ≥ θ·W. Squad_fill: the signings clear their floors on average. θ = 0 is the solver without the floor."]) }}</dt>
+        <dd>&theta; = {{ w_theta }}: a signing's chance of staying in a covered league and beating his position's median must reach {{ ((w_theta * 100)|round|int) }}% of the best on offer at his position{% if spec.problem_type == "squad_fill" %}, on average across the signings{% endif %} (set for this question; the default is &theta; = 0, no floor)
+          <span class="src-note">Source: w = (1 &minus; p_left) &times; p_beat_pool from the model bundle; the beat_floor row in backend/solver/milp.py.</span></dd>
+        {%- endif %}
         <dt>Solver</dt><dd>{{ (formulation.solver if formulation and formulation.solver is defined else none) or "PuLP with HiGHS" }}, status {{ solution.status }}</dd>
         {%- if score and pick %}
         <dt>{{ pick.get("surname") or pick.name }}'s score</dt>

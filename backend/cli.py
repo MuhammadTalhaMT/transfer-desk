@@ -115,7 +115,7 @@ def backtest(
 
 @app.command()
 def sweep(
-    part: str = typer.Option(None, help="weights | minutes | horizon: run one part and write its partial result"),
+    part: str = typer.Option(None, help="weights | minutes | horizon | floor: run one part and write its partial result"),
     value: int = typer.Option(None, help="one grid value of the minutes or horizon part (450/900/1350/1800 or 12/24/36)"),
     assemble: bool = typer.Option(False, "--assemble", help="merge the partial results into reports/sweep.json and reports/sweep.md"),
     estimate: bool = typer.Option(False, "--estimate", help="print the expected runtime of each part and exit"),

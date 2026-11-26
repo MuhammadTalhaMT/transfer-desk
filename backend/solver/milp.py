@@ -11,8 +11,26 @@ Formulation (x_i binary, one per candidate whose sub_position is in a requested 
                exclusions:    sum_{i excluded} x_i = 0
                max_over_29:   sum_{i aged 30+} x_i <= m
                max_non_eu:    sum_{i not counted as EU at as_of, or unknown} x_i <= k
+               beat_floor:    sum_i (w_i - theta * W(pos_i)) x_i >= 0       (only when theta > 0)
 
 The fit term is scaled to EUR by price, so lam = 1 values a certain fit at the fee paid.
+
+Beat floor (theta = `Weights.theta`, design: docs/superpowers/specs/2026-11-26-beat-floor-design.md):
+w_i = (1 - p_left_i) * p_beat_pool_i, the models' chance that he is still valued in a covered league at the
+horizon and above his position's median (p_beat_pool is conditional on still being valued). A missing w counts
+as 0. W(p) is the highest w among the candidates at position p who could be signed on their own: inside the
+budget, passing every filter, not counted by a quota whose cap is 0, and (squad rule on) with a registration
+place that can be freed. A candidate the budget or a filter excludes never moves W. The floor is relative because
+the classifier's top value moves from bundle to bundle; with W taken over selectable candidates, a sign_one
+floor is always feasible when the problem without it is (the W-setter qualifies). Squad_fill: the slot counts
+are fixed, so the row says the signings' w add up to at least theta times the sum of their positions' W, on
+average across signings; it can be infeasible when the top-w players do not fit the shared budget together, and
+then it is diagnosed and relaxed like a filter. Diagnosis takes W in the relaxed problem, the one the user
+gets by following the advice: a dropped filter or quota no longer limits W, a suggested budget or age range
+recomputes W at that budget or range (the smallest budget that works is a fixed point, see `_budget_needed`),
+since a wider set can raise W and make the floor harder. theta = 0 adds no row, so the model is exactly the one without
+the floor. Departures are untouched. Coefficients within TOL of zero are set to zero, so a candidate exactly at
+the floor is never kept out by the solver's feasibility tolerance.
 
 Squad rule ("make room"), only when `squad_places_free` (F) is set AND a squad frame is passed to `solve`;
 otherwise none of this is in the model. For each of the K own players j who hold a registration place
@@ -100,8 +118,9 @@ QUOTAS = ("max_over_29", "max_non_eu")
 FILTERS = ("age", "foot", "style", "exclusions", *QUOTAS)
 REQUIRED = [
     "player_id", "name", "sub_position", "foot", "age", "price_eur", "ev_eur", "downside_eur",
-    "p_fit", "p_beat_pool", "growth_q10", "growth_q50", "growth_q90",
+    "p_fit", "p_beat_pool", "p_left", "growth_q10", "growth_q50", "growth_q90",
 ]  # fmt: skip
+BEAT_FLOOR = "beat_floor"
 SQUAD_REQUIRED = ["player_id", "name", "sub_position", "age", "price_eur", "ev_eur", "downside_eur", "minutes_share"]
 SQUAD_PLACES = "squad_places"
 TOL = 1e-6
@@ -139,6 +158,9 @@ class _Pool:
     cand_place: pd.Series | None = None
     free: int | None = None
     n_sign: int = 0
+    # Beat floor: w per candidate row and W per requested position (NaN where no candidate there is selectable)
+    w: pd.Series | None = None
+    best_w: dict[str, float] = field(default_factory=dict)
 
     @property
     def squad_on(self) -> bool:
@@ -200,15 +222,83 @@ def _prepare(spec: Spec, scored: pd.DataFrame, squad: pd.DataFrame | None = None
             raise ValueError("max_non_eu is set but the scored frame has no is_eu column")
         non_eu = pd.Series([not (pd.notna(v) and bool(v)) for v in df["is_eu"]], index=df.index, dtype=bool)
         pool.quotas["max_non_eu"] = (non_eu, c.max_non_eu)
+    pool.w = beat_w(df)
+    pool.best_w = _best_w(pool, float(c.budget_eur))
     return pool
 
 
+def beat_w(df: pd.DataFrame) -> pd.Series:
+    """w_i = (1 - p_left_i) * p_beat_pool_i; a missing value counts as 0 (nothing shows he beats the median)."""
+    w = (1.0 - pd.to_numeric(df["p_left"], errors="coerce")) * pd.to_numeric(df["p_beat_pool"], errors="coerce")
+    return w.fillna(0.0).astype(float)
+
+
+def _selectable(pool: _Pool, budget: float) -> pd.Series:
+    """Rows that could be signed on their own at `budget`: price inside it, no filter against them, not counted
+    by a quota whose cap is below 1, and (squad rule on) a place that can be freed. The same tests as
+    `_violations` for a single pick, vectorised."""
+    df = pool.df
+    ok = df["price_eur"].astype(float) <= budget + TOL
+    for mask in pool.masks.values():
+        ok &= ~mask.astype(bool)
+    for members, cap in pool.quotas.values():
+        if cap < 1:
+            ok &= ~members.astype(bool)
+    if pool.squad_on and _plan(pool, 0.0, 0.0, 1) is None:
+        ok &= ~pool.cand_place.astype(bool)
+    return ok
+
+
+def _best_w(pool: _Pool, budget: float) -> dict[str, float]:
+    """W(p): the highest w among the rows at position p that `_selectable` admits at `budget`, per requested
+    position; NaN when none is selectable there. A candidate the budget or a filter excludes never moves it."""
+    ok = _selectable(pool, budget)
+    out = {}
+    for p in pool.slots:
+        at = ok & (pool.df["sub_position"] == p)
+        out[p] = float(pool.w[at].max()) if at.any() else math.nan
+    return out
+
+
+def _w_at(pool: _Pool, budget: float, drop: frozenset[str] = frozenset()) -> _Pool:
+    """`pool` with W recomputed at `budget` over the candidates that would be selectable once the constraints in
+    `drop` are gone (a filter's mask, a quota, the squad rule). The constraints themselves are unchanged: the
+    solve still applies or relaxes them. A no-op without the floor, so theta 0 diagnoses exactly as before."""
+    if _theta(pool) <= 0:
+        return pool
+    probe = replace(pool, masks={k: v for k, v in pool.masks.items() if k not in drop},
+                    quotas={k: v for k, v in pool.quotas.items() if k not in drop},
+                    squad=None if SQUAD_PLACES in drop else pool.squad)  # fmt: skip
+    return replace(pool, best_w=_best_w(probe, budget))
+
+
+def _relaxed(pool: _Pool, relax: frozenset[str]) -> _Pool:
+    """The pool to solve with `relax` dropped, W taken over the relaxed problem (no budget: every price)."""
+    budget = math.inf if "budget" in relax else float(pool.spec.constraints.budget_eur)
+    return _w_at(pool, budget, relax)
+
+
+def _floor_coefs(pool: _Pool, theta: float) -> pd.Series:
+    """w_i - theta * W(pos_i) per row, snapped to 0 within TOL. A row at a position with no selectable
+    candidate gets W = 0 (no such row can be in a feasible selection anyway)."""
+    ref = pool.df["sub_position"].map(lambda p: pool.best_w.get(p, math.nan)).astype(float).fillna(0.0)
+    c = pool.w - float(theta) * ref
+    return c.where(c.abs() > TOL, 0.0)
+
+
 def _present(pool: _Pool) -> list[str]:
-    """Filters and quotas this Spec sets, in FILTERS order, then squad_places when the squad rule is on."""
+    """Filters and quotas this Spec sets, in FILTERS order, then squad_places when the squad rule is on, then
+    beat_floor when theta > 0."""
     out = [f for f in FILTERS if f in pool.masks or f in pool.quotas]
     if pool.squad_on:
         out.append(SQUAD_PLACES)
+    if _theta(pool) > 0:
+        out.append(BEAT_FLOOR)
     return out
+
+
+def _theta(pool: _Pool, theta: float | None = None) -> float:
+    return float(pool.spec.weights.theta if theta is None else theta)
 
 
 def _coef(df: pd.DataFrame, lam: float, kappa: float) -> pd.Series:
@@ -280,11 +370,13 @@ def _solve_once(
     cuts: list[list[int]] = (),
     minimise: dict[int, float] | None = None,
     want_lp: bool = False,
+    theta: float | None = None,
 ) -> _Run:
     """Build a fresh problem and solve it.
 
     `relax` names constraints to drop. `minimise`, if given, replaces the value objective with
     "minimise sum_i w_i x_i" (used by diagnosis: cheapest selection, fewest players over 29).
+    `theta` overrides the Spec's beat floor (None: the Spec's own).
     """
     spec, df = pool.spec, pool.df
     slots = dict(pool.slots if slots is None else slots)
@@ -333,6 +425,10 @@ def _solve_once(
         counted = [i for i, m in zip(ids, members) if m]
         if name not in relax and counted:
             prob += pulp.lpSum(x[i] for i in counted) <= cap, name
+    th = _theta(pool, theta)
+    if th > 0 and BEAT_FLOOR not in relax:
+        fc = _floor_coefs(pool, th)
+        prob += pulp.lpSum(float(f) * x[i] for i, f in zip(ids, fc)) >= 0, BEAT_FLOOR
     for k, cut in enumerate(cuts):
         prob += pulp.lpSum(x[i] for i in cut) <= len(cut) - 1, f"exclude_solution_{k + 1}"
     if squad:
@@ -467,13 +563,15 @@ def _eur(v: float) -> str:
     return f"EUR {v:,.0f}"
 
 
-def _violations(pool: _Pool, i: int, headroom: float, room: dict[str, int] | None = None, places_used: int = 0) -> list[str]:
+def _violations(pool: _Pool, i: int, headroom: float, room: dict[str, int] | None = None, places_used: int = 0,
+                floor_room: float = 0.0) -> list[str]:
     """Constraints that keep candidate row i out, given the budget left for its slot.
 
     `room[q]` is how many players quota q may still take for this slot (the cap less the other picks it
     counts); it defaults to the whole cap, as for a single pick. With the squad rule on, `places_used` is how
     many other picks hold a registration place; squad_places keeps him out when he needs one and not enough
-    own players can leave to free it.
+    own players can leave to free it. With theta > 0, `floor_room` is the other picks' sum of
+    (w - theta * W) (0 for a single pick); beat_floor keeps him out when his own term takes the sum below 0.
     """
     out = []
     row = pool.df.iloc[i]
@@ -488,7 +586,17 @@ def _violations(pool: _Pool, i: int, headroom: float, room: dict[str, int] | Non
             out.append(name)
     if pool.squad_on and bool(pool.cand_place.iloc[i]) and _plan(pool, 0.0, 0.0, places_used + 1) is None:
         out.append(SQUAD_PLACES)
+    th = _theta(pool)
+    if th > 0 and floor_room + _floor_coef_row(pool, i, th) < -TOL:
+        out.append(BEAT_FLOOR)
     return out
+
+
+def _floor_coef_row(pool: _Pool, i: int, theta: float) -> float:
+    """Row i's term of the beat_floor row, as `_floor_coefs` computes it."""
+    ref = pool.best_w.get(str(pool.df["sub_position"].iloc[i]), math.nan)
+    c = float(pool.w.iloc[i]) - float(theta) * (0.0 if math.isnan(ref) else ref)
+    return c if abs(c) > TOL else 0.0
 
 
 def _fails(pool: _Pool, name: str, row: pd.Series, room: dict[str, int] | None) -> str:
@@ -507,7 +615,21 @@ def _fails(pool: _Pool, name: str, row: pd.Series, room: dict[str, int] | None) 
         return f"needs a non-EU place ({who}) and {free} of the {cap} are free"
     if name == "style":
         return _style_clause(pool, row)
+    if name == BEAT_FLOOR:
+        return _floor_clause(pool, row)
     return f"fails the {name} constraint"
+
+
+def _floor_clause(pool: _Pool, row: pd.Series) -> str:
+    """How a candidate falls short of the beat floor, in plain words, as a clause after "but"."""
+    th = _theta(pool)
+    w = float(beat_w(row.to_frame().T).iloc[0])
+    ref = pool.best_w.get(str(row["sub_position"]), math.nan)
+    if pool.spec.problem_type == "sign_one":
+        return (f"his chance of staying in a covered league and beating his position's median is {w:.2f}, below the "
+                f"floor of {th * ref:.2f} ({th:.0%} of the best on offer at {row['sub_position']}, {ref:.2f})")
+    return (f"his chance of staying in a covered league and beating his position's median is {w:.2f}, and with him "
+            f"the signings' chances fall below {th:.0%} of the best on offer at their positions on average")
 
 
 def _ref_name(pool: _Pool) -> str:
@@ -547,11 +669,15 @@ def _deciding(pool: _Pool, picks: list[Pick], runner_up: Pick | None, lam: float
     used = {q: sum(p.player_id in ids for p in picks) for q, ids in counted.items()}
     place = dict(zip(df["player_id"].astype(int), pool.cand_place)) if pool.squad_on else {}
     n_place = sum(bool(place.get(q.player_id)) for q in picks)
+    th = _theta(pool)
+    fc = dict(zip(df["player_id"].astype(int), _floor_coefs(pool, th))) if th > 0 else {}
+    fc_total = sum(fc.get(q.player_id, 0.0) for q in picks)
     blocked, joint = [], []
     for p in picks:
         headroom = pool.spec.constraints.budget_eur - (total - p.price_eur)
         room = {q: cap - (used[q] - (p.player_id in counted[q])) for q, (_, cap) in pool.quotas.items()}
         others = n_place - bool(place.get(p.player_id))
+        floor_room = fc_total - fc.get(p.player_id, 0.0)
         for i in range(len(df)):
             row = df.iloc[i]
             if row["sub_position"] != p.sub_position or int(row["player_id"]) in picked:
@@ -564,7 +690,7 @@ def _deciding(pool: _Pool, picks: list[Pick], runner_up: Pick | None, lam: float
                     score = score + then.value - now.value
             if score <= p.objective_contrib + TOL:
                 continue
-            v = _violations(pool, i, headroom, room, others)
+            v = _violations(pool, i, headroom, room, others, floor_room)
             over = row["price_eur"] - headroom if "budget" in v else 0.0
             if len(v) == 1:
                 blocked.append((v[0], over, score, i, p, headroom, room))
@@ -628,6 +754,48 @@ def _deciding(pool: _Pool, picks: list[Pick], runner_up: Pick | None, lam: float
     )
 
 
+def _floor_sentence(pool: _Pool, unfloored: _Run, objective: float) -> str:
+    """One sentence for a binding beat floor: the bar at each position and what the answer gives up for it."""
+    th = _theta(pool)
+    bars = "; ".join(f"{p} best {pool.best_w[p]:.2f}, floor {th * pool.best_w[p]:.2f}"
+                     for p in pool.slots if not math.isnan(pool.best_w.get(p, math.nan)))  # fmt: skip
+    names = ", ".join(pool.df.set_index("player_id").loc[unfloored.ids, "name"])
+    avg = " on average" if pool.spec.problem_type == "squad_fill" else ""
+    return (f"Beat floor (theta {th:g}): a signing's chance of staying in a covered league and beating his position's "
+            f"median must reach {th:.0%} of the best on offer at his position{avg} ({bars}). Without the floor the "
+            f"solver would take {names}, {_eur(unfloored.objective - objective)} more on the objective.")
+
+
+def floor_picks(spec: Spec, scored: pd.DataFrame, thetas) -> dict[float, dict]:
+    """Sign_one pick at each beat floor in `thetas`, at the Spec's lam and kappa, without the rest of `solve`
+    (no diagnosis, alternatives or sensitivity grid). The pick is the one `solve` returns for the same Spec with
+    that theta: the MILP's optimum, ties broken by the lower player_id. Per theta: {"id": player_id or None when
+    infeasible, "n_feasible": candidates who could be the pick (selectable and on or above the floor), "W": the
+    best w at the asked position (the first slot)}. The backtest stores these per question (backend/backtest/run.py).
+    Squad rule not supported (the backtest never sets it)."""
+    if spec.problem_type != "sign_one":
+        raise ValueError("floor_picks answers sign_one questions only")
+    pool = _prepare(spec, scored)
+    lam, kappa = spec.weights.lam, spec.weights.kappa
+    df = pool.df
+    coef = _coef(df, lam, kappa)
+    ok = _selectable(pool, float(spec.constraints.budget_eur))
+    pos = next(iter(pool.slots), None)
+    out = {}
+    for th in thetas:
+        th = float(th)
+        feas = ok & (_floor_coefs(pool, th) >= 0) if th > 0 else ok
+        run = _solve_once(pool, lam, kappa, theta=th)
+        pick = None
+        if run.feasible and run.ids:
+            pick = int(run.ids[0])
+            ranked = sorted(zip(df.loc[feas, "player_id"].astype(int), coef[feas]), key=lambda t: (-round(t[1], 6), t[0]))
+            if ranked and abs(ranked[0][1] - run.objective) <= TOL * max(1.0, abs(run.objective)):
+                pick = ranked[0][0]
+        out[th] = {"id": pick, "n_feasible": int(feas.sum()), "W": float(pool.best_w.get(pos, math.nan))}
+    return out
+
+
 def _squad_sentence(pool: _Pool, outgoing: list[Departure]) -> str:
     """One sentence naming the departures the squad rule forces."""
     how = {"sell": "sold", "loan": "loaned out"}
@@ -643,9 +811,7 @@ def _relaxation_text(pool: _Pool, name: str, run: _Run, slots: dict[str, int] | 
     c = pool.spec.constraints
     rows = pool.df.set_index("player_id").loc[run.ids] if run.ids else pool.df.iloc[0:0]
     if name == "budget":
-        price = dict(zip(pool.df["player_id"].astype(int), pool.df["price_eur"].astype(float)))
-        cheapest = _solve_once(pool, 0.0, 0.0, relax=frozenset({"budget"}), minimise=price)
-        cost = sum(price[i] for i in cheapest.ids)
+        cost = _budget_needed(pool)
         return f"budget: the cheapest selection meeting the other constraints costs {_eur(cost)}; raise budget_eur from {_eur(c.budget_eur)} to at least {_eur(cost)}"
     if name == "age":
         return _age_relaxation(pool)
@@ -663,22 +829,46 @@ def _relaxation_text(pool: _Pool, name: str, run: _Run, slots: dict[str, int] | 
     if name in pool.quotas:
         members, cap = pool.quotas[name]
         w = dict(zip(pool.df["player_id"].astype(int), members.astype(float)))
-        fewest = _solve_once(pool, 0.0, 0.0, relax=frozenset({name}), minimise=w)
+        fewest = _solve_once(_relaxed(pool, frozenset({name})), 0.0, 0.0, relax=frozenset({name}), minimise=w)
         k = int(sum(w[i] for i in fewest.ids))
         note = " (players with unknown citizenship count as non-EU)" if name == "max_non_eu" else ""
         return f"{name}: raise from {cap} to {k}{note}"
     if name == SQUAD_PLACES:
         return _squad_relaxation(pool)
+    if name == BEAT_FLOOR:
+        return _floor_relaxation(pool, run)
     if name.startswith("slot:"):
         p = name.split(":", 1)[1]
         return f"{name}: fill {p} x{slots[p]} instead of x{pool.slots[p]}"
     return name
 
 
+def _floor_relaxation(pool: _Pool, run: _Run) -> str:
+    """The highest theta any selection meeting the other constraints reaches, in plain words.
+
+    Squad_fill fixes the slot counts, so sum_i theta * W(pos_i) x_i is theta times the constant sum_p n_p W(p);
+    the selection with the largest sum of w gives the highest theta that is feasible. (Sign_one is always feasible
+    under the floor, see the module docstring.)"""
+    th = _theta(pool)
+    w = {int(i): -float(v) for i, v in zip(pool.df["player_id"], pool.w)}
+    best = _solve_once(pool, 0.0, 0.0, relax=frozenset({BEAT_FLOOR}), minimise=w)
+    den = sum(n * pool.best_w.get(p, math.nan) for p, n in pool.slots.items())
+    got = sum(-w[i] for i in best.ids)
+    reach = (got / den) if best.feasible and den and not math.isnan(den) else math.nan
+    names = ", ".join(pool.df.set_index("player_id").loc[run.ids, "name"]) if run.ids else "none"
+    if math.isnan(reach):
+        return (f"beat_floor: drop the floor (theta {th:g}); without it the best selection is {names}")
+    cap = math.floor(reach * 100) / 100
+    return (f"beat_floor: the signings must average at least {th:.0%} of the best chance on offer at their positions "
+            f"of staying in a covered league and beating their position's median (theta {th:g}); the most any "
+            f"selection meeting the other constraints reaches is {cap:.2f} of it, so lower theta to {cap:.2f} or less. "
+            f"Without the floor the best selection is {names}")
+
+
 def _squad_relaxation(pool: _Pool) -> str:
     """How many more registration places (or departures) the cheapest-in-places selection needs."""
     w = {int(i): float(h) for i, h in zip(pool.df["player_id"], pool.cand_place)}
-    fewest = _solve_once(pool, 0.0, 0.0, relax=frozenset({SQUAD_PLACES}), minimise=w)
+    fewest = _solve_once(_relaxed(pool, frozenset({SQUAD_PLACES})), 0.0, 0.0, relax=frozenset({SQUAD_PLACES}), minimise=w)
     need = int(sum(w[i] for i in fewest.ids))
     k = len(pool.squad)
     n = max(1, need - pool.free - k)
@@ -693,16 +883,43 @@ def _squad_relaxation(pool: _Pool) -> str:
 
 
 def _with_age_bounds(pool: _Pool, lo: float, hi: float) -> _Pool:
+    """The pool with the age range [lo, hi], W recomputed over it (the problem the user gets with those bounds)."""
     age = _age_years(pool.df)
-    return replace(pool, masks={**pool.masks, "age": ~((age >= lo) & (age <= hi))})
+    out = replace(pool, masks={**pool.masks, "age": ~((age >= lo) & (age <= hi))})
+    return _w_at(out, float(pool.spec.constraints.budget_eur))
 
 
-def _age_relaxation(pool: _Pool) -> str:
-    """Nearest age bounds that restore feasibility, all other constraints held.
+def _budget_needed(pool: _Pool) -> float | None:
+    """The smallest budget at which every other constraint and the floor can be met, W taken at that budget;
+    None when no budget does.
+
+    Without the floor this is the cost of the cheapest selection with the budget row dropped. With it, W(b) rises
+    with b, so the cheapest cost c(b) under W(b) does too. Iterating b <- c(b) from the Spec's budget never passes
+    the smallest feasible budget b* (if b <= b*, c(b) <= c(b*) <= b*) and stops at the first b with c(b) <= b,
+    which is therefore b*. W changes only where b crosses a candidate's price, so this ends within len(pool) + 2
+    steps. When the selection under W(b) does not exist, no larger budget helps (W only rises)."""
+    price = dict(zip(pool.df["player_id"].astype(int), pool.df["price_eur"].astype(float)))
+    b = float(pool.spec.constraints.budget_eur)
+    for _ in range(len(pool.df) + 2):
+        cheapest = _solve_once(_w_at(pool, b), 0.0, 0.0, relax=frozenset({"budget"}), minimise=price)
+        if not cheapest.feasible:
+            return None
+        cost = sum(price[i] for i in cheapest.ids)
+        if _theta(pool) <= 0:
+            return cost
+        if cost <= b + TOL:
+            return b
+        b = cost
+    return None
+
+
+def _age_bounds(pool: _Pool) -> tuple[float, float] | None:
+    """Nearest age bounds that restore feasibility, all other constraints held (None when none does).
 
     Candidate bounds are the distinct ages in the pool. Pairs (new age_min, new age_max) are
     tried in order of total widening in years, so a one-sided move is found before a two-sided
-    one of the same size. Players with unknown age never pass a bound.
+    one of the same size. Players with unknown age never pass a bound. Each pair is solved with W over
+    that age range, so the bounds found are the ones that work when the user sets them.
     """
     c = pool.spec.constraints
     lo0 = c.age_min if c.age_min is not None else -math.inf
@@ -720,12 +937,24 @@ def _age_relaxation(pool: _Pool) -> str:
     )
     for lo, hi in trials:
         if _solve_once(_with_age_bounds(pool, lo, hi), 0.0, 0.0).feasible:
-            moves = []
-            if lo != lo0:
-                moves.append(f"lower age_min from {c.age_min} to {int(lo)}")
-            if hi != hi0:
-                moves.append(f"raise age_max from {c.age_max} to {int(hi)}")
-            return "age: " + " and ".join(moves)
+            return lo, hi
+    return None
+
+
+def _age_relaxation(pool: _Pool) -> str:
+    """The nearest age bounds that restore feasibility (`_age_bounds`), in words."""
+    c = pool.spec.constraints
+    lo0 = c.age_min if c.age_min is not None else -math.inf
+    hi0 = c.age_max if c.age_max is not None else math.inf
+    found = _age_bounds(pool)
+    if found is not None:
+        lo, hi = found
+        moves = []
+        if lo != lo0:
+            moves.append(f"lower age_min from {c.age_min} to {int(lo)}")
+        if hi != hi0:
+            moves.append(f"raise age_max from {c.age_max} to {int(hi)}")
+        return "age: " + " and ".join(moves)
     return "age: no age bound within the pool's ages restores feasibility; drop the age bound (only players of unknown age fit)"
 
 
@@ -736,8 +965,16 @@ def _diagnose(pool: _Pool, lam: float, kappa: float) -> tuple[list[str], str]:
         return [f"slot:{p}" for p in pool.slots], f"slot: the candidate pool has no {', '.join(pool.slots)}"
     present = ["budget", *_present(pool)]
     found: list[tuple[str, _Run, dict | None]] = []
+    floor = _theta(pool) > 0
     for name in present:
-        run = _solve_once(pool, lam, kappa, relax=frozenset({name}))
+        if floor and name == "budget":  # W moves with the budget: feasible iff some budget works
+            b = _budget_needed(pool)
+            run = _solve_once(_w_at(pool, b), lam, kappa, relax=frozenset({name})) if b is not None else _Run(feasible=False)
+        elif floor and name == "age":  # a wider range can raise W: feasible iff some range works
+            ab = _age_bounds(pool)
+            run = _solve_once(_with_age_bounds(pool, *ab), lam, kappa) if ab is not None else _Run(feasible=False)
+        else:
+            run = _solve_once(_relaxed(pool, frozenset({name})), lam, kappa, relax=frozenset({name}))
         if run.feasible:
             found.append((name, run, None))
     if spec.problem_type == "squad_fill":
@@ -753,7 +990,7 @@ def _diagnose(pool: _Pool, lam: float, kappa: float) -> tuple[list[str], str]:
     if found:
         return [f[0] for f in found], "; ".join(_relaxation_text(pool, n, r, s) for n, r, s in found)
     for a, b in itertools.combinations(present, 2):
-        if _solve_once(pool, lam, kappa, relax=frozenset({a, b})).feasible:
+        if _solve_once(_relaxed(pool, frozenset({a, b})), lam, kappa, relax=frozenset({a, b})).feasible:
             found.append((f"{a}+{b}", _Run(True), None))
     if found:
         names = [f[0] for f in found]
@@ -765,7 +1002,7 @@ def _diagnose(pool: _Pool, lam: float, kappa: float) -> tuple[list[str], str]:
 
 
 def solve(spec: Spec, scored: pd.DataFrame, squad: pd.DataFrame | None = None) -> Solution:
-    """Solve the Spec's sign_one or squad_fill problem over a frame with SCORED_COLUMNS.
+    """Solve the Spec's sign_one or squad_fill problem over a frame with SCORED_COLUMNS (p_left included).
 
     `squad` is the buying club's scored squad (`SQUAD_REQUIRED` columns, `backend/data/squad.py`); the squad
     rule applies only when it is given and `spec.constraints.squad_places_free` is set."""
@@ -823,12 +1060,16 @@ def solve(spec: Spec, scored: pd.DataFrame, squad: pd.DataFrame | None = None) -
         outgoing = [_departure(pool, m, spec.as_of, dv) for m in plan.moves]
         objective += plan.value
 
-    binding = []
+    binding, unfloored = [], None
     for name in ["budget", *_present(pool)]:
         run = _solve_once(pool, lam, kappa, relax=frozenset({name}))
         if run.feasible and run.objective > objective + TOL * max(1.0, abs(objective)):
             binding.append(name)
+            if name == BEAT_FLOOR:
+                unfloored = run
     deciding = _deciding(pool, picks, runner_up, lam, kappa, binding)
+    if unfloored is not None:  # the floor changed the answer: say what it cost
+        deciding = f"{deciding} {_floor_sentence(pool, unfloored, objective)}"
     if outgoing:  # the squad rule shaped the answer even when the departure itself adds value
         deciding = f"{deciding} {_squad_sentence(pool, outgoing)}"
         if SQUAD_PLACES not in binding:

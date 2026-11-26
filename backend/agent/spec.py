@@ -108,6 +108,27 @@ class Weights(BaseModel):
 
     lam: float = 0.5
     kappa: float = 0.0
+    theta: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Beat-probability floor (backend/solver/milp.py, row beat_floor): a signing's chance of staying valued "
+            "in a covered league and beating his position median, w = (1 - p_left) * p_beat_pool, must reach theta "
+            "times the best w among the selectable candidates at his position. 0 turns the floor off (the solver "
+            "as it was before the floor); 1 takes the most likely beater, ties by the objective. Pre-registered "
+            "test: docs/superpowers/specs/2026-11-26-beat-floor-design.md"
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _omit_zero_theta(self, handler):
+        """Leave theta out of a dump while it is 0 (the floor off), so a Spec without a floor serialises exactly
+        as it did before the field existed (stored Specs, hashes and the backtest stay unchanged)."""
+        out = handler(self)
+        if out.get("theta") == 0:
+            out.pop("theta", None)
+        return out
 
 
 class Spec(BaseModel):

@@ -65,6 +65,10 @@ def fixture_scores(mv_eur: float, age: int) -> dict[str, float]:
     downside_eur = mv_eur * max(0, -growth_q10)
     p_fit       = clip(0.85 - 0.02 * |age - 26| - 0.05 * log10(mv_eur / 1e6), 0.05, 0.95)
     p_beat_pool = clip(0.5 + growth_q50, 0.05, 0.95)
+    p_left      = clip(0.03 + 0.02 * |age - 25| + 0.03 * max(0, -log10(mv_eur / 1e6)), 0.01, 0.40)
+
+    p_left was added after the pool was first written (the beat floor reads it); it was appended to the
+    saved parquet with this same function of mv_eur and age, so the other columns are unchanged.
     """
     lmv = math.log10(mv_eur / 1e6)
     q50 = float(np.clip(0.35 - 0.03 * (age - 20) - 0.04 * lmv, -0.5, 1.0))
@@ -77,6 +81,7 @@ def fixture_scores(mv_eur: float, age: int) -> dict[str, float]:
         "downside_eur": mv_eur * max(0.0, -q10),
         "p_fit": float(np.clip(0.85 - 0.02 * abs(age - 26) - 0.05 * lmv, 0.05, 0.95)),
         "p_beat_pool": float(np.clip(0.5 + q50, 0.05, 0.95)),
+        "p_left": float(np.clip(0.03 + 0.02 * abs(age - 25) + 0.03 * max(0.0, -lmv), 0.01, 0.40)),
     }
 
 

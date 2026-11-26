@@ -9,6 +9,10 @@ where `milp.solve` breaks a tie by player_id.
 This file is outside the backtest checkpoint hash (`backend/backtest/run.py`, `checkpoint_source`), and it
 changes nothing in `milp.py`.
 
+Beat floor (theta > 0): W(p) depends on the budget (the best w among candidates selectable at it), so each
+point's W is recomputed on the full prepared pool at that point's budget (`milp._best_w`), and `_reduce` also
+requires a dominator at the same position with w no lower, so a dropped candidate never carries the floor or sets W.
+
 Speed: before the loop the pool is cut to the candidates that can be in an optimum at some grid budget
 (`_reduce`), which keeps every point's objective exactly the full solve's (tested against unreduced solves).
 Measured on 2022-07-01 for a squad_fill of two centre-backs and a left-back: 11 unreduced solves took 1.7 s.
@@ -53,7 +57,7 @@ def _reduce(pool: milp._Pool, coef: pd.Series, max_budget: float) -> milp._Pool:
     players his position takes (sign_one: 1, over every requested position). j dominates i when j is at the same
     position (sign_one: any), costs no more, scores no less, counts in no quota i does not, needs a registration
     place exactly when i does (a place can license a profitable departure, so neither direction is safe), and is
-    strictly better on price or score or has the lower player_id. Swapping a dominated pick for an unpicked
+    strictly better on price or score or has the lower player_id, and (beat floor on) is at the same position with w no lower. Swapping a dominated pick for an unpicked
     dominator keeps every constraint and never lowers the objective, so the optimum value is unchanged."""
     df = pool.df
     n = len(df)
@@ -77,6 +81,9 @@ def _reduce(pool: milp._Pool, coef: pd.Series, max_budget: float) -> milp._Pool:
     if pool.squad_on:
         pl = pool.cand_place.to_numpy(dtype=bool)
         dom &= pl[None, :] == pl[:, None]
+    if float(pool.spec.weights.theta) > 0:  # the swap must not lower the beat_floor row's left-hand side
+        w = pool.w.to_numpy(dtype=float)
+        dom &= (w[None, :] >= w[:, None]) & (pos[None, :] == pos[:, None])  # same position, so the same W
     dom &= keep[None, :]  # only a candidate that stays can stand in
     np.fill_diagonal(dom, False)
     keep &= dom.sum(axis=1) < need
@@ -91,6 +98,7 @@ def _reduce(pool: milp._Pool, coef: pd.Series, max_budget: float) -> milp._Pool:
         masks={k: cut(m) for k, m in pool.masks.items()},
         quotas={k: (cut(m), cap) for k, (m, cap) in pool.quotas.items()},
         cand_place=cut(pool.cand_place) if pool.cand_place is not None else None,
+        w=cut(pool.w) if pool.w is not None else None,
     )
 
 
@@ -108,7 +116,7 @@ def budget_curve(spec: Spec, scored: pd.DataFrame, squad: pd.DataFrame | None = 
     solves over the whole prepared pool (tests compare the two)."""
     asked = int(spec.constraints.budget_eur)
     grid = sorted(set(budgets)) if budgets is not None else budget_grid(asked)
-    pool = milp._prepare(spec, scored, squad)
+    pool = full = milp._prepare(spec, scored, squad)
     lam, kappa = spec.weights.lam, spec.weights.kappa
     full_coef = milp._coef(pool.df, lam, kappa)
     coef = dict(zip(pool.df["player_id"].astype(int), full_coef))
@@ -127,7 +135,7 @@ def budget_curve(spec: Spec, scored: pd.DataFrame, squad: pd.DataFrame | None = 
             })  # fmt: skip
             continue
         at_b = spec.model_copy(deep=True, update={"constraints": spec.constraints.model_copy(update={"budget_eur": int(b)})})
-        run = milp._solve_once(replace(pool, spec=at_b), lam, kappa)
+        run = milp._solve_once(replace(pool, spec=at_b, best_w=milp._best_w(full, float(b))), lam, kappa)
         out.append({
             "budget_eur": int(b),
             "objective_eur": float(run.objective) if run.feasible else None,

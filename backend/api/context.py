@@ -2205,6 +2205,7 @@ def method_constants() -> dict:
         "horizon_months": {"value": rigor_horizon_months(),
                            "source": "backend/agent/rigor.py, GROWTH_HORIZON_MONTHS"},
         "weights": {"lam": Weights.model_fields["lam"].default, "kappa": Weights.model_fields["kappa"].default,
+                    **({"theta": theta} if (theta := Weights.model_fields["theta"].default) > 0 else {}),
                     "source": "backend/agent/spec.py, Weights defaults"},
     }  # fmt: skip
 

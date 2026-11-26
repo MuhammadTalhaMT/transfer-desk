@@ -354,7 +354,7 @@ def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: 
         "max_non_eu": c.max_non_eu,
         "min_prev_minutes": c.min_prev_minutes,
         "fit_threshold_minutes": FIT_THRESHOLD_MINUTES,
-        "weights": {"lam": spec.weights.lam, "kappa": spec.weights.kappa},
+        "weights": weights_json(spec),
         "candidates_in_pool": int(len(scored)),
         "status": sol.status,
         "objective_value_eur": _int(sol.objective_value),
@@ -436,6 +436,15 @@ def _eligible(spec: Spec, scored: pd.DataFrame, *, style: bool = True) -> pd.Dat
     if style and c.similar_to is not None and "style_similarity" in df.columns:
         keep &= pd.to_numeric(df["style_similarity"], errors="coerce") >= STYLE_THRESHOLD - 1e-6
     return df[keep]
+
+
+def weights_json(spec: Spec) -> dict:
+    """The objective weights as stored and sent: lam and kappa, plus theta (the beat floor) only when it is on, so
+    payloads of runs without a floor are unchanged."""
+    out = {"lam": spec.weights.lam, "kappa": spec.weights.kappa}
+    if spec.weights.theta > 0:
+        out["theta"] = spec.weights.theta
+    return out
 
 
 def _f(v: Any) -> float | None:
@@ -609,7 +618,7 @@ def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: s
             }
     out = {"version": VIEW_VERSION, "data_version": scored.attrs.get("data_version"), "model_bundle": model_bundle,
            "pool_points": points, "players": players,
-           "weights": {"lam": spec.weights.lam, "kappa": spec.weights.kappa}, "budget_curve": budget_curve}  # fmt: skip
+           "weights": weights_json(spec), "budget_curve": budget_curve}  # fmt: skip
     c = spec.constraints
     if c.squad_places_free is not None:
         name = None

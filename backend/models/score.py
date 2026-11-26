@@ -49,9 +49,6 @@ from backend.models.value import (
 )
 
 COHORT_MONTH_DAY = (7, 1)
-# Additive output beyond the SCORED_COLUMNS contract: P(no valuation in the 24-month window). The
-# growth quantiles, ev_eur and p_beat_pool all condition on the player still being valued.
-EXTRA_SCORE_COLUMNS = ["p_left"]
 LEFT_ISOTONIC = True
 
 
@@ -136,7 +133,7 @@ class ModelBundle:
         con: duckdb.DuckDBPyConnection | None = None,
         data_version: str | None = None,
     ) -> pd.DataFrame:
-        """`SCORED_COLUMNS` plus `EXTRA_SCORE_COLUMNS` (p_left) for an as-of pool.
+        """`SCORED_COLUMNS` (p_left included) for an as-of pool.
 
         `attrs["data_version"]` names the snapshot the pool came from, never the bundle's training
         snapshot by default. Sources, any of which may be given: `data_version`, `pool.attrs
@@ -153,7 +150,7 @@ class ModelBundle:
         dv = self._scoring_data_version(pool, con, data_version)
         out = pool[CANDIDATE_COLUMNS].reset_index(drop=True).copy()
         if out.empty:
-            for c in SCORE_COLUMNS + EXTRA_SCORE_COLUMNS:
+            for c in SCORE_COLUMNS:
                 out[c] = pd.Series(dtype=float)
         else:
             Xv = feature_frame(out, self.categories, VALUE_FEATURES)
@@ -165,7 +162,7 @@ class ModelBundle:
             out["p_fit"] = self.fit_model.predict_proba(feature_frame(out, self.categories, FIT_FEATURES))
             out["p_beat_pool"] = self.beat_model.predict_proba(Xv)
             out["p_left"] = self.left_model.predict_proba(Xv)
-        out = out[SCORED_COLUMNS + EXTRA_SCORE_COLUMNS]
+        out = out[SCORED_COLUMNS]
         out.attrs = {
             "data_version": dv,
             "model_data_version": self.data_version,
