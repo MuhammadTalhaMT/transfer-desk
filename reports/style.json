@@ -1,0 +1,231 @@
+{
+  "generated": "2026-11-26",
+  "data_version": "2026-06-12-c629edba",
+  "years": [
+    2018,
+    2019
+  ],
+  "definitions": {
+    "starter_min_minutes": 900,
+    "grid": [
+      0.0,
+      0.1,
+      0.2,
+      0.3,
+      0.4,
+      0.5,
+      0.6,
+      0.7
+    ],
+    "min_side": 30,
+    "min_keep_share": 0.1,
+    "bootstrap": 1000,
+    "seed": 0,
+    "features": [
+      "similarity",
+      "ea_overall",
+      "log_mv",
+      "y2019"
+    ]
+  },
+  "attrition": {
+    "2018": {
+      "summer_movers": 1640,
+      "in_cohort": 792,
+      "labelled_at_destination": 792,
+      "departed_starters": 517,
+      "replacement_moves": 177,
+      "with_both_vectors": 161,
+      "modelled": 161
+    },
+    "2019": {
+      "summer_movers": 1793,
+      "in_cohort": 759,
+      "labelled_at_destination": 758,
+      "departed_starters": 470,
+      "replacement_moves": 153,
+      "with_both_vectors": 141,
+      "modelled": 141
+    }
+  },
+  "outcome_rate": 0.7251655629139073,
+  "similarity_quantiles": {
+    "0.1": -0.3159302333134069,
+    "0.25": -0.11909570005230047,
+    "0.5": 0.0952171074123224,
+    "0.75": 0.3354072804253377,
+    "0.9": 0.5024961851974332
+  },
+  "result": {
+    "n": 302,
+    "clubs": 133,
+    "coef": -0.40913540993008873,
+    "ci_lo": -1.309162519387068,
+    "ci_hi": 0.5009750753032304,
+    "odds_ratio_per_0_1": 0.9599121194087968,
+    "draws": 1000
+  },
+  "no_controls": {
+    "n": 302,
+    "clubs": 133,
+    "coef": -0.28842820573588746,
+    "ci_lo": -1.1669432047756285,
+    "ci_hi": 0.6070136181436417,
+    "odds_ratio_per_0_1": 0.9715691631495275,
+    "draws": 1000
+  },
+  "plain_zscore": {
+    "n": 302,
+    "clubs": 133,
+    "coef": -0.08981506041105553,
+    "ci_lo": -0.8932619907369352,
+    "ci_hi": 0.7272434774047541,
+    "odds_ratio_per_0_1": 0.9910587072023935,
+    "draws": 1000
+  },
+  "per_year": {
+    "2018": {
+      "n": 161,
+      "clubs": 91,
+      "coef": -0.4248183512713706,
+      "ci_lo": -1.7481890449080937,
+      "ci_hi": 0.6921492641727699,
+      "odds_ratio_per_0_1": 0.9584078747200236,
+      "draws": 1000
+    },
+    "2019": {
+      "n": 141,
+      "clubs": 86,
+      "coef": -0.3993979506475504,
+      "ci_lo": -1.7350797816588654,
+      "ci_hi": 0.8482100561479129,
+      "odds_ratio_per_0_1": 0.9608472851595815,
+      "draws": 1000
+    }
+  },
+  "grid": [
+    {
+      "threshold": 0.0,
+      "n_at_or_above": 187,
+      "n_below": 115,
+      "rate_at_or_above": 0.7219251336898396,
+      "rate_below": 0.7304347826086957,
+      "median_share_kept": 0.5111821086261981,
+      "median_kept": 201.0
+    },
+    {
+      "threshold": 0.1,
+      "n_at_or_above": 150,
+      "n_below": 152,
+      "rate_at_or_above": 0.7333333333333333,
+      "rate_below": 0.7171052631578947,
+      "median_share_kept": 0.3929712460063898,
+      "median_kept": 145.0
+    },
+    {
+      "threshold": 0.2,
+      "n_at_or_above": 110,
+      "n_below": 192,
+      "rate_at_or_above": 0.7272727272727273,
+      "rate_below": 0.7239583333333334,
+      "median_share_kept": 0.2801556420233463,
+      "median_kept": 102.0
+    },
+    {
+      "threshold": 0.3,
+      "n_at_or_above": 85,
+      "n_below": 217,
+      "rate_at_or_above": 0.7294117647058823,
+      "rate_below": 0.7235023041474654,
+      "median_share_kept": 0.17408376963350786,
+      "median_kept": 65.0
+    },
+    {
+      "threshold": 0.4,
+      "n_at_or_above": 54,
+      "n_below": 248,
+      "rate_at_or_above": 0.7037037037037037,
+      "rate_below": 0.7298387096774194,
+      "median_share_kept": 0.0944055944055944,
+      "median_kept": 37.0
+    },
+    {
+      "threshold": 0.5,
+      "n_at_or_above": 31,
+      "n_below": 271,
+      "rate_at_or_above": 0.5806451612903226,
+      "rate_below": 0.7416974169741697,
+      "median_share_kept": 0.039301310043668124,
+      "median_kept": 14.0
+    },
+    {
+      "threshold": 0.6,
+      "n_at_or_above": 13,
+      "n_below": 289,
+      "rate_at_or_above": 0.5384615384615384,
+      "rate_below": 0.7335640138408305,
+      "median_share_kept": 0.009584664536741214,
+      "median_kept": 4.0
+    },
+    {
+      "threshold": 0.7,
+      "n_at_or_above": 4,
+      "n_below": 298,
+      "rate_at_or_above": 0.5,
+      "rate_below": 0.7281879194630873,
+      "median_share_kept": 0.0,
+      "median_kept": 0.0
+    }
+  ],
+  "references": {
+    "n": 263,
+    "median_same_position": 370.0
+  },
+  "decision": {
+    "rule": "no evidence: highest grid value keeping 10%+ of the median reference's position",
+    "threshold": 0.3
+  },
+  "examples": [
+    {
+      "year": 2018,
+      "name": "Cristiano Ronaldo",
+      "sub_position": "Centre-Forward",
+      "starter_id": 39153,
+      "similarity": 0.8372140796787911,
+      "y_fit": 1.0
+    },
+    {
+      "year": 2018,
+      "name": "Miguel Rodrigues",
+      "sub_position": "Centre-Back",
+      "starter_id": 190185,
+      "similarity": 0.7482493468892509,
+      "y_fit": 0.0
+    },
+    {
+      "year": 2019,
+      "name": "Iv\u00e1n Marcano",
+      "sub_position": "Centre-Back",
+      "starter_id": 156501,
+      "similarity": 0.7384502065753242,
+      "y_fit": 1.0
+    },
+    {
+      "year": 2019,
+      "name": "Michy Batshuayi",
+      "sub_position": "Centre-Forward",
+      "starter_id": 39153,
+      "similarity": 0.7226201923711159,
+      "y_fit": 0.0
+    },
+    {
+      "year": 2019,
+      "name": "Ahmed Hassan",
+      "sub_position": "Centre-Forward",
+      "starter_id": 157036,
+      "similarity": 0.6688392855012208,
+      "y_fit": 0.0
+    }
+  ],
+  "seconds": 11.7
+}

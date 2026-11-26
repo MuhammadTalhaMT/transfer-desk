@@ -27,7 +27,8 @@ from pydantic import BaseModel, Field, StrictInt, TypeAdapter, ValidationError
 from backend.agent import prose
 from backend.agent.cost import Usage
 from backend.agent.spec import Constraints, PositionSlot, ProblemType, Spec, SpecStatus
-from backend.agent.validator import Vocab, load_vocab, validate  # noqa: F401 (load_vocab: tests, eval)
+from backend.agent.validator import ADAPTATION_PROXY, Vocab, load_vocab, validate  # noqa: F401 (load_vocab: tests, eval)
+from backend.data.ea import name_tokens
 from backend.config import settings
 
 PARSE_EFFORT = "medium"
@@ -49,11 +50,6 @@ SUB_POSITIONS = [
     "Attacking Midfield", "Left Midfield", "Right Midfield", "Left Winger", "Right Winger",
     "Second Striker", "Centre-Forward",
 ]
-
-ADAPTATION_PROXY = (
-    "P(900+ league minutes next season), estimated from the history of players who moved into the "
-    "target league, alongside expected value created against price"
-)
 
 
 class LLMError(RuntimeError):
@@ -116,6 +112,10 @@ class ParsedRequest(BaseModel):
         default=None,
         ge=0,
         description="Squad registration places the club has free for these signings. Null if not stated",
+    )
+    similar_to_name: str | None = Field(
+        default=None,
+        description="The player the request names as the style model for the signing, as written. Null when none",
     )
     assumptions: list[str] = Field(default_factory=list, description="Every interpretation made, one per item")
     status: SpecStatus
@@ -199,12 +199,24 @@ Fill every field you can in every case, then set status:
   club's own league unknown, unknown or ambiguous league). Write one short clarification_question that covers every gap.
 - unsupported: the request depends on something the data cannot measure. Write unsupported_reason in plain words.
   It takes precedence over needs_clarification.
-  * Playing style or on-ball profile ("plays like Jordi Alba", "good at pressing", "progressive passer",
-    "comfortable on the ball", "strong in the air"): the public data has no event-level style statistics.
-    unsupported_reason must say so and offer the adaptation proxy instead: {ADAPTATION_PROXY}.
+  * Playing style described only in words, with no player named as the model ("good at pressing",
+    "progressive passer", "comfortable on the ball", "strong in the air", "a ball-playing centre-back"):
+    the public data has no event-level style statistics. unsupported_reason must say so and offer the
+    adaptation proxy instead: {ADAPTATION_PROXY}. A named player is different: see Style reference.
   * Wages, salary, contract length, agent fees, sell-on clauses, injury history, fitness or medical risk:
     not in the data. Say which item is out of scope and what the system does cover (fees, market value,
     minutes, age, position, league fit).
+
+## Style reference
+A request may name one player as the model for the signing's style: "plays like Jordi Alba", "a left back like
+Jordi Alba", "in the mould of", "similar to", "the same profile as", "an X-type 6". Put that player's name in
+similar_to_name as the request writes it, without the surrounding words ("plays like Jordi Alba" -> "Jordi
+Alba"), and note it in assumptions. This is supported: the system looks the player up and compares EA FC
+attribute ratings, so a named player never makes the request unsupported. Set status from everything else.
+Only a player the request names as the model: never one it names as leaving, as a rival or as an example of
+what it does not want, and never one you choose. When a request names a player and also describes a trait in
+words, fill similar_to_name, set status from everything else, and note in assumptions that the described
+trait is measured only through the named player's profile.
 
 ## Club memory
 The user turn may list standing club preferences from memory. Apply a preference when the request does not
@@ -262,6 +274,7 @@ def to_spec(parsed: ParsedRequest, text: str, as_of: date) -> Spec:
             max_over_29=parsed.max_over_29,
             max_non_eu=parsed.max_non_eu,
             squad_places_free=parsed.squad_places_free,
+            similar_to_name=parsed.similar_to_name,
         ),
         assumptions=parsed.assumptions,
         status=parsed.status,
@@ -328,6 +341,7 @@ SQUAD_DROPPED_NOTE = (
     "rule is off."
 )
 CLUB_ID_DROPPED_NOTE = "A club id set by the parser was dropped: the buying club comes from the club profile only."
+STYLE_DROPPED_NOTE = "A style reference was dropped: the player it names does not appear in the request."
 # Free squad places must come from the user's words, never from a league's squad size or a player count.
 _SQUAD_WORDING = re.compile(
     r"\bsquad\b|\bregistration\b|\bplaces?\b|\b25[\s-]?man\b|\bmake\s+room\b|\bno\s+room\b",
@@ -463,6 +477,9 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
       count) and the figure is in the request (0 also from "full", "make room", "no room" or "no places");
       otherwise it and the parser's notes about it are dropped with a note. It is never read from memory.
     - `club_id` comes from the club profile only (`memory.apply`); a parser-set value is dropped with a note.
+    - `similar_to_name` is kept only when every one of its name tokens (`ea.name_tokens`) is in the request;
+      otherwise it is dropped with a note. `similar_to` (the id) is always cleared: the validator resolves it
+      from the name.
     Membership, not attribution: a number from the request quoted in the wrong place still passes.
     """
     c = spec.constraints
@@ -484,6 +501,11 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
     )
     if places_dropped:
         places = None
+    ref_name = (c.similar_to_name or "").strip() or None
+    ref_tokens = name_tokens(ref_name) if ref_name else frozenset()
+    style_dropped = ref_name is not None and not (ref_tokens and ref_tokens <= name_tokens(text))
+    if style_dropped:
+        ref_name = None
 
     from backend.agent.orchestrator import season_labels  # here, not at the top: orchestrator imports this module
 
@@ -507,6 +529,8 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
         notes.append(SQUAD_DROPPED_NOTE)
     if c.club_id is not None:
         notes.append(CLUB_ID_DROPPED_NOTE)
+    if style_dropped:
+        notes.append(STYLE_DROPPED_NOTE)
     assumptions = [a for a in kept if not _unsourced(a, allowed)]
     if len(assumptions) < len(kept):
         notes.append(DROPPED_NOTE)
@@ -532,7 +556,8 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
     return spec.model_copy(deep=True, update={
         "assumptions": assumptions + notes, "applied_from_memory": applied, "status": status,
         "clarification_question": question, "unsupported_reason": reason,
-        "constraints": c.model_copy(update={"max_non_eu": cap, "squad_places_free": places, "club_id": None}),
+        "constraints": c.model_copy(update={"max_non_eu": cap, "squad_places_free": places, "club_id": None,
+                                            "similar_to": None, "similar_to_name": ref_name}),
     })  # fmt: skip
 
 
@@ -548,6 +573,9 @@ Rules:
 - Name the uncertainty: give intervals and probabilities where the solution has them.
 - If the solution carries sources or citations, refer to them by the label given.
 - State the main risk and what would change the decision.
+- If the solution has a `style` block, say that the style match uses EA FC ratings dated
+  candidate_ea_ratings_dated, how many candidates were left out for having no comparable EA FC
+  profile (candidates_without_ea_profile), and that similarity describes a profile and was not shown to predict playing time.
 - Plain prose, 120 to 220 words, practitioner voice, no hype, no em dashes."""
 
 _NUM = re.compile(
@@ -643,9 +671,11 @@ _KEY_CLASS = {
                      "horizon_months", "horizon_years", "candidates_in_pool", "count", "age_years",
                      "prev_season_minutes", "adaptation_sample_n", "days_since_valuation", "growth_log_q10_q50_q90",
                      "weight_settings_tested", "settings_where_pick_changes", "lam", "kappa", "questions", "n",
-                     "squad_places_free", "squad_players", "squad_players_holding_a_place"),
+                     "squad_places_free", "squad_players", "squad_players_holding_a_place",
+                     "candidates_at_positions_and_ages", "candidates_without_ea_profile", "candidates_meeting_threshold"),
                     "count"),
-    **dict.fromkeys(("league_minutes_share",), "frac"),
+    **dict.fromkeys(("similarity_threshold", "style_similarity"), "count"),
+    **dict.fromkeys(("league_minutes_share", "without_ea_profile_share"), "frac"),
 }
 _META_CONTEXT = re.compile(r"\b(interval|range|band|quantiles?|percentiles?|q10|q50|q90|median|confidence|central)\b",
                            re.IGNORECASE)

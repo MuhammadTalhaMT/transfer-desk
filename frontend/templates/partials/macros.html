@@ -97,7 +97,7 @@
 {%- macro bind_label(b) -%}
 {%- set parts = [] -%}
 {%- for x in (b|string).split("+") -%}
-{%- if x.startswith("slot:") %}{% set _ = parts.append(x[5:] ~ " slot") %}{% else %}{% set _ = parts.append({"max_over_29": "max over 29", "max_non_eu": "non-EU cap", "exclusions": "excluded players"}.get(x, x|replace("_", " "))) %}{% endif -%}
+{%- if x.startswith("slot:") %}{% set _ = parts.append(x[5:] ~ " slot") %}{% else %}{% set _ = parts.append({"max_over_29": "max over 29", "max_non_eu": "non-EU cap", "exclusions": "excluded players", "style": "style match"}.get(x, x|replace("_", " "))) %}{% endif -%}
 {%- endfor -%}
 {{ parts|join(" with ") }}
 {%- endmacro %}

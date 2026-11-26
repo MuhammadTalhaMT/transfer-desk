@@ -47,6 +47,7 @@ from backend.agent.spec import Spec, SubPosition
 from backend.agent.validator import Vocab, validate
 from backend.data import citizenship as citizenship_data
 from backend.data import squad as squad_data
+from backend.models.style import STYLE_THRESHOLD
 from backend.solver import milp
 from backend.solver.solution import Departure, Pick, Solution
 from backend.store import repo
@@ -60,7 +61,7 @@ ParseFn = Callable[[str, date, list[str]], tuple[Spec, Usage]]
 # Live progress (backend/api/progress.py): run_request calls it with plain dicts, never raising into the run:
 #   {"event": "run", "run_id": int}                          the run row exists
 #   {"event": "call", "tool", "row_id", "ms", "detail", "error"} a tool_calls row was written
-#   {"event": "spec", "status": str, "squad_rule": bool}     the Spec after memory and validation
+#   {"event": "spec", "status": str, "squad_rule": bool, "style": bool}  the Spec after memory and validation
 ProgressFn = Callable[[dict], None]
 ExplainFn = Callable[[Spec, dict], tuple[str, Usage]]
 ExplanationCheck = Literal["pending", "running", "passed", "failed", "unavailable", "skipped"]
@@ -261,6 +262,8 @@ def _pick_json(p: Pick, row: pd.Series | None) -> dict:
             "citizenship": _str(row.get("citizenship")),
             "counts_as_eu_for_non_eu_cap": _bool(row.get("is_eu")),
         })  # fmt: skip
+        if "style_similarity" in row.index:
+            d["style_similarity"] = _r(row["style_similarity"])
     return d
 
 
@@ -369,6 +372,8 @@ def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: 
     }
     if backtest and backtest.get("available"):
         out["backtest"] = {k: backtest.get(k) for k in ("windows", "positions", "outcomes_through")}
+    if c.similar_to is not None:
+        out["style"] = style_json(spec, scored)
     if c.squad_places_free is not None:
         out["squad"] = {
             "squad_places_free": c.squad_places_free,
@@ -381,14 +386,43 @@ def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: 
     return out
 
 
+def style_json(spec: Spec, scored: pd.DataFrame) -> dict:
+    """The payload's `style` block. Counts are over the candidates at the Spec's positions and age range before
+    the style filter. A candidate with no comparable EA FC profile (no EA row dated before as_of, an ambiguous EA
+    match, or a row missing more than half his group's attributes) has NaN similarity, cannot be compared and is
+    left out; `candidates_without_ea_profile` counts exactly those. `candidate_ea_ratings_dated` is the newest
+    EA row read for a compared candidate (one edition per year, so at a decision date long after the last
+    edition every rating is that old)."""
+    base = _eligible(spec, scored, style=False)
+    sim = pd.to_numeric(base["style_similarity"], errors="coerce") if "style_similarity" in base.columns else None
+    dated = base["style_ea_update"] if "style_ea_update" in base.columns else None
+    n = int(len(base))
+    missing = None if sim is None else int(sim.isna().sum())
+    used = dated[sim.notna() & dated.notna()] if sim is not None and dated is not None else None
+    return {
+        "plays_like": spec.constraints.similar_to_name,
+        "similarity_threshold": STYLE_THRESHOLD,
+        "measure": ("cosine similarity of EA FC attribute profiles, standardised within position group, each "
+                    "player's own level removed"),
+        "predicts_playing_time": False,
+        "reference_ea_ratings_dated": scored.attrs.get("style_reference_ea_update"),
+        "candidate_ea_ratings_dated": (max(used) if used is not None and len(used) else None),
+        "candidates_at_positions_and_ages": n,
+        "candidates_without_ea_profile": missing,
+        "without_ea_profile_share": None if missing is None or n == 0 else round(missing / n, 2),
+        "candidates_meeting_threshold": None if sim is None else int((sim >= STYLE_THRESHOLD - 1e-6).sum()),
+    }  # fmt: skip
+
+
 # ---------------------------------------------------------------- what the run page draws
 
 VIEW_VERSION = 4  # 2: per-player league, citizenship, is_eu, minutes and adaptation keys; 3: scores, weights,
 # budget_curve, squad_fit; 4: citizenship_source and citizenship_citation
 
 
-def _eligible(spec: Spec, scored: pd.DataFrame) -> pd.DataFrame:
-    """Pool rows at the Spec's positions and age range, without excluded players (the solver's own filters)."""
+def _eligible(spec: Spec, scored: pd.DataFrame, *, style: bool = True) -> pd.DataFrame:
+    """Pool rows at the Spec's positions and age range, without excluded players and, with a style reference
+    and `style`, only those at or above the style threshold (the solver's own filters)."""
     c = spec.constraints
     df = scored[scored["sub_position"].isin({s.position for s in c.slots})]
     age = pd.to_numeric(df["age"], errors="coerce").apply(lambda a: math.floor(a) if pd.notna(a) else math.nan)
@@ -399,6 +433,8 @@ def _eligible(spec: Spec, scored: pd.DataFrame) -> pd.DataFrame:
         keep &= age <= c.age_max
     if c.exclude_player_ids:
         keep &= ~df["player_id"].isin(c.exclude_player_ids)
+    if style and c.similar_to is not None and "style_similarity" in df.columns:
+        keep &= pd.to_numeric(df["style_similarity"], errors="coerce") >= STYLE_THRESHOLD - 1e-6
     return df[keep]
 
 
@@ -684,6 +720,8 @@ class _Tap:
             return f"{_n(len(data), 'player')} scored"
         if tool == "squad_as_of" and isinstance(data, pd.DataFrame):
             return f"{_n(len(data), 'player')} in your squad"
+        if tool == "style_similarity" and isinstance(data, pd.Series):
+            return f"{int((data >= STYLE_THRESHOLD).sum()):,} at or above {STYLE_THRESHOLD}"
         if tool == "solve_spec" and isinstance(data, Solution):
             if data.status != "optimal":
                 return "no selection fits every constraint"
@@ -725,6 +763,7 @@ FEE_BUDGET_QUESTION = "What is the fee budget in euros?"  # llm.check_parsed's f
 GAP_WORDS = {
     "budget": ("budget",), "league": ("league",), "position": ("position",), "non_eu_places": ("non-eu",),
     "squad_places": ("squad place", "registration place"), "club": ("which club",),
+    "style_reference": ("play like", "matches several players"),
 }  # fmt: skip
 
 
@@ -739,7 +778,8 @@ def clarify_for(spec: Spec, vocab: Vocab, db=None) -> dict:
     in the question; a gap the question never names goes last, in the validator's order above), so `slot`, the
     first of them, is always the question asked first and the buttons answer it. No gap: slot "other".
     options: league, every snapshot league as {"value": "LaLiga (ES1)", "label": "LaLiga"}; position, the 13
-    sub_positions; anything else, none (free text).
+    sub_positions; anything else, none (free text). "style_reference" (a style reference the validator could not
+    resolve to one player) is free text too.
     understood: [{"slot", "label", "value"}] for what the Spec already holds, the asked slot left out."""
     c = spec.constraints
     q = spec.clarification_question or ""
@@ -757,6 +797,8 @@ def clarify_for(spec: Spec, vocab: Vocab, db=None) -> dict:
         gaps.append("squad_places")
     if c.squad_places_free is not None and c.club_id is None:
         gaps.append("club")
+    if c.similar_to is None and (c.similar_to_name or "").strip():
+        gaps.append("style_reference")
     ql = q.lower()
 
     def asked_at(gap: str) -> float:
@@ -792,6 +834,8 @@ def clarify_for(spec: Spec, vocab: Vocab, db=None) -> dict:
         add("squad_places", "Free squad places", str(c.squad_places_free))
     if c.max_non_eu is not None:
         add("non_eu_places", "Non-EU places", str(c.max_non_eu))
+    if c.similar_to is not None:
+        add("style_reference", "Plays like", c.similar_to_name)
     add("date", "Decision date", spec.as_of.isoformat())
     return {"slot": slot, "missing": gaps, "question": spec.clarification_question, "options": options,
             "understood": understood}  # fmt: skip
@@ -1032,7 +1076,8 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
     spec_id = repo.insert_spec(db, spec)
     repo.update_run(db, run_id, spec_id=spec_id)
     tap.spec = spec
-    tap.emit({"event": "spec", "status": spec.status, "squad_rule": spec.constraints.squad_places_free is not None})
+    tap.emit({"event": "spec", "status": spec.status, "squad_rule": spec.constraints.squad_places_free is not None,
+              "style": spec.constraints.similar_to is not None})  # fmt: skip
     if spec.status != "ok":
         res.status = spec.status
         if spec.status == "needs_clarification":
@@ -1053,6 +1098,10 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
             target_league=spec.constraints.target_league, pool=pool.data, con=cur,
         )  # fmt: skip
         scored.data.attrs["data_version"] = res.data_version or scored.data.attrs.get("data_version")
+        style = None
+        if spec.constraints.similar_to is not None:
+            style = tools.call("style_similarity", registry.style_similarity, spec, scored=scored.data, con=cur)
+            scored.data = registry.with_style(spec, scored.data, sims=style.data)
         squad = None
         if spec.constraints.squad_places_free is not None:
             squad = tools.call("squad_as_of", registry.squad_as_of, spec.constraints.club_id, spec.as_of,
@@ -1109,7 +1158,8 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         _degrade(res, "backtest lookup", exc)
         res.backtest = {"available": False, "reason": f"backtest lookup failed ({type(exc).__name__})"}
 
-    extra = [*pool.citations, *scored.citations, *(squad.citations if squad is not None else []), *(bt.citations if bt else [])]
+    extra = [*pool.citations, *scored.citations, *(style.citations if style is not None else []),
+             *(squad.citations if squad is not None else []), *(bt.citations if bt else [])]
     try:
         res.rigor = rigor.build(spec, sol, scored.data, histories=histories, extra_sources=extra, squad=squad_frame)
     except Exception as exc:

@@ -55,6 +55,8 @@ from backend.data.citation import Citation
 from backend.data.duck import build_tables, data_version_of, open_duck, pinned_version
 from backend.data.fetch import load_manifest, pins_digest
 from backend.models.cohorts import growth_window
+from backend.data.ea import MATCHED, ea_citations
+from backend.models import style as style_model
 from backend.models.score import ModelBundle, cohort_dates, train_models
 from backend.solver.milp import solve
 from backend.solver.solution import Solution
@@ -322,7 +324,7 @@ def query_players(spec: Spec, *, con: duckdb.DuckDBPyConnection | None = None) -
     """As-of candidate pool for the Spec's positions, filtered to `source_leagues` when that list is non-empty.
 
     When the Spec names the buying club (`club_id`, from the club profile), players whose as-of club is that
-    club are left out: a club cannot sign its own player."""
+    club are left out: a club cannot sign its own player. A style reference (`similar_to`) is left out too."""
     c = spec.constraints
     cur = con or duck()
     dv = data_version_of(cur)
@@ -332,6 +334,8 @@ def query_players(spec: Spec, *, con: duckdb.DuckDBPyConnection | None = None) -
         pool = pool[pool["league_id"].isin(c.source_leagues)].reset_index(drop=True)
     if c.club_id is not None:
         pool = pool[pool["club_id"] != c.club_id].reset_index(drop=True)
+    if c.similar_to is not None:  # "plays like X" asks for someone else: the reference is never a candidate
+        pool = pool[pool["player_id"] != c.similar_to].reset_index(drop=True)
     recent = _recent_paid_moves(cur, spec.as_of, pool["player_id"].tolist()) if len(pool) else []
     if recent:
         gone = {r["player_id"] for r in recent}
@@ -407,6 +411,60 @@ def estimate_value(
     return ToolResult(scored, cites, len(scored))
 
 
+def style_similarity(spec: Spec, *, scored: pd.DataFrame, con: duckdb.DuckDBPyConnection | None = None) -> ToolResult:
+    """Cosine similarity of each scored candidate's EA FC profile to the Spec's style reference (`similar_to`),
+    as of `spec.as_of` (`backend/models/style.py`).
+
+    Data: a Series indexed by player_id (NaN for a candidate with no EA row, who cannot pass the style filter);
+    `attrs` carry the threshold, the reference, the edition read for him and, per candidate with a matched EA
+    row, the date of the row read (`candidate_ea_update`). row_count: candidates at or above
+    `STYLE_THRESHOLD`. Citations: the reference's EA row, and one for the candidates' rows."""
+    c = spec.constraints
+    if c.similar_to is None:
+        raise ToolError("style_similarity needs a style reference: similar_to is not set on the Spec.")
+    cur = con or duck()
+    dv = data_version_of(cur)
+    ids = [int(i) for i in scored["player_id"]] if len(scored) else []
+    sims, ea = style_model.similarity_to(cur, c.similar_to, ids, spec.as_of)
+    ref = ea[ea["player_id"] == c.similar_to]
+    sims.attrs.update(threshold=style_model.STYLE_THRESHOLD, reference_id=int(c.similar_to),
+                      reference_name=c.similar_to_name,
+                      reference_ea_update=None if ref.empty or pd.isna(ref["ea_update_date"].iloc[0])
+                      else pd.Timestamp(ref["ea_update_date"].iloc[0]).date().isoformat())  # fmt: skip
+    rated = ea[(ea["ea_match"] == MATCHED) & ea["ea_update_date"].notna()]
+    sims.attrs["candidate_ea_update"] = {int(i): pd.Timestamp(d).date().isoformat()
+                                         for i, d in zip(rated["player_id"], rated["ea_update_date"])}  # fmt: skip
+    d = spec.as_of.isoformat()
+    cites = ea_citations(ref, spec.as_of, dv)
+    cites.append(Citation(
+        table="ea_players",
+        key=(f"candidates: latest row per player with fifa_update_date<{d}; attributes standardised within position "
+             f"group over the as-of pool with {style_model.POPULATION_MIN_MINUTES}+ minutes, level removed; kept at "
+             f"cosine similarity >= {style_model.STYLE_THRESHOLD}"),
+        as_of=spec.as_of, data_version=dv,
+    ))  # fmt: skip
+    return ToolResult(sims, cites, int((sims >= style_model.STYLE_THRESHOLD).sum()))
+
+
+def with_style(spec: Spec, scored: pd.DataFrame, con: duckdb.DuckDBPyConnection | None = None,
+               sims: pd.Series | None = None) -> pd.DataFrame:  # fmt: skip
+    """`scored` with `style_similarity` and `style_ea_update` (ISO date of the candidate's EA row, None without
+    one) columns when the Spec has a style reference (computed here unless `sims` is given); unchanged otherwise.
+    attrs are kept, plus `style_reference_ea_update`."""
+    if spec.constraints.similar_to is None:
+        return scored
+    if sims is None:
+        sims = style_similarity(spec, scored=scored, con=con).data
+    out = scored.copy()
+    ids = out["player_id"].astype("int64")
+    out["style_similarity"] = ids.map(sims).astype(float)
+    dated = sims.attrs.get("candidate_ea_update") or {}
+    out["style_ea_update"] = [dated.get(int(i)) for i in ids]
+    out.attrs.update(scored.attrs)
+    out.attrs["style_reference_ea_update"] = sims.attrs.get("reference_ea_update")
+    return out
+
+
 def squad_as_of(club_id: int, as_of: date, *, target_league: str | None = None,
                 con: duckdb.DuckDBPyConnection | None = None) -> ToolResult:  # fmt: skip
     """The buying club's squad on as_of, scored with the same bundle and as-of data as the candidates.
@@ -450,6 +508,8 @@ def solve_spec(spec: Spec, *, scored: pd.DataFrame | None = None, squad: pd.Data
             squad = squad_as_of(c.club_id, spec.as_of, target_league=c.target_league, con=cur).data
     if "data_version" not in scored.attrs:
         scored.attrs["data_version"] = data_version_of(con) if con is not None else data_version()
+    if c.similar_to is not None and "style_similarity" not in scored.columns:
+        scored = with_style(spec, scored, con=con)
     sol = solve(spec, scored, squad) if squad is not None else solve(spec, scored)
     cites: list[Citation] = []
     for p in [*sol.picks, *([sol.runner_up] if sol.runner_up else []), *sol.outgoing]:

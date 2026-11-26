@@ -50,7 +50,7 @@ class Solution(BaseModel):
 
     status: "optimal" or "infeasible". An infeasible Solution has no picks,
         objective_value 0.0, and an empty sensitivity sweep.
-    binding_constraints: names from {"budget", "slot:<position>", "age", "foot",
+    binding_constraints: names from {"budget", "slot:<position>", "age", "foot", "style",
         "max_over_29", "max_non_eu", "exclusions", "squad_places"}. When optimal, a constraint is listed if dropping it
         alone strictly improves the objective (slots are never listed: dropping one
         changes the question). "squad_places" is also listed whenever departures are chosen, because the

@@ -25,7 +25,7 @@ from backend.agent.validator import load_vocab
 from backend.config import settings
 
 FIELDS = ("problem_type", "slots", "budget_eur", "age_min", "age_max", "foot", "target_league", "source_leagues", "status",
-          "proxy_offered", "applied_from_memory", "max_non_eu", "squad_places_free")
+          "proxy_offered", "applied_from_memory", "max_non_eu", "squad_places_free", "similar_to")
 # Style asks must offer the adaptation proxy: P(900+ league minutes next season). Scored on style cases only.
 _PROXY = re.compile(r"\bminutes?\b|\b900\b", re.IGNORECASE)
 EVAL_AS_OF = date(2022, 7, 1)  # a summer window inside the snapshot, so as_of checks never fire
@@ -83,9 +83,14 @@ def run(cases_path: Path = CASES_PATH, out_path: Path | None = None) -> Path:
 
     field_hits: dict[str, list[bool]] = defaultdict(list)
     rows: list[tuple[str, str, list[str], str]] = []
+    # Cases marked `added_with_style` were written alongside the style part of the parse prompt, so they are not
+    # blind: they are scored on their own line and kept out of the headline figures.
+    side_hits: list[bool] = []
+    side_rows: list[tuple[str, str, list[str], str]] = []
     usage_by_model: dict[str, Usage] = {}
     for i, case in enumerate(cases, 1):
         print(f"[{i}/{len(cases)}] {case['text']}", file=sys.stderr)
+        side = bool(case.get("added_with_style"))
         try:
             spec, usage = parse_request(case["text"], EVAL_AS_OF, list(case.get("memory", [])), vocab=vocab)
         except anthropic.AuthenticationError:
@@ -95,20 +100,21 @@ def run(cases_path: Path = CASES_PATH, out_path: Path | None = None) -> Path:
             if billed is not None:
                 usage_by_model[billed.model] = usage_by_model[billed.model] + billed if billed.model in usage_by_model else billed
             for f in case["expected"]:
-                field_hits[f].append(False)
-            rows.append((case["tag"], case["text"], list(case["expected"]), f"error: {exc}"))
+                (side_hits if side else field_hits[f]).append(False)
+            (side_rows if side else rows).append((case["tag"], case["text"], list(case["expected"]), f"error: {exc}"))
             continue
         usage_by_model[usage.model] = usage_by_model[usage.model] + usage if usage.model in usage_by_model else usage
         scores = score_case(case["expected"], spec)
         for f, ok in scores.items():
-            field_hits[f].append(ok)
+            (side_hits if side else field_hits[f]).append(ok)
         misses = [f for f, ok in scores.items() if not ok]
         detail = "; ".join(f"{f}={_fmt(_actual(spec, f))}" for f in misses)
-        rows.append((case["tag"], case["text"], misses, detail))
+        (side_rows if side else rows).append((case["tag"], case["text"], misses, detail))
 
     total_cost = sum(cost_usd(u) for u in usage_by_model.values())
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(_report(field_hits, rows, usage_by_model, total_cost, vocab.data_end, cases_path), encoding="utf-8")
+    out_path.write_text(_report(field_hits, rows, usage_by_model, total_cost, vocab.data_end, cases_path,
+                                side_hits=side_hits, side_rows=side_rows), encoding="utf-8")  # fmt: skip
     print(f"field accuracy {_acc(sum(field_hits.values(), []))}, cost ${total_cost:.4f}; wrote {out_path}")
     return out_path
 
@@ -129,7 +135,8 @@ def _acc(hits: list[bool]) -> str:
     return f"{sum(hits)}/{len(hits)} ({100 * sum(hits) / len(hits):.1f}%)" if hits else "n/a"
 
 
-def _report(field_hits, rows, usage_by_model, total_cost, data_end, cases_path: Path) -> str:
+def _report(field_hits, rows, usage_by_model, total_cost, data_end, cases_path: Path, *, side_hits=(),
+            side_rows=()) -> str:  # fmt: skip
     all_hits = sum(field_hits.values(), [])
     exact = sum(1 for _, _, misses, _ in rows if not misses)
     when = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -148,8 +155,13 @@ def _report(field_hits, rows, usage_by_model, total_cost, data_end, cases_path: 
         h = field_hits.get(f, [])
         if h:
             lines.append(f"| {f} | {sum(h)}/{len(h)} | {100 * sum(h) / len(h):.1f}% |")
+    if side_rows:
+        side_exact = sum(1 for _, _, misses, _ in side_rows if not misses)
+        lines += ["", f"Cases added with the style feature (written alongside the parse prompt, so not blind; not in "
+                      f"the figures above): field accuracy {_acc(list(side_hits))}, fully correct "
+                      f"{side_exact}/{len(side_rows)}."]  # fmt: skip
     lines += ["", "## Misses", ""]
-    missed = [r for r in rows if r[2]]
+    missed = [r for r in rows if r[2]] + [(f"{t} (added with style)", x, m, d) for t, x, m, d in side_rows if m]
     if not missed:
         lines.append("None.")
     else:

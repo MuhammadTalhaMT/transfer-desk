@@ -33,6 +33,7 @@ from backend.approvals.payload import positions as _positions
 from backend.data.citation import Citation
 from backend.data.eu import ACP_STATES
 from backend.models.cohorts import growth_window
+from backend.models.style import STYLE_THRESHOLD
 from backend.solver.solution import Solution
 from backend.store import repo
 from backend.tools import registry
@@ -1426,7 +1427,7 @@ def squad_view(squad_fit: dict | None, sol: dict) -> dict | None:
 
 
 CLARIFY_SLOT = {"league": "Your league", "budget": "Budget", "position": "Position", "squad_places": "Squad places free",
-                "non_eu_places": "Non-EU places free", "club": "Your club"}  # fmt: skip
+                "non_eu_places": "Non-EU places free", "club": "Your club", "style_reference": "Plays like"}  # fmt: skip
 CLARIFY_WHY = {
     "league": "Each player is scored for a move into your league, so the agent needs it before it can compare anyone.",
     "budget": "The budget decides who is affordable, so the agent needs it before it can solve.",
@@ -1434,6 +1435,7 @@ CLARIFY_WHY = {
     "squad_places": "The squad rule needs to know how many registration places are free.",
     "non_eu_places": "The non-EU rule needs to know how many non-EU places are free.",
     "club": "The squad rule reads your current squad, so the agent needs to know your club.",
+    "style_reference": "Style is compared with one player's EA FC ratings, so the agent needs to know which player.",
 }  # fmt: skip
 
 
@@ -1463,6 +1465,7 @@ def clarify_view(clarify: dict | None, spec: Spec) -> dict | None:
 
 
 STEP_DETAIL = {"query_players": "{n} in the pool", "estimate_value": "{n} scored", "squad_as_of": "{n} players in the squad",
+               "style_similarity": "{n} at or above " + str(STYLE_THRESHOLD),
                "budget_curve": "{n} budgets"}  # fmt: skip
 
 
@@ -1716,6 +1719,7 @@ def ask_display(spec: Spec, sol: dict, pool_points: list[dict] | None, payload: 
         "pool_in_reach": sum(1 for p in pool_points or [] if (_num(p.get("price_eur")) or 0) <= budget) if pool_points else None,
         "fit_minutes": fit_minutes(payload),
         "source_run_id": payload.get("source_run_id"),
+        "style": (payload.get("solution_json") or {}).get("style") if isinstance(payload.get("solution_json"), dict) else None,
     }
 
 

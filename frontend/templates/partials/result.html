@@ -131,6 +131,7 @@
   {%- if c.source_leagues %}<span class="chip">Playing in {{ c.source_leagues|join(", ") }}</span>{% endif %}
   {%- if c.max_over_29 is not none %}<span class="chip">At most {{ c.max_over_29 }} over 29</span>{% endif %}
   {%- if cap is not none %}<span class="chip">Non-EU places: {{ cap }}</span>{% endif %}
+  {%- if c.similar_to is defined and c.similar_to is not none and c.similar_to_name %}<span class="chip" title="EA FC attribute profile, cosine similarity within position group; a description of style, not shown to predict playing time">Plays like {{ c.similar_to_name }}</span>{% endif %}
   {%- if pool_by_position %}
   {%- for g in pool_by_position %}<span class="chip">{{ m.int(g.n) }} {{ g.plural }}, {{ m.int(g.in_reach) }} affordable</span>{% endfor %}
   {{ m.q("The pool", "Every " ~ pool_noun ~ " who passed the question's filters (age, " ~ m.int(c.min_prev_minutes) ~ "+ minutes in the year before " ~ as_of ~ ", league) and has a known market value, counted per position. " ~ (pool_in_reach|string) ~ " of the " ~ (pool_n|string) ~ " fit the budget. The solver weighs every one of them.", "players, appearances, player_valuations as of " ~ as_of ~ (", data " ~ data_version if data_version else "") ~ "; counts of the pool stored with this run", "What is the pool?",
@@ -145,8 +146,17 @@
   {%- endfor %}
 </div>
 {%- set _srid = source_run_id if source_run_id is defined else none %}
-{%- if (spec.assumptions and spec.status == "ok") or _srid %}
+{%- set _style = style if style is defined and style else none %}
+{%- if (spec.assumptions and spec.status == "ok") or _srid or _style %}
 <div class="readline">
+{%- if _style %}
+{%- set _ea = m.date(_style.candidate_ea_ratings_dated or _style.reference_ea_ratings_dated) %}
+{%- set _met = _style.candidates_meeting_threshold or 0 %}
+<p class="style-note small muted">Style match uses EA FC ratings dated {{ _ea }}{% if _style.candidates_without_ea_profile is not none %}; {{ m.int(_style.candidates_without_ea_profile) }} of {{ m.int(_style.candidates_at_positions_and_ages) }} candidates at these positions and ages have no comparable EA FC profile and were left out{% endif %}. {{ m.int(_met) }} {{ "is" if _met == 1 else "are" }} at similarity {{ _style.similarity_threshold }} or more to {{ _style.plays_like }}. Similarity describes a profile; it was not shown to predict playing time.
+  {{ m.q("Style match", "Each candidate's EA FC attribute ratings are compared with " ~ _style.plays_like ~ "'s. A candidate with no EA FC row before " ~ as_of ~ ", an ambiguous EA match, or a row missing more than half its attributes cannot be compared and is left out. The counts are over this run's candidates at the asked positions and ages, before the style filter.", "ea_players, latest row per player with fifa_update_date < " ~ as_of ~ " (EA FC ratings, jsulz/FIFA23, scraped from sofifa.com); counts from the scored pool stored with this run", "Where do these numbers come from?",
+      expert=["Similarity: cosine of attribute profiles standardised within position group over the as-of pool with 900+ minutes, each player's own level removed (backend/models/style.py).",
+              "Kept at similarity " ~ (_style.similarity_threshold|string) ~ " or more, a threshold set on 2018 and 2019 moves (reports/style.md)."]) }}</p>
+{%- endif %}
 {%- if spec.assumptions and spec.status == "ok" %}
 {%- set _n = spec.assumptions|length %}
 <details class="assumed small muted"><summary>{{ "One assumption" if _n == 1 else (_n ~ " assumptions") }} made reading your question</summary>

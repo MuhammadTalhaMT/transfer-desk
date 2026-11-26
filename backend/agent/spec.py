@@ -66,6 +66,19 @@ class Constraints(BaseModel):
             "beyond these makes the solver choose who leaves (sale or loan). Strict: a bool is rejected"
         ),
     )
+    similar_to: StrictInt | None = Field(
+        default=None,
+        description=(
+            "Style reference (Transfermarkt player_id): keep only candidates whose EA FC attribute profile is close "
+            "to his (backend/models/style.py). The parse gives a name only (similar_to_name); the validator resolves "
+            "it to this id. Strict: a bool is rejected"
+        ),
+    )
+    similar_to_name: str | None = Field(
+        default=None,
+        description=("The style reference as the request names him ('plays like Jordi Alba' -> 'Jordi Alba'); once the "
+                     "validator resolves similar_to, the resolved player's full name"),
+    )
     club_id: StrictInt | None = Field(
         default=None,
         description=(
@@ -76,10 +89,10 @@ class Constraints(BaseModel):
 
     @model_serializer(mode="wrap")
     def _omit_unset_squad_fields(self, handler):
-        """Leave the squad fields out of a dump while they are unset, so a Spec without the rule serialises
+        """Leave the squad and style fields out of a dump while they are unset, so a Spec without them serialises
         exactly as it did before the fields existed (stored Specs, hashes and the backtest stay unchanged)."""
         out = handler(self)
-        for k in ("squad_places_free", "club_id"):
+        for k in ("squad_places_free", "club_id", "similar_to", "similar_to_name"):
             if out.get(k) is None:
                 out.pop(k, None)
         return out

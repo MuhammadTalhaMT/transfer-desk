@@ -197,6 +197,11 @@ def _formulation(spec: Spec, solution: Solution | None, pool: pd.DataFrame | Non
                     f"{c.age_max if c.age_max is not None else '-'}]")  # fmt: skip
     if c.foot:
         cons.append(f"foot: {c.foot}")
+    if c.similar_to is not None:
+        from backend.models.style import STYLE_THRESHOLD
+
+        cons.append(f"style: cosine similarity of EA FC profile to {c.similar_to_name or c.similar_to} >= {STYLE_THRESHOLD} "
+                    "(a profile description, not shown to predict playing time)")  # fmt: skip
     if c.max_over_29 is not None:
         cons.append(f"max_over_29: at most {c.max_over_29} players aged 30 or more")
     if c.max_non_eu is not None:

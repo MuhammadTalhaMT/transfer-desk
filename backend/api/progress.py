@@ -35,11 +35,13 @@ MAX_RUNNING = 3
 class JobsFull(RuntimeError):
     """MAX_RUNNING asks are already running."""
 
-# (tool, label) in pipeline order. squad_as_of runs only with the squad rule; explain is deferred to its own call.
+# (tool, label) in pipeline order. style_similarity runs only with a style reference, squad_as_of only with the
+# squad rule; explain is deferred to its own call.
 STAGES = [
     ("parse_request", "Reading your question"),
     ("query_players", "Building the pool"),
     ("estimate_value", "Scoring value, fit and risk"),
+    ("style_similarity", "Comparing styles"),
     ("squad_as_of", "Reading your squad"),
     ("solve_spec", "Solving"),
     ("budget_curve", "Pricing other budgets"),
@@ -171,7 +173,7 @@ def stages(job: Job) -> list[dict]:
 
     A stage is done once its tool_calls row is written (a failed call is done with detail "Failed: ..."). While the
     job runs, the first stage with no row is running and the rest wait. squad_as_of is skipped once the Spec shows
-    no squad rule; when the Spec asks a question or is out of scope, or the job has finished, every stage without
+    no squad rule, style_similarity once it shows no style reference; when the Spec asks a question or is out of scope, or the job has finished, every stage without
     a row is skipped. player_history is one stage over its calls (one per pick and runner-up)."""
     events = job.snapshot()
     calls: dict[str, list[dict]] = {}
@@ -201,6 +203,8 @@ def stages(job: Job) -> list[dict]:
             elif ids:
                 st["source"] = f"tool_calls rows {min(ids)} to {max(ids)}"
         elif key == "squad_as_of" and spec is not None and not spec.get("squad_rule"):
+            st["state"] = "skipped"
+        elif key == "style_similarity" and spec is not None and not spec.get("style"):
             st["state"] = "skipped"
         elif stopped:
             st["state"] = "skipped"

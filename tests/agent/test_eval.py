@@ -37,7 +37,7 @@ def test_eval_set_shape():
             assert "source_leagues" in exp, c["text"]  # a spurious source league must cost a field
             assert exp.get("target_league"), c["text"]  # ok needs the club's league, from text or memory
     statuses = Counter(c["expected"]["status"] for c in cases)
-    assert statuses == {"ok": 24, "needs_clarification": 4, "unsupported": 5}
+    assert statuses == {"ok": 25, "needs_clarification": 4, "unsupported": 4}
     assert "\u2014" not in CASES.read_text()
 
 

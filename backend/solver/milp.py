@@ -7,6 +7,7 @@ Formulation (x_i binary, one per candidate whose sub_position is in a requested 
                slot:<p>:      sum_{i in p} x_i = n_p          (sign_one: sum_i x_i = 1)
                age:           sum_{i outside [age_min, age_max]} x_i = 0
                foot:          sum_{i with the wrong foot} x_i = 0
+               style:         sum_{i with style_similarity < t or unknown} x_i = 0   (only with similar_to)
                exclusions:    sum_{i excluded} x_i = 0
                max_over_29:   sum_{i aged 30+} x_i <= m
                max_non_eu:    sum_{i not counted as EU at as_of, or unknown} x_i <= k
@@ -55,6 +56,10 @@ Semantics and assumptions:
   keeps a quota's count (one non-EU player for another) is not blocked by it.
 - foot="left" admits left- and two-footed players; "right" likewise; "both" admits only
   two-footed players. A missing foot fails a foot requirement.
+- style (only when the Spec has `similar_to`): a candidate passes when his `style_similarity` column (cosine
+  of EA FC profiles to the reference, `backend/models/style.py`, filled by `registry.with_style`) is at least
+  `STYLE_THRESHOLD`. NaN (no EA row) fails. The column is required only when similar_to is set. It is a
+  filter, like foot: the user asked for the profile, so it is never traded against value.
 - `target_league` is the buying club's league (it drives the fit model upstream) and
   `min_prev_minutes` defines the candidate pool, so the data layer applies both. The solver
   does not filter on either.
@@ -86,12 +91,13 @@ import pulp
 from backend.agent.spec import Spec
 from backend.data.citation import Citation
 from backend.data.squad import places
+from backend.models.style import STYLE_THRESHOLD
 from backend.solver.solution import Departure, Pick, Solution
 
 LAM_GRID = (0.0, 0.5, 1.0, 2.0)
 KAPPA_GRID = (0.0, 0.5, 1.0)
 QUOTAS = ("max_over_29", "max_non_eu")
-FILTERS = ("age", "foot", "exclusions", *QUOTAS)
+FILTERS = ("age", "foot", "style", "exclusions", *QUOTAS)
 REQUIRED = [
     "player_id", "name", "sub_position", "foot", "age", "price_eur", "ev_eur", "downside_eur",
     "p_fit", "p_beat_pool", "growth_q10", "growth_q50", "growth_q90",
@@ -180,6 +186,11 @@ def _prepare(spec: Spec, scored: pd.DataFrame, squad: pd.DataFrame | None = None
     if c.foot is not None:
         ok = {"left": {"left", "both"}, "right": {"right", "both"}, "both": {"both"}}[c.foot]
         pool.masks["foot"] = ~df["foot"].isin(ok)
+    if c.similar_to is not None:
+        if "style_similarity" not in df.columns:
+            raise ValueError("similar_to is set but the scored frame has no style_similarity column")
+        sim = pd.to_numeric(df["style_similarity"], errors="coerce")
+        pool.masks["style"] = ~(sim >= STYLE_THRESHOLD - TOL)  # NaN fails
     if c.exclude_player_ids:
         pool.masks["exclusions"] = df["player_id"].isin(c.exclude_player_ids)
     if c.max_over_29 is not None:
@@ -494,7 +505,21 @@ def _fails(pool: _Pool, name: str, row: pd.Series, room: dict[str, int] | None) 
         if cap == 0:
             return f"needs a non-EU place ({who}) and the non-EU cap is 0"
         return f"needs a non-EU place ({who}) and {free} of the {cap} are free"
+    if name == "style":
+        return _style_clause(pool, row)
     return f"fails the {name} constraint"
+
+
+def _ref_name(pool: _Pool) -> str:
+    c = pool.spec.constraints
+    return c.similar_to_name or f"player {c.similar_to}"
+
+
+def _style_clause(pool: _Pool, row: pd.Series) -> str:
+    sim = pd.to_numeric(pd.Series([row.get("style_similarity")]), errors="coerce").iloc[0]
+    if pd.isna(sim):
+        return f"has no EA FC profile to compare with {_ref_name(pool)}"
+    return f"his style similarity to {_ref_name(pool)} is {sim:.2f}, below {STYLE_THRESHOLD}"
 
 
 def _deciding(pool: _Pool, picks: list[Pick], runner_up: Pick | None, lam: float, kappa: float, binding: list[str]) -> str:
@@ -627,6 +652,11 @@ def _relaxation_text(pool: _Pool, name: str, run: _Run, slots: dict[str, int] | 
     if name == "foot":
         feet = sorted(set(rows["foot"].astype(str)))
         return f"foot: no {c.foot}-footed selection fits; the best selection without the foot requirement is {', '.join(rows['name'])} ({', '.join(feet)})"
+    if name == "style":
+        sims = pd.to_numeric(rows["style_similarity"], errors="coerce") if len(rows) else pd.Series(dtype=float)
+        shown = ", ".join(f"{n} ({v:.2f})" if pd.notna(v) else f"{n} (no EA profile)" for n, v in zip(rows["name"], sims))
+        return (f"style: no selection with similarity {STYLE_THRESHOLD} or more to {_ref_name(pool)} fits; the best "
+                f"selection without the style filter is {shown}")  # fmt: skip
     if name == "exclusions":
         back = [f"{n} ({i})" for i, n in zip(rows.index, rows["name"]) if i in c.exclude_player_ids]
         return f"exclusions: re-admit {', '.join(back)}"
