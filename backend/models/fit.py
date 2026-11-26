@@ -1,13 +1,17 @@
 """Fit classifier: P(>= 900 minutes in the target league next season).
 
 `p_fit` is the raw HistGradientBoostingClassifier probability (log loss), not isotonic-calibrated.
-Measured out of time on all rows, about 90% stayers (ECE over 5 quantile bins, test cohorts 1 July, pinned snapshot): raw vs
+Measured out of time on all rows before the 25 November fit-label change, about 90% stayers (ECE over 5 quantile bins,
+test cohorts 1 July, pinned snapshot): raw vs
 isotonic on the calibration cohort 0.033/0.018 (2018), 0.053/0.029 (2019), 0.065/0.059 (2020),
 0.015/0.021 (2021), 0.020/0.083 (2022), 0.011/0.023 (2023). Isotonic helps only while training is
 thin and hurts in three of the four headline years, so it is not applied. That choice was made on
 headline test years (2021 to 2023); on 2018/2019 alone isotonic would have won. Movers, the
-population the solver's fit term mostly prices, are worse calibrated than stayers: raw ECE 0.050
-to 0.106 out of time against 0.010 to 0.071, over-predicting in 5 of 6 years. `diagnostics["fit"]`
+population the solver's fit term mostly prices, are worse calibrated than stayers: with the
+movers label (fit club, stayers at clubs that leave the league unlabelled), raw ECE on the
+calibration cohort of the 2018 to 2023 bundles is 0.040 to 0.099 for movers against 0.019 to
+0.044 for stayers (0.024 to 0.043 on all rows), over-predicting movers in 3 of 6 years (2018,
+2020, 2021). `diagnostics["fit"]`
 records movers, stayers and all rows on the calibration cohort. `CalibratedHGB` without
 `calibrate()` returns the raw probability.
 
