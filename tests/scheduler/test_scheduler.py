@@ -221,7 +221,7 @@ def test_approve_twice_noop(db, tmp_path):
     assert len(repo.list_decisions(db, pid)) == 1
     assert sorted(p.name for p in out.iterdir()) == [f"{pid}.md"]
     assert repo.get_proposal(db, pid).status == "sent"
-    text = (out / f"{pid}.md").read_text()
+    text = (out / f"{pid}.md").read_text(encoding="utf-8")
     assert "Bjorn Meijer" in text or "Meijer" in text
     assert chr(0x2014) not in text  # no em dashes in anything written out
     with pytest.raises(ProposalClosed):
@@ -245,7 +245,7 @@ def test_edit_then_approve_uses_edit(db, tmp_path):
     e2 = approvals.decide(pid, "edit", edit={"note": "Call his agent first."}, db=db, outbox_dir=out)
     assert e1.id == e2.id and repo.get_proposal(db, pid).status == "pending"
     approvals.decide(pid, "approve", db=db, outbox_dir=out)
-    assert "Call his agent first." in (out / f"{pid}.md").read_text()
+    assert "Call his agent first." in (out / f"{pid}.md").read_text(encoding="utf-8")
 
 
 def test_orphan_outbox_file_is_not_reused(db, tmp_path):
@@ -257,14 +257,14 @@ def test_orphan_outbox_file_is_not_reused(db, tmp_path):
     (out / f"{pid}.md").write_text("# Old send\n\n- Player: Old Player\n")
     d = approvals.decide(pid, "approve", db=db, outbox_dir=out)
     assert d.status == "sent" and d.outbox_path == out / f"{pid}.md"
-    text = (out / f"{pid}.md").read_text()
+    text = (out / f"{pid}.md").read_text(encoding="utf-8")
     assert "Old Player" not in text and f"Proposal P-{pid}" in text and "Meijer" in text
     assert not [f for f in out.iterdir() if f.name.startswith(".")]  # no temporary files left
     # once sent, the file is the record: a repeat approve or send leaves it as written
     (out / f"{pid}.md").write_text(text + "kept\n")
     assert approvals.decide(pid, "approve", db=db, outbox_dir=out).repeated
     assert approvals.send(pid, db=db, outbox_dir=out) == out / f"{pid}.md"
-    assert (out / f"{pid}.md").read_text().endswith("kept\n")
+    assert (out / f"{pid}.md").read_text(encoding="utf-8").endswith("kept\n")
 
 
 def test_approve_retried_after_edit_carries_the_edit(db, tmp_path, monkeypatch):
@@ -286,7 +286,7 @@ def test_approve_retried_after_edit_carries_the_edit(db, tmp_path, monkeypatch):
     assert repo.get_proposal(db, pid).status == "pending"
     approvals.decide(pid, "edit", edit={"note": "Call his agent first."}, db=db, outbox_dir=out)
     assert approvals.decide(pid, "approve", db=db, outbox_dir=out).status == "sent"
-    assert "Call his agent first." in (out / f"{pid}.md").read_text()
+    assert "Call his agent first." in (out / f"{pid}.md").read_text(encoding="utf-8")
 
 
 def test_stale_cannot_send(db, tmp_path):
@@ -494,7 +494,7 @@ def _mock_transport(monkeypatch, headers_for, get_body=None):
 
 
 def _pinned_headers(manifest_path):
-    m = json.loads(manifest_path.read_text())
+    m = json.loads(manifest_path.read_text(encoding="utf-8"))
     files = m["versions"][m["pinned"]]["files"]
     return lambda name: {"etag": files[name]["etag"], "last-modified": files[name]["last_modified"]}
 
@@ -526,10 +526,10 @@ def test_upstream_unchanged(db, manifest_copy, monkeypatch, upstream_sandbox):
         raise AssertionError("fetch_snapshot must not run when upstream is unchanged")
 
     monkeypatch.setattr(upstream, "fetch_snapshot", no_fetch)
-    before = manifest_copy.read_text()
+    before = manifest_copy.read_text(encoding="utf-8")
     assert upstream.check(db=db, manifest_path=manifest_copy, explain=fake_explain) is False
     assert sorted(seen) == sorted(("HEAD", n) for n in fetch.TABLE_FILES)
-    assert manifest_copy.read_text() == before
+    assert manifest_copy.read_text(encoding="utf-8") == before
     assert repo.get_meta(db, upstream.LAST_CHECK) and "unchanged" in repo.get_meta(db, upstream.LAST_RESULT)
 
 
@@ -543,12 +543,12 @@ def test_upstream_new_headers_same_content(db, manifest_copy, monkeypatch, upstr
     moved = _moved(manifest_copy)
     seen = _mock_transport(monkeypatch, moved, get_body=lambda name: (settings.raw_dir / name).read_bytes())
     pid = _proposal(db, registry.data_version())
-    before = manifest_copy.read_text()
+    before = manifest_copy.read_text(encoding="utf-8")
     assert upstream.check(db=db, manifest_path=manifest_copy, explain=fake_explain) is False
     assert {m for m, _ in seen} == {"HEAD", "GET"}
     assert repo.get_proposal(db, pid).status == "pending"
-    assert manifest_copy.read_text() == before
-    state = json.loads(upstream_sandbox.read_text())
+    assert manifest_copy.read_text(encoding="utf-8") == before
+    state = json.loads(upstream_sandbox.read_text(encoding="utf-8"))
     assert state["files"]["games.csv.gz"]["etag"].endswith("-moved") and "active" not in state
     seen = _mock_transport(monkeypatch, moved)  # a second check sees matching headers and downloads nothing
     assert upstream.check(db=db, manifest_path=manifest_copy, explain=fake_explain) is False
@@ -595,7 +595,7 @@ def test_upstream_new_version_switches_and_resolves(manifest_copy, monkeypatch, 
     new = registry.data_version()
     assert new != pinned and new.startswith(pinned[:10])  # same max valuation date, new content hash
     assert repo.get_meta(con, approvals.CURRENT_DATA_VERSION) == new == approvals.current_data_version(db=con)
-    state = json.loads(upstream_sandbox.read_text())
+    state = json.loads(upstream_sandbox.read_text(encoding="utf-8"))
     assert state["active"] == new and new in state["versions"]
     assert upstream_sandbox.parent.joinpath("snapshots", f"{new}.duckdb").exists()
     assert repo.get_proposal(con, old).status == "stale" and repo.get_proposal(con, draft).status == "stale"

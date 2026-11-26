@@ -106,7 +106,7 @@ def test_the_share_over_the_cap_drops_in_every_season(con):
 
 
 def test_report_records_the_current_table(con):
-    text = REPORT.read_text()
+    text = REPORT.read_text(encoding="utf-8")
     assert table(con) in text, "reports/registration.md is stale: rerun `uv run python -m tests.data.test_eu_replay`"
     assert data_version_of(con) in text
     on, sha = wikidata_pin()

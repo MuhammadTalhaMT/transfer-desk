@@ -187,7 +187,7 @@ def test_story_json_has_no_nan(con, cases):
 def test_headline_reads_the_report():
     import json
 
-    raw = json.loads((settings.reports_dir / "backtest.json").read_text())
+    raw = json.loads((settings.reports_dir / "backtest.json").read_text(encoding="utf-8"))
     h = st.headline(raw)
     assert h["agent_growth"] == raw["headline"]["sign_one"]["agent"]["growth"]
     assert h["actual_growth"] == raw["headline"]["sign_one"]["actual"]["growth"]

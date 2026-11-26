@@ -442,18 +442,18 @@ def test_report_renders_the_fair_section(window, tmp_path):
 
     assert "age_curve_id" in window.cases and "age_curve" in window.metrics
     md, js, _ = rp.write_report(_report(window), tmp_path / "backtest.md")
-    text = md.read_text()
+    text = md.read_text(encoding="utf-8")
     assert "## Value per budget euro, growth above the age curve, pick reuse" in text and "Age-only fallback" in text
     assert "Pool mean residual at 18" in text and window.counts["age_curve"]["outcome_max_date"] in text
     assert "pools about 70" not in text
-    fair = json.loads(js.read_text())["headline"]["fair"]
+    fair = json.loads(js.read_text(encoding="utf-8"))["headline"]["fair"]
     assert fair["value_per_budget"]["strategies"]["agent"]["value"] is not None
     assert fair["above_age_curve"]["strategies"]["age_curve"]["n"] > 0
 
 
 def test_old_checkpoint_shape_still_renders(window, tmp_path):
     md, js, pq = rp.write_report(_report(_old_shape(window)), tmp_path / "backtest.md")
-    text = md.read_text()
+    text = md.read_text(encoding="utf-8")
     assert "Growth above the age curve: not available" in text
     assert "Pool mean residual at 18" not in text
     assert not any(line.startswith("| Age curve |") for line in text.splitlines())  # no Age curve row (headers may name it, as n/a)

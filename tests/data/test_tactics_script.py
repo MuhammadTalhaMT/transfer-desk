@@ -108,7 +108,7 @@ def test_the_record_is_written_before_any_result_is_shown(tmp_path, monkeypatch)
     assert tt.main([]) == 0
     shown = [exists for msg, exists in events if "0.6100" in msg or "adopted" in msg]
     assert shown and all(shown)
-    assert '"results"' in report.read_text()
+    assert '"results"' in report.read_text(encoding="utf-8")
 
 
 def test_the_record_is_created_exclusively(tmp_path, monkeypatch):
@@ -124,7 +124,7 @@ def test_the_record_is_created_exclusively(tmp_path, monkeypatch):
     monkeypatch.setattr(tt, "run_test", racing_run)
     with pytest.raises(FileExistsError):
         tt.main([])
-    assert report.read_text() == "{}"
+    assert report.read_text(encoding="utf-8") == "{}"
     assert not any("0.6100" in msg or "adopted" in msg for msg, _ in events)
 
 

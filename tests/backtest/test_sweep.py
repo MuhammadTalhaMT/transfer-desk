@@ -281,7 +281,7 @@ def test_assemble_reports_missing_parts(con, tmp_path, monkeypatch):
         for v, body in parts[part].items():
             sw._write_json(sw.part_path(con, part, v), body)
     js, md = sw.assemble(con, out_dir=tmp_path)
-    got = json.loads(js.read_text())
+    got = json.loads(js.read_text(encoding="utf-8"))
     assert got["weights"]["chosen"] == {"lam": 1.0, "kappa": 0.5} and md.exists()
 
 
@@ -338,7 +338,7 @@ def test_parts_to_assemble_on_real_windows(con, window, window_450, tmp_path, mo
     sw.run_part("floor", con=con, log=lambda *_: None)
     assert sw.floor_step0_path(con).exists()
     js, md = sw.assemble(con, out_dir=tmp_path, log=lambda *_: None)
-    got = json.loads(js.read_text())
+    got = json.loads(js.read_text(encoding="utf-8"))
     d = next(r for r in got["weights"]["grid"] if (r["lam"], r["kappa"]) == sw.ADOPTED_WEIGHTS)
     m = next(r for r in got["min_minutes"]["grid"] if r["value"] == 900)
     h = next(r for r in got["horizon_months"]["grid"] if r["value"] == 24)
@@ -347,7 +347,7 @@ def test_parts_to_assemble_on_real_windows(con, window, window_450, tmp_path, mo
     assert d["holdout_n"] == 2 * d["tune_n"]  # four holdout copies of the same window against two tune copies
     m450 = next(r for r in got["min_minutes"]["grid"] if r["value"] == 450)
     assert m450["pool_size_mean"] == window_450.counts["agent_pool_size"]
-    text = md.read_text()
+    text = md.read_text(encoding="utf-8")
     assert "picks that left" in text and "\u2014" not in text
     # the floor part ran on the same windows: Step 0 fixed a primary theta, Step 1 tested it per tune year
     f = got["beat_floor"]
@@ -597,7 +597,7 @@ def test_floor_part_writes_step0_before_any_outcome_is_read(con, window, tmp_pat
     out = sw.floor_part(con, log=lambda *_: None)
     assert len(seen["step0"]) == 2 and all(cols <= allowed for cols in seen["step0"])
     assert {"floor_step0b", "floor_compare"} <= set(seen["later"])
-    on_disk = json.loads(sw.floor_step0_path(con).read_text())
+    on_disk = json.loads(sw.floor_step0_path(con).read_text(encoding="utf-8"))
     assert on_disk["primary_theta"] == out["primary_theta"] and on_disk["rule"] == sw.FLOOR_RULE
     assert on_disk["pooled"] == json.loads(json.dumps(out["step0"]["pooled"]))
     assert out["weights"] == {"lam": 0.5, "kappa": 0.0, "theta": 0.0}

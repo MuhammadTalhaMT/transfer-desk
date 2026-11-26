@@ -278,7 +278,7 @@ def test_api_football_filters_to_the_clock_and_never_leaks_the_key(monkeypatch, 
     api_football.player_record("Jordi Alba", ALBA_DOB, AS_OF)
     assert len(calls) == n
     files = list(cache.glob("*.json"))
-    assert len(files) == 3 and all(FAKE_KEY not in f.read_text() for f in files)
+    assert len(files) == 3 and all(FAKE_KEY not in f.read_text(encoding="utf-8") for f in files)
 
     r = clocked.get(f"/players/{ALBA}")
     assert r.status_code == 200
@@ -306,7 +306,7 @@ def test_api_football_errors_are_a_sentence_without_the_key(monkeypatch):
     assert rec["message"].startswith("the request to API-Football failed (ConnectError)")
     # remembered for ERROR_TTL_MINUTES: the next view makes no request and waits for nothing
     files = list(api_football.CACHE_DIR.glob("*.error.json"))
-    assert len(files) == 1 and FAKE_KEY not in files[0].read_text()
+    assert len(files) == 1 and FAKE_KEY not in files[0].read_text(encoding="utf-8")
     assert not [f for f in api_football.CACHE_DIR.glob("*.json") if not f.name.endswith(".error.json")]
     monkeypatch.setattr(api_football, "_http_get", lambda url, params, key: pytest.fail("retried within the TTL"))
     again = api_football.player_record("Jordi Alba", ALBA_DOB, AS_OF)

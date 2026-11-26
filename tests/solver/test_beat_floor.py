@@ -138,7 +138,7 @@ def test_brute_force_cases_actually_bind(pool):
 def test_theta_zero_reproduces_the_solutions_from_before_the_floor(pool):
     """`solutions_before_make_room.json` was written by the solver long before the floor; at theta 0 every Spec
     serialises and solves exactly as it did (no beat_floor row, same picks, text and LP)."""
-    golden = json.loads((FIXTURES / "solutions_before_make_room.json").read_text())
+    golden = json.loads((FIXTURES / "solutions_before_make_room.json").read_text(encoding="utf-8"))
     assert golden
     for name, case in golden.items():
         s = Spec.model_validate_json(case["spec"])

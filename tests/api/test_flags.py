@@ -68,7 +68,7 @@ def test_no_flag_names_never_get_a_flag():
 def test_only_the_used_flags_are_vendored_with_the_license():
     used = set(flags.FLAG_CODES.values())
     assert vendored() == used
-    lic = (FLAGS_DIR / "LICENSE").read_text()
+    lic = (FLAGS_DIR / "LICENSE").read_text(encoding="utf-8")
     assert "MIT" in lic and "Permission is hereby granted" in lic
     assert {p.name for p in FLAGS_DIR.iterdir()} == {f"{c}.svg" for c in used} | {"LICENSE"}
 
@@ -98,7 +98,7 @@ def test_no_vendored_flag_is_another_countrys_flag_in_disguise():
     the French). Those names are on the no-flag list, so every vendored SVG is a distinct drawing."""
     seen: dict[str, str] = {}
     for p in sorted(FLAGS_DIR.glob("*.svg")):
-        body = p.read_text().replace(f'id="flag-icons-{p.stem}"', "")
+        body = p.read_text(encoding="utf-8").replace(f'id="flag-icons-{p.stem}"', "")
         h = hashlib.sha256(body.encode()).hexdigest()
         assert h not in seen, f"{p.stem}.svg draws the same flag as {seen.get(h)}.svg"
         seen[h] = p.stem

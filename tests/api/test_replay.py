@@ -74,7 +74,7 @@ def test_page_renders_featured_and_headline(client, featured):
     for f in featured:
         assert f'story={f["key"]}' in html
     assert "Kylian Mbappé" in html and "Jack Grealish" in html
-    raw = json.loads((settings.reports_dir / "backtest.json").read_text())
+    raw = json.loads((settings.reports_dir / "backtest.json").read_text(encoding="utf-8"))
     h = raw["headline"]["sign_one"]
     assert f'+{round(h["agent"]["growth"] * 100)}%' in _text(html)
     assert f'+{round(h["actual"]["growth"] * 100)}%' in _text(html)

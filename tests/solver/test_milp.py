@@ -276,7 +276,7 @@ def test_citations(pool):
 
 
 def test_exported_solution_roundtrips():
-    raw = (FIXTURES / "solution_2022_lb.json").read_text()
+    raw = (FIXTURES / "solution_2022_lb.json").read_text(encoding="utf-8")
     sol = Solution.model_validate_json(raw)
     assert sol.status == "optimal" and len(sol.picks) == 1
 

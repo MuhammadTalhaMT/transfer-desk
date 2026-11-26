@@ -20,7 +20,7 @@ from backend.data.duck import EXTERNAL_TABLES, parse_football_data
 
 
 def _manifest() -> dict:
-    return json.loads((settings.data_dir / "manifest.json").read_text())
+    return json.loads((settings.data_dir / "manifest.json").read_text(encoding="utf-8"))
 
 
 def test_manifest_pins_every_external_file():
@@ -368,7 +368,7 @@ def test_pin_local_keeps_the_external_section(tmp_path):
     mpath = tmp_path / "manifest.json"
     mpath.write_text(json.dumps({"external": {"raw_dir": "data/raw-ext", "files": {"a": {"sha256": "0" * 64}}}}))
     fetch.pin_local(raw, with_headers=False, manifest_path=mpath)
-    m = json.loads(mpath.read_text())
+    m = json.loads(mpath.read_text(encoding="utf-8"))
     assert m["external"]["files"] == {"a": {"sha256": "0" * 64}}
     assert m["pinned"].startswith("2026-06-12-")
 

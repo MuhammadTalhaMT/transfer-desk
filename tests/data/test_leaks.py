@@ -65,7 +65,7 @@ def _sources():
         if not root.exists():
             continue
         for path in sorted(root.rglob("*.py")):
-            yield str(path.relative_to(settings.root)), path.read_text()
+            yield path.relative_to(settings.root).as_posix(), path.read_text(encoding="utf-8")
 
 
 def test_no_snapshot_columns():
@@ -105,7 +105,7 @@ def test_citizenship_is_never_a_model_feature():
 def test_backtest_never_sets_the_non_eu_cap():
     """A backtest Spec must not read the scrape-date citizenship through the cap."""
     for path in sorted((settings.root / "backend/backtest").rglob("*.py")):
-        assert "max_non_eu" not in path.read_text(), path
+        assert "max_non_eu" not in path.read_text(encoding="utf-8"), path
 
 
 def test_grep_catches_aliases(tmp_path):

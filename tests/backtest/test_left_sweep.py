@@ -214,7 +214,7 @@ def test_left_part_writes_step0_before_any_outcome_is_read(isolated, monkeypatch
     out = sw.left_part(None, log=lambda *_: None)
     assert len(seen["step0"]) == 2 and all(cols <= allowed for cols in seen["step0"])
     assert seen["later"] == 3  # 2018, 2019, pooled
-    on_disk = json.loads(sw.left_step0_path().read_text())
+    on_disk = json.loads(sw.left_step0_path().read_text(encoding="utf-8"))
     assert on_disk["rule"] == sw.LEFT_RULE and on_disk["pooled"] == json.loads(json.dumps(out["step0"]["pooled"]))
     assert out["comparator"] == {"lam": 0.5, "kappa": 0.0, "theta": 0.0, "price_left": False}
     assert out["candidate"]["price_left"] is True
@@ -273,7 +273,7 @@ def test_left_section_and_payload_appear_only_once_the_part_has_run(isolated, mo
 def _weights_calls(path) -> list:
     import ast
 
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     return [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "Weights"]
 
 
@@ -324,8 +324,8 @@ def test_left_step0_from_other_code_is_kept_beside_the_new_one(isolated, monkeyp
     path.write_text(json.dumps({"data_version": "dv-old", "source": "src-old", "pooled": {}}))
     sw.left_part(None, log=lambda *_: None)
     kept = path.parent / "left_step0-dv-old-src-old.json"
-    assert json.loads(kept.read_text())["source"] == "src-old"
-    assert json.loads(path.read_text())["data_version"] == "dv-test"
+    assert json.loads(kept.read_text(encoding="utf-8"))["source"] == "src-old"
+    assert json.loads(path.read_text(encoding="utf-8"))["data_version"] == "dv-test"
     # the same data and code: the file is rewritten in place (Step 0 is deterministic), nothing kept beside
     sw.left_part(None, log=lambda *_: None)
     assert sorted(p.name for p in path.parent.iterdir()) == ["left_step0-dv-old-src-old.json", "left_step0.json"]

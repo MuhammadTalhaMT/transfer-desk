@@ -362,7 +362,7 @@ def test_leak_test_has_teeth(con):
 def test_module_never_reads_the_scrape_date_counts():
     """`days_missed` and `games_missed` of an open injury are counted to the scrape date: the module derives
     days from the dates instead and never names those columns."""
-    text = (settings.root / "backend/data/injuries.py").read_text()
+    text = (settings.root / "backend/data/injuries.py").read_text(encoding="utf-8")
     assert not re.search(r"\bdays_missed\b", text)
     assert not re.search(r"\bgames_missed\b", text)
 
@@ -384,7 +384,7 @@ def test_injuries_feed_no_model_solver_or_backtest():
     hits = []
     for d in ("backend/models", "backend/backtest", "backend/solver"):
         for path in sorted((settings.root / d).rglob("*.py")):
-            if INJURY_NAMES.search(path.read_text()):
+            if INJURY_NAMES.search(path.read_text(encoding="utf-8")):
                 hits.append(str(path.relative_to(settings.root)))
     assert hits == []
     from backend.models import value

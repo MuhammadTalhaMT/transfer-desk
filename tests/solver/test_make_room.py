@@ -312,7 +312,7 @@ def test_own_player_is_not_a_signing(real):
 
 def test_unset_rule_reproduces_the_solutions_from_before_the_rule(real):
     """`solutions_before_make_room.json` was written by the solver before the squad rule existed."""
-    golden = json.loads((FIXTURES / "solutions_before_make_room.json").read_text())
+    golden = json.loads((FIXTURES / "solutions_before_make_room.json").read_text(encoding="utf-8"))
     own = squad(real, 1, [25.0, 30.0])
     for name, case in golden.items():
         s = Spec.model_validate_json(case["spec"])

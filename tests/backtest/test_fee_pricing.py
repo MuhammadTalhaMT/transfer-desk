@@ -56,7 +56,7 @@ def test_fee_model_window_matches_golden(fee_window):
     _, res = fee_window
     assert res.price_model == "fee_model"
     assert (golden.AS_OF, golden.LIMIT, golden.SQUAD_LIMIT) == (AS_OF, LIMIT, SQUAD_LIMIT)
-    assert golden.golden_payload(res) == json.loads(golden.FEE_FIXTURE.read_text())
+    assert golden.golden_payload(res) == json.loads(golden.FEE_FIXTURE.read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="module")

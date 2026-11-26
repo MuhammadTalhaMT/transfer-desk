@@ -227,7 +227,7 @@ def test_nothing_hashed_or_modelled_imports_photos():
     root = settings.root
     files = [*(root / "backend/data").glob("*.py"), *(root / "backend/models").glob("*.py"),
              *(root / "backend/backtest").glob("*.py"), *(root / "backend/solver").glob("*.py")]  # fmt: skip
-    hits = [p.name for p in files if "photos" in p.read_text()]
+    hits = [p.name for p in files if "photos" in p.read_text(encoding="utf-8")]
     assert hits == []
 
 
@@ -252,7 +252,7 @@ def test_photos_move_no_cache_key(tmp_path, monkeypatch):
 def test_photos_are_outside_every_hashed_input():
     hashed = {p.name for p in (settings.root / "backend/data").glob("*.py")}
     assert "photos.py" not in hashed and (settings.root / "backend/data/photos/__init__.py").exists()
-    manifest = json.loads((settings.root / "data/manifest.json").read_text())
+    manifest = json.loads((settings.root / "data/manifest.json").read_text(encoding="utf-8"))
     assert "wikidata_photos" not in json.dumps(manifest)
     assert not any("photos" in n for n in fetch.external_specs())
 

@@ -363,7 +363,7 @@ def test_fetch_skips_when_pinned_files_match(monkeypatch):
 def test_fetch_downloads_missing_and_verifies(tmp_path, monkeypatch):
     import backend.data.fetch as fetch
 
-    manifest = json.loads((settings.data_dir / "manifest.json").read_text())
+    manifest = json.loads((settings.data_dir / "manifest.json").read_text(encoding="utf-8"))
     v = manifest["pinned"]
     entry = manifest["versions"][v]
     entry["files"] = {"competitions.csv.gz": entry["files"]["competitions.csv.gz"]}
@@ -397,7 +397,7 @@ def test_fetch_downloads_missing_and_verifies(tmp_path, monkeypatch):
 def test_fetch_latest_same_content_returns_pinned(tmp_path, monkeypatch):
     import backend.data.fetch as fetch
 
-    manifest = json.loads((settings.data_dir / "manifest.json").read_text())
+    manifest = json.loads((settings.data_dir / "manifest.json").read_text(encoding="utf-8"))
     mpath = tmp_path / "manifest.json"
     mpath.write_text(json.dumps(manifest))
 
@@ -409,5 +409,5 @@ def test_fetch_latest_same_content_returns_pinned(tmp_path, monkeypatch):
     before = sorted(p.name for p in settings.data_dir.iterdir())
     assert fetch_snapshot(tmp_path / "raw", "latest", manifest_path=mpath) == manifest["pinned"]
     assert sorted(p.name for p in settings.data_dir.iterdir()) == before
-    assert json.loads(mpath.read_text()) == manifest
+    assert json.loads(mpath.read_text(encoding="utf-8")) == manifest
     assert not any(tmp_path.glob(".staging-*"))

@@ -601,7 +601,7 @@ def test_eval_case_budgets_all_pass_the_request_check():
     from pathlib import Path
 
     for path in sorted(Path(settings.root, "evals").glob("*.jsonl")):
-        for line in path.read_text().splitlines():
+        for line in path.read_text(encoding="utf-8").splitlines():
             case = json.loads(line)
             budget = case["expected"].get("budget_eur")
             if budget:
@@ -616,14 +616,14 @@ FIXTURES = __import__("pathlib").Path(__file__).with_name("fixtures")
 def _real_payload() -> dict:
     """`solution_payload` for the left-back ask at 2022-07-01 (pinned snapshot 2026-06-12-c629edba), captured
     offline from `run_request` with a fake parse; no model call."""
-    return json.loads((FIXTURES / "explain_payload_left_back_2022-07-01.json").read_text())
+    return json.loads((FIXTURES / "explain_payload_left_back_2022-07-01.json").read_text(encoding="utf-8"))
 
 
 def test_real_explanation_phrasing_still_passes():
     """The text of the one live explanation (frontend/preview/shots/live-fresh-first-answer.png, 2026-11-25),
     with its figures moved to the current payload, plus a horizon and season sentence. Every phrasing the
     model used there must still pass the tighter check."""
-    text = (FIXTURES / "explain_text_left_back_2022-07-01.md").read_text()
+    text = (FIXTURES / "explain_text_left_back_2022-07-01.md").read_text(encoding="utf-8")
     assert llm.ungrounded_in_shown(text, _real_payload()) == []
 
 

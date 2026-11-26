@@ -166,7 +166,7 @@ def test_report_has_fee_paid_section(con, window, tmp_path):
     rep = BacktestReport(windows=[window], data_version=window.data_version, seconds=1.0, fee_paid=[fee])
     md_path = tmp_path / "backtest.md"
     write_report(rep, md_path)
-    text = md_path.read_text()
+    text = md_path.read_text(encoding="utf-8")
     assert "## Fee-paid questions only" in text
     assert "Fee-paid questions only, 2020 to 2023, valued picks" in text
     assert "summer moves into clubs in the covered leagues" in text
@@ -180,12 +180,12 @@ def test_report_has_fee_paid_section(con, window, tmp_path):
     assert "Minutes share, valued picks, every strategy:" in text  # the subsets table carries the metric the text points to
     assert "appearance-detected questions exist only because" in text.split("## Caveats", 1)[1]
     assert "\"Actual signing in the pool and not already at the buyer\" compares like with like" in text
-    data = json.loads((tmp_path / "backtest.json").read_text())
+    data = json.loads((tmp_path / "backtest.json").read_text(encoding="utf-8"))
     fp = data["report"]["fee_paid"]
     assert fp["available"] and fp["windows"][0]["as_of"] == "2021-07-01"
     assert set(data["headline"]["sign_one"]) == set(fp["sign_one"])  # the headline sign_one block's fields
     assert {"valued", "leavers_lost"} <= set(fp["intervals"])
-    assert "actual_signing" not in (tmp_path / "backtest.json").read_text()  # public strategy keys only
+    assert "actual_signing" not in (tmp_path / "backtest.json").read_text(encoding="utf-8")  # public strategy keys only
 
 
 def test_movers_question_kinds_decide_as_of_and_evaluate(con):
@@ -246,12 +246,12 @@ def test_report_has_sections(window, tmp_path):
     rep = BacktestReport(windows=[window], data_version=window.data_version, seconds=1.0)
     md_path = tmp_path / "backtest.md"
     md, js, pq = write_report(rep, md_path)
-    text = md_path.read_text()
+    text = md_path.read_text(encoding="utf-8")
     for h in ["What the agent is and is not better at", "Headline (2020 to 2023)", "Fee-paid questions only", "Leavers counted as losses", "Once per distinct pick",
               "Agent minus each baseline", "Pick concentration", "Like for like", "Squad fill", "Calibration", "Baselines", "Caveats"]:
         assert h in text
     assert "\u2014" not in text
-    data = json.loads((tmp_path / "backtest.json").read_text())
+    data = json.loads((tmp_path / "backtest.json").read_text(encoding="utf-8"))
     assert data["data_version"] == window.data_version
     panel = data["panel"]
     ruled = {"available", "windows", "calibration", "coverage_80", "headline_years", "caveat"}
@@ -276,7 +276,7 @@ def test_report_has_sections(window, tmp_path):
     w = panel["windows"][0]
     assert set(w) == {"as_of", "agent_growth", "agent_beat_rate", "baselines"}
     assert set(w["baselines"]) == {"actual", "max_mv", "youngest", "most_minutes", "random"}
-    assert "actual_signing" not in (tmp_path / "backtest.json").read_text()
+    assert "actual_signing" not in (tmp_path / "backtest.json").read_text(encoding="utf-8")
     for b in panel["calibration"]:
         assert set(b) == {"bin_mid", "predicted", "observed", "n"} and b["n"] > 0
     assert panel == panel_context(rep)
@@ -417,7 +417,7 @@ def test_flat_window_matches_golden(flat_window):
 
     assert flat_window.price_model == "flat"
     assert (golden.AS_OF, golden.LIMIT, golden.SQUAD_LIMIT) == (AS_OF, LIMIT, SQUAD_LIMIT)
-    assert golden.golden_payload(flat_window) == json.loads(golden.FIXTURE.read_text())
+    assert golden.golden_payload(flat_window) == json.loads(golden.FIXTURE.read_text(encoding="utf-8"))
 
 
 def test_report_names_the_price_method(window, monkeypatch):

@@ -155,7 +155,7 @@ def test_materialise_rebuilds_when_the_pins_change(fake_build):
 def test_materialise_rebuilds_once_missing_odds_match(fake_build):
     path, builds, meta, ext = fake_build
     dnk = ext / fetch.football_data_file("DNK")
-    good = dnk.read_text()
+    good = dnk.read_text(encoding="utf-8")
     _write_meta(path, external_hash=meta["external_hash"], odds_status="missing: football-data/DNK.csv")
     dnk.write_text(good.replace(",1,1,D,", ",2,1,H,"))  # still wrong: nothing to gain from a rebuild
     assert duck.stale_reason(path) is None
