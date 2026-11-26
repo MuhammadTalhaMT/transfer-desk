@@ -141,6 +141,19 @@ def test_asof_club_not_present_day(con, player_id, as_of, club_id, club_name, le
     assert h["valuations"][-1]["club_id"] == club_id
 
 
+def test_same_day_transfer_chain_ends_at_the_last_club(con):
+    # Player 436833 has two transfers dated 2016-05-01: 16083 to 55974, then 55974 to 21829 (signed
+    # and loaned out the same day). The as-of club is the end of the chain, 21829, not the
+    # pass-through club 55974 (which has the higher club id). No appearances in 2016.
+    as_of = date(2016, 7, 1)
+    h = player_history(con, 436833, as_of)
+    assert h["club_id"] == 21829
+    assert [v["club_id"] for v in h["valuations"] if v["date"] == date(2016, 5, 27)] == [21829]
+    row = candidate_pool(con, as_of, [], None, 0).set_index("player_id")
+    if 436833 in row.index:
+        assert row.loc[436833, "club_id"] == 21829
+
+
 def test_player_history_strictly_before(con):
     as_of = date(2014, 1, 1)
     h = player_history(con, 81999, as_of)

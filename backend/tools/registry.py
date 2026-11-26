@@ -14,7 +14,7 @@ Model bundles: `bundle_for(con, as_of)` trains on the first of as_of's month (th
 every training and calibration outcome predates as_of, and caches the bundle in memory and on disk
 under `state/models/agent-bundle-<data_version>-<code hash>-<test date>.joblib`; the code hash covers
 backend/data, backend/models and config.py, and an unreadable cache file counts as a miss. A lock per
-key makes concurrent first requests wait for one training instead of each training. A test date before 2017-07-01
+key makes concurrent first requests wait for one training instead of each training. A test date before 2018-07-01
 leaves fewer than two training cohorts and raises `ToolError` with a plain message.
 
 Active snapshot: `duck()`, `data_version()` and `propose_action` use the active data_version, which is
@@ -262,7 +262,7 @@ def bundle_for(con: duckdb.DuckDBPyConnection, as_of: date) -> ModelBundle:
     except ValueError as exc:  # fewer than two training cohorts before this date
         raise ToolError(
             f"The value model cannot be trained for a decision dated {as_of.isoformat()}: it needs two "
-            "seasons of outcomes before the date, so the earliest supported decision date is 2017-07-01."
+            "seasons of outcomes before the date, so the earliest supported decision date is 2018-07-01."
         ) from exc
     with _lock:
         key_lock = _bundle_locks.setdefault(key, threading.Lock())

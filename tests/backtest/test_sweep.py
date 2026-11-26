@@ -146,11 +146,20 @@ def test_default_horizon_unchanged():
     lo, hi, clipped = growth_window(as_of, None)
     assert (lo, hi, clipped) == (as_of + timedelta(days=640), as_of + timedelta(days=821), False)
     assert growth_window(as_of, None, 365)[:2] == (as_of + timedelta(days=275), as_of + timedelta(days=456))
-    # calibration offset: 2 years at 24 months and below, 3 at 36
+    # calibration offset: whole years that put the calibration cohort's growth window
+    # (ends at as_of + horizon + 91 days) before the test date; 2 at 12 months, 3 at 24, 4 at 36
     assert cohort_dates(date(2021, 7, 1)) == cohort_dates(date(2021, 7, 1), 730)
-    assert cohort_dates(date(2021, 7, 1))[1] == date(2019, 7, 1)
-    assert calibration_offset_years(365) == 2 and calibration_offset_years(1095) == 3
-    train, cal = cohort_dates(date(2018, 7, 1), 1095)
+    assert cohort_dates(date(2021, 7, 1))[1] == date(2018, 7, 1)
+    assert calibration_offset_years(365) == 2 and calibration_offset_years(730) == 3
+    assert calibration_offset_years(1095) == 4
+    train, cal = cohort_dates(date(2018, 7, 1))
+    assert cal == date(2015, 7, 1) and train == [date(2013, 7, 1), date(2014, 7, 1)]
+    for test in (date(2018, 7, 1), date(2021, 7, 1)):  # the window is complete before the test date
+        _, cal = cohort_dates(test)
+        assert growth_window(cal, None)[1] <= test
+    with pytest.raises(ValueError):  # one training cohort only
+        cohort_dates(date(2018, 7, 1), 1095)
+    train, cal = cohort_dates(date(2019, 7, 1), 1095)
     assert cal == date(2015, 7, 1) and train == [date(2013, 7, 1), date(2014, 7, 1)]
 
 
@@ -641,3 +650,11 @@ def test_floor_section_says_how_to_run_when_missing():
     p = sw.assemble_payload(_fake_parts(), "dv")
     assert "beat_floor" not in p
     assert "Not run yet" in sw.render_markdown(p, _fake_parts())
+
+
+def test_earliest_model_date_matches_the_cohorts():
+    from backend.mcp_server.server import MIN_MODEL_DATE
+
+    cohort_dates(MIN_MODEL_DATE)  # two training cohorts
+    with pytest.raises(ValueError):
+        cohort_dates(date(MIN_MODEL_DATE.year, MIN_MODEL_DATE.month - 1, 1))

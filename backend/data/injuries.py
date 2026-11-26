@@ -349,7 +349,7 @@ stated). Module: `backend/data/injuries.py`.
 ## Why injuries never feed `p_fit`, `p_left` or value
 
 Source: the go/no-go research check of 26 Nov 2026, which lives outside this repo in the research notes
-(a separate research harness, check 2). It ran on snapshot
+(check 2 of that note; the note itself is not published). It ran on snapshot
 `2026-06-12-c629edba` with the same injury file; every figure in this section is quoted from it, not computed
 here.
 

@@ -53,7 +53,12 @@ MOVER_OUT_COLUMNS = [
 
 
 def last_finished_season(as_of: date) -> int:
-    """The latest season Y whose summer outcome is complete before as_of: 1 July Y+1 <= as_of."""
+    """The latest season Y counted as finished at as_of: 1 July Y+1 <= as_of.
+
+    A rule on dates, not on the fixtures: 2019/20 ran into August 2020, so at a 1 July 2020 as_of
+    its minutes are counted only up to as_of (`_MINUTES_SQL` reads appearances before as_of), a
+    small downward bias on 2020 rates. Nothing after as_of is read.
+    """
     return as_of.year - 1 if (as_of.month, as_of.day) >= (7, 1) else as_of.year - 2
 
 

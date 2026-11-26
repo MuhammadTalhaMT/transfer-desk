@@ -49,7 +49,7 @@ TOOL_NAMES = (
 ALLOWED_PROPOSAL_KINDS = ("shortlist_to_club",)  # the only action a client can queue; the server builds the payload
 MAX_NOTE_CHARS = 500
 MAX_PLAYER_IDS = 500
-MIN_MODEL_DATE = date(2017, 7, 1)  # earliest decision date the value model can be trained for (two cohorts)
+MIN_MODEL_DATE = date(2018, 7, 1)  # earliest decision date the value model can be trained for (two cohorts)
 MAX_ROWS = 50  # rows of a table returned to the caller; row_count always reports the full size
 MAX_HISTORY_ROWS = 100
 

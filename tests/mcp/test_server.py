@@ -247,7 +247,7 @@ async def test_estimate_value_before_trainable_date_refused(served):
     server, _, _ = served
     async with Client(server) as client:
         r = await client.call_tool("estimate_value", {"player_ids": [1], "as_of": "2015-07-01"})
-    assert r.is_error and "2017-07-01" in r.content[0].text
+    assert r.is_error and "2018-07-01" in r.content[0].text
 
 
 async def test_estimate_value_real_slice(served):

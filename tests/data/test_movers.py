@@ -40,7 +40,7 @@ def test_columns_and_one_row_per_player(m2019):
 def test_2019_count(m2019):
     # union of appearance movers and transfer-row arrivals, measured on the pinned snapshot
     assert len(m2019) == 1793
-    # the appearance subset is the research figure (the research harness app_movers)
+    # the appearance subset is the research figure (the research notes' appearance-mover count)
     assert len(_by_appearance(m2019)) == 1047
 
 

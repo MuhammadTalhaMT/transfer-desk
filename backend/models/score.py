@@ -1,13 +1,13 @@
 """Train the value, fit and beat-pool models for one test date, and score an as-of pool.
 
 Windows for `train_models(con, test_as_of)` at the default 24-month horizon (`horizon_days` moves
-the offset k = `calibration_offset_years`: 2 up to 24 months, 3 at 36 months):
+the offset k = `calibration_offset_years`: 2 at 12 months, 3 at 24, 4 at 36):
 - calibration cohort: 1 July of the latest year Y with 1 July Y <= test_as_of minus k years;
 - training cohorts: 1 July of every year from the data start (2013) to Y - 1, so every training
   as_of is <= test_as_of minus (k + 1) years;
 - every cohort is built with `outcome_before=test_as_of`: no outcome dated on or after the test date
-  is read. Training windows end about 9 months before it anyway; the calibration cohort's growth
-  window is clipped at it (see cohorts.py for the censoring rule).
+  is read. k is chosen so the calibration cohort's whole growth window ends before it, so its
+  labels are not clipped (see cohorts.py for the censoring rule).
 
 Leakage argument: features come from `candidate_pool(con, cohort_as_of, ...)`, which reads only rows
 dated before the cohort as_of. Outcomes are read only in [cohort_as_of, test_as_of). The category
@@ -31,7 +31,7 @@ import pandas as pd
 
 from backend.config import settings
 from backend.data.schema import CANDIDATE_COLUMNS, SCORE_COLUMNS, SCORED_COLUMNS
-from backend.models.cohorts import GROWTH_HORIZON_DAYS, build_cohort
+from backend.models.cohorts import GROWTH_HORIZON_DAYS, GROWTH_WINDOW_DAYS, build_cohort
 from backend.models.cohorts import data_version as cohort_data_version
 from backend.models.fit import CalibratedHGB, fit_rows, oof_isotonic_brier, reliability
 from backend.models.value import (
@@ -60,14 +60,16 @@ def _years_back(d: date, years: int) -> date:
 
 
 def calibration_offset_years(horizon_days: int = GROWTH_HORIZON_DAYS) -> int:
-    """Years between the calibration cohort and the test date: at least 2, and at least the horizon.
+    """Years between the calibration cohort and the test date: the fewest whole years that put the
+    calibration cohort's whole growth window (it ends at as_of + horizon + GROWTH_WINDOW_DAYS + 1
+    days, exclusive) before the test date, and at least 2.
 
-    The calibration cohort's outcomes must be realised before the test date (its growth window is
-    clipped there). 2 years is the floor even for shorter horizons: with 1 year, the fit label's
-    season (to 1 September) would end after a 1 July test date and the fit calibration rows would
-    all be clipped away.
+    So the calibration labels are the same, unclipped label the models are trained on and applied
+    to: 2 at 12 months, 3 at the default 24 months, 4 at 36 months. 2 is the floor even for shorter
+    horizons: with 1 year, the fit label's season (to 1 September) would end after a 1 July test
+    date and the fit calibration rows would all be clipped away.
     """
-    return max(2, -(-int(horizon_days) // 365))
+    return max(2, -(-(int(horizon_days) + GROWTH_WINDOW_DAYS + 1) // 365))
 
 
 def cohort_dates(test_as_of: date, horizon_days: int = GROWTH_HORIZON_DAYS) -> tuple[list[date], date]:
@@ -213,7 +215,7 @@ def train_models(
     con: duckdb.DuckDBPyConnection, test_as_of: date, *, cache: bool = True, horizon_days: int = GROWTH_HORIZON_DAYS
 ) -> ModelBundle:
     """Train on cohorts with as_of <= test_as_of - (k + 1) years, calibrate on test_as_of - k years, where
-    k = calibration_offset_years(horizon_days): 2 at the default 24 months, 3 at 36 months."""
+    k = calibration_offset_years(horizon_days): 3 at the default 24 months, 4 at 36 months."""
     t0 = time.perf_counter()
     train, cal = training_cohorts(con, test_as_of, cache=cache, horizon_days=horizon_days)
     t_cohorts = time.perf_counter() - t0

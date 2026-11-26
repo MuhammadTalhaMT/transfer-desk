@@ -2,7 +2,7 @@
 
 Walk-forward check against the pinned snapshot: for each summer t in 2020 to 2023 the model is
 fitted at 1 July t and scored on the fees dated 1 July to 31 August t, against the flat median
-ratio fitted on the same training fees. The research reference (the research harness's fee check) measured
+ratio fitted on the same training fees. The research reference (the research notes' fee model) measured
 14.5% lower mean absolute log error with buyer features; it also used value slope, tenure, minutes
 and valuation age, which this model does not, so only "below flat" is asserted.
 """

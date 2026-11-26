@@ -79,15 +79,21 @@ def cite(table: str, key: str, as_of: date, data_version: str) -> Citation:
 # Shared CTEs: as-of club and club league. `{ev_filter}` narrows the event scan (one player).
 _CLUB_CTES = """
 club_events as (
-    select player_id, transfer_date as date, to_club_id as club_id, to_club_name as event_club_name, 1 as prio
+    select player_id, transfer_date as date, to_club_id as club_id, to_club_name as event_club_name, 1 as prio,
+           -- end of a same-day chain (signed and loaned on in one day): no other row that day leaves this club
+           not exists (
+               select 1 from transfers t2
+               where t2.player_id = transfers.player_id and t2.transfer_date = transfers.transfer_date
+                 and t2.from_club_id = transfers.to_club_id and t2.to_club_id is distinct from transfers.to_club_id
+           ) as chain_end
     from transfers where transfer_date < $as_of and to_club_id is not null {ev_filter}
     union all
-    select player_id, date, player_club_id, null, 0
+    select player_id, date, player_club_id, null, 0, true
     from appearances where date < $as_of and player_club_id is not null {ev_filter}
 ),
 asof_club as (
     select player_id, club_id, event_club_name, date as club_date from club_events
-    qualify row_number() over (partition by player_id order by date desc, prio desc, club_id desc) = 1
+    qualify row_number() over (partition by player_id order by date desc, prio desc, chain_end desc, club_id desc) = 1
 ),
 dl_games as (
     select home_club_id as club_id, date, competition_id from games
@@ -297,13 +303,19 @@ def player_history(con: duckdb.DuckDBPyConnection, player_id: int, as_of: date) 
         """
         with ev as (
             select date, club_id, event_club_name from (
-                select transfer_date as date, to_club_id as club_id, to_club_name as event_club_name, 1 as prio
+                select transfer_date as date, to_club_id as club_id, to_club_name as event_club_name, 1 as prio,
+                       not exists (
+                           select 1 from transfers t2
+                           where t2.player_id = transfers.player_id and t2.transfer_date = transfers.transfer_date
+                             and t2.from_club_id = transfers.to_club_id
+                             and t2.to_club_id is distinct from transfers.to_club_id
+                       ) as chain_end
                 from transfers where player_id = $pid and transfer_date < $as_of and to_club_id is not null
                 union all
-                select date, player_club_id, null, 0
+                select date, player_club_id, null, 0, true
                 from appearances where player_id = $pid and date < $as_of and player_club_id is not null
             )
-            qualify row_number() over (partition by date order by prio desc) = 1
+            qualify row_number() over (partition by date order by prio desc, chain_end desc, club_id desc) = 1
         ),
         dl as (
             select home_club_id as club_id, date, competition_id from games

@@ -35,7 +35,7 @@ Rule for season Y (the design's question set, as amended on 25 November):
 
 Measured on the pinned snapshot (2026-06-12-c629edba), 2019: 1,793 movers, of which 1,047 are
 appearance moves (417 "appearance", 630 "both"; transfer-row share 0.602, the research figures
-from the research harness `app_movers`) and 746 are transfer-row arrivals.
+from the research notes' appearance-mover count, not published) and 746 are transfer-row arrivals.
 Summers 2014 to 2023: 17,368 rows (4,263 appearance, 5,420 both, 7,685 transfer_row). The
 appearance subset alone is 9,683; research's 9,665 cut at 14 October (strictly before 15 October),
 which accounts for the 18. Per-season counts, outcome rates and the survivor caveat on

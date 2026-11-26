@@ -293,7 +293,7 @@ def test_model_date_too_early_is_plain_error(db):
         return pdf_spec(date(2015, 7, 1)), PARSE_USAGE
 
     res = run_request(PDF_QUERY, date(2015, 7, 1), parse=early, db=db)
-    assert res.status == "error" and "2017-07-01" in res.error
+    assert res.status == "error" and "2018-07-01" in res.error
     calls = repo.list_tool_calls(db, res.run_id)
     calls = [c for c in calls if c.tool not in LLM_TOOLS]  # the parse call is on the trace too
     assert [c.tool for c in calls] == ["query_players", "estimate_value"] and "error" in calls[-1].args
@@ -585,7 +585,7 @@ def test_other_training_errors_are_internal_not_too_early(db, tmp_path, monkeypa
     monkeypatch.setattr(registry, "train_models", boom)
     monkeypatch.setattr(registry, "BUNDLE_DIR", tmp_path)  # no cached bundle, so training is attempted
     res = run_request(PDF_QUERY, date(2021, 3, 15), parse=lambda t, a, m: (pdf_spec(a), PARSE_USAGE), db=db)
-    assert res.status == "error" and "Internal error" in res.error and "2017-07-01" not in res.error
+    assert res.status == "error" and "Internal error" in res.error and "2018-07-01" not in res.error
 
 
 def test_first_train_is_locked_per_key(tmp_path, monkeypatch):

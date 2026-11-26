@@ -39,7 +39,7 @@ The repo had no rank metric, so it is defined here. Under-22 rank skill is the S
 - The test cohort is `build_cohort(con, as_of)`: the as-of pool with 900+ previous minutes, the backtest's pool definition.
 - The CQR offset does not move q50, so the calibration cohort plays no part.
 
-Sanity anchor: the base model scores 0.273 (2018) and 0.158 (2019) on 333 and 315 under-22s, trained on 9,543 and 13,070 rows. A separate research harness on the same snapshot reported 0.269 and 0.166 on those same counts. That harness is outside this repo, in a separate research harness, run against `data/2026-06-12-c629edba-s2.duckdb`. `features.json` also carries an under-23 cut (n 553 and 563, base 0.248 and 0.146) for information. It is not used for the rule.
+Sanity anchor: the base model scores 0.273 (2018) and 0.158 (2019) on 333 and 315 under-22s, trained on 9,543 and 13,070 rows. A separate research harness on the same snapshot reported 0.269 and 0.166 on those same counts. That harness is in unpublished research notes outside this repo, run against `data/2026-06-12-c629edba-s2.duckdb`. `features.json` also carries an under-23 cut (n 553 and 563, base 0.248 and 0.146) for information. It is not used for the rule.
 
 ### Method
 

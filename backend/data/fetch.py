@@ -136,7 +136,7 @@ def content_hash(files: dict[str, dict]) -> str:
 
 def max_valuation_date(raw_dir: Path) -> str:
     """Max `date` in player_valuations.csv.gz, read with the stdlib so fetch has no DuckDB dependency."""
-    with gzip.open(raw_dir / "player_valuations.csv.gz", "rt", newline="") as f:
+    with gzip.open(raw_dir / "player_valuations.csv.gz", "rt", encoding="utf-8", newline="") as f:
         rows = csv.reader(f)
         i = next(rows).index("date")
         best = max(row[i] for row in rows)
