@@ -1,5 +1,7 @@
 # Sweep of the fixed numbers
 
+> Note added 2026-11-27: this sweep ran before the calibration fix in commit 3a69e45 (2026-11-26), which moved the calibration years back so they no longer overlap the 24-month outcomes of the training years. The choices made here (lam 0.5, kappa 0, the 900-minute pool, the 24-month horizon) were kept and not re-tuned after the fix. Its holdout figures are from the earlier models; the final headline figures, on the fixed models, are in `reports/backtest.md` (generated 2026-11-26, window compute 51.1 minutes): headline agent beat rate 71.4% (95% interval 68.2 to 74.7), against 71.5% for the chosen cell in the holdout column below.
+
 Source: transfermarkt-datasets snapshot 2026-06-12-c629edba, summer windows as of 1 July 2018 and 2019 (tune) and 2020 to 2023 (holdout), generated 2026-11-26T10:43:22+00:00.
 
 Price (`PRICE_MODEL = "fee_model"`): as-of market value x fee model prediction at as_of for the question's buying club: HistGradientBoosting median on log(fee/value) trained on fee-paid transfers before as_of (`backend/data/fee_model.py`).
