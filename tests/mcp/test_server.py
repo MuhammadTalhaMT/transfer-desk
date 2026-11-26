@@ -41,8 +41,8 @@ async def test_tool_list(served):
         names = {t.name for t in (await client.list_tools()).tools}
     assert names == set(TOOL_NAMES)
     assert names == {
-        "query_players", "player_history", "estimate_value", "solve_spec", "backtest_spec",
-        "propose_action", "list_watches",
+        "query_players", "player_history", "estimate_value", "style_similarity", "squad_as_of", "solve_spec",
+        "budget_curve", "backtest_spec", "propose_action", "list_watches",
     }  # fmt: skip
     assert not any("approve" in n or "decide" in n for n in names)
 
@@ -287,6 +287,72 @@ async def test_solve_spec_real_slice(served):
     assert out["data"]["status"] == "optimal" and len(out["data"]["picks"]) == 1
     db = connect(path)
     assert [c.tool for c in repo.list_tool_calls(db, repo.list_runs(db)[0].id)] == ["solve_spec"]
+
+
+async def test_style_similarity_without_a_reference_is_refused(served):
+    server, _, _ = served
+    async with Client(server) as client:
+        r = await client.call_tool("style_similarity", {"spec": SPEC})
+    assert r.is_error and "similar_to" in r.content[0].text and "Traceback" not in r.content[0].text
+
+
+async def test_style_similarity_real_slice(served):
+    server, _, path = served
+    async with Client(server) as client:
+        pool = _payload(await client.call_tool("query_players", {"spec": SPEC}))["data"]
+        spec = {**SPEC, "constraints": {**SPEC["constraints"], "similar_to": pool[0]["player_id"]}}
+        r = await client.call_tool("style_similarity", {"spec": spec})
+    out = _payload(r)
+    assert not r.is_error and out["citations"] and out["threshold"] is not None
+    assert out["reference"]["player_id"] == pool[0]["player_id"]
+    assert len(out["data"]) <= 50 and {"player_id", "style_similarity"} <= set(out["data"][0])
+    sims = [x["style_similarity"] for x in out["data"] if x["style_similarity"] is not None]
+    assert sims == sorted(sims, reverse=True)
+    json.dumps(out, allow_nan=False)  # JSON safe: no NaN
+    db = connect(path)
+    calls = repo.list_tool_calls(db, repo.list_runs(db)[0].id)
+    assert [c.tool for c in calls][-1] == "style_similarity" and calls[-1].result_hash and calls[-1].citations
+
+
+async def test_squad_as_of_real_slice(served):
+    server, _, path = served
+    async with Client(server) as client:
+        r = await client.call_tool("squad_as_of", {"club_id": 131, "as_of": "2022-07-01", "target_league": "ES1"})
+    out = _payload(r)
+    assert not r.is_error and out["row_count"] > 0 and out["citations"] and len(out["data"]) <= 50
+    assert {"player_id", "ev_eur", "price_eur"} <= set(out["data"][0])
+    db = connect(path)
+    (call,) = repo.list_tool_calls(db, repo.list_runs(db)[0].id)
+    assert call.tool == "squad_as_of" and call.row_count == out["row_count"]
+
+
+@pytest.mark.parametrize("as_of", ["2015-07-01", "2031-01-01", "not-a-date"])
+async def test_squad_as_of_bad_date_refused(served, as_of):
+    server, _, _ = served
+    async with Client(server) as client:
+        r = await client.call_tool("squad_as_of", {"club_id": 131, "as_of": as_of})
+    assert r.is_error and "Traceback" not in r.content[0].text
+
+
+async def test_budget_curve_real_slice(served):
+    server, _, path = served
+    async with Client(server) as client:
+        r = await client.call_tool("budget_curve", {"spec": SPEC})
+        solved = _payload(await client.call_tool("solve_spec", {"spec": SPEC}))
+    out = _payload(r)
+    assert not r.is_error and out["row_count"] == len(out["data"]) >= 9
+    assert out["citations"] == solved["citations"] and out["citations"]  # the same as solve_spec
+    assert [p for p in out["data"] if p["asked"]][0]["budget_eur"] == 3_000_000
+    json.dumps(out, allow_nan=False)
+    db = connect(path)
+    assert [c.tool for c in repo.list_tool_calls(db, repo.list_runs(db)[0].id)] == ["budget_curve", "solve_spec"]
+
+
+async def test_budget_curve_malformed_spec_is_plain_error(served):
+    server, _, _ = served
+    async with Client(server) as client:
+        r = await client.call_tool("budget_curve", {"spec": {"problem_type": "nonsense"}})
+    assert r.is_error and "Traceback" not in r.content[0].text
 
 
 # ---- review B-I2: dates are checked against the active snapshot, as the panel does

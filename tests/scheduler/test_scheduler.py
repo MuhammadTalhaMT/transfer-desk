@@ -9,9 +9,11 @@ from __future__ import annotations
 import dataclasses
 import gzip
 import json
+import os
 import shutil
 import threading
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 import pytest
@@ -404,16 +406,36 @@ def test_approve_reject_race(tmp_path):
     con.close()
 
 
-def test_failed_outbox_write_leaves_pending(db, tmp_path):
-    """I-2: if the file cannot be written nothing is recorded, and a retry with a working outbox succeeds."""
+def test_failed_outbox_write_keeps_the_decision(db, tmp_path):
+    """The decision is recorded before the file is written: a failed write leaves it recorded (status approved,
+    failure returned), never a file for an unrecorded approval, and send() writes the file later."""
     blocked = tmp_path / "not-a-dir"
     blocked.write_text("a file where the outbox directory should be")
     pid = _proposal(db, registry.data_version())
-    with pytest.raises(OSError):
-        approvals.decide(pid, "approve", db=db, outbox_dir=blocked)
-    assert repo.get_proposal(db, pid).status == "pending" and repo.list_decisions(db, pid) == []
+    d = approvals.decide(pid, "approve", db=db, outbox_dir=blocked)
+    assert d.status == "approved" and d.outbox_path is None and d.outbox_error
+    assert repo.get_proposal(db, pid).status == "approved"
+    assert [x.action for x in repo.list_decisions(db, pid)] == ["approve"]
+    assert approvals.decide(pid, "approve", db=db, outbox_dir=blocked).repeated  # no second decision
+    path = approvals.send(pid, db=db, outbox_dir=tmp_path / "outbox")
+    assert path.exists() and repo.get_proposal(db, pid).status == "sent"
+
+
+def test_outbox_file_is_written_after_the_decision(db, tmp_path, monkeypatch):
+    """Order: when the file is written the approve decision is already in the database."""
+    pid = _proposal(db, registry.data_version())
+    seen = {}
+    real = approvals._write_outbox
+
+    def spy(con, p, outbox_dir):
+        seen["decisions"] = [x.action for x in repo.list_decisions(con, p.id)]
+        seen["status"] = repo.get_proposal(con, p.id).status
+        return real(con, p, outbox_dir)
+
+    monkeypatch.setattr(approvals, "_write_outbox", spy)
     d = approvals.decide(pid, "approve", db=db, outbox_dir=tmp_path / "outbox")
-    assert d.status == "sent" and (tmp_path / "outbox" / f"{pid}.md").exists()
+    assert seen == {"decisions": ["approve"], "status": "approved"}
+    assert d.status == "sent" and d.outbox_path.exists() and d.outbox_error is None
 
 
 def test_reject_multi_pick_excludes_only_named(db, tmp_path):
@@ -637,3 +659,149 @@ def test_scheduler_registers_upstream_job():
         assert job.next_run_time > datetime.now(timezone.utc) + timedelta(hours=5)  # does not fire at startup
     finally:
         stop_scheduler(sched)
+
+
+# ---- fix round 1: the outbox after the decision is recorded
+
+def test_any_post_claim_failure_keeps_the_decision_and_does_not_raise(db, tmp_path, monkeypatch):
+    """I-1: a ValueError or sqlite3.Error from the writer takes the outbox_error path, never an exception."""
+    import sqlite3
+
+    pid = _proposal(db, registry.data_version())
+    real = approvals._write_outbox
+    err = {"exc": ValueError("'charmap' codec can't encode character")}
+
+    def boom(*a, **k):
+        if err["exc"]:
+            raise err["exc"]
+        return real(*a, **k)
+
+    monkeypatch.setattr(approvals, "_write_outbox", boom)
+    d = approvals.decide(pid, "approve", db=db, outbox_dir=tmp_path / "outbox")
+    assert d.status == "approved" and d.outbox_path is None and "ValueError" in d.outbox_error
+    assert [x.action for x in repo.list_decisions(db, pid)] == ["approve"]
+    err["exc"] = sqlite3.OperationalError("database is locked")
+    d = approvals.decide(pid, "approve", db=db, outbox_dir=tmp_path / "outbox")  # a repeat that fails again
+    assert d.status == "approved" and "OperationalError" in d.outbox_error and d.repeated
+
+
+def test_outbox_is_written_and_read_as_utf8(db, tmp_path, monkeypatch):
+    """I-1: the file's encoding does not depend on the locale (cp1252 on Windows)."""
+    seen = []
+    real_fdopen = os.fdopen
+    monkeypatch.setattr(os, "fdopen", lambda fd, mode="r", *a, **k: (seen.append(k.get("encoding")), real_fdopen(fd, mode, *a, **k))[1])
+    pid = _proposal(db, registry.data_version())
+    repo.insert_decision(db, pid, "edit", edit={"note": "Zażółć gęślą jaźń, 李"})
+    d = approvals.decide(pid, "approve", db=db, outbox_dir=tmp_path / "outbox")
+    assert seen[-1] == "utf-8" and "李" in d.outbox_path.read_bytes().decode("utf-8")
+    reads = []
+    real_read = Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **k: (reads.append(k.get("encoding")) if "o2" in str(self) else None, real_read(self, *a, **k))[1])
+    pid2 = _proposal(db, registry.data_version())
+    approvals._write_outbox(db, repo.get_proposal(db, pid2), tmp_path / "o2")
+    approvals._write_outbox(db, repo.get_proposal(db, pid2), tmp_path / "o2")  # compares with the file on disk
+    assert reads == ["utf-8"]
+
+
+def test_repeat_approve_after_a_failed_write_retries_and_sends(db, tmp_path):
+    """I-2: the repeat finishes the send once the outbox works, and reports sent with the path."""
+    blocked = tmp_path / "not-a-dir"
+    blocked.write_text("a file where the outbox directory should be")
+    pid = _proposal(db, registry.data_version())
+    assert approvals.decide(pid, "approve", db=db, outbox_dir=blocked).outbox_error
+    out = tmp_path / "outbox"
+    d = approvals.decide(pid, "approve", db=db, outbox_dir=out)
+    assert d.repeated and d.status == "sent" and d.outbox_path == out / f"{pid}.md" and d.outbox_error is None
+    assert repo.get_proposal(db, pid).status == "sent" and [x.action for x in repo.list_decisions(db, pid)] == ["approve"]
+
+
+def test_loser_of_a_double_click_sees_sent_not_approved(db, tmp_path):
+    """I-2: the claim is made (winner still writing); the second approve finishes it instead of reporting approved."""
+    pid = _proposal(db, registry.data_version())
+    assert repo.claim_proposal(db, pid, "approve", "approved") is not None
+    d = approvals.decide(pid, "approve", db=db, outbox_dir=tmp_path / "outbox")
+    assert d.repeated and d.status == "sent" and d.outbox_path.exists()
+
+
+def test_move_to_sent_never_overwrites_a_concurrent_stale(db, tmp_path, monkeypatch):
+    """M-1: stale marked between the claim and the move stays stale, and no file is left for stale data."""
+    pid = _proposal(db, registry.data_version())
+    real = approvals._write_outbox
+
+    def stale_meanwhile(con, p, outbox_dir):
+        out = real(con, p, outbox_dir)
+        assert repo.mark_proposal_stale(con, p.id, ("approved",))
+        return out
+
+    monkeypatch.setattr(approvals, "_write_outbox", stale_meanwhile)
+    d = approvals.decide(pid, "approve", db=db, outbox_dir=tmp_path / "outbox")
+    assert repo.get_proposal(db, pid).status == "stale" and d.status == "stale" and d.outbox_path is None
+    assert not (tmp_path / "outbox" / f"{pid}.md").exists()
+
+
+def test_send_never_overwrites_a_concurrent_stale(db, tmp_path, monkeypatch):
+    """M-1: the same for send()."""
+    pid = _proposal(db, registry.data_version())
+    blocked = tmp_path / "not-a-dir"
+    blocked.write_text("x")
+    approvals.decide(pid, "approve", db=db, outbox_dir=blocked)
+    real = approvals._write_outbox
+
+    def stale_meanwhile(con, p, outbox_dir):
+        out = real(con, p, outbox_dir)
+        repo.mark_proposal_stale(con, p.id, ("approved",))
+        return out
+
+    monkeypatch.setattr(approvals, "_write_outbox", stale_meanwhile)
+    with pytest.raises(ProposalClosed):
+        approvals.send(pid, db=db, outbox_dir=tmp_path / "outbox")
+    assert repo.get_proposal(db, pid).status == "stale" and not (tmp_path / "outbox" / f"{pid}.md").exists()
+
+
+def test_fetch_new_closes_the_mkstemp_descriptor(tmp_path, monkeypatch):
+    """M-6 (Windows): the scratch manifest's descriptor is closed before the file is used and removed."""
+    import tempfile
+
+    fds = []
+    real = tempfile.mkstemp
+
+    def spy(*a, **k):
+        fd, name = real(*a, **k)
+        fds.append(fd)
+        return fd, name
+
+    def check_closed(*a, **k):
+        for fd in fds:
+            with pytest.raises(OSError):
+                os.fstat(fd)
+
+    monkeypatch.setattr(upstream.tempfile, "mkstemp", spy)
+    monkeypatch.setattr(upstream, "save_manifest", check_closed)
+    monkeypatch.setattr(upstream, "fetch_snapshot", lambda *a, **k: "v1")
+    monkeypatch.setattr(upstream, "load_manifest", lambda p: {"versions": {"v1": {"raw_dir": "x"}}})
+    new, entry = upstream._fetch_new({"versions": {}}, {}, tmp_path / "upstream.json", tmp_path / "raw")
+    assert new == "v1" and entry == {"raw_dir": "x"} and len(fds) == 1
+    assert not [f for f in tmp_path.iterdir() if f.name.startswith(".fetch-manifest-")]
+
+
+# ---- fix round 2
+
+def test_repeat_approve_after_a_failed_write_refuses_when_the_data_went_stale(db, tmp_path):
+    """N-1: the retry checks staleness first: StaleProposal, the proposal marked stale, no file written."""
+    blocked = tmp_path / "not-a-dir"
+    blocked.write_text("a file where the outbox directory should be")
+    pid = _proposal(db, registry.data_version())
+    assert approvals.decide(pid, "approve", db=db, outbox_dir=blocked).outbox_error
+    repo.set_meta(db, approvals.CURRENT_DATA_VERSION, "2027-01-01-abcdef12")
+    out = tmp_path / "outbox"
+    with pytest.raises(StaleProposal):
+        approvals.decide(pid, "approve", db=db, outbox_dir=out)
+    assert repo.get_proposal(db, pid).status == "stale" and not out.exists()
+
+
+def test_key_and_type_errors_from_the_writer_take_the_outbox_error_path(db, tmp_path, monkeypatch):
+    for exc in (KeyError("title"), TypeError("not iterable")):
+        pid = _proposal(db, registry.data_version())
+        monkeypatch.setattr(approvals, "outbox_markdown", lambda *a, _e=exc, **k: (_ for _ in ()).throw(_e))
+        d = approvals.decide(pid, "approve", db=db, outbox_dir=tmp_path / "outbox")
+        assert d.status == "approved" and type(exc).__name__ in d.outbox_error

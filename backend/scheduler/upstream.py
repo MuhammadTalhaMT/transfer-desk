@@ -75,7 +75,9 @@ def _fetch_new(manifest: dict, state: dict, state_path: Path, dest: Path | None)
     """Download upstream through a scratch manifest. Returns (version, its manifest entry)."""
     scratch_dir = state_path.parent
     scratch_dir.mkdir(parents=True, exist_ok=True)
-    scratch = Path(tempfile.mkstemp(dir=scratch_dir, prefix=".fetch-manifest-", suffix=".json")[1])
+    fd, name = tempfile.mkstemp(dir=scratch_dir, prefix=".fetch-manifest-", suffix=".json")
+    os.close(fd)  # an open descriptor blocks os.replace and unlink on Windows
+    scratch = Path(name)
     try:
         merged = {**manifest, "versions": {**manifest["versions"], **state.get("versions", {})}}
         save_manifest(merged, scratch)

@@ -488,6 +488,14 @@ def squad_as_of(club_id: int, as_of: date, *, target_league: str | None = None,
     return ToolResult(scored, cites, len(scored))
 
 
+def _solution_citations(sol: Solution) -> list[Citation]:
+    """Citations of the picks, the runner-up and the outgoing players, without repeats."""
+    cites: list[Citation] = []
+    for p in [*sol.picks, *([sol.runner_up] if sol.runner_up else []), *sol.outgoing]:
+        cites += [c for c in p.citations if c not in cites]
+    return cites
+
+
 def solve_spec(spec: Spec, *, scored: pd.DataFrame | None = None, squad: pd.DataFrame | None = None,
                con: duckdb.DuckDBPyConnection | None = None) -> ToolResult:  # fmt: skip
     """Solve the Spec's MILP over the scored pool (built here when not given).
@@ -511,10 +519,7 @@ def solve_spec(spec: Spec, *, scored: pd.DataFrame | None = None, squad: pd.Data
     if c.similar_to is not None and "style_similarity" not in scored.columns:
         scored = with_style(spec, scored, con=con)
     sol = solve(spec, scored, squad) if squad is not None else solve(spec, scored)
-    cites: list[Citation] = []
-    for p in [*sol.picks, *([sol.runner_up] if sol.runner_up else []), *sol.outgoing]:
-        cites += [c for c in p.citations if c not in cites]
-    return ToolResult(sol, cites, len(sol.picks))
+    return ToolResult(sol, _solution_citations(sol), len(sol.picks))
 
 
 def budget_curve(spec: Spec, *, scored: pd.DataFrame, solution: Solution, squad: pd.DataFrame | None = None) -> ToolResult:
@@ -525,7 +530,7 @@ def budget_curve(spec: Spec, *, scored: pd.DataFrame, solution: Solution, squad:
 
     use_squad = squad if spec.constraints.squad_places_free is not None else None
     points = _curve(spec, scored, use_squad, solution=solution)
-    return ToolResult(points, [], len(points))
+    return ToolResult(points, _solution_citations(solution), len(points))
 
 
 def _add_years(d: date, years: int) -> date:
@@ -678,6 +683,12 @@ def result_hash(data: Any) -> str:
     if isinstance(data, pd.DataFrame):
         h.update(pd.util.hash_pandas_object(data, index=False).values.tobytes())
         h.update(",".join(map(str, data.columns)).encode())
+    elif isinstance(data, pd.Series):  # str(series) is truncated by pandas, so hash the values and the index
+        try:
+            h.update(pd.util.hash_pandas_object(data, index=True).values.tobytes())
+        except TypeError:  # unhashable values (lists, dicts): hash their text
+            h.update(pd.util.hash_pandas_object(data.astype(str), index=True).values.tobytes())
+        h.update(str(data.name).encode())
     elif isinstance(data, BaseModel):
         h.update(data.model_dump_json().encode())
     else:

@@ -1,7 +1,7 @@
 """Stdio MCP server exposing the decision tools to an external agent (Claude Desktop, Claude Code).
 
-Tools: query_players, player_history, estimate_value, solve_spec, backtest_spec, propose_action,
-list_watches. There is deliberately no approve, reject or send tool: `propose_action` only queues a
+Tools: query_players, player_history, estimate_value, style_similarity, squad_as_of, solve_spec,
+budget_curve, backtest_spec, propose_action, list_watches. There is deliberately no approve, reject or send tool: `propose_action` only queues a
 pending proposal built from a stored solution, and a human approves it in the control panel.
 
 Every call goes through `ToolLog`, so it lands in `tool_calls` like an orchestrator call. Because
@@ -43,8 +43,8 @@ from backend.tools.registry import ToolLog, ToolResult
 
 SERVER_NAME = "transfer-decision-agent"
 TOOL_NAMES = (
-    "query_players", "player_history", "estimate_value", "solve_spec", "backtest_spec",
-    "propose_action", "list_watches",
+    "query_players", "player_history", "estimate_value", "style_similarity", "squad_as_of", "solve_spec",
+    "budget_curve", "backtest_spec", "propose_action", "list_watches",
 )  # fmt: skip
 ALLOWED_PROPOSAL_KINDS = ("shortlist_to_club",)  # the only action a client can queue; the server builds the payload
 MAX_NOTE_CHARS = 500
@@ -62,6 +62,10 @@ def _plain(v: Any, max_rows: int = MAX_ROWS) -> Any:
     if isinstance(v, pd.DataFrame):
         head = v.head(max_rows)
         return json.loads(head.to_json(orient="records", date_format="iso"))
+    if isinstance(v, pd.Series):  # best first, so the cap keeps the most similar; NaN (no data) last
+        name = v.name if isinstance(v.name, str) else "value"
+        frame = v.rename(name).rename_axis(v.index.name or "player_id").sort_values(ascending=False, na_position="last")
+        return _plain(frame.reset_index(), max_rows)
     if isinstance(v, BaseModel):
         return _plain(v.model_dump(mode="json"), max_rows)
     if isinstance(v, dict):
@@ -79,7 +83,7 @@ def _plain(v: Any, max_rows: int = MAX_ROWS) -> Any:
 
 def _envelope(res: ToolResult, max_rows: int = MAX_ROWS) -> dict:
     data = res.data
-    truncated = isinstance(data, pd.DataFrame) and len(data) > max_rows
+    truncated = isinstance(data, (pd.DataFrame, pd.Series)) and len(data) > max_rows
     return {
         "data": _plain(data, max_rows),
         "row_count": res.row_count,
@@ -226,6 +230,40 @@ def _propose(kind: str, target_run_id: int, note: str | None, *, db: sqlite3.Con
     return ToolResult({"proposal_id": pid, "status": "pending"}, [c for p in sol.solution.picks for c in p.citations], len(sol.solution.picks))
 
 
+def _scored_pool(spec: Spec, cur: Any) -> pd.DataFrame:
+    """The as-of pool for the Spec, scored (the orchestrator's first two steps)."""
+    pool = registry.query_players(spec, con=cur).data
+    return registry.estimate_value(
+        pool["player_id"].tolist(), spec.as_of, target_league=spec.constraints.target_league, pool=pool, con=cur
+    ).data  # fmt: skip
+
+
+def _style_for(spec: Spec) -> ToolResult:
+    """Style similarity of the Spec's pool to its `similar_to` reference. `registry.style_similarity` reads only the
+    candidates' ids from `scored`, so the as-of pool from `query_players` is passed and no value model is trained."""
+    cur = registry.duck()
+    if spec.constraints.similar_to is None:  # refuse before any work
+        raise registry.ToolError("style_similarity needs a style reference: similar_to is not set on the Spec.")
+    return registry.style_similarity(spec, scored=registry.query_players(spec, con=cur).data, con=cur)
+
+
+def _curve_for(spec: Spec) -> ToolResult:
+    """The Spec solved, then re-solved at other budgets over the same pool (the orchestrator's steps)."""
+    cur = registry.duck()
+    c = spec.constraints
+    scored = _scored_pool(spec, cur)
+    if c.similar_to is not None:
+        scored = registry.with_style(spec, scored, con=cur)
+    squad = None
+    if c.squad_places_free is not None:
+        if c.club_id is None:
+            raise registry.ToolError("The squad rule (squad_places_free) needs the buying club: set the club in the "
+                                     "control panel, or leave squad_places_free unset.")  # fmt: skip
+        squad = registry.squad_as_of(c.club_id, spec.as_of, target_league=c.target_league, con=cur).data
+    sol = registry.solve_spec(spec, scored=scored, squad=squad, con=cur).data
+    return registry.budget_curve(spec, scored=scored, solution=sol, squad=squad)
+
+
 def build_server(db_path: Path | None = None) -> tuple[MCPServer, Session]:
     """The MCP server and its session. `db_path` overrides state/app.db (tests)."""
     session = Session(db_path)
@@ -271,10 +309,34 @@ def build_server(db_path: Path | None = None) -> tuple[MCPServer, Session]:
         return _envelope(res)
 
     @tool
+    def style_similarity(spec: dict) -> dict:
+        """Cosine similarity of each candidate's EA FC profile to the Spec's style reference (constraints.similar_to), as of the Spec's as_of. Returns player_id and style_similarity, most similar first, at most 50 rows plus the full row_count (candidates at or above the threshold) and citations. Needs similar_to on the Spec. Builds the as-of pool itself; no value model is trained."""
+        s = _parse_spec(spec, session.club_profile())
+        res = session.call("style_similarity", _style_for, s)
+        out = _envelope(res)
+        out["threshold"] = res.data.attrs.get("threshold")
+        out["reference"] = {"player_id": res.data.attrs.get("reference_id"), "name": res.data.attrs.get("reference_name"),
+                            "ea_update": res.data.attrs.get("reference_ea_update")}  # fmt: skip
+        return out
+
+    @tool
+    def squad_as_of(club_id: int, as_of: str, target_league: str | None = None) -> dict:
+        """A club's squad on as_of (ISO date), scored with the same models and as-of data as the candidates (EV, price proxy, downside, P(fit)), so an own player compares with a candidate. club_id is a club id from the data; target_league is a competition id such as ES1. At most 50 rows plus the full row_count and citations. The first call for a new month trains a model and can take a minute or two."""
+        d = _check_range(_parse_date(as_of), earliest=MIN_MODEL_DATE)
+        res = session.call("squad_as_of", registry.squad_as_of, int(club_id), d, target_league=target_league)
+        return _envelope(res)
+
+    @tool
     def solve_spec(spec: dict) -> dict:
         """Solve the Spec's optimisation (best pick, runner-up, binding constraints, sensitivity). Builds the pool and value estimates itself; the first call for a new month trains a model and can take a minute or two."""
         s = _parse_spec(spec, session.club_profile())
         return _envelope(session.call("solve_spec", registry.solve_spec, s))
+
+    @tool
+    def budget_curve(spec: dict) -> dict:
+        """The Spec solved at about ten budgets from a third of the asked one to double it, over the same pool and models as solve_spec: budget_eur, objective_eur, picks and which point is the asked one. Builds the pool and solves the Spec itself; the first call for a new month trains a model and can take a minute or two."""
+        s = _parse_spec(spec, session.club_profile())
+        return _envelope(session.call("budget_curve", _curve_for, s))
 
     @tool
     def backtest_spec(spec: dict) -> dict:

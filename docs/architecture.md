@@ -22,7 +22,7 @@ flowchart TB
     end
 
     subgraph tools["Tool registry, every call takes as_of and returns citations"]
-        reg["backend/tools/registry.py<br/>query_players, player_history, estimate_value,<br/>solve_spec, backtest_spec, propose_action, list_watches"]
+        reg["backend/tools/registry.py<br/>query_players, player_history, estimate_value,<br/>style_similarity, squad_as_of, solve_spec, budget_curve,<br/>backtest_spec, propose_action, list_watches"]
         rev["realised_outcome (Reveal)<br/>backend/tools/reveal.py"]
     end
 
@@ -117,4 +117,4 @@ flowchart TB
 
 **Approval queue and outbox.** `backend/approvals/approvals.py` is the only place a proposal is approved, edited, rejected or sent; `payload.py` builds every shortlist payload from the stored solution, so the panel, the MCP server and the replay cannot disagree on a price. Approving writes `outbox/<id>.md`; nothing is sent anywhere. Rejecting a draft that names one player excludes that player through memory; the Queue row says what was added.
 
-**MCP server.** `backend/mcp_server/server.py` (`uv run tda mcp`, stdio) exposes `query_players`, `player_history`, `estimate_value`, `solve_spec`, `backtest_spec`, `propose_action` and `list_watches`. It has no approve, reject or send tool: `propose_action` can only queue a pending draft built from an existing run, which a human decides in the panel. Each MCP session is one run, and its calls land in `tool_calls` like the orchestrator's.
+**MCP server.** `backend/mcp_server/server.py` (`uv run tda mcp`, stdio) exposes `query_players`, `player_history`, `estimate_value`, `style_similarity`, `squad_as_of`, `solve_spec`, `budget_curve`, `backtest_spec`, `propose_action` and `list_watches`. It has no approve, reject or send tool: `propose_action` can only queue a pending draft built from an existing run, which a human decides in the panel. Each MCP session is one run, and its calls land in `tool_calls` like the orchestrator's.

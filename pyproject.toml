@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Recruitment decision agent: natural-language problem to formal optimisation, solved, backtested and explained."
 requires-python = ">=3.12,<3.13"
 dependencies = [
-  "anthropic>=1.0",
+  "anthropic>=2",
   "mcp>=2,<3",
   "duckdb>=1.1",
   "pandas>=2.2",
@@ -39,3 +39,4 @@ packages = ["backend"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"

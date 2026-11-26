@@ -4,7 +4,7 @@ Approval exists here and in the UI routes that call it, never over MCP.
 
 States (`proposals.status`): pending -> approved -> sent, pending -> rejected, pending -> stale.
 - `decide(id, "approve")` on an outbox kind (`shortlist_to_club`, and the UI's `send_shortlist`) writes
-  `outbox/<id>.md` and moves straight to `sent`: the outbox file is the send. Any other kind moves to
+  `outbox/<id>.md` after recording the decision, and ends `sent`: the outbox file is the send. Any other kind moves to
   `approved`, and `send(id)` writes its outbox file later. Nothing leaves the machine either way.
 - `decide(id, "edit", edit={...})` records the edit and keeps the proposal pending. The outbox file is
   written from the payload with the latest edit merged over it (`effective_payload`).
@@ -17,7 +17,8 @@ Idempotent and race safe: the status change and the decision row are one conditi
 (`repo.claim_proposal`), so of two simultaneous calls exactly one wins. Repeating the action a
 proposal already has (a double click) returns the existing decision row with `repeated=True` and
 writes nothing. A different action on a closed proposal raises `ProposalClosed`. The outbox file is
-written before the status claim, so a failed write leaves the proposal pending and approvable. Until the
+written after the decision is recorded: a failed write leaves the decision recorded and the proposal `approved`
+(the failure is logged and returned as `Decision.outbox_error`), and `send(id)` writes the file. Until the
 proposal is `sent`, every write renders this proposal's text and replaces whatever sits at
 `outbox/<id>.md` (a file left by an earlier state database whose ids restarted, or one written before an
 edit by an approve that then failed); once it is `sent`, the file is the record and is never rewritten.
@@ -31,6 +32,7 @@ trigger has recorded one, else the snapshot the tools read (`registry.data_versi
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import tempfile
@@ -46,6 +48,7 @@ from backend.store.db import connect
 Action = Literal["approve", "edit", "reject"]
 OUTBOX_KINDS = frozenset({"shortlist_to_club", "send_shortlist"})
 CURRENT_DATA_VERSION = "current_data_version"
+log = logging.getLogger(__name__)
 
 
 class StaleProposal(RuntimeError):
@@ -71,6 +74,7 @@ class Decision:
     status: str  # the proposal's status after this call
     outbox_path: Path | None = None
     repeated: bool = False  # True when this call changed nothing
+    outbox_error: str | None = None  # approved, but the outbox file was not written; `send()` retries it
 
 
 @contextmanager
@@ -124,8 +128,9 @@ def effective_payload(con: sqlite3.Connection, p: repo.ProposalRow) -> dict:
     return payload
 
 
-def _decision(d: repo.DecisionRow, status: str, outbox: Path | None = None, repeated: bool = False) -> Decision:
-    return Decision(d.id, d.proposal_id, d.action, d.edit, d.reason, d.created_at, status, outbox, repeated)
+def _decision(d: repo.DecisionRow, status: str, outbox: Path | None = None, repeated: bool = False,
+              outbox_error: str | None = None) -> Decision:  # fmt: skip
+    return Decision(d.id, d.proposal_id, d.action, d.edit, d.reason, d.created_at, status, outbox, repeated, outbox_error)
 
 
 def _outbox_path(outbox_dir: Path | None, proposal_id: int) -> Path:
@@ -194,14 +199,14 @@ def _write_outbox(con: sqlite3.Connection, p: repo.ProposalRow, outbox_dir: Path
     text = outbox_markdown(p, effective_payload(con, p))
     if not sent and path.exists():
         try:
-            if path.read_text() == text:
+            if path.read_text(encoding="utf-8") == text:
                 return path, False
         except (OSError, UnicodeDecodeError):
             pass  # unreadable: replace it
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{p.id}.md.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         if not sent:
             os.replace(tmp, path)
@@ -214,6 +219,32 @@ def _write_outbox(con: sqlite3.Connection, p: repo.ProposalRow, outbox_dir: Path
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
+
+
+def _mark_sent(con: sqlite3.Connection, proposal_id: int) -> bool:
+    """`approved` -> `sent` in one conditional UPDATE, so a `stale` (or other) status set meanwhile is never overwritten."""
+    cur = con.execute("update proposals set status = 'sent' where id = ? and status = 'approved'", (proposal_id,))
+    con.commit()
+    return cur.rowcount == 1
+
+
+def _finish_send(con: sqlite3.Connection, proposal_id: int, outbox_dir: Path | None) -> tuple[Path | None, str | None]:
+    """Write the outbox file of an `approved` proposal and move it to `sent`. Returns (path, error).
+
+    Never raises: a failure to write (OSError, ValueError such as an encoding error, sqlite3.Error) is logged and
+    returned, and the proposal stays `approved` for a retry. If the proposal stopped being `approved` meanwhile
+    (stale), the file just written is removed, since nothing was sent."""
+    p = repo.get_proposal(con, proposal_id)
+    try:
+        path, _ = _write_outbox(con, p, outbox_dir)
+        moved = _mark_sent(con, proposal_id)
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
+        log.error("P-%s approved but its outbox file could not be written: %s", proposal_id, exc)
+        return None, f"{type(exc).__name__}: {exc}"
+    if not moved and repo.get_proposal(con, proposal_id).status != "sent":
+        path.unlink(missing_ok=True)
+        return None, None
+    return path, None
 
 
 def _refuse_if_stale(con: sqlite3.Connection, p: repo.ProposalRow, verb: str) -> None:
@@ -236,8 +267,16 @@ def _existing(con: sqlite3.Connection, p: repo.ProposalRow, action: str, outbox_
     if final.action != action:
         raise ProposalClosed(f"P-{p.id} was already {final.action}d; it cannot be {action}d now.")
     p = repo.get_proposal(con, p.id)
+    err = None
+    if action == "approve" and p.kind in OUTBOX_KINDS and p.status == "approved":
+        # an approve whose file is not written yet (the winner is mid-write, or its write failed): finish it,
+        # unless the data went stale since (then it is marked stale and refused, and no file is written)
+        _refuse_if_stale(con, p, "approved")
+        _, err = _finish_send(con, p.id, outbox_dir)
+        p = repo.get_proposal(con, p.id)
     path = _outbox_path(outbox_dir, p.id)
-    return _decision(final, p.status, path if path.exists() else None, repeated=True)
+    return _decision(final, p.status, path if path.exists() and p.status == "sent" else None, repeated=True,
+                     outbox_error=err)  # fmt: skip
 
 
 def decide(
@@ -284,16 +323,16 @@ def decide(
             did = repo.insert_decision(con, p.id, "edit", edit=edit, reason=reason)
             return _decision(_row(con, p.id, did), p.status)
 
-        # approve: write the outbox file first (idempotent), then claim the status change atomically
+        # approve: record the decision first (atomic claim), then write the outbox file, then mark it sent. A failed
+        # write leaves the decision recorded and the proposal `approved`; `send()` writes the file later.
         _refuse_if_stale(con, p, "approved")
         if p.kind in OUTBOX_KINDS:
-            path, _ = _write_outbox(con, p, outbox_dir)
-            did = repo.claim_proposal(con, p.id, "approve", "sent", reason=reason)
+            did = repo.claim_proposal(con, p.id, "approve", "approved", reason=reason)
             if did is None:
-                if repo.get_proposal(con, p.id).status != "sent":
-                    path.unlink(missing_ok=True)  # lost the race to a reject: this file was never sent
                 return _existing(con, p, action, outbox_dir)
-            return _decision(_row(con, p.id, did), "sent", path)
+            row = _row(con, p.id, did)
+            path, err = _finish_send(con, p.id, outbox_dir)
+            return _decision(row, repo.get_proposal(con, p.id).status, path, outbox_error=err)
         did = repo.claim_proposal(con, p.id, "approve", "approved", reason=reason)
         if did is None:
             return _existing(con, p, action, outbox_dir)
@@ -312,7 +351,11 @@ def send(proposal_id: int, *, db: sqlite3.Connection | None = None, outbox_dir: 
         if p.status != "approved":
             raise ProposalClosed(f"P-{p.id} is {p.status}; only an approved proposal can be sent.")
         path, _ = _write_outbox(con, p, outbox_dir)
-        repo.set_proposal_status(con, p.id, "sent")
+        if not _mark_sent(con, p.id):
+            status = repo.get_proposal(con, p.id).status
+            if status != "sent":
+                path.unlink(missing_ok=True)  # went stale meanwhile: nothing was sent
+                raise ProposalClosed(f"P-{p.id} is {status}; it cannot be sent now.")
         return path
 
 
