@@ -1,0 +1,83 @@
+{
+  "pooled": {
+    "questions": 2716,
+    "changed": 570,
+    "changed_share": 0.20986745213549338,
+    "comparator": {
+      "p_left_mean": 0.11923149876873755,
+      "age_mean": 24.186502476263055,
+      "price_budget_mean": 0.8538140260343616,
+      "p_left_mean_changed": 0.3556307575035157,
+      "age_mean_changed": 24.85182703507571,
+      "price_budget_mean_changed": 0.8305202927851694,
+      "distinct": 813,
+      "p_left_missing": 0
+    },
+    "candidate": {
+      "p_left_mean": 0.06391266344124827,
+      "age_mean": 24.29368792331599,
+      "price_budget_mean": 0.8505274712116123,
+      "p_left_mean_changed": 0.09204135969744398,
+      "age_mean_changed": 25.362556288050722,
+      "price_budget_mean_changed": 0.8148601473490518,
+      "distinct": 785,
+      "p_left_missing": 0
+    }
+  },
+  "by_year": {
+    "2018": {
+      "questions": 1287,
+      "changed": 296,
+      "changed_share": 0.22999222999222999,
+      "comparator": {
+        "p_left_mean": 0.13356149729268005,
+        "age_mean": 24.12906615781359,
+        "price_budget_mean": 0.8558354043331977,
+        "p_left_mean_changed": 0.37528091976760425,
+        "age_mean_changed": 24.872014725197477,
+        "price_budget_mean_changed": 0.8477191958423141,
+        "distinct": 374,
+        "p_left_missing": 0
+      },
+      "candidate": {
+        "p_left_mean": 0.07165787383225808,
+        "age_mean": 24.210744309306936,
+        "price_budget_mean": 0.8475006291884524,
+        "p_left_mean_changed": 0.10612563803259387,
+        "age_mean_changed": 25.22714912037294,
+        "price_budget_mean_changed": 0.8114798187771549,
+        "distinct": 354,
+        "p_left_missing": 0
+      }
+    },
+    "2019": {
+      "questions": 1429,
+      "changed": 274,
+      "changed_share": 0.19174247725682295,
+      "comparator": {
+        "p_left_mean": 0.10632547490567666,
+        "age_mean": 24.23823133689599,
+        "price_budget_mean": 0.8519935124790068,
+        "p_left_mean_changed": 0.3344028449846462,
+        "age_mean_changed": 24.830018435528107,
+        "price_budget_mean_changed": 0.8119404559059181,
+        "distinct": 439,
+        "p_left_missing": 0
+      },
+      "candidate": {
+        "p_left_mean": 0.05693709607019886,
+        "age_mean": 24.36838941472931,
+        "price_budget_mean": 0.8532535353710294,
+        "p_left_mean_changed": 0.07682622689742802,
+        "age_mean_changed": 25.508835564082197,
+        "price_budget_mean_changed": 0.8185118891639478,
+        "distinct": 431,
+        "p_left_missing": 0
+      }
+    }
+  },
+  "rule": "Step 0 (reads no outcomes): share of tune picks that change, mean p_left, age and price / budget of the picks in each arm; written to its own file before Step 1 loads any outcome column. Step 1: sign_one beat rate with leavers counted as losses, candidate (price_left on) minus comparator on the same questions, paired linked-pick cluster bootstrap (1,000 resamples, seed 0), per tune year. Adopt as the default only if the 95% interval is above zero in 2018 and in 2019 separately and every guard holds in 2018 and in 2019 separately: value per budget EUR not behind and minutes share not behind (for each, the 95% interval of candidate minus comparator not entirely below zero). A breach in either year blocks adoption. Left share difference reported, not a guard. If both point estimates are positive and the guards hold but an interval includes zero: not the default; it ships as a user-set option and the tune result is shown beside it. No later window (2020 to 2023) is read before the decision. Comparator: lam 0.5, kappa 0, theta 0, price_left false.",
+  "data_version": "2026-06-12-c629edba",
+  "source": "95d49b6ccb78d38755e4471393-fee_model",
+  "generated": "2026-11-26T16:36:51+00:00"
+}
