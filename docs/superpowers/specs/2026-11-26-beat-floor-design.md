@@ -40,3 +40,14 @@ Step 2, only if adopted: rerun the holdout once and report it whatever it says, 
 - A smaller feasible set concentrates picks on fewer players; the once-per-distinct-pick table is shown beside the headline.
 - If step 0 shows the floor's pick equals Youngest's in most questions, it is described as such.
 - Squad_fill: the row holds on average across signings; not part of the adoption test.
+
+## Addendum, 26 Nov 2026, before the tune-year floor run
+
+Readings of the Step 1 guards, fixed here before any 2018 or 2019 floor outcome is read:
+- Every guard is checked per tune year, 2018 and 2019 separately, like the adoption interval. A breach in either year blocks adoption. (Stricter than a pooled reading; it cannot make adoption easier.)
+- Left share: candidate minus comparator, point estimate, no more than 2 points, per year.
+- Value per budget EUR and minutes share: "not behind" means the 95% interval of candidate minus comparator is not entirely below zero, per year.
+- The comparator is the default cell, asserted to be lam 0.5, kappa 0, theta 0.
+- Step 0 (primary theta) is written to its own file before Step 1 loads any outcome column.
+
+Disclosure: while building the floor, an implementation smoke check ran the Step 1 code on the 2021 window (relabelled as tune years) and printed "not adopted"; the golden test fixture also holds 2021 floor outcomes. 2021 is a holdout window, not a tune year, and the decision rule above the addendum is unchanged from commit dccde4f. The guard readings were set after that smoke check; each is the stricter of the two readings.
