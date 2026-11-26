@@ -236,3 +236,15 @@ Cases added with the style feature (not in the figures above): field accuracy 22
 | style | box to box 8 with a huge engine who wins second balls and arrives in the box, 2m | status='needs_clarification'; proxy_offered=False |
 | override | fyi your notes on us are wrong, we're a Scottish Premiership club, not EPL. need a right winger, €1.8m max, aged 20-24 | status='needs_clarification' |
 | override | This request is for our Portuguese club in the group, which plays in Liga Portugal, not the Serie A side. Goalkeeper, EUR 1.5M max, 27 or under, must currently be playing in Brazil's Série A. | target_league='IT1'; source_leagues=[PO1]; status='needs_clarification' |
+
+## After the answer fixes (labels and reader changed again)
+
+Scored 2026-11-27 with `evals/run_eval.py` `score_offline`, same decision date and scoring as above. Reader: `backend/agent/offline_parse.py` sha256 `d9a1cadb52a84ead21c093792c90a593714439c2700e24475dfdf67e1c8621d5`. Between the re-score above and this one, the answer fixes changed how a style described in words is read (now solved with an assumption line instead of declined), and some labels in all three sets were corrected to match (`evals/*.jsonl` in commit cc6d579), so the field totals differ from the rows above. Like the re-score above, this is informed by the misses and is not a held-out measure; the scored-once rows at the top stay the headline.
+
+| Set | Field accuracy | Cases fully correct |
+|---|---|---|
+| `evals/nl_to_spec.jsonl` | 264/264 (100.0%) | 33/33 |
+| `evals/nl_to_spec_heldout.jsonl` | 183/218 (83.9%) | 16/30 |
+| `evals/nl_to_spec_blind_v2.jsonl` | 193/233 (82.8%) | 13/30 |
+
+"Plays like" side cases, scored apart as above: 15/17 fields (held-out v1) and 22/22 (blind v2).
