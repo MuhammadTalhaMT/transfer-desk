@@ -150,7 +150,10 @@ def test_newer_answer_stales_older_draft(watched, tmp_path):
     con, _, wid = watched
     older = [p.id for p in repo.list_proposals(con, "pending") if p.payload.get("watch_id") == wid]
     assert older
-    newer = replay.advance(30, db=con, explain=fake_explain)  # 2023-07-01 to 2023-07-31: the pick changes again
+    # 2023-07-01 to 2023-07-16: the pick changes again, from Neto Borges to Emanuele Valeri (the fee model's pick on
+    # 2023-07-15 to 2023-07-17). Under the flat ratio this was +30 d to 2023-07-31, but the fee model picks Neto
+    # Borges on both 2023-07-01 and 2023-07-31.
+    newer = replay.advance(15, db=con, explain=fake_explain)
     assert len(newer) == 1
     for pid in older:
         assert repo.get_proposal(con, pid).status == "stale"

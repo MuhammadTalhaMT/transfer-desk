@@ -67,7 +67,9 @@ def cache_key(con: duckdb.DuckDBPyConnection, as_of: date) -> tuple[str, str, da
     An in-memory connection (views over an attached snapshot, as the leak tests build) has no file,
     so it never shares an entry with the snapshot it reads, whatever its meta table says.
     """
-    row = con.execute("select path from duckdb_databases() where database_name = current_database()").fetchone()
+    # fetchall, not fetchone: an unfinished result blocks a later con.register on the same connection
+    rows = con.execute("select path from duckdb_databases() where database_name = current_database()").fetchall()
+    row = rows[0] if rows else None
     if not row or not row[0]:
         return None
     return (row[0], data_version_of(con), as_of)

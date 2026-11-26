@@ -36,8 +36,8 @@ def parse(text, as_of, mem):
     if "full back" in text:  # a vague question: the agent asks before it solves
         return lb_spec(as_of).model_copy(update={"status": "needs_clarification",
                                                  "clarification_question": "Which side?"}), None  # fmt: skip
-    if "100,000" in text:  # nobody fits
-        return lb_spec(as_of, budget_eur=100_000, max_non_eu=0, age_max=None), None
+    if "50,000" in text:  # nobody fits (under the fee model 100,000 EUR buys Dani Castellano, an EU left-back)
+        return lb_spec(as_of, budget_eur=50_000, max_non_eu=0, age_max=None), None
     return lb_spec(as_of), Usage("claude-opus-5-5", input_tokens=1000, output_tokens=200)
 
 
@@ -216,18 +216,19 @@ FLAG_IMG = re.compile(r'<img class="flag" src="/static/vendor/flags/([a-z-]+)\.s
 
 
 def test_pick_card_flags_his_citizenship_and_league(env):
-    """The 2022 left-back pick is French and plays in Ligue 1: both flags are France's, written out here rather
-    than derived with the functions under test."""
+    """The 2022 left-back pick is a Spanish citizen who plays in the Belgian Pro League: the citizenship badge
+    carries Spain's flag and the league tagline Belgium's, written out here rather than derived with the functions
+    under test. Under the flat ratio the pick was French in Ligue 1, so both flags were France's."""
     con, rid = env["con"], env["run"].id
     srow = repo.latest_solution_for_spec(con, repo.get_run(con, rid).spec_id)
     d = srow.payload["view"]["players"][str(srow.solution.picks[0].player_id)]
-    assert (d.get("citizenship"), d.get("league_id")) == ("France", "FR1")
+    assert (d.get("citizenship"), d.get("league_id")) == ("Spain", "BE1")
     html = env["client"].get(f"/?run_id={rid}").text
     card = html.split('class="hanger pick"', 1)[1].split("</article>", 1)[0]
     badge = card.split('class="eu-badge', 1)[1].split("</span>", 1)[0]
-    assert FLAG_IMG.findall(badge) == ["fr"]
+    assert FLAG_IMG.findall(badge) == ["es"]
     tagline = card.split('class="cl tagline"', 1)[1].split("</div>", 1)[0]
-    assert FLAG_IMG.findall(tagline) == ["fr"]
+    assert FLAG_IMG.findall(tagline) == ["be"]
     # the other hangers stay as they were: no flags on the smaller shirts
     others = [a.split("</article>", 1)[0] for a in html.split('<article class="hanger ')[1:] if not a.startswith("pick")]
     assert others and all('class="flag"' not in a for a in others)
@@ -237,7 +238,7 @@ def test_settle_section_flags_the_move_and_each_league(env):
     html = env["client"].get(f"/?run_id={env['run'].id}").text
     w2 = html.split('<section aria-labelledby="w2">', 1)[1].split("</section>", 1)[0]
     move = w2.split('class="move"', 1)[1].split("</div>", 1)[0]
-    assert FLAG_IMG.findall(move) == ["fr", "es"]  # from Ligue 1 into LaLiga
+    assert FLAG_IMG.findall(move) == ["be", "es"]  # from the Belgian Pro League into LaLiga
     rows = re.findall(r'<li class="st-row[^"]*"><span class="st-lg hang">(.*?)</span><span class="st-tr"', w2)
     assert rows, "the comparison rows are on the page, the names hung in one column"
     for r in rows:
@@ -366,9 +367,10 @@ def test_a_run_that_asked_a_question_still_fails_cleanly(env):
 
 
 def test_infeasible_run_shows_every_switch(env):
-    ask(env["client"], "A left-back for 100,000 euros, no non-EU places")
+    ask(env["client"], "A left-back for 50,000 euros, no non-EU places")
     bad = newest(env)
     html = env["client"].get(f"/?run_id={bad}").text
+    assert "No player satisfies every rule" in html
     for sid in ("ageSeg", "footSeg", "o29Seg", "euSeg"):
         assert f'hx-post="/runs/{bad}/resolve"' in seg(html, sid), sid
     assert "Homegrown and wage-cap rules are not checked" in html

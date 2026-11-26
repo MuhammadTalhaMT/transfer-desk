@@ -20,7 +20,7 @@ from backend.data.asof import candidate_pool, cite, player_history
 from backend.data.citation import Citation
 from backend.data.duck import EXTERNAL_TABLES, TABLES, data_version_of, pinned_version, snapshot_db_path
 from backend.data.fetch import fetch_snapshot
-from backend.data.price import fee_sample, fee_value_ratio, price_eur
+from backend.data.price import fee_sample, fee_value_ratio, price_eur, proxy_price
 from backend.data.schema import CANDIDATE_COLUMNS
 from tests.poison import POISON_OPEN, poisoned_view_sql
 
@@ -75,8 +75,11 @@ def test_pool_age_at_as_of(con, pool):
 
 
 def test_pool_price_is_proxy(con, pool):
+    """The pool prices a player as proxy_price does (same PRICE_MODEL, no buyer)."""
+    sample = pool.head(40)
+    pp = proxy_price(con, sample["player_id"].astype(int).tolist(), AS_OF).set_index("player_id")["price_eur"]
+    assert sample["price_eur"].tolist() == pytest.approx(pp.loc[sample["player_id"]].tolist(), rel=1e-9)
     ratio = fee_value_ratio(con, AS_OF)
-    assert ((pool["price_eur"] - pool["mv_eur"] * ratio).abs() < 1e-6).all()
     assert price_eur(1_000_000, ratio) == pytest.approx(1_000_000 * ratio)
 
 

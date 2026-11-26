@@ -243,8 +243,8 @@ def _proxy_price_before_task_4(con, player_ids, as_of):
 
 
 @pytest.mark.parametrize("buyer_club_id", [None, REAL_MADRID])
-def test_flat_switch_is_todays_price(con, buyer_club_id):
-    assert price.PRICE_MODEL == "flat"
+def test_flat_switch_is_todays_price(con, buyer_club_id, monkeypatch):
+    monkeypatch.setattr(price, "PRICE_MODEL", "flat")
     got = proxy_price(con, IDS, AS_OF, buyer_club_id)
     pd.testing.assert_frame_equal(got, _proxy_price_before_task_4(con, IDS, AS_OF))
 

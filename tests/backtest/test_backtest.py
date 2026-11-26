@@ -116,9 +116,8 @@ def test_window_uses_asof_only(con):
 def test_same_price_basis(con, window):
     cases = window.cases[window.cases["status"] == "optimal"]
     assert len(cases) >= 3
-    ids = cases["player_id"].astype(int).tolist()
-    pp = proxy_price(con, ids, AS_OF).set_index("player_id")["price_eur"]
-    pool = candidate_pool(con, AS_OF, [], None, 900).set_index("player_id")["price_eur"]
+    # both sides are priced for the question's buying club
+    pools = {}
     # movers questions: the fee is the summer row's (1 June to 30 September), NaN without a fee row
     fees = con.execute(
         "select player_id, to_club_id, transfer_date, transfer_fee from transfers "
@@ -126,9 +125,12 @@ def test_same_price_basis(con, window):
         {"a": date(2021, 6, 1), "b": date(2021, 10, 1)},
     ).df()
     for r in cases.itertuples():
-        assert r.actual_price_eur == pytest.approx(pp.loc[r.player_id], rel=1e-12)
+        own = proxy_price(con, [r.player_id], AS_OF, r.to_club_id).set_index("player_id")["price_eur"]
+        if r.to_club_id not in pools:
+            pools[r.to_club_id] = candidate_pool(con, AS_OF, [], None, 900, buyer_club_id=r.to_club_id).set_index("player_id")["price_eur"]
+        assert r.actual_price_eur == pytest.approx(own.loc[r.player_id], rel=1e-9)
         assert r.budget_eur == math.ceil(r.actual_price_eur)
-        assert r.agent_price_eur == pytest.approx(pool.loc[r.agent_id], rel=1e-12)
+        assert r.agent_price_eur == pytest.approx(pools[r.to_club_id].loc[r.agent_id], rel=1e-9)
         assert r.agent_price_eur <= r.budget_eur
         real = fees[(fees.player_id == r.player_id) & (fees.to_club_id == r.to_club_id)]["transfer_fee"]
         if math.isnan(r.fee_check):
@@ -303,7 +305,7 @@ def test_squad_baselines_share_the_budget(con, window):
         for rule in ["max_mv", "youngest", "most_minutes"]:
             ids = [i for i in getattr(r, f"{rule}_ids") if i is not None]
             assert len(set(ids)) == len(ids)
-            prices = proxy_price(con, ids, AS_OF).set_index("player_id")["price_eur"]
+            prices = proxy_price(con, ids, AS_OF, r.to_club_id).set_index("player_id")["price_eur"]
             assert prices.reindex(ids).sum() <= r.budget_eur + 1e-6
 
 

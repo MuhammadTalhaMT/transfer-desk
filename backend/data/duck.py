@@ -299,4 +299,4 @@ def open_duck(data_version: str | None = None) -> duckdb.DuckDBPyConnection:
 
 
 def data_version_of(con: duckdb.DuckDBPyConnection) -> str:
-    return con.execute("select value from meta where key = 'data_version'").fetchone()[0]
+    return con.execute("select value from meta where key = 'data_version'").fetchall()[0][0]

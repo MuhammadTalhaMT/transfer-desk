@@ -1,8 +1,12 @@
 """The agent's proactive moment on the Queue (backend/api/proactive.py, partials/proposal_row.html).
 
-A real watch: the 2023-07-01 left-back ask ("under 3M EUR, fits LaLiga"), saved as a watch with the clock at
-its date. "+30 d" replays real dated rows from 2023-07-01 to 2023-07-31 and the pick changes (the same window
-tests/scheduler/test_scheduler.py relies on). The LLM is faked; football data, models and solver are real.
+A real watch: the 2023-07-18 left-back ask ("under 3M EUR, fits LaLiga"), saved as a watch with the clock at
+its date. "+30 d" replays real dated rows from 2023-07-18 to 2023-08-17 and the pick changes from Oleg Reabciuk
+to Neto Borges. The window is chosen so Reabciuk's paid move (Olympiacos to Spartak Moscow, 2023-08-07) falls
+inside it and the 90-day rule takes him out of the new run, so the "Left the pool" row is on the card. Under the
+flat ratio the window was 2023-07-01 to 2023-07-31; under the fee model Neto Borges is the pick at both ends of
+it, so nothing is noticed. The fee model's pick is Reabciuk on 2023-07-18 and 2023-07-19 only, so this start
+date is tight. The LLM is faked; football data, models and solver are real.
 """
 
 from __future__ import annotations
@@ -25,8 +29,8 @@ from backend.store.db import connect
 from backend.tools import registry
 
 QUERY = "we need a left back under 3M EUR who fits LaLiga"
-AS_OF = date(2023, 7, 1)
-END = date(2023, 7, 31)
+AS_OF = date(2023, 7, 18)
+END = date(2023, 8, 17)
 HX = {"HX-Request": "true"}
 ORIGIN = "http://localhost"
 USAGE = Usage("claude-opus-5-5", input_tokens=1000, output_tokens=200)
@@ -53,7 +57,7 @@ def no_key(monkeypatch):
 
 @pytest.fixture(scope="module")
 def env(tmp_path_factory):
-    """Ask at 2023-07-01, watch it, then advance 30 days over HTTP as the "+30 d" button does."""
+    """Ask at 2023-07-18, watch it, then advance 30 days over HTTP as the "+30 d" button does."""
     tmp = tmp_path_factory.mktemp("proactive")
     db_path = tmp / "app.db"
     con = connect(db_path)
@@ -103,7 +107,7 @@ def test_clock_advance_reports_new_proposals_in_hx_trigger(env):
 
 
 def test_clock_advance_with_the_same_pick_stays_quiet(tmp_path):
-    """Asked at 2023-07-10, +10 d: 11 real dated rows arrive and the re-solve keeps Olivier Deman. No proposal,
+    """Asked at 2023-07-10, +10 d: 11 real dated rows arrive and the re-solve keeps Neto Borges. No proposal,
     no HX-Trigger (no toast), and the watch notes that it checked and nothing changed."""
     start, end = date(2023, 7, 10), date(2023, 7, 20)
     con = connect(tmp_path / "app.db")
@@ -162,7 +166,7 @@ def test_noticed_view_before_and_after_from_the_stored_runs(env):
     assert rows[old.name]["before"] == pytest.approx(old.objective_contrib)
     assert rows[new_sol.picks[0].name]["after"] == pytest.approx(new_sol.picks[0].objective_contrib)
     # an old pick with no score in the new run, because the live pool's 90-day rule took him out (a paid move
-    # on 2023-07-01), says so with his transfers row; the new pick has no such note
+    # on 2023-08-07), says so with his transfers row; the new pick has no such note
     gone = rows[old.name]
     if gone["after"] is None:
         assert gone["left"] and gone["left"]["table"] == "transfers" and gone["left"]["date"] < END.isoformat()
@@ -292,7 +296,7 @@ def test_approve_keeps_the_noticed_block(env):
 
 
 def test_verdict_line_cites_all_four_scores(tmp_path):
-    """Asked at 2023-06-01, +30 d: the pick changes from Bradley Locko to Bruno Onyemaechi and both are scored
+    """Asked at 2023-06-01, +30 d: the pick changes from Oleg Reabciuk to Neto Borges and both are scored
     in both stored runs, so the verdict sentence shows four scores, each with its source mark."""
     start = date(2023, 6, 1)
     con = connect(tmp_path / "app.db")

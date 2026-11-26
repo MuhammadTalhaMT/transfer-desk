@@ -214,14 +214,14 @@ def test_betis_full_squad_makes_room_with_one_departure(betis_run):
     sol = res.solution
     assert sol.status == "optimal" and len(sol.picks) == 1 and len(sol.outgoing) == 1
     out = sol.outgoing[0]
-    # pinned on the 2022-07-01 snapshot and the trained models (scratchpad figures in the make-room report)
-    assert sol.picks[0].name == "Adrien Truffert" and sol.picks[0].price_eur == 12_000_000
-    assert (out.name, out.mode, out.price_eur) == ("William Carvalho", "sell", 16_000_000)
-    assert round(out.minutes_share, 3) == 0.528
-    # 12_647_000 before relegated stayers left the fit label; pick, sale and minutes share are unchanged
-    assert round(sol.objective_value, -3) == 12_837_000
-    assert sol.binding_constraints == ["budget", "squad_places"]  # the sale adds value, yet the rule shaped the answer
-    assert sol.deciding_constraint.endswith("squad_places: no free place, so William Carvalho is sold to make room.")
+    # pinned on the 2022-07-01 snapshot, the trained models and fee model prices (Betis as buyer and seller)
+    assert sol.picks[0].name == "Adrien Truffert" and round(sol.picks[0].price_eur, -3) == 12_244_000
+    assert (out.name, out.mode, round(out.price_eur, -3)) == ("Borja Iglesias", "sell", 13_049_000)
+    assert round(out.minutes_share, 3) == 0.459
+    # under the flat ratio this was Carvalho sold for 16M and an objective of 12_837_000
+    assert round(sol.objective_value, -3) == 10_433_000
+    assert sol.binding_constraints == ["budget", "age", "squad_places"]  # the sale adds value, yet the rule shaped the answer
+    assert sol.deciding_constraint.endswith("squad_places: no free place, so Borja Iglesias is sold to make room.")
     assert out.age >= 23  # LaLiga: an under-23 own player is filial and frees nothing
     assert out.mode in {"sell", "loan"} and 0 <= out.minutes_share <= 1
     assert sol.objective_value == pytest.approx(sol.picks[0].objective_contrib + out.objective_contrib)

@@ -29,7 +29,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-PRICE_MODEL: Literal["flat", "fee_model"] = "flat"
+PRICE_MODEL: Literal["flat", "fee_model"] = "fee_model"
 
 # How the fee model sets a ratio, for the texts that state the price basis (backtest report, rigor block).
 FEE_MODEL_BASIS = "HistGradientBoosting median on log(fee/value) trained on fee-paid transfers before as_of"

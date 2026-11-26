@@ -37,11 +37,12 @@ def con():
 def fee_window(con):
     """(Decisions, WindowResult) of the window under the fee model. The patch covers only the run;
     a test that prices anything itself sets PRICE_MODEL itself."""
+    default = price.PRICE_MODEL
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(price, "PRICE_MODEL", "fee_model")
         dec = bt_run.decide_window(con, AS_OF, real_signings(con, AS_OF), limit=LIMIT, squad_limit=SQUAD_LIMIT)
         res = bt_run.evaluate_window(con, dec)
-    assert price.PRICE_MODEL == "flat"
+    assert price.PRICE_MODEL == default
     return dec, res
 
 

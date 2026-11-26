@@ -20,7 +20,10 @@ from backend.store import repo
 from backend.store.db import connect
 
 QUERY = "we need a left back under 3M EUR who fits LaLiga"
-AS_OF = date(2023, 7, 1)
+# 2023-06-01: +30 d to 2023-07-01 changes the pick from Oleg Reabciuk to Neto Borges under the fee model. Under the
+# flat ratio the watch was asked on 2023-07-01, but the fee model picks Neto Borges on both 2023-07-01 and
+# 2023-07-31, so that window files nothing.
+AS_OF = date(2023, 6, 1)
 USAGE = Usage("claude-opus-5-5", input_tokens=1000, output_tokens=200)
 
 
@@ -76,7 +79,7 @@ def test_deeper_rewind_never_starts_from_a_later_answer(watched):
     or earlier, so no answer made with later data reaches the screen."""
     con, _, wid = watched
     assert len(replay.advance(30, db=con, explain=CountingExplain())) == 1
-    back = date(2023, 6, 1)
+    back = date(2023, 5, 1)  # a month before the watch's own date, as 2023-06-01 was before 2023-07-01
     clock.set(back, db=con)
     made = replay.advance(15, db=con, explain=CountingExplain())
     now = clock.get(db=con)

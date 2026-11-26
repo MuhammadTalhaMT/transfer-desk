@@ -1449,7 +1449,9 @@ SQUAD_Q = "Fill a centre-back and a striker with 8M EUR, nobody over 27"
 
 
 def infeasible_parse(text, as_of, mem):
-    c = Constraints(budget_eur=100_000, slots=[PositionSlot(position="Left-Back")], max_non_eu=0, target_league="ES1")
+    # 50,000 EUR: under the fee model Dani Castellano (valued 150,000 EUR) is priced near 85,000 EUR on 2022-07-01,
+    # so a 100,000 EUR budget found an EU left-back; under the flat ratio 100,000 EUR bought nobody
+    c = Constraints(budget_eur=50_000, slots=[PositionSlot(position="Left-Back")], max_non_eu=0, target_league="ES1")
     return Spec(problem_type="sign_one", as_of=as_of, constraints=c, source_text=text), Usage(MODEL, input_tokens=900, output_tokens=200)
 
 
@@ -1470,7 +1472,7 @@ def squad_env(tmp_path_factory):
             con = connect(db_path)
             run = repo.list_runs(con)[0]
             assert client.post(f"/explain/{run.id}", headers=HX).status_code == 200
-            bad = run_request("A left-back for 100,000 euros, no non-EU places", AS_OF, parse=infeasible_parse, explain=None, db=con)
+            bad = run_request("A left-back for 50,000 euros, no non-EU places", AS_OF, parse=infeasible_parse, explain=None, db=con)
             yield {"client": client, "con": con, "run": run, "infeasible": bad.run_id, "tmp": tmp, "db_path": db_path}
             con.close()
 
