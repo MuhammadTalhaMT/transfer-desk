@@ -961,6 +961,26 @@ def question_subsets(sel: pd.DataFrame) -> list[tuple[str, np.ndarray]]:
     return out
 
 
+def fee_recorded_lines(an: dict) -> list[str]:
+    """The headline's rows restricted to the questions whose real signing has a recorded fee above 0, beside the
+    headline table (same windows, questions, picks, bootstrap and seed; `stats.analyse` "fee_recorded")."""
+    fr = an.get("headline", {}).get("fee_recorded") or {}
+    if not fr.get("valued", {}).get("n"):
+        return []
+    n_all = an["headline"]["sign_one"]["valued"].get("n", 0)
+    L = [
+        f"### Headline questions whose real signing paid a fee ({fr['valued']['n']:,} of {n_all:,})",
+        "",
+        "The same questions, picks and bootstrap as the two tables above, restricted to those whose real signing has a fee above 0 in "
+        "its `transfers` row (`fee_check`); free moves, loans, undisclosed fees and moves with no `transfers` row are left out. Not the "
+        "\"Fee-paid questions only\" section below, which is a separate question set (fee-paid signings by any buyer, 1 July to 31 August).",
+        "",
+    ]
+    for key, title in [("valued", "Valued picks"), ("leavers_lost", "Leavers counted as losses")]:
+        L += [f"{title}:", "", _table(CI_HEADER, _ci_rows(fr[key])), "", _table(["Agent minus"] + CI_HEADER[1:], _diff_rows(fr[key])), ""]
+    return L
+
+
 def fee_paid_block(report: BacktestReport) -> dict:
     """The secondary table as data: the same windows on the old fee-paid question set, sign_one only.
 
@@ -1130,6 +1150,7 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
         L.append("")
         L.append(_table(CI_HEADER, _ci_rows(h["leavers_lost"])))
         L.append("")
+        L.extend(fee_recorded_lines(an))
         L.append("### Once per distinct pick")
         L.append("")
         L.append(
@@ -1396,7 +1417,7 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
     L.append("### ECE by year group")
     L.append("")
     L.append(
-        "ECE over 5 quantile bins of the prediction (count-weighted |mean predicted - observed|), Task 5's definition. "
+        "ECE over 5 quantile bins of the prediction (count-weighted |mean predicted - observed|, `backend/models/fit.py` `reliability`). "
         "2018 to 2020 are outside the years used to choose the beat label and to leave p_fit uncalibrated; 2021 to 2023 are inside them."
     )
     L.append("")
@@ -1457,8 +1478,8 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
             "- Left covered leagues: no valuation in the 24-month window (as_of + 640 to 820 days).",
             "- Minutes share: domestic league minutes in the season after as_of over 90 x league games of the club the player played most league minutes for; 0 if no covered league minutes. Agent picks did not move, so this is their minutes at their real club.",
             "- Regret: (best value created in the valued affordable pool - the pick's value created) / budget, value created = 24-month value - proxied price; median over questions with a valued pick. Negative for an actual signing from outside the pool that beat everything in it.",
-            "- Random: 1,000 uniform draws per question from the affordable pool, seed 7; each metric is computed per draw and averaged over draws. In the per-window and all-window Baselines tables the bracket after its growth is the 5th to 95th percentile across draws, not a confidence interval; in the Headline tables the bracket is the bootstrap interval.",
-            f"- 95% intervals: cluster bootstrap, {st.RESAMPLES:,} resamples, numpy seed {st.SEED}. Rows are not independent (one player answers many questions and sits in many portfolios, for the agent and for the baselines), and intervals that treat them as independent are too narrow, which manufactures ahead and behind verdicts. sign_one resamples connected groups of questions: questions are linked when they read the same (window, player) outcome, counting the agent's pick, the baseline's pick and the real signing for agent minus a baseline (a strategy's own interval: its pick and the real signing). squad_fill resamples club-windows (multiplicity c) and (window, player) picks (multiplicity m, shared by every strategy that picked the player) together: a club-window's weight is c times, for the agent's portfolio and the baseline's, max(0, 1 + the sum of (m - 1) over its members). A seeded null test in tests/backtest (portfolios sharing players at about the headline's reuse, no true difference) shows club-window clusters alone excluding zero in more than 30% of runs and this resample in at most 5%; it errs wide, so a squad_fill tie can hide a small real gap. Random has no fixed pick and uses the agent's resample; its medians use its first {st.RANDOM_BOOT_DRAWS} draws.",
+            f"- Random: 1,000 uniform draws per question from the affordable pool, seed 7. In the per-window and all-window Baselines tables each metric is computed per draw and averaged over all 1,000 draws, and the bracket after its growth is the 5th to 95th percentile across draws, not a confidence interval. In the Headline, subset and fee-paid tables the point and its bootstrap interval come from the same draws and the same statistic: rates pooled over all 1,000 draws, medians (growth, regret) the per-draw median averaged over the first {st.RANDOM_BOOT_DRAWS} draws (all 1,000 would add about a minute per median figure), so the interval is the bootstrap of that same point.",
+            f"- 95% intervals: cluster bootstrap, {st.RESAMPLES:,} resamples, numpy seed {st.SEED}. Rows are not independent (one player answers many questions and sits in many portfolios, for the agent and for the baselines), and intervals that treat them as independent are too narrow, which manufactures ahead and behind verdicts. sign_one resamples connected groups of questions: questions are linked when they read the same (window, player) outcome, counting the agent's pick, the baseline's pick and the real signing for agent minus a baseline (a strategy's own interval: its pick and the real signing). squad_fill resamples club-windows (multiplicity c) and (window, player) picks (multiplicity m, shared by every strategy that picked the player) together: a club-window's weight is c times, for the agent's portfolio and the baseline's, max(0, 1 + the sum of (m - 1) over its members). A seeded null test in tests/backtest (portfolios sharing players at about the headline's reuse, no true difference) shows club-window clusters alone excluding zero in more than 30% of runs and this resample in at most 5%; it errs wide, so a squad_fill tie can hide a small real gap. Random has no fixed pick and uses the agent's resample; its medians, point and interval alike, use its first {st.RANDOM_BOOT_DRAWS} draws.",
             "- Ahead, behind, tie: ahead or behind only when the 95% interval of agent minus baseline excludes zero, else tie. For beats actual signing the agent is compared with 50%.",
             "- Leavers counted as losses: growth -100% (ln value ratio minus infinity), never beats the position median, loses to a still-valued real signing, value created = minus the proxied price. Questions where both players left are dropped from the hit rate.",
             "- Once per distinct pick: each question weighted 1 / (questions answered by the same strategy with the same player in the same window); valued basis.",
@@ -1497,7 +1518,7 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
             + " (bundle cohort sizes)."
         )
     cav.append(
-        "- Two Task 5 choices were made on 2021 to 2023 test-year ECE, which are also headline years: p_beat_pool is conditional on the player still being "
+        "- Two model choices were made on 2021 to 2023 test-year ECE, which are also headline years: p_beat_pool is conditional on the player still being "
         "valued (left is NaN, not 0), and p_fit ships uncalibrated (isotonic made 2022 worse). The ECE table above splits 2018 to 2020 from 2021 to 2023 so "
         "the reader can see whether those choices hold outside the years used to make them."
     )

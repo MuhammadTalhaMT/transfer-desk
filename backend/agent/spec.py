@@ -121,13 +121,29 @@ class Weights(BaseModel):
         ),
     )
 
+    price_left: bool = Field(
+        default=False,
+        description=(
+            "Price the chance of leaving (backend/solver/milp.py, `_coef`): the objective counts a signing's "
+            "expected value only for the chance he is still valued in a covered league at the horizon, "
+            "c = (1 - p_left) * ev - price + lam * p_fit * price - kappa * downside, so a leaver is worth 0, as the "
+            "headline scores him. A missing p_left counts as 0 (the term as without the option). False is the "
+            "solver as it was before the option. Departures are unchanged. Pre-registered test: "
+            "docs/superpowers/specs/2026-11-26-left-and-calibration-design.md (Change 2)"
+        ),
+    )
+
     @model_serializer(mode="wrap")
     def _omit_zero_theta(self, handler):
-        """Leave theta out of a dump while it is 0 (the floor off), so a Spec without a floor serialises exactly
-        as it did before the field existed (stored Specs, hashes and the backtest stay unchanged)."""
+        """Leave theta and price_left out of a dump while each equals its class default (today 0, the floor off,
+        and False), so a Spec without either serialises exactly as it did before the fields existed (stored Specs,
+        hashes and the backtest stay unchanged). Compared with the default, not with 0 or False: once a default is
+        changed, a value saved explicitly at the old default is still written and reloads as saved."""
         out = handler(self)
-        if out.get("theta") == 0:
-            out.pop("theta", None)
+        fields = type(self).model_fields
+        for k in ("theta", "price_left"):
+            if k in out and out[k] == fields[k].default:
+                out.pop(k)
         return out
 
 

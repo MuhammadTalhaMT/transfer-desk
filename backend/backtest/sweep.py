@@ -21,15 +21,22 @@ The fixed numbers and what is tried:
   outcomes); the end-to-end part test runs on synthetic outcomes. No 2018 or 2019 floor outcome had been read when
   the rule and the readings were fixed. The backtest stores each question's pick at theta in run.FLOOR_THETAS
   (lam 0.5, kappa 0), so this part only reads the default window checkpoints, as the weights part does.
+- pricing the chance of leaving, `Weights.price_left` (part "left", tune windows 2018 and 2019 only, and only
+  when asked for by name: a bare `tda sweep` does not run it): the test in
+  docs/superpowers/specs/2026-11-26-left-and-calibration-design.md (Change 2), written into LEFT_RULE and
+  `left_part` below before any outcome was read with the option. Step 0 is written to reports/left_step0.json
+  before Step 1 loads any outcome column. The backtest stores each question's pick with price_left on (lam 0.5,
+  kappa 0, theta 0) as `run.LEFT_KEY`; the tests use synthetic outcomes only.
 
 Rules: the chosen weights and threshold are the highest pooled beat rate on the tune years (sum of
 beats over sum of valued picks); ties go to the default. Holdout beat rates are reported for every
 weight cell, never used to choose.
 
 Weights: prior and adopted. The weight rule measures every cell against PRIOR_WEIGHTS, the hand-set
-value it was tuned from, so the record of the choice never moves. The chosen cell (0.5, 0.5) was then
-adopted as the `Weights()` default in spec.py, so the backtest, and the default rows of the minutes and
-horizon parts, run at ADOPTED_WEIGHTS; `check_defaults_agree` compares those rows with the adopted cell.
+value it was tuned from, so the record of the choice never moves. Under fee-model prices the rule chose
+lam 0.5, kappa 0 (reports/sweep.md; under the older flat price it chose lam 0.5, kappa 0.5), and that cell is
+the `Weights()` default in spec.py, so the backtest, and the default rows of the minutes and horizon parts, run
+at ADOPTED_WEIGHTS; `check_defaults_agree` compares those rows with the adopted cell.
 
 Leakage. Decisions in every variant read only rows dated before the window's as_of, through the same
 `decide_window`. The choice itself reads 2018 and 2019 outcomes, realised up to 2021-09-29 (as_of +
@@ -61,6 +68,8 @@ from backend.backtest import stats as st
 from backend.backtest.run import (
     FLOOR_THETAS,
     FLOOR_WEIGHTS,
+    LEFT_KEY,
+    LEFT_WEIGHTS,
     POOL_MIN_MINUTES,
     WindowResult,
     checkpoint_source,
@@ -85,7 +94,8 @@ MINUTES_GRID = (450, 900, 1350, 1800)
 DEFAULT_MINUTES = POOL_MIN_MINUTES
 HORIZON_GRID = (12, 24, 36)
 DEFAULT_HORIZON = 24
-PARTS = ("weights", "minutes", "horizon", "floor")
+PARTS = ("weights", "minutes", "horizon", "floor")  # what a bare `tda sweep` runs
+ON_REQUEST = ("left",)  # parts that run only when named (`tda sweep --part left`): a pre-registered one-off test
 TIE_TOL = 1e-12
 
 LEFT_MARGIN = 0.02  # a cell may lose at most 2 percentage points more of its tune picks to leaving than the default
@@ -121,8 +131,30 @@ FLOOR_EX_ANTE = ("as_of", "agent_id", "agent_age", "agent_w", "agent_price_eur",
 FLOOR_EX_ANTE_CELL = ("id", "feasible", "age", "ask_eur", "w")
 HORIZON_ROLE = "robustness: the success definition, not tuned"
 
+# Pricing the chance of leaving (docs/superpowers/specs/2026-11-26-left-and-calibration-design.md, Change 2). Fixed
+# in commit 69d93d6 before the option was coded or any outcome was read with it. Comparator: lam 0.5, kappa 0,
+# theta 0, price_left off (the agent's own pick, `left_comparator_weights`); candidate: the same with price_left on.
+LEFT_YEARS = (2018, 2019)  # the only windows this test may read; any other is refused
+LEFT_RULE = (
+    "Step 0 (reads no outcomes): share of tune picks that change, mean p_left, age and price / budget of the picks "
+    "in each arm; written to its own file before Step 1 loads any outcome column. "
+    "Step 1: sign_one beat rate with leavers counted as losses, candidate (price_left on) minus comparator on the "
+    "same questions, paired linked-pick cluster bootstrap (1,000 resamples, seed 0), per tune year. Adopt as the "
+    "default only if the 95% interval is above zero in 2018 and in 2019 separately and every guard holds in 2018 "
+    "and in 2019 separately: value per budget EUR not behind and minutes share not behind (for each, the 95% "
+    "interval of candidate minus comparator not entirely below zero). A breach in either year blocks adoption. Left "
+    "share difference reported, not a guard. If both point estimates are positive and the guards hold but an "
+    "interval includes zero: not the default; it ships as a user-set option and the tune result is shown beside "
+    "it. No later window (2020 to 2023) is read before the decision. Comparator: lam 0.5, kappa 0, theta 0, "
+    "price_left false."
+)
+# Columns the left test's Step 0 may read: ids, the decision-time pool's figures and prices. No outcome column.
+LEFT_EX_ANTE = ("as_of", "agent_id", "agent_age", "agent_price_eur", "agent_p_left", "budget_eur")
+LEFT_EX_ANTE_CELL = ("id", "age", "ask_eur", "p_left")
+
 # Measured compute per default window on the pinned snapshot (reports/backtest.json generated 2026-11-25): the
 # sign_one question loop plus squad_fill and evaluation. A variant skips squad_fill (about 15% of it).
+# measured before the price_left cell, which adds one `_prepare` and MILP per sign_one question in 2018 and 2019
 WINDOW_SECONDS = {2018: 264.0, 2019: 307.0, 2020: 89.0, 2021: 300.0, 2022: 418.0, 2023: 483.0}
 VARIANT_SHARE = 0.85
 BUNDLE_SECONDS = 20.0  # retrain one bundle at a new horizon (cohorts take under a second each)
@@ -154,8 +186,8 @@ def variant_checkpoint_path(con: duckdb.DuckDBPyConnection, as_of: date, *, min_
 
 
 def part_path(con: duckdb.DuckDBPyConnection, part: str, value: int | None = None) -> Path:
-    if part not in PARTS:
-        raise ValueError(f"unknown sweep part {part!r}; expected one of {PARTS}")
+    if part not in PARTS + ON_REQUEST:
+        raise ValueError(f"unknown sweep part {part!r}; expected one of {PARTS + ON_REQUEST}")
     name = part if value is None else f"{part}-{int(value)}"
     return sweep_dir(con) / f"{name}.json"
 
@@ -416,14 +448,18 @@ def _floor_arrays(df, prefix: str, id_col: str) -> dict:
 
 
 def floor_compare(df, theta: float, resamples: int = st.RESAMPLES, seed: int = st.SEED) -> dict:
-    """Candidate (the floor at `theta`) minus the comparator (the agent's pick) on the questions where both picked,
-    paired linked-pick cluster bootstrap (stats.ClusterResampler, the pair's groups: agent's pick, candidate's pick
-    and the real signing). Beat rate counts leavers as losses; value per budget EUR is the sum of value created
-    (a leaver worth 0) over the sum of budgets."""
-    k = floor_key(theta)
+    """Candidate (the floor at `theta`) minus the comparator (the agent's pick), `paired_compare`."""
+    return {"theta": float(theta)} | paired_compare(df, floor_key(theta), resamples, seed)
+
+
+def paired_compare(df, k: str, resamples: int = st.RESAMPLES, seed: int = st.SEED) -> dict:
+    """Candidate (the stored cell with column prefix `k`) minus the comparator (the agent's pick) on the questions
+    where both picked, paired linked-pick cluster bootstrap (stats.ClusterResampler, the pair's groups: agent's
+    pick, candidate's pick and the real signing). Beat rate counts leavers as losses; value per budget EUR is the
+    sum of value created (a leaver worth 0) over the sum of budgets."""
     both = df["agent_id"].notna() & df[f"{k}_id"].notna()
     d = df[both].reset_index(drop=True)
-    out = {"theta": float(theta), "n": int(len(d))}
+    out = {"n": int(len(d))}
     if not len(d):
         return out | {"metrics": {}, "groups": 0}
     rs = st.ClusterResampler(d, resamples, seed, id_cols={k: f"{k}_id"})
@@ -524,11 +560,14 @@ def floor_step0b(df) -> dict:
 
 def floor_comparator_weights() -> tuple[float, float, float]:
     """The comparator is the agent's own pick, made at the `Weights()` default. The rule fixes it at lam 0.5,
-    kappa 0, theta 0 (the floor cells' lam and kappa, no floor); raise if the default has moved, so Step 1 never
-    compares the floor with an agent at other weights."""
+    kappa 0, theta 0 (the floor cells' lam and kappa, no floor) and price_left false (the cells pin it); raise if the
+    default has moved, so Step 1 never compares the floor with an agent at other weights."""
     w = Weights()
     got = (float(w.lam), float(w.kappa), float(w.theta))
     want = (float(FLOOR_WEIGHTS[0]), float(FLOOR_WEIGHTS[1]), 0.0)
+    if w.price_left:  # the floor cells pin price_left False; an agent that prices leaving is another comparator
+        raise RuntimeError("the floor test's comparator has price_left false, but Weights() prices leaving: the "
+                           "agent's stored pick is not the comparator the rule names")  # fmt: skip
     if got != want:
         raise RuntimeError(f"the floor test's comparator is lam, kappa, theta = {want}, but Weights() is {got}: the "
                            "agent's stored pick is not the comparator the rule names")  # fmt: skip
@@ -593,6 +632,188 @@ def floor_part(con: duckdb.DuckDBPyConnection, log=print) -> dict:
     }  # fmt: skip
 
 
+# ---------------------------------------------------------------- pricing the chance of leaving (see LEFT_RULE)
+
+
+def left_ex_ante_frame(df):
+    """Only the left test's Step 0 columns of `df`: the ids and decision-time figures, never an outcome."""
+    cols = [c for c in LEFT_EX_ANTE if c in df] + [f"{LEFT_KEY}_{x}" for x in LEFT_EX_ANTE_CELL if f"{LEFT_KEY}_{x}" in df]
+    return df[cols].copy()
+
+
+def left_step0(ex) -> dict:
+    """Step 0 on an ex-ante frame (`left_ex_ante_frame`) of solved sign_one questions, both arms: questions, the
+    share of picks that change, and the mean p_left, age and price / budget of the picks (all of them, and on the
+    changed questions only). A missing p_left is left out of the means and counted (`p_left_missing`)."""
+    import pandas as pd
+
+    def mean(x):
+        x = pd.to_numeric(pd.Series(x), errors="coerce")
+        return float(x.mean()) if x.notna().any() else None
+
+    a = ex["agent_id"].astype(float)
+    c = ex[f"{LEFT_KEY}_id"].astype(float)
+    has = a.notna() & c.notna()
+    changed = has & (c != a)
+    budget = ex["budget_eur"].astype(float)
+    arms = {
+        "comparator": {"p_left": ex["agent_p_left"], "age": ex["agent_age"], "pb": ex["agent_price_eur"].astype(float) / budget,
+                       "ids": a},
+        "candidate": {"p_left": ex[f"{LEFT_KEY}_p_left"], "age": ex[f"{LEFT_KEY}_age"],
+                      "pb": ex[f"{LEFT_KEY}_ask_eur"].astype(float) / budget, "ids": c},
+    }  # fmt: skip
+    out = {
+        "questions": int(has.sum()),
+        "changed": int(changed.sum()),
+        "changed_share": float(changed.sum() / has.sum()) if has.any() else None,
+    }
+    for arm, x in arms.items():
+        out[arm] = {
+            "p_left_mean": mean(x["p_left"][has]), "age_mean": mean(x["age"][has]), "price_budget_mean": mean(x["pb"][has]),
+            "p_left_mean_changed": mean(x["p_left"][changed]), "age_mean_changed": mean(x["age"][changed]),
+            "price_budget_mean_changed": mean(x["pb"][changed]),
+            "distinct": int(len(set(zip(ex.loc[has, "as_of"].astype(str), x["ids"][has])))),
+            # the means skip a missing p_left; the objective reads it as 0 (a certain stayer)
+            "p_left_missing": int(pd.to_numeric(x["p_left"][has], errors="coerce").isna().sum()),
+        }  # fmt: skip
+    return out
+
+
+def left_step0_part(ex_by_year: dict) -> dict:
+    """Step 0 per tune year and pooled, on ex-ante frames only."""
+    import pandas as pd
+
+    return {"pooled": left_step0(pd.concat(ex_by_year.values(), ignore_index=True)),
+            "by_year": {y: left_step0(f) for y, f in ex_by_year.items()}}  # fmt: skip
+
+
+def left_step0_path() -> Path:
+    """Step 0's own file, written before Step 1 loads any outcome column (the design names reports/left_step0.json)."""
+    return settings.reports_dir / "left_step0.json"
+
+
+def left_comparator_weights() -> tuple[float, float, float, bool]:
+    """The comparator is the agent's own pick, made at the `Weights()` default. The rule fixes it at lam 0.5,
+    kappa 0, theta 0, price_left false; raise if the default has moved, so Step 1 never compares the candidate with
+    an agent at other weights (or one that already prices leaving)."""
+    w = Weights()
+    got = (float(w.lam), float(w.kappa), float(w.theta), bool(w.price_left))
+    want = (float(LEFT_WEIGHTS[0]), float(LEFT_WEIGHTS[1]), 0.0, False)
+    if got != want:
+        raise RuntimeError(f"the left test's comparator is lam, kappa, theta, price_left = {want}, but Weights() is {got}: "
+                           "the agent's stored pick is not the comparator the rule names")  # fmt: skip
+    return got
+
+
+def _left_years_only(frames: dict) -> None:
+    """Refuse any frame holding a question outside the tune windows 2018 and 2019 (LEFT_YEARS)."""
+    import pandas as pd
+
+    for y, f in frames.items():
+        years = set(pd.to_datetime(f["as_of"].astype(str)).dt.year) if len(f) else set()
+        if int(y) not in LEFT_YEARS or not years <= {int(y)}:
+            raise RuntimeError(f"the left test reads the {LEFT_YEARS} windows only; got {y} holding {sorted(years)}")
+
+
+def left_compare(df, resamples: int = st.RESAMPLES, seed: int = st.SEED) -> dict:
+    """Candidate (price_left on) minus the comparator (the agent's pick), `paired_compare`."""
+    return paired_compare(df, LEFT_KEY, resamples, seed)
+
+
+def left_guards_year(comp: dict) -> dict:
+    """The guards of LEFT_RULE on one tune year's comparison: value per budget EUR and minutes share not behind,
+    each meaning the 95% interval of candidate minus comparator is not entirely below zero. A metric with no figure
+    fails its guard. (The left share difference is reported, not a guard.)"""
+    m = comp.get("metrics") or {}
+
+    def not_behind(x):
+        return bool(x) and _num(x.get("hi")) is not None and not (x["hi"] < 0)
+
+    return {"value_per_budget": not_behind(m.get("value_per_budget")), "minutes_share": not_behind(m.get("minutes_share"))}
+
+
+def left_guards(by_year: dict) -> dict:
+    """The guards per tune year; a tune year with no comparison has every guard failed."""
+    return {str(y): left_guards_year(by_year.get(str(y)) or {}) for y in LEFT_YEARS}
+
+
+def left_decision(by_year: dict, guards: dict) -> str:
+    """LEFT_RULE, Step 1: "adopted", "option" (not the default; ships as a user-set option) or "not_adopted"."""
+    beats = [((by_year.get(str(y)) or {}).get("metrics") or {}).get("beat_ll") for y in LEFT_YEARS]
+    if any(b is None or _num(b.get("lo")) is None for b in beats):
+        return "not_adopted"
+    ok = all(str(y) in guards and all(guards[str(y)].values()) for y in LEFT_YEARS)
+    if ok and all(b["lo"] > 0 for b in beats):
+        return "adopted"
+    if ok and all(b["diff"] > 0 for b in beats):
+        return "option"
+    return "not_adopted"
+
+
+def _keep_other_step0(path: Path, dv: str, src: str, log=print) -> None:
+    """A Step 0 file written from other data or code is kept beside the new one, as
+    left_step0-<its data_version>-<its source>.json, never overwritten. The same data and code give the same Step 0
+    (it is deterministic), so that file is rewritten in place."""
+    if not path.exists():
+        return
+    try:
+        old = json.loads(path.read_text())
+    except (OSError, ValueError):
+        old = {}
+    odv, osrc = str(old.get("data_version", "unknown")), str(old.get("source", "unknown"))
+    if (odv, osrc) == (dv, src):
+        return
+    kept = path.with_name(f"{path.stem}-{odv}-{osrc}{path.suffix}")
+    path.replace(kept)
+    log(f"kept the earlier Step 0 (data {odv}, source {osrc}) as {_rel(kept)}")
+
+
+def left_part(con: duckdb.DuckDBPyConnection, log=print) -> dict:
+    """The left test (LEFT_RULE) on the 2018 and 2019 windows only, from the default checkpoints.
+
+    Order, as the rule fixes it: (1) the comparator weights are checked; (2) the windows are loaded (stale
+    checkpoints are recomputed by `run_backtest`, outcomes included, but nothing below reads them yet) and any
+    window other than 2018 and 2019 is refused; (3) Step 0 runs on the ex-ante projection alone and is written to
+    `left_step0_path`; (4) only then are the full frames, with outcome columns, built for Step 1."""
+    import pandas as pd
+
+    left_comparator_weights()
+    if tuple(TUNE) != LEFT_YEARS:
+        raise RuntimeError(f"the left test is fixed on the {LEFT_YEARS} windows; the tune years are now {TUNE}")
+    windows = default_windows(con, list(LEFT_YEARS), log)
+    if sorted(w.as_of.year for w in windows) != list(LEFT_YEARS):
+        raise RuntimeError(f"the left test reads one default window per year in {LEFT_YEARS} and no other; got "
+                           f"{sorted(w.as_of.year for w in windows)}")  # fmt: skip
+    # Step 0: ex-ante columns only
+    ex = {str(w.as_of.year): left_ex_ante_frame(st.sign_one_frame([w])[0]) for w in windows}
+    _left_years_only(ex)
+    if any(f"{LEFT_KEY}_id" not in f or "agent_p_left" not in f for f in ex.values()):
+        raise RuntimeError("the 2018 and 2019 windows hold no price_left picks: their checkpoints predate the option. "
+                           "`tda sweep --part left` recomputes a stale window itself; do not run `tda backtest` "
+                           "(2018 to 2023, holdout included) before the decision")  # fmt: skip
+    step0 = left_step0_part(ex)
+    path = left_step0_path()
+    dv, src = data_version(con), source_tag()
+    _keep_other_step0(path, dv, src, log)
+    _write_json(path, step0 | {"rule": LEFT_RULE, "data_version": dv, "source": src, "generated": _now()})
+    log(f"wrote {_rel(path)} (Step 0 of the left test, before any outcome is read)")
+    del ex
+    # Step 1: outcome columns are read from here on
+    frames = {str(w.as_of.year): st.sign_one_frame([w])[0] for w in windows}
+    _left_years_only(frames)
+    by_year = {y: left_compare(f) for y, f in frames.items()}
+    pooled = left_compare(pd.concat(frames.values(), ignore_index=True))
+    guards = left_guards(by_year)
+    return {
+        "part": "left", "rule": LEFT_RULE,
+        "comparator": {"lam": LEFT_WEIGHTS[0], "kappa": LEFT_WEIGHTS[1], "theta": 0.0, "price_left": False},
+        "candidate": {"lam": LEFT_WEIGHTS[0], "kappa": LEFT_WEIGHTS[1], "theta": 0.0, "price_left": True},
+        "tune_years": list(LEFT_YEARS), "step0": step0, "step0_file": _rel(path).as_posix(),
+        "by_year": by_year, "pooled": pooled, "guards": guards, "decision": left_decision(by_year, guards),
+        "resamples": st.RESAMPLES, "seed": st.SEED,
+    }  # fmt: skip
+
+
 def grid_of(part: str) -> tuple:
     return {"minutes": MINUTES_GRID, "horizon": HORIZON_GRID}.get(part, ())
 
@@ -612,6 +833,10 @@ def run_part(part: str, value: int | None = None, *, con: duckdb.DuckDBPyConnect
             if value is not None:
                 raise ValueError("the floor part has no --value: one backtest run holds every theta")
             jobs = [(None, lambda: floor_part(con, log))]
+        elif part == "left":
+            if value is not None:
+                raise ValueError("the left part has no --value: one backtest run holds both arms")
+            jobs = [(None, lambda: left_part(con, log))]
         elif part in ("minutes", "horizon"):
             values = grid_of(part) if value is None else (int(value),)
             bad = [v for v in values if v not in grid_of(part)]
@@ -620,7 +845,7 @@ def run_part(part: str, value: int | None = None, *, con: duckdb.DuckDBPyConnect
             fn = minutes_part if part == "minutes" else horizon_part
             jobs = [(v, (lambda v=v: fn(con, v, log))) for v in values]
         else:
-            raise ValueError(f"unknown sweep part {part!r}; expected one of {PARTS}")
+            raise ValueError(f"unknown sweep part {part!r}; expected one of {PARTS + ON_REQUEST}")
         paths = []
         for v, job in jobs:
             res = job() | {"data_version": data_version(con), "source": source_tag(), "generated": _now()}
@@ -674,6 +899,10 @@ def load_parts(con: duckdb.DuckDBPyConnection) -> tuple[dict, list[str]]:
     p = part_path(con, "floor")
     if p.exists():
         parts["floor"] = json.loads(p.read_text())
+    # optional, run on request only: the left test's section appears once its part exists
+    p = part_path(con, "left")
+    if p.exists():
+        parts["left"] = json.loads(p.read_text())
     return parts, missing
 
 
@@ -707,7 +936,8 @@ def assemble_payload(parts: dict, data_version_: str, generated: str | None = No
             "grid": mgrid,
         },
         "horizon_months": {"default": DEFAULT_HORIZON, "role": HORIZON_ROLE, "grid": hgrid},
-    } | ({"beat_floor": floor_payload(parts["floor"])} if parts.get("floor") else {})
+    } | ({"beat_floor": floor_payload(parts["floor"])} if parts.get("floor") else {}) | (
+        {"price_left": left_payload(parts["left"])} if parts.get("left") else {})
 
 
 def floor_payload(f: dict) -> dict:
@@ -715,6 +945,13 @@ def floor_payload(f: dict) -> dict:
     guards and the decision, and the other thetas as sensitivity rows."""
     return {k: f.get(k) for k in ("rule", "weights", "thetas", "tune_years", "step0", "step0_file", "primary_theta", "step0b",
                                    "tests", "decision", "resamples", "seed")}  # fmt: skip
+
+
+def left_payload(f: dict) -> dict:
+    """The left part's figures for sweep.json: the rule, both arms, Step 0, Step 1 per tune year and pooled, the
+    guards and the decision."""
+    return {k: f.get(k) for k in ("rule", "comparator", "candidate", "tune_years", "step0", "step0_file", "by_year", "pooled",
+                                   "guards", "decision", "resamples", "seed")}  # fmt: skip
 
 
 def check_defaults_agree(wgrid: list[dict], mgrid: list[dict], hgrid: list[dict]) -> None:
@@ -901,6 +1138,7 @@ def render_markdown(payload: dict, parts: dict, model: str | None = None) -> str
     L.append("")
 
     L += render_floor(parts.get("floor"))
+    L += render_left(parts.get("left"))
 
     m_def = parts["minutes"][M["default"]]["rows"][0]
     L += [
@@ -1035,6 +1273,80 @@ def render_floor(f: dict | None) -> list[str]:
     return L
 
 
+LEFT_DECISION_TEXT = {
+    "adopted": "the 95% interval of the difference is above zero in 2018 and in 2019 and both guards hold in each year, so pricing the chance of leaving becomes the default (`Weights.price_left = True`). The holdout 2020 to 2023 runs once with it next, reported whatever it says.",
+    "option": "both point estimates are positive and both guards hold in each tune year, but an interval includes zero, so it is not the default. It ships as a user-set option (\"count the chance he leaves the covered leagues\"), with this tune result shown beside it.",
+    "not_adopted": "the rule's conditions are not met. The default stays `price_left = False`: the objective counts ev whatever the chance of leaving.",
+}
+
+
+def render_left(f: dict | None) -> list[str]:
+    """The price_left section of sweep.md (the test in LEFT_RULE). Nothing until the part has run."""
+    if not f:
+        return []
+    s0 = f["step0"]["pooled"]
+    L = [
+        "## Pricing the chance of leaving (price_left)",
+        "",
+        "With price_left on, the objective counts a signing's expected value only for the models' chance that he is still valued in a "
+        "covered league at the horizon: c = (1 - p_left) x ev - price + lam x p_fit x price - kappa x downside, so a leaver is worth 0, as "
+        "the headline scores him. Comparator: lam 0.5, kappa 0, theta 0, price_left off (the agent's own pick); candidate: the same with "
+        "price_left on. Same questions, pools, prices and budgets. Tune windows 2018 and 2019 only. Design: "
+        "docs/superpowers/specs/2026-11-26-left-and-calibration-design.md (Change 2), committed before the option was coded.",
+        "",
+        f"Rule: {f['rule']}",
+        "",
+        "### Step 0: what the option does to the picks (no outcomes read)",
+        "",
+        f"Written to {f.get('step0_file') or 'its own file'} before Step 1 loaded any outcome column.",
+        "",
+        "| | questions | picks changed | mean p_left (comparator, candidate) | mean age | mean price / budget | on changed picks: p_left | age | price / budget |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for y in [str(y) for y in f["tune_years"]] + ["pooled"]:
+        r = s0 if y == "pooled" else f["step0"]["by_year"].get(y, {})
+        if not r:
+            continue
+        c, d = r["comparator"], r["candidate"]
+        L.append(
+            f"| {y} | {r['questions']} | {_pct(r['changed_share'])} ({r['changed']}) | {_fmt(c['p_left_mean'], 3)}, {_fmt(d['p_left_mean'], 3)} "
+            f"| {_fmt(c['age_mean'])}, {_fmt(d['age_mean'])} | {_pct(c['price_budget_mean'])}, {_pct(d['price_budget_mean'])} "
+            f"| {_fmt(c['p_left_mean_changed'], 3)}, {_fmt(d['p_left_mean_changed'], 3)} | {_fmt(c['age_mean_changed'])}, {_fmt(d['age_mean_changed'])} "
+            f"| {_pct(c['price_budget_mean_changed'])}, {_pct(d['price_budget_mean_changed'])} |"
+        )
+    L += [
+        "",
+        "### Step 1: price_left on against the comparator",
+        "",
+        "Candidate minus comparator on the questions where both picked, 95% interval from a paired linked-pick cluster bootstrap "
+        f"({f['resamples']:,} resamples, seed {f['seed']}). Beat rate counts leavers as losses.",
+        "",
+        "| | beat rate, leavers lost | left share (reported) | minutes share | value per budget EUR |",
+        "|---|---|---|---|---|",
+    ]
+    for y in [str(y) for y in f["tune_years"]] + ["pooled"]:
+        c = f["pooled"] if y == "pooled" else f["by_year"].get(y, {})
+        m = c.get("metrics") or {}
+        L.append(f"| {y} (n {c.get('n', 0)}) | {_diff_cell(m.get('beat_ll'))} | {_diff_cell(m.get('left_share'))} "
+                 f"| {_diff_cell(m.get('minutes_share'))} | {_diff_cell(m.get('value_per_budget'), 100.0, ' cents')} |")  # fmt: skip
+    yes = {True: "holds", False: "fails"}
+    L += ["", "Guards, per tune year (a breach in either year blocks adoption and the option):", ""]
+    for y in [str(y) for y in f["tune_years"]]:
+        gy = f["guards"].get(y) or {}
+        L.append(f"- {y}: value per budget not behind {yes[bool(gy.get('value_per_budget'))]}; minutes share not behind "
+                 f"{yes[bool(gy.get('minutes_share'))]}.")  # fmt: skip
+    L += [
+        "",
+        f"Decision ({f['decision'].replace('_', ' ')}): {LEFT_DECISION_TEXT[f['decision']]}",
+        "",
+        "Limits: p_left under-predicts leaving in 2022 and 2023 (reports/backtest.md), and this option uses its level, not only its "
+        "ranking, so a mis-calibrated p_left misprices leavers there. Valuing a leaver at zero is conservative and favours players "
+        "already in big leagues. The pooled row is shown, never used to decide. The holdout is not read here.",
+        "",
+    ]
+    return L
+
+
 def _fmt(v, digits: int = 1) -> str:
     v = _num(v)
     return "n/a" if v is None else f"{v:.{digits}f}"
@@ -1056,6 +1368,7 @@ def estimate_seconds() -> dict:
     for v in HORIZON_GRID:
         est[f"horizon {v}"] = 5.0 if v == DEFAULT_HORIZON else variant + BUNDLE_SECONDS * len(TUNE)
     est["floor"] = 15.0  # loads the 2018 and 2019 checkpoints; five 1,000-draw bootstraps per year and pooled
+    est["left (on request)"] = 10.0  # the same two checkpoints; one 1,000-draw bootstrap per year and pooled
     return est
 
 

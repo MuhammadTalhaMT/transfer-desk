@@ -462,3 +462,34 @@ def test_checkpoints_are_keyed_by_price_model(con, monkeypatch):
     for m, (movers, fee_paid, *_) in paths.items():
         assert movers.parent == fee_paid.parent and movers.parent.name.endswith(f"-{m}")
         assert (movers.name, fee_paid.name) == ("2021-07-01.joblib", "2021-07-01-fee_paid.joblib")
+
+
+def test_holdout_window_holds_no_left_cell(window):
+    """The price_left cell is decided in the tune windows only (`run.LEFT_CELL_YEARS`): the 2021 window and its golden
+    payload carry none of its columns, so no holdout checkpoint holds the candidate's outcomes before the decision."""
+    from backend.backtest.run import LEFT_KEY as K
+    from tests.backtest import golden
+
+    assert not [c for c in window.cases.columns if c.startswith(f"{K}_")]
+    assert not [k for k in golden.golden_payload(window)["cases"]["columns"] if k.startswith(f"{K}_")]
+
+
+def test_backtest_stores_the_left_cell(con, monkeypatch):
+    """Where the cell is decided, each solved sign_one question carries the price_left pick and its ex-ante figures.
+    Decisions only (`decide_window`, reads before as_of and the question): no outcome is computed. The 2021 slice
+    stands in for a tune window by widening `LEFT_CELL_YEARS` for this test."""
+    from backend.backtest import sweep as sw
+    from backend.backtest.run import LEFT_KEY as K
+
+    monkeypatch.setattr(bt_run, "LEFT_CELL_YEARS", (AS_OF.year, AS_OF.year))
+    dec = bt_run.decide_window(con, AS_OF, real_signings(con, AS_OF), limit=LIMIT, squad_limit=0)
+    c = dec.cases[dec.cases["status"] == "optimal"]
+    assert len(c) > 0
+    assert not [x for x in ("beat", "left", "minutes_share", "value_created") if f"{K}_{x}" in c.columns]
+    assert c[f"{K}_id"].notna().all()
+    assert c[[f"{K}_age", f"{K}_ask_eur"]].notna().all().all()
+    assert set(sw.LEFT_EX_ANTE_CELL) <= {x[len(K) + 1:] for x in c.columns if x.startswith(f"{K}_")}
+    assert (c[f"{K}_ask_eur"] <= c["budget_eur"] + 1e-6).all()
+    # where the option leaves the pick alone, the ex-ante figures are the agent's
+    same = c[f"{K}_id"] == c["agent_id"]
+    assert np.allclose(c.loc[same, f"{K}_p_left"], c.loc[same, "agent_p_left"], equal_nan=True)

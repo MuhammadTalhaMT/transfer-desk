@@ -26,8 +26,10 @@ Views:
 - distinct: valued basis, each question weighted 1 / (questions the same strategy answered with the
   same player in the same window), so every distinct pick counts once.
 
-Random: point estimates are the per-draw metric averaged over the 1,000 draws. In the bootstrap, its
-rates are pooled over all draws, and its medians are averaged over the first 100 draws.
+Random: the point estimate is the bootstrap's own statistic with every question weighted once, on the same
+draws as its interval: rates pooled over all 1,000 draws, medians (growth, regret) the per-draw median averaged
+over the first 100 draws (RANDOM_BOOT_DRAWS; 1,000 would add about a minute per median figure). The window
+metrics in backend/backtest/run.py (`random_metrics`) still average each metric over all 1,000 draws.
 
 Verdicts compare the agent with a baseline: "ahead" or "behind" only when the 95% interval of the
 difference excludes zero, "tie" otherwise. For the hit rate against the real signing the difference is
@@ -371,19 +373,13 @@ def distinct_weights(df: pd.DataFrame) -> dict[str, np.ndarray]:
 # ---------------------------------------------------------------- engine
 
 
-def _random_point(mats: dict[str, np.ndarray]) -> dict[str, float]:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        out = {}
-        for m, mat in mats.items():
-            if m in MEDIAN_METRICS:
-                v = np.nanmedian(mat, axis=0)
-                if m == "growth":
-                    v = np.expm1(v)
-                out[m] = float(np.nanmean(v))
-            else:
-                out[m] = float(np.nanmean(np.nanmean(mat, axis=0)))
-        return out
+def _random_point(mats: dict[str, np.ndarray], draws: int = RANDOM_BOOT_DRAWS) -> dict[str, float]:
+    """Random's point estimate: `_random_boot` with every question weighted once (one row of ones), so the point
+    and its interval come from the same draws and the same statistic (rates pooled over all draws, medians averaged
+    over the first `draws` draws)."""
+    n = next(iter(mats.values())).shape[0] if mats else 0
+    ones = np.ones((1, n))
+    return {m: float(v[0]) for m, v in _random_boot(mats, ones, draws).items()}
 
 
 def _random_boot(mats: dict[str, np.ndarray], M: np.ndarray, draws: int) -> dict[str, np.ndarray]:
@@ -452,7 +448,7 @@ def bootstrap(
     out["clusters"] = u["club_windows"] if isinstance(u, dict) else u  # squad_fill: club-windows; the players are in units
     rb = None
     if random is not None:
-        pt = _random_point(random)
+        pt = _random_point(random, random_draws)
         rb = _random_boot(random, resampler.M("agent"), random_draws)
         out["strategies"]["random"] = {m: {"value": pt[m], "lo": _interval(rb[m])[0], "hi": _interval(rb[m])[1]} for m in METRICS}
     a = out["strategies"]["agent"]
@@ -603,8 +599,11 @@ def analyse(report) -> dict:
     # in the pool and not already the buyer's own player at as_of, so every strategy could have picked him
     own = df["actual_is_buyers_own"].astype(bool).to_numpy() if "actual_is_buyers_own" in df else np.zeros(len(df), dtype=bool)
     pick = inp & ~own
+    # the headline questions whose real signing has a recorded fee above 0 (report: beside the headline table)
+    fee = (pd.to_numeric(df["fee_check"], errors="coerce") > 0).to_numpy() if "fee_check" in df else np.zeros(len(df), dtype=bool)
     out["headline"] = {
         "sign_one": sign_one_views(df, rnd),
+        "fee_recorded": sign_one_views(df[fee].reset_index(drop=True), {k: v[fee] for k, v in rnd.items()}, views=("valued", "leavers_lost")) if fee.any() else {},
         "like_for_like": sign_one_views(df[inp].reset_index(drop=True), {k: v[inp] for k, v in rnd.items()}, views=("valued", "leavers_lost")) if len(df) else {},
         "like_for_like_pickable": sign_one_views(df[pick].reset_index(drop=True), {k: v[pick] for k, v in rnd.items()}, views=("valued", "leavers_lost")) if pick.any() else {},
         "squad_fill": squad_views(sdf, srd),

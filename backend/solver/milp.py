@@ -3,6 +3,7 @@
 Formulation (x_i binary, one per candidate whose sub_position is in a requested slot):
 
     maximise   sum_i c_i x_i,   c_i = ev_i - price_i + lam * p_fit_i * price_i - kappa * downside_i
+                                 (price_left: c_i = (1 - p_left_i) * ev_i - price_i + lam * p_fit_i * price_i - kappa * downside_i)
     subject to budget:        sum_i price_i x_i <= B
                slot:<p>:      sum_{i in p} x_i = n_p          (sign_one: sum_i x_i = 1)
                age:           sum_{i outside [age_min, age_max]} x_i = 0
@@ -14,6 +15,14 @@ Formulation (x_i binary, one per candidate whose sub_position is in a requested 
                beat_floor:    sum_i (w_i - theta * W(pos_i)) x_i >= 0       (only when theta > 0)
 
 The fit term is scaled to EUR by price, so lam = 1 values a certain fit at the fee paid.
+
+Pricing the chance of leaving (`Weights.price_left`, design: docs/superpowers/specs/2026-11-26-left-and-calibration-
+design.md, Change 2): ev_i is the median value forecast for a player still valued in a covered league at the horizon;
+with price_left on, it counts only for the models' chance that he is (1 - p_left_i), so a leaver is worth 0, as the
+headline scores him. A missing p_left counts as 0 (the term as without the option). Every use of c_i reads it through
+`_coef` (the MILP, the alternatives, the deciding sentence, the sensitivity grid, `floor_picks` and
+backend/solver/curve.py). Departures, slots, the budget, the beat floor and every other row are unchanged. Off (the
+default), `_coef` evaluates exactly the expression it did before the option existed.
 
 Beat floor (theta = `Weights.theta`, design: docs/superpowers/specs/2026-11-26-beat-floor-design.md):
 w_i = (1 - p_left_i) * p_beat_pool_i, the models' chance that he is still valued in a covered league at the
@@ -301,8 +310,26 @@ def _theta(pool: _Pool, theta: float | None = None) -> float:
     return float(pool.spec.weights.theta if theta is None else theta)
 
 
-def _coef(df: pd.DataFrame, lam: float, kappa: float) -> pd.Series:
-    return df["ev_eur"] - df["price_eur"] + lam * df["p_fit"] * df["price_eur"] - kappa * df["downside_eur"]
+def _coef(df: pd.DataFrame, lam: float, kappa: float, price_left: bool = False) -> pd.Series:
+    """c_i per row (module docstring). `price_left` weights ev by 1 - p_left (a missing p_left counts as 0);
+    off, the expression is exactly the one from before the option."""
+    if not price_left:
+        return df["ev_eur"] - df["price_eur"] + lam * df["p_fit"] * df["price_eur"] - kappa * df["downside_eur"]
+    return _stay(df) * df["ev_eur"] - df["price_eur"] + lam * df["p_fit"] * df["price_eur"] - kappa * df["downside_eur"]
+
+
+def _stay(df: pd.DataFrame) -> pd.Series:
+    """1 - p_left per row, a missing p_left counted as 0 (so 1)."""
+    return 1.0 - pd.to_numeric(df["p_left"], errors="coerce").fillna(0.0).astype(float)
+
+
+def _price_left(pool: _Pool) -> bool:
+    return bool(pool.spec.weights.price_left)
+
+
+def _pool_coef(pool: _Pool, lam: float, kappa: float, df: pd.DataFrame | None = None) -> pd.Series:
+    """c_i over `df` (default the pool's rows) with the Spec's price_left."""
+    return _coef(pool.df if df is None else df, lam, kappa, _price_left(pool))
 
 
 def _dep_coefs(pool: _Pool, lam: float, kappa: float) -> tuple[dict[int, float], dict[int, float]]:
@@ -386,7 +413,7 @@ def _solve_once(
     if sum(slots.values()) == 0:
         return _Run(feasible=True)
 
-    coef = _coef(df, lam, kappa)
+    coef = _pool_coef(pool, lam, kappa)
     prob = pulp.LpProblem(
         "diagnosis" if minimise is not None else "transfer_decision",
         pulp.LpMinimize if minimise is not None else pulp.LpMaximize,
@@ -662,7 +689,7 @@ def _deciding(pool: _Pool, picks: list[Pick], runner_up: Pick | None, lam: float
        is empty.
     """
     df = pool.df
-    coef = _coef(df, lam, kappa)
+    coef = _pool_coef(pool, lam, kappa)
     total = sum(p.price_eur for p in picks)
     picked = {q.player_id for q in picks}
     counted = {q: {int(pid) for pid, m in zip(df["player_id"], members) if m} for q, (members, _) in pool.quotas.items()}
@@ -735,6 +762,10 @@ def _deciding(pool: _Pool, picks: list[Pick], runner_up: Pick | None, lam: float
         f"fit (lam={lam:g} x p_fit x price)": lam * (a.p_fit * a.price_eur - b.p_fit * b.price_eur),
         f"risk (kappa={kappa:g} x downside)": -kappa * (a.downside_eur - b.downside_eur),
     }
+    if _price_left(pool):  # the share of ev lost to the chance of leaving, so the terms still add up to the gap
+        ab = pd.DataFrame([a, b])
+        lost = (1.0 - _stay(ab)) * ab["ev_eur"].astype(float)
+        terms["chance of leaving (p_left x ev_eur)"] = -(float(lost.iloc[0]) - float(lost.iloc[1]))
     if pool.squad_on:  # the swap's change in who must leave, the same quantity the alternatives are ranked by
         others = n_place - bool(place.get(p.player_id))
         now = _plan(pool, lam, kappa, others + bool(place.get(p.player_id)))
@@ -771,16 +802,18 @@ def floor_picks(spec: Spec, scored: pd.DataFrame, thetas) -> dict[float, dict]:
     (no diagnosis, alternatives or sensitivity grid). The pick is the one `solve` returns for the same Spec with
     that theta: the MILP's optimum, ties broken by the lower player_id. Per theta: {"id": player_id or None when
     infeasible, "n_feasible": candidates who could be the pick (selectable and on or above the floor), "W": the
-    best w at the asked position (the first slot)}. The backtest stores these per question (backend/backtest/run.py).
-    Squad rule not supported (the backtest never sets it)."""
+    best w at the pick's position (the first requested position when there is no pick)}. The objective is the
+    Spec's, price_left included, so at theta 0 this is the pick `solve` returns for that Spec. The backtest stores
+    these per question (backend/backtest/run.py). Squad rule not supported (the backtest never sets it)."""
     if spec.problem_type != "sign_one":
         raise ValueError("floor_picks answers sign_one questions only")
     pool = _prepare(spec, scored)
     lam, kappa = spec.weights.lam, spec.weights.kappa
     df = pool.df
-    coef = _coef(df, lam, kappa)
+    coef = _pool_coef(pool, lam, kappa)
     ok = _selectable(pool, float(spec.constraints.budget_eur))
-    pos = next(iter(pool.slots), None)
+    pos_of = dict(zip(df["player_id"].astype(int), df["sub_position"].astype(str)))
+    first = next(iter(pool.slots), None)
     out = {}
     for th in thetas:
         th = float(th)
@@ -792,6 +825,7 @@ def floor_picks(spec: Spec, scored: pd.DataFrame, thetas) -> dict[float, dict]:
             ranked = sorted(zip(df.loc[feas, "player_id"].astype(int), coef[feas]), key=lambda t: (-round(t[1], 6), t[0]))
             if ranked and abs(ranked[0][1] - run.objective) <= TOL * max(1.0, abs(run.objective)):
                 pick = ranked[0][0]
+        pos = pos_of.get(pick, first) if pick is not None else first
         out[th] = {"id": pick, "n_feasible": int(feas.sum()), "W": float(pool.best_w.get(pos, math.nan))}
     return out
 
@@ -1014,7 +1048,7 @@ def solve(spec: Spec, scored: pd.DataFrame, squad: pd.DataFrame | None = None) -
         return Solution(status="infeasible", binding_constraints=binding, deciding_constraint=text, lp_text=base.lp_text, solver=_SOLVER_NAME or "")
 
     df = pool.df
-    coef = _coef(df, lam, kappa)
+    coef = _pool_coef(pool, lam, kappa)
     by_id = df.set_index("player_id")
     coef_by_id = dict(zip(df["player_id"].astype(int), coef))
     dv = _data_version(scored)
@@ -1062,7 +1096,10 @@ def solve(spec: Spec, scored: pd.DataFrame, squad: pd.DataFrame | None = None) -
 
     binding, unfloored = [], None
     for name in ["budget", *_present(pool)]:
-        run = _solve_once(pool, lam, kappa, relax=frozenset({name}))
+        # W over the relaxed problem, as `_diagnose` takes it: dropping the budget or a filter can raise W.
+        # Limit (floor on only, theta > 0): the budget is relaxed to infinity, so W becomes the best w at any price
+        # and "budget" can be left out of the list where a finite larger budget would still raise the objective.
+        run = _solve_once(_relaxed(pool, frozenset({name})), lam, kappa, relax=frozenset({name}))
         if run.feasible and run.objective > objective + TOL * max(1.0, abs(objective)):
             binding.append(name)
             if name == BEAT_FLOOR:
@@ -1086,7 +1123,7 @@ def solve(spec: Spec, scored: pd.DataFrame, squad: pd.DataFrame | None = None) -
             run = _solve_once(pool, lam_s, kap_s)
             ids = run.ids
             gone = sorted((m[0], m[1]) for m in run.departures)
-        c_s = dict(zip(df["player_id"].astype(int), _coef(df, lam_s, kap_s)))
+        c_s = dict(zip(df["player_id"].astype(int), _pool_coef(pool, lam_s, kap_s)))
         top = min(ids, key=lambda i: (-c_s[i], i))
         cell = {
             "lam": float(lam_s),

@@ -8,12 +8,12 @@ Decide (reads dated strictly before as_of, through `con`):
 - the as-of pool: `candidate_pool(con, as_of, [], league, 900)`, scored by the bundle. One pool per
   buying club's league (it drives the adaptation rate and so p_fit); the players are the same in
   every one.
-- prices (`price.PRICE_MODEL`): with "flat" (the default) every player has one price, as-of market
-  value x the median fee/value ratio before as_of, the same in every pool and for the real signing
-  (`proxy_price(con, [player], as_of)`). With "fee_model" a price depends on the buyer: every
+- prices (`price.PRICE_MODEL`): with "fee_model" (the default) a price depends on the buyer: every
   question, club-window, baseline, random draw and evaluation reads the price for that question's
   buying club (to_club_id) from one table, `_buyer_prices` (one fee model prediction for every
-  (buyer, pool player at its positions) pair, plus each real signing for his own buyer).
+  (buyer, pool player at its positions) pair, plus each real signing for his own buyer). With the older
+  "flat" ratio every player has one price, as-of market value x the median fee/value ratio before
+  as_of, the same in every pool and for the real signing (`proxy_price(con, [player], as_of)`).
 - budget_eur = ceil(the real signing's price for his buyer), so the signing is affordable to himself.
 - sign_one: `solve` over the pool at the signing's sub_position under that budget, excluding the
   buying club's own players. Default weights `Weights()` (lam 0.5, kappa 0, tuned in sweep.py). `solve` also re-solves on its
@@ -27,6 +27,14 @@ Decide (reads dated strictly before as_of, through `con`):
   growth_q50 - ln(price / mv) over the affordable pool (ties to the lower player_id), evaluated as `ratio_*`.
   `agent_age` and `agent_w` are the agent pick's, for the comparison; `agent_feasible` is the comparator's
   feasible-set size, `floor_picks` at theta 0 (the same definition as the floor cells' `_feasible`).
+- pricing the chance of leaving (sweep.py, part "left"; docs/superpowers/specs/2026-11-26-left-and-calibration-
+  design.md, Change 2): each sign_one question is also solved at lam 0.5, kappa 0, theta 0 with
+  `Weights.price_left` on (`floor_picks` at theta 0, the pick `solve` would return for that Spec), same pool and
+  prices. Stored as `LEFT_KEY` + `_id`, with the ex-ante figures its Step 0 reads (`_age`, `_ask_eur`: price for
+  this buyer, `_p_left`), and evaluated as `LEFT_KEY` + `_beat` etc. with the agent's own rules. `agent_p_left` is
+  the comparator's. Decided in the tune windows only (`LEFT_CELL_YEARS`), so no holdout checkpoint holds the
+  candidate's outcomes before the decision. Every Weights the backtest builds for a fixed cell (this one, the floor
+  cells, the squad hindsight) names price_left, so adopting the option moves only the agent's `Weights()`.
 - squad_fill: each club with 2 or more priced fee-paid signings (1 July to 31 August) in the window,
   whatever the sign_one question set; slots are their positions,
   budget is ceil(sum of their proxied prices).
@@ -75,8 +83,8 @@ import pandas as pd
 
 from backend.agent.spec import Constraints, PositionSlot, Spec, Weights
 from backend.backtest import baselines as bl
-from backend.backtest.windows import (DEFAULT_YEARS, HEADLINE_YEARS, QuestionSource, club_league_map, question_tags,
-                                      real_signings, window_as_of)
+from backend.backtest.windows import (DEFAULT_YEARS, HEADLINE_YEARS, TUNE_YEARS, QuestionSource, club_league_map,
+                                      question_tags, real_signings, window_as_of)
 from backend.config import settings
 from backend.data.asof import candidate_pool
 from backend.data.schema import CANDIDATE_COLUMNS
@@ -96,6 +104,12 @@ WEIGHT_CELLS: list[tuple[float, float]] = [(float(a), float(b)) for a, b in iter
 
 FLOOR_THETAS: tuple[float, ...] = (0.80, 0.90, 0.95, 1.00)  # docs/superpowers/specs/2026-11-26-beat-floor-design.md
 FLOOR_WEIGHTS: tuple[float, float] = (0.5, 0.0)  # lam, kappa of the floor cells: the comparator's
+# docs/superpowers/specs/2026-11-26-left-and-calibration-design.md (Change 2): the comparator's lam and kappa, theta 0,
+# price_left on. Column prefix of the cell, e.g. w0.5_0_pleft_id. Not "_left": w0.5_0_left is already the weights
+# grid cell's leaver column.
+LEFT_WEIGHTS: tuple[float, float] = FLOOR_WEIGHTS
+LEFT_KEY = f"w{LEFT_WEIGHTS[0]:g}_{LEFT_WEIGHTS[1]:g}_pleft"  # cell_key(*LEFT_WEIGHTS) + "_pleft"
+LEFT_CELL_YEARS: tuple[int, int] = TUNE_YEARS  # first and last window year the cell is decided in (the tune windows)
 
 
 def cell_key(lam: float, kappa: float) -> str:
@@ -464,11 +478,13 @@ def decide_window(
                     ids = cell.get("pick_ids") or []
                     row[f"{cell_key(cell['lam'], cell['kappa'])}_id"] = int(ids[0]) if ids else np.nan
                 # beat floor cells (ex ante: ids, feasible-set size, age, price, w), the same pool and prices
-                fspec = spec.model_copy(update={"weights": Weights(lam=FLOOR_WEIGHTS[0], kappa=FLOOR_WEIGHTS[1])})
+                # price_left pinned False: the floor test's cells are defined without it, whatever the default
+                fw = Weights(lam=FLOOR_WEIGHTS[0], kappa=FLOOR_WEIGHTS[1], price_left=False)
+                fspec = spec.model_copy(update={"weights": fw})
                 fp = floor_picks(fspec, pos_pool, (0.0, *FLOOR_THETAS))  # theta 0: the comparator's feasible set
                 info = pos_pool.set_index("player_id")
                 w_of = dict(zip(pos_pool["player_id"].astype(int), beat_w(pos_pool)))
-                floor_ids = set()
+                cell_ids = set()
                 for th in FLOOR_THETAS:
                     k, f = floor_key(th), fp[float(th)]
                     pid = f["id"]
@@ -478,14 +494,26 @@ def decide_window(
                     row[f"{k}_ask_eur"] = float(info.at[pid, "price_eur"]) if pid is not None else np.nan
                     row[f"{k}_w"] = float(w_of[int(pid)]) if pid is not None else np.nan
                     if pid is not None:
-                        floor_ids.add(int(pid))
+                        cell_ids.add(int(pid))
                 row["floor_W"] = float(fp[float(FLOOR_THETAS[0])]["W"])
                 row["agent_feasible"] = int(fp[0.0]["n_feasible"])
+                # pricing the chance of leaving (ex ante: id, age, price, p_left), the same pool and prices; tune
+                # windows only, so no holdout checkpoint holds the candidate's outcomes before the decision
+                if LEFT_CELL_YEARS[0] <= as_of.year <= LEFT_CELL_YEARS[1]:
+                    lw = Weights(lam=LEFT_WEIGHTS[0], kappa=LEFT_WEIGHTS[1], price_left=True)
+                    lid = floor_picks(spec.model_copy(update={"weights": lw}), pos_pool, (0.0,))[0.0]["id"]
+                    pl_of = dict(zip(pos_pool["player_id"].astype(int), pos_pool["p_left"].astype(float)))
+                    row[f"{LEFT_KEY}_id"] = int(lid) if lid is not None else np.nan
+                    row[f"{LEFT_KEY}_age"] = float(info.at[lid, "age"]) if lid is not None else np.nan
+                    row[f"{LEFT_KEY}_ask_eur"] = float(info.at[lid, "price_eur"]) if lid is not None else np.nan
+                    row[f"{LEFT_KEY}_p_left"] = float(pl_of[int(lid)]) if lid is not None else np.nan  # raw: NaN kept
+                    if lid is not None:
+                        cell_ids.add(int(lid))
                 aid = int(sol.picks[0].player_id)
                 row["agent_age"] = float(info.at[aid, "age"])
                 row["agent_w"] = float(w_of[aid])
                 if variant_pool:
-                    picked = {int(sol.picks[0].player_id)} | {int(c["pick_ids"][0]) for c in sol.sensitivity if c.get("pick_ids")} | floor_ids
+                    picked = {int(sol.picks[0].player_id)} | {int(c["pick_ids"][0]) for c in sol.sensitivity if c.get("pick_ids")} | cell_ids
                     for r in pos_pool[pos_pool["player_id"].isin(picked - in_scored)].itertuples():
                         extra_rows[int(r.player_id)] = {"player_id": int(r.player_id), "sub_position": r.sub_position,
                                                         "mv0": float(r.mv_eur), "price_eur": float(r.price_eur)}
@@ -767,8 +795,9 @@ def evaluate_window(
         ids = cases[col].where(ok) if col in cases else pd.Series(np.nan, index=cases.index)
         _strategy_cols(cases, out, season_median, s, ids, bp)
     weight_grid = _weight_cells(cases, out, ok)
-    # beat floor cells and the Step 0b ratio pick: the agent's outcome rules, priced for the question's buyer
-    for prefix in [*(floor_key(t) for t in FLOOR_THETAS), "ratio"]:
+    # beat floor cells, the price_left cell and the Step 0b ratio pick: the agent's outcome rules, priced for the
+    # question's buyer
+    for prefix in [*(floor_key(t) for t in FLOOR_THETAS), LEFT_KEY, "ratio"]:
         if f"{prefix}_id" in cases:
             cases = cases.copy()  # one block per prefix: many single-column inserts fragment the frame
             _strategy_cols(cases, out, season_median, prefix, cases[f"{prefix}_id"].where(ok), bp)
@@ -909,8 +938,7 @@ def _ece_data(
 
     beat_pool: p_beat_pool against `beat_label`, valued pool players.
     fit_pool: p_fit against y_fit (900+ target-league minutes next season) on the window's open cohort,
-    scored with the cohort's own adaptation rates (movers get the rate into the league they joined),
-    the same rows Task 5 measured.
+    scored with the cohort's own adaptation rates (movers get the rate into the league they joined).
     beat_picks: the agent's sign_one picks, valued only, one row per (window, player).
     """
     beat = pd.DataFrame({"p": scored["p_beat_pool"].to_numpy(dtype=float), "y": out["beat"].reindex(scored["player_id"]).to_numpy(dtype=float)})
@@ -931,7 +959,8 @@ def _ece_data(
 
 
 def ece(frames: list[pd.DataFrame]) -> dict:
-    """ECE over 5 quantile bins (Task 5's `fit.reliability`), on the concatenated (p, y) rows."""
+    """ECE over 5 quantile bins (`backend/models/fit.py` `reliability`: count-weighted |mean predicted - observed|
+    over quantile bins of the prediction), on the concatenated (p, y) rows."""
     frames = [f for f in frames if f is not None and len(f)]
     if not frames:
         return {"n": 0, "base_rate": np.nan, "mean_p": np.nan, "ece": np.nan}
@@ -1049,7 +1078,9 @@ def _squad_hindsight(dec: Decisions, scored: pd.DataFrame, out: pd.DataFrame, r,
     pool["ev_eur"] = o["mv_24m"].to_numpy(dtype=float)
     pool = pool[pool["ev_eur"].notna()]
     pool["p_fit"], pool["downside_eur"] = 0.0, 0.0
-    spec = _spec("squad_fill", dec.as_of, r.budget_eur, slots, None, []).model_copy(update={"weights": Weights(lam=0.0, kappa=0.0)})
+    # price_left pinned False: hindsight values realised outcomes as they are, whatever the agent's default
+    hw = Weights(lam=0.0, kappa=0.0, price_left=False)
+    spec = _spec("squad_fill", dec.as_of, r.budget_eur, slots, None, []).model_copy(update={"weights": hw})
     sol = solve(spec, pool)
     if sol.status != "optimal":
         return np.nan
@@ -1375,6 +1406,7 @@ def run_backtest(
 __all__ = [
     "BacktestReport",
     "FLOOR_THETAS",
+    "LEFT_KEY", "LEFT_CELL_YEARS",
     "WEIGHT_CELLS",
     "WindowResult",
     "cell_key",

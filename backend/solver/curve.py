@@ -2,9 +2,9 @@
 
 Only `constraints.budget_eur` changes between points. Each point is one value solve (`milp._solve_once`) on a
 copy of the pool prepared once by `milp._prepare`, so the filters, quotas, squad rule and coefficients c_i are
-exactly the main solve's. No diagnosis, alternatives or sensitivity grid runs here. The asked budget is not
-re-solved: its point is the main Solution (picks and objective), so it always agrees with the pick card even
-where `milp.solve` breaks a tie by player_id.
+exactly the main solve's (price_left included, through `milp._pool_coef`). No diagnosis, alternatives or
+sensitivity grid runs here. The asked budget is not re-solved: its point is the main Solution (picks and
+objective), so it always agrees with the pick card even where `milp.solve` breaks a tie by player_id.
 
 This file is outside the backtest checkpoint hash (`backend/backtest/run.py`, `checkpoint_source`), and it
 changes nothing in `milp.py`.
@@ -118,7 +118,7 @@ def budget_curve(spec: Spec, scored: pd.DataFrame, squad: pd.DataFrame | None = 
     grid = sorted(set(budgets)) if budgets is not None else budget_grid(asked)
     pool = full = milp._prepare(spec, scored, squad)
     lam, kappa = spec.weights.lam, spec.weights.kappa
-    full_coef = milp._coef(pool.df, lam, kappa)
+    full_coef = milp._pool_coef(pool, lam, kappa)  # the Spec's price_left included, as the main solve
     coef = dict(zip(pool.df["player_id"].astype(int), full_coef))
     if reduce and grid:
         pool = _reduce(pool, full_coef, float(max(grid)))

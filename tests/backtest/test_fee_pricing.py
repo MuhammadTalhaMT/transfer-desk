@@ -2,7 +2,8 @@
 
 One 2021 window on the first LIMIT questions and SQUAD_LIMIT club-windows, as test_backtest.py does.
 With the flat ratio the helpers are the identity, so the backtest is unchanged (pinned exactly by
-test_backtest.test_flat_window_matches_golden).
+test_backtest.test_flat_window_matches_golden); the fee-model window itself is pinned by its own golden
+(`test_fee_model_window_matches_golden`).
 """
 
 from __future__ import annotations
@@ -35,15 +36,27 @@ def con():
 
 @pytest.fixture(scope="module")
 def fee_window(con):
-    """(Decisions, WindowResult) of the window under the fee model. The patch covers only the run;
-    a test that prices anything itself sets PRICE_MODEL itself."""
+    """(Decisions, WindowResult) of the window under the fee model (`golden.fee_model_window`). The patch covers
+    only the run; a test that prices anything itself sets PRICE_MODEL itself."""
+    from tests.backtest import golden
+
     default = price.PRICE_MODEL
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(price, "PRICE_MODEL", "fee_model")
-        dec = bt_run.decide_window(con, AS_OF, real_signings(con, AS_OF), limit=LIMIT, squad_limit=SQUAD_LIMIT)
-        res = bt_run.evaluate_window(con, dec)
+    dec, res = golden.fee_model_window(con)
     assert price.PRICE_MODEL == default
     return dec, res
+
+
+def test_fee_model_window_matches_golden(fee_window):
+    """The default per-buyer fee-model path (`_buyer_prices`, `_priced`, per-buyer columns) equals its saved golden
+    fixture exactly (tests/backtest/golden.py, FEE_FIXTURE), as the flat window does its own."""
+    import json
+
+    from tests.backtest import golden
+
+    _, res = fee_window
+    assert res.price_model == "fee_model"
+    assert (golden.AS_OF, golden.LIMIT, golden.SQUAD_LIMIT) == (AS_OF, LIMIT, SQUAD_LIMIT)
+    assert golden.golden_payload(res) == json.loads(golden.FEE_FIXTURE.read_text())
 
 
 @pytest.fixture(scope="module")
