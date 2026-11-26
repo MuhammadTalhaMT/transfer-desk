@@ -1,14 +1,17 @@
 # Context feature selection (rung 3)
 
-Source: pinned snapshot `2026-06-12-c629edba` of transfermarkt-datasets, test windows 1 July 2018 and 1 July 2019 (TUNE_YEARS). Generated 2026-11-26, after the appearance-detected movers landed, by:
+Source: pinned snapshot `2026-06-12-c629edba` of transfermarkt-datasets, test windows 1 July 2018 and 1 July 2019 (TUNE_YEARS). Generated 2026-11-26, after the appearance-detected movers landed and after the stayer label fix in `cohorts.py` (a stayer whose label club plays no target-league game in season Y has no fit label), by:
 
 ```
 OMP_NUM_THREADS=4 env -u ANTHROPIC_API_KEY uv run python scripts/feature_selection.py
 ```
 
-That command writes `reports/features.json`, which holds every figure below: value model under `results`, fit model under `fit_results`, the calls under `decisions`. This page was written from that file by hand. The last run took 291.5 s with warm cohort caches on a loaded machine (`seconds` in the JSON), most of it in the club-clustered bootstraps.
+That command writes `reports/features.json`, which holds every figure below: value model under `results`, fit model under `fit_results`, the calls under `decisions`. This page was written from that file by hand. The last run took 95.1 s with warm cohort caches (`seconds` in the JSON), most of it in the club-clustered bootstraps. Two runs gave identical figures. The value-model figures are identical to the run before the label fix, to the last digit: that section does not read y_fit.
 
-**Decision for rung 3: no family is wired into either model.** Every family is "tested, not adopted". One family passes the stated rule, on point estimates only, in each model: target club, on the value model and on the fit model. Every one of its intervals includes zero, so it is not adopted.
+**Decision for rung 3: no family is wired into either model.** Every family is "tested, not adopted".
+- Value model: unchanged. Target club passes the rule on point estimates only and is not adopted; club context and trajectory fail.
+- Fit model: the stayer label fix flipped the rule on point estimates. Before it, only target club passed, and club context and trajectory failed. Now all three pass: movers' log loss falls in both 2018 and 2019. The bar for adopting a fit-model family is a movers' interval that excludes zero in both tuning years. None meets it: all three are below zero in 2019 and all three include zero in 2018. The calls are also fragile: they have flipped twice with changes to the training rows alone (the mover definition, then the label fix), with no feature changing. So none is adopted.
+- Next step: club context on the fit model is the strongest candidate. On stayers whose club keeps its league it lowers log loss by 0.017 and 0.020, with intervals below zero in both years. Serving it needs a definition for in-league candidates, whose label club is the buyer, not their own club.
 
 ## Value model
 
@@ -90,57 +93,58 @@ Same snapshot (`2026-06-12-c629edba`), command, windows and training cohorts as 
 - Trained on `fit_rows` of the training cohorts, with `FIT_FEATURES` plus each family.
 - Scored out of time on the test cohort's mover rows (`moved`), the population the solver's fit term mostly prices.
 - Movers and destinations are the cohort's own, on the appearance-detected mover definition (`backend/data/movers.py`, see Method notes).
-- Rule, set for this check (the plan states only the value-model rule): keep a family only if log loss on movers falls in both 2018 and 2019.
+- Rule, set for this check (the plan states only the value-model rule): keep a family only if log loss on movers falls in both 2018 and 2019. A family that passes is adopted only if its movers' interval excludes zero in both years.
 
 | Family (columns) | Movers' log loss change, 2018 | Movers' log loss change, 2019 | Brier change, 2018 | Brier change, 2019 | Rule | Call |
 |---|---:|---:|---:|---:|---|---|
-| Target club (peers_richer, incumbent_minutes_share at the label club) | -0.0035 [-0.0217, +0.0137] | -0.0009 [-0.0174, +0.0162] | -0.0024 [-0.0100, +0.0048] | -0.0001 [-0.0072, +0.0068] | passes on point estimates | tested, not adopted (both intervals include zero) |
-| Club context (rel_club_mv, club_ppg, club_euro_games at the label club) | +0.0229 [-0.0167, +0.0654] | -0.0089 [-0.0348, +0.0173] | +0.0062 [-0.0095, +0.0226] | -0.0036 [-0.0139, +0.0068] | fail | tested, not adopted |
-| Trajectory (mv_slope_rel) | +0.0078 [-0.0049, +0.0201] | +0.0031 [-0.0066, +0.0136] | +0.0027 [-0.0021, +0.0076] | +0.0014 [-0.0027, +0.0056] | fail | tested, not adopted |
-| Information: elo_rel of the label club (rung 4's) | -0.0050 [-0.0291, +0.0204] | -0.0082 [-0.0245, +0.0070] | -0.0017 [-0.0117, +0.0090] | -0.0041 [-0.0103, +0.0020] | passes on point estimates | for rung 4 |
+| Target club (peers_richer, incumbent_minutes_share at the label club) | -0.0001 [-0.0208, +0.0205] | -0.0231 [-0.0407, -0.0038] | -0.0005 [-0.0087, +0.0079] | -0.0093 [-0.0163, -0.0014] | passes on point estimates | tested, not adopted (2018 interval includes zero) |
+| Club context (rel_club_mv, club_ppg, club_euro_games at the label club) | -0.0040 [-0.0347, +0.0253] | -0.0329 [-0.0578, -0.0093] | -0.0038 [-0.0159, +0.0075] | -0.0134 [-0.0232, -0.0035] | passes on point estimates | tested, not adopted (2018 interval includes zero) |
+| Trajectory (mv_slope_rel) | -0.0123 [-0.0252, +0.0003] | -0.0125 [-0.0236, -0.0010] | -0.0042 [-0.0096, +0.0006] | -0.0062 [-0.0108, -0.0014] | passes on point estimates | tested, not adopted (2018 interval includes zero) |
+| Information: elo_rel of the label club (rung 4's) | -0.0169 [-0.0427, +0.0055] | -0.0185 [-0.0317, -0.0056] | -0.0063 [-0.0155, +0.0027] | -0.0082 [-0.0134, -0.0028] | passes on point estimates | for rung 4 |
 
 Negative is better: each figure is the family's loss minus the base fit model's, on the same rows. Brackets are 95% intervals from a club-clustered paired bootstrap that resamples the label club (1,000 resamples, seed 0, no refit).
 
 | Base fit model on movers | 2018 | 2019 |
 |---|---:|---:|
-| Log loss | 0.6327 | 0.5942 |
-| Brier | 0.2195 | 0.2028 |
+| Log loss | 0.6317 | 0.6099 |
+| Brier | 0.2179 | 0.2088 |
 | Share reaching 900 minutes (n) | 0.669 (366) | 0.699 (399) |
 
-Target club passes on point estimates only. Its gains are 0.0035 and 0.0009 nats, and both intervals include zero, so it is not adopted. Trajectory, which passed on point estimates under the earlier mover definition, is now slightly worse in both years. No family gives a fit-model gain that the intervals can separate from zero.
+Before the label fix the same rows gave base log loss 0.6327 and 0.5942, and family changes of -0.0035 (target club), +0.0229 (club context) and +0.0078 (trajectory) in 2018, -0.0009, -0.0089 and +0.0031 in 2019. The movers and their labels are identical before and after; only the training rows changed (1,095 and 1,472 stayers with y_fit 0 at relegated clubs left the training cohorts).
+
+What changed and what did not:
+- All three families now pass the rule on point estimates, and in 2019 each interval is below zero. In 2018 each interval includes zero, so no family is shown to help movers in both tuning years.
+- Part of the 2019 gain is the base model getting worse on movers (0.5942 to 0.6099) when the artifact rows left training. Club context (0.5771) and target club (0.5869) are below the old base too, so their gain is not only that; trajectory (0.5975) is not.
+- The flip from fail to pass for club context and trajectory, with no feature or mover changing, is a reminder that these mover figures move with the training rows. Under the earlier label, target club and trajectory had already swapped pass and fail once, when the appearance-detected mover definition replaced the transfers-based one.
+- Not adopted: no movers' interval excludes zero in both years, and the calls have flipped twice with training-row changes alone. Club context is the strongest candidate for a next step (the largest 2019 gain, and the gain on stayers below, with intervals below zero in both years); serving it needs the label club, which for an in-league candidate is the buyer.
 
 Constant-forecast reference on movers. Constant minus base:
-- predicting every mover at the training movers' rate: +0.0031 [-0.0331, +0.0409] in 2018 and +0.0189 [-0.0205, +0.0549] in 2019, i.e. log loss 0.6358 and 0.6131 against 0.6327 and 0.5942;
+- predicting every mover at the training movers' rate: +0.0041 [-0.0333, +0.0433] in 2018 and +0.0031 [-0.0357, +0.0399] in 2019, i.e. log loss 0.6358 and 0.6131 against 0.6317 and 0.6099;
 - at the test movers' own rate, with hindsight: 0.6346 and 0.6115.
 
-The base fit model now beats a constant on movers on point estimates in both years, by 0.003 and 0.019 nats, but both intervals include zero. So it is still not shown to beat a constant. The family changes of about ±0.01 above are differences among models whose skill over a constant on movers is not established.
+The base fit model beats a constant on movers on point estimates in both years, by 0.004 and 0.003 nats, and both intervals include zero. So it is still not shown to beat a constant. The family changes above are differences among models whose own skill over a constant on movers is not established.
 
 ### All fit rows (movers and stayers; context, not the rule)
 
-| Family | Log loss change, 2018 (n 3,949) | Log loss change, 2019 (n 3,963) | Brier change, 2018 | Brier change, 2019 |
+| Family | Log loss change, 2018 (n 3,581) | Log loss change, 2019 (n 3,573) | Brier change, 2018 | Brier change, 2019 |
 |---|---:|---:|---:|---:|
-| Base log loss, Brier | 0.6047, 0.2086 | 0.6034, 0.2085 | | |
-| Target club (NaN for stayers) | -0.0021 [-0.0058, +0.0013] | +0.0037 [+0.0006, +0.0069] | -0.0009 | +0.0013 |
-| Club context | -0.0538 [-0.0760, -0.0311] | -0.0486 [-0.0750, -0.0197] | -0.0225 [-0.0305, -0.0149] | -0.0231 [-0.0315, -0.0154] |
-| Trajectory | +0.0010 [-0.0026, +0.0048] | +0.0043 [+0.0013, +0.0076] | +0.0001 | +0.0014 |
-| elo_rel (rung 4) | -0.0093 [-0.0174, -0.0011] | -0.0040 [-0.0127, +0.0053] | -0.0040 | -0.0023 |
+| Base log loss, Brier | 0.5908, 0.2030 | 0.6009, 0.2065 | | |
+| Target club (NaN for stayers) | +0.0014 [-0.0020, +0.0049] | -0.0028 [-0.0059, +0.0007] | +0.0003 | -0.0011 |
+| Club context | -0.0160 [-0.0239, -0.0085] | -0.0212 [-0.0279, -0.0141] | -0.0072 [-0.0105, -0.0041] | -0.0093 [-0.0121, -0.0062] |
+| Trajectory | -0.0017 [-0.0055, +0.0018] | -0.0004 [-0.0036, +0.0030] | -0.0008 | -0.0004 |
+| elo_rel (rung 4) | -0.0025 [-0.0079, +0.0030] | -0.0052 [-0.0094, -0.0009] | -0.0010 | -0.0024 |
 
-On all fit rows, club context lowers log loss by 0.054 and 0.049, with intervals below zero in both years. The gain comes from stayers, and most of it is a label artifact:
-- A stayer's target league is his 1 July club's league. When that club does not play the league in season Y (relegated in May, or out of coverage) and he has no season-Y league game before 16 October, he is labelled at that club in that league, and his y_fit is 0 by construction.
-- club_ppg and elo_rel pick out exactly those clubs.
-
-Trajectory and target club are worse on all rows in 2019, with intervals above zero (+0.0043 and +0.0037). Both columns are the same for movers as on the mover table; the loss comes from stayers, through how the retrained trees split.
+Fit rows are now 3,581 and 3,573 (3,949 and 3,963 before the label fix). The 368 and 390 stayers whose label club plays no target-league game in season Y (relegated in May, or a club whose new division is not covered) have y_fit NaN, so they are neither trained on nor scored. Before the fix they all had y_fit 0 by construction, and club context lowered their log loss by 0.45 and 0.47, which was most of its all-rows gain (-0.054 and -0.049 then). On the fixed label, club context still lowers all-rows log loss by 0.016 and 0.021, with intervals below zero in both years, and that gain no longer comes from the artifact rows.
 
 Split by whether the stayer's label club plays its target league in season Y (an evaluation-side read of later games, diagnostics only):
 
 | Stayers' log loss change | 2018 | 2019 |
 |---|---:|---:|
-| Label club plays the target league in season Y (n 3,215 and 3,174; base rate 0.646 and 0.619): club context | -0.0172 [-0.0357, +0.0032] | -0.0022 [-0.0245, +0.0275] |
-| Same rows: elo_rel | -0.0019 [-0.0096, +0.0053] | +0.0140 [+0.0052, +0.0232] |
-| Label club does not (n 368 and 390; base rate 0.000 in both years): club context | -0.4497 [-0.5573, -0.3421] | -0.4662 [-0.5681, -0.3761] |
-| Same rows: elo_rel | -0.0778 [-0.1269, -0.0321] | -0.1460 [-0.1851, -0.1094] |
+| Label club plays the target league in season Y (n 3,215 and 3,174; base rate 0.646 and 0.619): club context | -0.0173 [-0.0248, -0.0104] | -0.0198 [-0.0261, -0.0129] |
+| Same rows: elo_rel | -0.0009 [-0.0062, +0.0039] | -0.0036 [-0.0080, +0.0007] |
+| Label club does not | 0 rows (stayers whose club leaves the target league are excluded from fit training since the label fix) | 0 rows (same) |
 
-With the appearance-detected movers, every stayer whose label club does not play the target league has y_fit 0, so that group is now purely the artifact. In production a buyer asks about minutes in its own league, so the artifact helps nobody: a candidate at a relegated club would just be marked down. Among stayers whose club stays in its league, club context is -0.017 in 2018 and -0.002 in 2019, both intervals include zero, and elo_rel is worse in 2019 with an interval above zero. Any real stayer effect is small and not established. The artifact is worth fixing in the label rather than exploiting through a feature.
+Among stayers whose club keeps its league, club context lowers log loss in both years with intervals below zero. Before the fix the same rows gave -0.017 [-0.036, +0.003] and -0.002 [-0.025, +0.028]: a plausible reading is that, with the artifact rows in training, the club-context splits were spent on picking out relegated clubs rather than ranking stayers. Not tested.
 
 Method notes:
 - **Mover and destination.** The cohort's definitions after the appearance-detected movers landed (`cohorts.py`, `backend/data/movers.py`).
@@ -159,12 +163,12 @@ Method notes:
 | 2019 (test) | 399 (311) | 95, 227, 37 | 40 | 3 |
 
   - "Label club is his as-of club" is a mover labelled at his 1 July club, so his club's league changed over the summer (promotion or relegation). His target-club features read his own club's roster. Six rows in all, so this is left as is.
-- **Training movers:** 608 fit-row movers for 2018 and 945 for 2019 (earlier definition 285 and 465), out of 11,359 and 15,343 fit rows.
+- **Training movers:** 608 fit-row movers for 2018 and 945 for 2019 (earlier definition 285 and 465), out of 10,264 and 13,871 fit rows (11,359 and 15,343 before the stayer label fix).
 - **Club context** is measured at the label club for movers and stayers (`club_context_for`). rel_club_mv for a mover is his as-of value over the label club squad's median.
 - **Target club** is the label club for movers and NaN for stayers. The NaN adds no new mover flag, because `FIT_FEATURES` already has one: `adaptation_rate` is NaN exactly for stayers.
 - **The label club** is read from games and transfers after as_of. That is the label side (it fixes the target league, as `cohorts.py` already does), not a feature read.
 - **Coverage on test movers (2018, 2019):** club context 87.4% and 90.2% to 90.7% (club_ppg and club_euro_games, then rel_club_mv); trajectory 97.8% and 96.0%; peers_richer 100%; incumbent_minutes_share 86.6% and 88.7%; elo_rel 98.4% and 99.2%.
-- **Reproducibility.** Two runs on the landed definition gave identical figures. The value-model figures are identical, to the last digit, to the run before the movers landed: that section reads its own transfers-based movers, and the pool did not change.
+- **Reproducibility.** Two runs on the fixed label gave identical figures. The value-model figures are identical, to the last digit, to the runs before the movers landed and before the label fix: that section reads its own transfers-based movers, does not read y_fit, and the pool did not change.
 
 ## Feature definitions
 
@@ -181,4 +185,5 @@ Full definitions are in the module docstring of `backend/data/context_features.p
 
 - Club context is +0.077 in 2019 and -0.009 in 2018 on the value model. The harness cannot tell a 2019-only effect from noise. Testing it on 2020 to 2023 would spend the holdout, so the tune-year rule stands.
 - These null results say little about trajectory or club strength as concepts. mv_slope_rel is mv_slope_12m minus a median per (sub_position, age band), and mv_slope_12m, age and sub_position are already value features: the only new information is that median at each as_of. Likewise, rel_club_mv overlaps log_mv and log_club_strength (the club's mean as-of value).
-- The stayer label artifact on the fit model is a question for `cohorts.py`: the target league of a player at a club relegated in May.
+- Fit model, next step: club context is the strongest candidate. It lowers stayers' log loss by 0.017 and 0.020 where the club keeps its league (intervals below zero in both years) and movers' by 0.004 and 0.033 (2018 interval includes zero). Not adopted at rung 3 because no movers' interval excludes zero in both years and the calls are fragile. Before wiring it, decide what the label club is at serve time: for an in-league candidate it is the buyer, not his own club, so training and serving would read different clubs.
+- The stayer label artifact is fixed in `cohorts.py`: a stayer whose label club plays no target-league game in season Y has no fit label.

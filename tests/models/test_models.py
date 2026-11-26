@@ -18,6 +18,7 @@ from backend.data.duck import EXTERNAL_TABLES, TABLES, data_version_of, snapshot
 from backend.data.schema import CANDIDATE_COLUMNS, SCORED_COLUMNS
 from backend.models.beat import beat_label
 from backend.models.cohorts import GROWTH_HORIZON_DAYS, GROWTH_WINDOW_DAYS, build_cohort
+from backend.models.fit import fit_rows
 from backend.models.score import EXTRA_SCORE_COLUMNS, ModelBundle, training_cohorts, train_models
 
 from tests.poison import POISON_OPEN, poisoned_view_sql
@@ -86,6 +87,8 @@ def test_cohort_sizes(bundle_2022):
     assert sizes["calibration_rows"] > 2_000
     assert sizes["calibration_growth_rows"] > 2_000
     assert set(sizes["per_cohort"]) >= {"2013-07-01", "2019-07-01", "2020-07-01"}
+    # stayers whose label club plays no target-league game in season Y are not fit rows (cohorts.py)
+    assert sizes["per_cohort"]["2018-07-01"]["fit_stayers_dropped_club_off_league"] == 368
 
 
 def test_cohort_definitions(con):
@@ -358,3 +361,31 @@ def test_fit_label_follows_the_club_he_played_for(con):
     assert t["y_fit"] == 1 and t["adaptation_rate"] > 0
     # every labelled row names the club whose minutes were counted
     assert (c["fit_club_id"].notna() | c["fit_target"].isna()).all()
+
+
+def test_fit_label_is_unknown_when_a_stayers_club_leaves_the_league(con):
+    """A stayer whose label club plays no target-league game in season Y has no fit label.
+
+    Joe Allen played 36 Premier League games (3,142 minutes) for Stoke in 2017/18. Stoke were relegated
+    in May 2018 and kept him, so on 1 July 2018 he is a stayer labelled at Stoke in GB1. Stoke play no
+    GB1 game in 2018/19, so his zero minutes say nothing about whether he would play: y_fit is NaN, not 0.
+    Stayers at clubs that stayed up keep a real label, 1 (Kane, Tottenham) or 0 (Alexis Sanchez,
+    Manchester United, 877 minutes).
+    """
+    c = build_cohort(con, date(2018, 7, 1)).set_index("player_id")
+    allen = c.loc[51452]
+    assert (allen["fit_club_id"], allen["fit_target"], bool(allen["moved"])) == (512, "GB1", False)
+    assert np.isnan(allen["y_fit"])
+    assert bool(allen["fit_club_off_league"])
+    kane, alexis = c.loc[132098], c.loc[40433]
+    assert (kane["fit_club_id"], kane["fit_target"], bool(kane["moved"]), kane["y_fit"]) == (148, "GB1", False, 1.0)
+    assert (alexis["fit_club_id"], alexis["fit_target"], bool(alexis["moved"]), alexis["y_fit"]) == (985, "GB1", False, 0.0)
+    assert not c.loc[[132098, 40433], "fit_club_off_league"].any()
+    # only stayers are flagged, and every flagged row is unlabelled, has 0 minutes and is not a fit row
+    flagged = c["fit_club_off_league"]
+    assert not (flagged & c["moved"]).any()
+    assert c.loc[flagged, "y_fit"].isna().all()
+    assert (c.loc[flagged, "fit_minutes"] == 0).all()
+    assert not (fit_rows(c.reset_index()) & flagged.to_numpy()).any()
+    # in the Premier League the flagged clubs are exactly the three relegated in May 2018: Stoke, West Brom, Swansea
+    assert set(c.loc[flagged & (c["fit_target"] == "GB1"), "fit_club_id"].astype(int)) == {512, 984, 2288}

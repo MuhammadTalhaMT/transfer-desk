@@ -1,6 +1,6 @@
 """Summer movers, one row per player and season: appearance-detected moves plus transfer-row arrivals.
 
-Rule for season Y (the design's question set, as amended by the coordinator's round-2 ruling):
+Rule for season Y (the design's question set, as amended on 25 November):
 
 - Appearance move. The player's first `domestic_league` appearance in a season-Y game, dated before
   16 October Y (so by 15 October Y), is for a club other than the club of his latest appearance in

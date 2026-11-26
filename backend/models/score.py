@@ -106,6 +106,7 @@ def _sizes(df: pd.DataFrame) -> dict:
         "fit_rows": int(fit_rows(df).sum()),
         "fit_movers": int((fit_rows(df) & df["moved"]).sum()),
         "fit_movers_dropped_no_rate": int((df["y_fit"].notna() & df["moved"] & df["adaptation_rate"].isna()).sum()),
+        "fit_stayers_dropped_club_off_league": int(df["fit_club_off_league"].sum()),
         "beat_rows": int(df["y_beat"].notna().sum()),
     }
 

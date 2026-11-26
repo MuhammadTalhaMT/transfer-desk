@@ -26,20 +26,24 @@ Fit (minutes classifier):
   [as_of, 16 October Y), the mover cutoff, else his 1 July club and as-of league (`club_id`,
   `league_id`). A first game after 15 October (a winter move) does not change the label club.
   A loan made permanent is not a summer move, so it falls in the second case and is labelled at the
-  club he played for. The label club differs from the 1 July club for 748 of 4,010 rows in 2016, 801
-  of 3,987 in 2018 and 519 of 3,636 in 2020. In 2018, 52 of the 801 come from the first-appearance
-  branch; without the 16 October cap it gave 138, 86 of them a first game on or after 16 October.
+  club he played for.
 - Mover (moved, adaptation_rate): the label league differs from his as-of league_id, which is what
   makes a candidate a mover at serve time. A June transfer can already put him in the target league on
-  1 July: he is then a stayer, as serving sees him. Movers: 337 in 2016, 366 in 2018, 228 in 2020,
-  of which 46, 68 and 28 are not adaptation moves. In 2018, 39 of the 68 have no covered summer move
-  (all 39 already played for the label club in the 12 months before 1 July: loans made permanent,
-  whose as-of club is the parent) and 29 have a summer move inside the destination league.
+  1 July: he is then a stayer, as serving sees him.
 - fit_minutes: minutes for fit_club_id in games with `games.competition_id = fit_target` and
   `games.season = Y`, dated on or after as_of and before 1 September Y+1 (and before
   `outcome_before`). y_fit = minutes >= 900. Minutes for another club (a January move) do not count,
   because the buying club is the one the decision is for. NaN when the target league is unknown or
   the window is clipped.
+- Stayer whose label club leaves the league (fit_club_off_league): a stayer is labelled at his 1 July
+  club in its as-of league unless he played a season-Y league game before 16 October. When that club
+  has no `domestic_league` game in fit_target in season Y inside the minutes window (relegated in May,
+  or a club whose new division is not covered), his minutes are 0 by construction and say only that
+  the club changed division. y_fit is NaN for these rows (fit_minutes stays 0), so fit training and
+  calibration skip them; `score._sizes` counts them as fit_stayers_dropped_club_off_league. The flag is
+  not set when the window is clipped, where every y_fit is NaN anyway. The check reads the same
+  games, season and window as fit_minutes, so it is outcome side like the label.
+  Movers are not checked: their label league comes from where they played.
 - adaptation_rate for movers: `adaptation_table(con, fit_target, as_of)` shrunk rate for the mover's
   source league, so it uses only seasons that finished before the cohort's as_of, exactly as the
   live pool does. Stayers keep NaN, which is what `candidate_pool` gives a candidate already in the
@@ -47,10 +51,24 @@ Fit (minutes classifier):
   for a summer move with a covered origin in another league, its from_league (the league in season
   Y-1 of his last appearance club, or of the transfer's from-club when he has no appearance);
   otherwise his as-of `league_id`, "NONE" when null, as serving reads it. Train/serve difference:
-  serving always uses the as-of `league_id`. For summer movers the two disagree on 23 of 298 in 2018
-  (16 of 291 in 2016, 17 of 200 in 2020), typically a loanee whose last appearance was for the loan
-  club but who is back at his parent club on 1 July. Before 2014 the adaptation table is empty, so
-  movers there have NaN rates (2013: 247 movers), as before.
+  serving always uses the as-of `league_id`, typically different for a loanee whose last appearance
+  was for the loan club but who is back at his parent club on 1 July. Before 2014 the adaptation
+  table is empty, so movers there have NaN rates.
+
+Measured figures: snapshot 2026-06-12-c629edba, open cohorts (no `outcome_before`) at 1 July 2016,
+2018 and 2020 unless named, on this module as written.
+- Rows: 4,010, 3,987 and 3,636. The label club differs from the 1 July club for 748, 801 and 519.
+  In 2018, 52 of the 801 come from the first-appearance branch; without the 16 October cap that
+  branch gave 138, 86 of them a first game on or after 16 October.
+- Movers: 337, 366 and 228, of which 46, 68 and 28 are not adaptation moves. In 2018, 39 of the 68
+  have no covered summer move (all 39 already played for the label club in the 12 months before
+  1 July: loans made permanent, whose as-of club is the parent) and 29 have a summer move inside the
+  destination league. 1 July 2013: 247 movers, all with NaN rates.
+- Summer movers whose fit_source_league differs from the as-of league: 16 of 291, 23 of 298 and
+  17 of 200.
+- Stayers whose label club leaves the league (y_fit NaN): 353, 396, 346, 377, 367, 368, 390, 289 and
+  413 at 1 July 2013 to 2021. All of them had y_fit 0 before the rule; no other row changed. Labelled
+  fit rows at 1 July 2018 and 2019: 3,581 and 3,573 (3,949 and 3,963 before).
 
 Beat pool: see `beat.beat_label`.
 """
@@ -94,6 +112,7 @@ OUTCOME_COLUMNS = [
     "moved",
     "fit_minutes",
     "fit_last_date",
+    "fit_club_off_league",
     "y_fit",
     "y_beat",
 ]
@@ -235,6 +254,23 @@ def _fit_minutes(con: duckdb.DuckDBPyConnection, targets: pd.DataFrame, as_of: d
         cur.close()
 
 
+def _league_clubs(con: duckdb.DuckDBPyConnection, as_of: date, fit_end: date) -> pd.DataFrame:
+    """Clubs with a season-Y domestic-league game dated in [as_of, fit_end), the window `_fit_minutes`
+    counts: club_id, league (one row per pair). Outcome side, like the minutes themselves."""
+    return con.execute(
+        """
+        select distinct club_id, competition_id as league from (
+            select home_club_id as club_id, competition_id from games
+            where competition_type = 'domestic_league' and season = $season and date >= $as_of and date < $fit_end
+            union all
+            select away_club_id, competition_id from games
+            where competition_type = 'domestic_league' and season = $season and date >= $as_of and date < $fit_end
+        )
+        """,
+        {"season": season_after(as_of), "as_of": as_of, "fit_end": fit_end},
+    ).df()
+
+
 def _build(
     con: duckdb.DuckDBPyConnection, as_of: date, outcome_before: date | None, horizon_days: int = GROWTH_HORIZON_DAYS
 ) -> pd.DataFrame:
@@ -285,6 +321,16 @@ def _build(
     df = df.merge(mins, on="player_id", how="left", validate="one_to_one")
     df["fit_minutes"] = df["fit_minutes"].fillna(0.0).where(df["fit_target"].notna() & df["fit_club_id"].notna(), np.nan)
     df["y_fit"] = (df["fit_minutes"] >= MIN_MINUTES).astype(float).where(df["fit_minutes"].notna(), np.nan)
+    # a stayer whose label club plays no target-league game in season Y (relegated in May, or its new
+    # division is not covered) has 0 minutes by construction: no label, not a 0. Movers are left as is
+    lc = _league_clubs(con, as_of, eff_end)
+    pairs = set(zip(lc["club_id"].astype("int64").tolist(), lc["league"].tolist()))
+    in_league = np.array(
+        [pd.notna(c) and (int(c), t) in pairs for c, t in zip(df["fit_club_id"], df["fit_target"])], dtype=bool
+    )
+    # a clipped window already leaves every y_fit NaN, so nothing is dropped for this reason there
+    df["fit_club_off_league"] = ~df["moved"].astype(bool) & df["fit_minutes"].notna() & ~in_league & (not fit_clipped)
+    df.loc[df["fit_club_off_league"], "y_fit"] = np.nan
     if fit_clipped:
         df["y_fit"] = np.nan
 
@@ -295,6 +341,7 @@ def _build(
     df["y_left"] = df["y_left"].astype(bool)
     df["y_censored"] = df["y_censored"].astype(bool)
     df["moved"] = df["moved"].astype(bool)
+    df["fit_club_off_league"] = df["fit_club_off_league"].astype(bool)
     return df.reset_index(drop=True)
 
 

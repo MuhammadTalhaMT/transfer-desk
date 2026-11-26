@@ -45,7 +45,8 @@ uncalibrated (p_fit ships raw), design matrix `feature_frame(rows, cats, FIT_FEA
 Evaluated out of time on the test cohort's fit rows that are movers (`moved`), and on all fit rows
 for context. Metric: log loss and Brier of the raw probability; paired bootstrap on the change.
 Rule (set for this check, not taken from the plan, which states only the value-model rule): keep a
-family only if log loss on movers falls in both 2018 and 2019.
+family only if log loss on movers falls in both 2018 and 2019. A family that passes is adopted only
+if its movers' interval excludes zero (lies below it) in both years.
 - Mover and destination: the cohort's own definitions (`cohorts.py`). A mover is a row whose label
   league (fit_target) differs from his as-of league; the destination is the label club
   (fit_club_id), the club y_fit counts minutes for: his `movers.summer_movers` destination when he
@@ -61,8 +62,9 @@ family only if log loss on movers falls in both 2018 and 2019.
 - elo_rel of the next-season club is reported as information for rung 4.
 - Diagnostics (not the rule): constant forecasts on movers, and all-rows changes split by whether a
   stayer's label club plays its fit_target league in season Y (an evaluation-side read of later
-  games: a club relegated in May still carries its old league on 1 July, so its players' y_fit is
-  near 0 by construction). The split reads the label club.
+  games). The split reads the label club. Since the label fix in cohorts.py (fit_club_off_league), a
+  stayer whose label club plays no fit_target game in season Y has y_fit NaN and is not a fit row, so
+  the "not in target league" group is empty: it is recorded as 0 rows with a note, not evaluated.
 """
 
 from __future__ import annotations
@@ -308,6 +310,11 @@ def club_in_target_season(con, test: pd.DataFrame, as_of: date) -> np.ndarray:
     return np.array([(int(c), t) in pairs if pd.notna(c) else False for c, t in zip(club, test["fit_target"])])
 
 
+EMPTY_GROUP_NOTE = (
+    "0 rows (stayers whose club leaves the target league are excluded from fit training since the label fix)"
+)
+
+
 def evaluate_fit(train: pd.DataFrame, test: pd.DataFrame, cats: dict, year: int, rows: list, in_target: np.ndarray) -> None:
     preds = {}
     for arm, extra in FIT_ARMS.items():
@@ -330,6 +337,10 @@ def evaluate_fit(train: pd.DataFrame, test: pd.DataFrame, cats: dict, year: int,
     arms = list(preds)
     clubs = pd.to_numeric(test["next_club_id"], errors="coerce").to_numpy(dtype=float)
     for mname, mk in masks.items():
+        if not mk.any():
+            rows.append(dict(year=year, group="fit", arm="base", rows=mname, n=0, note=EMPTY_GROUP_NOTE))
+            log(f"  {year} fit {mname}: {EMPTY_GROUP_NOTE}")
+            continue
         yy = y[mk]
         idx = cluster_resamples(clubs[mk])
         for arm in arms:
@@ -356,8 +367,11 @@ FIT_FAMILY_ARMS = {"target_club": "target_club", "club_context": "club_context (
                    "trajectory": "trajectory"}
 REASONS = {
     ("value_model", "target_club"): "movers-only model; needs per-buyer scoring; tested, not adopted",
-    ("fit_model", "target_club"): "tested, not adopted: both movers' log-loss intervals include zero",
 }
+
+
+def _interval_words(lo: float, hi: float) -> str:
+    return "below zero" if hi < 0 else "above zero" if lo > 0 else "includes zero"
 
 
 def decisions(rows: list[dict], fit_rows_out: list[dict]) -> dict:
@@ -369,8 +383,18 @@ def decisions(rows: list[dict], fit_rows_out: list[dict]) -> dict:
         d = [r["delta"] for r in rows if r["group"] == group and r["arm"] == arm and r["rows"] == "under_22"]
         out["value_model"][fam] = {"rule": rule(d, lambda v: v > 0), "adopted": False}
     for fam, arm in FIT_FAMILY_ARMS.items():
-        d = [r["delta_log_loss"] for r in fit_rows_out if r["arm"] == arm and r["rows"] == "movers"]
-        out["fit_model"][fam] = {"rule": rule(d, lambda v: v < 0), "adopted": False}
+        mv = [r for r in fit_rows_out if r["arm"] == arm and r["rows"] == "movers"]
+        out["fit_model"][fam] = {"rule": rule([r["delta_log_loss"] for r in mv], lambda v: v < 0), "adopted": False}
+        if out["fit_model"][fam]["rule"] != "fail":
+            # the interval words are read from the results; whether the bar is met is read from them too
+            words = [_interval_words(r["ll_lo"], r["ll_hi"]) for r in mv]
+            ivs = ", ".join(f"{r['year']} {w}" for r, w in zip(mv, words))
+            if all(w == "below zero" for w in words):
+                why = f"movers' log-loss interval {ivs}: meets the interval bar; adoption is recorded in features.md"
+            else:
+                why = (f"tested, not adopted: movers' log-loss interval {ivs}; adoption needs an interval below "
+                       "zero in both years (fragility of this call: features.md)")
+            out["fit_model"][fam]["reason"] = why
     for (model, fam), why in REASONS.items():
         out[model][fam]["reason"] = why
     return out
