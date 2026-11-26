@@ -9,7 +9,7 @@ Formulation (x_i binary, one per candidate whose sub_position is in a requested 
                foot:          sum_{i with the wrong foot} x_i = 0
                exclusions:    sum_{i excluded} x_i = 0
                max_over_29:   sum_{i aged 30+} x_i <= m
-               max_non_eu:    sum_{i not EU/EEA/Swiss at as_of, or unknown} x_i <= k
+               max_non_eu:    sum_{i not counted as EU at as_of, or unknown} x_i <= k
 
 The fit term is scaled to EUR by price, so lam = 1 values a certain fit at the fee paid.
 
@@ -46,9 +46,10 @@ Semantics and assumptions:
   A missing age fails any age bound and counts as over 29 when max_over_29 is set.
 - max_non_eu is a league's non-EU registration cap (LaLiga: three per squad), here the number of
   non-EU places the club has left for these signings. A player counts as EU when the `is_eu` column
-  (EU/EEA/Swiss on the decision date, `backend/data/eu.py`) is True; False and unknown (None or
-  NaN, a player with no recorded citizenship) count against the cap, since the solver cannot show
-  he is EU. Dual nationals are invisible: one citizenship per player. The column is required only
+  (`eu.cap_status` in the pool: any recorded citizenship EU/EEA/Swiss on the decision date, or a
+  Cotonou (ACP) one for a LaLiga target) is True; False and unknown (None or NaN, a player with no
+  recorded citizenship) count against the cap, since the solver cannot show he is EU. The solver
+  only reads the column; a second passport neither data source records stays invisible. The column is required only
   when the cap is set.
 - max_over_29 and max_non_eu are quotas (`_Pool.quotas`): a "<=" row, not a filter. A swap that
   keeps a quota's count (one non-EU player for another) is not blocked by it.

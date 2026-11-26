@@ -977,7 +977,7 @@ def test_resolve_stores_a_new_linked_run_without_billing(resolved, monkeypatch):
     assert stored["explanation_check"] == "unavailable" and stored["explanation_issue"] == NOT_REQUESTED_ISSUE
     assert stored["solution_json"]["max_non_eu"] == 0
     assert any(c.startswith("max_non_eu: at most 0 players") for c in stored["rigor"]["formulation"]["constraints"])
-    assert any("one citizenship per player" in a["text"] for a in stored["rigor"]["assumptions"])
+    assert any("every citizenship on record" in a["text"] for a in stored["rigor"]["assumptions"])
 
 
 def test_resolved_picks_are_all_eu_and_carry_the_view_keys(resolved):

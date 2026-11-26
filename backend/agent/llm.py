@@ -110,7 +110,7 @@ class ParsedRequest(BaseModel):
     )
     max_over_29: int | None = Field(default=None, description="Most players aged 30 or more across the signings")
     max_non_eu: StrictInt | None = Field(
-        default=None, description="Most signings without an EU/EEA/Swiss citizenship (non-EU places left). Null if not stated"
+        default=None, description="Most signings who count as non-EU (non-EU places left). Null if not stated"
     )
     squad_places_free: StrictInt | None = Field(
         default=None,
@@ -182,8 +182,8 @@ candidate plays now. Leave source_leagues empty when it does not.
 - max_over_29: "no more than one player over 29" -> 1. Players aged 30 or more count as over 29.
 - max_non_eu: the non-EU registration places the club has left for these signings, only when the request
   states it: "we only have one non-EU place left" -> 1, "no non-EU slots free", "no foreign players" or "EU players only" -> 0.
-  EU here means EU, EEA or Swiss citizenship. Never infer it from the league's rules (do not set 3 because
-  the club plays in LaLiga); leave it null when the request does not state a number of places.
+  EU here means a player who counts as EU for the cap (the solver decides who does). Never infer it from the
+  league's rules (do not set 3 because the club plays in LaLiga); leave it null when the request does not state a number of places.
 - squad_places_free: the squad registration places the club has free for these signings, only when the request
   states it: "our squad is full", "no room in the squad" or "we must make room" -> 0, "we have one squad place
   left" -> 1. Never infer it from a league's squad size (do not set it because a league registers 25 players),

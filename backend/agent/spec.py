@@ -50,8 +50,9 @@ class Constraints(BaseModel):
     max_non_eu: StrictInt | None = Field(
         default=None,
         description=(
-            "Most signings without an EU/EEA/Swiss citizenship at as_of (a league's non-EU registration cap, e.g. "
-            "the places a LaLiga club has left); None means no cap. Unknown citizenship counts as non-EU. Strict: a bool "
+            "Most signings who count as non-EU at as_of (a league's non-EU registration cap, e.g. the places a LaLiga "
+            "club has left): no recorded citizenship is EU/EEA/Swiss, nor, in LaLiga, a Cotonou (ACP) state's. None "
+            "means no cap. Unknown citizenship counts as non-EU. Strict: a bool "
             "is rejected, never read as 0 or 1"
         ),
     )

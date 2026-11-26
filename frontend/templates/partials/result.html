@@ -288,13 +288,15 @@
     {%- set lo, hi = h.get("value_lo"), h.get("value_hi") -%}
     {%- set lg = h.get("league_name") -%}
     {%- set cz = h.get("citizenship") -%}
+    {%- set czs = h.get("citizenship_source") -%}
+    {%- set cz_from = (" Citizenship (" ~ cz ~ ") from Wikidata's recorded citizenships (P27, CC0, pinned export), not the player row." if czs == "Wikidata" else (" Citizenship (" ~ cz ~ ") from an added nationality source, not the player row." if czs == "extra" else " Citizenship from the player row.")) if cz else "" -%}
     {%- set mins = h.get("prev_minutes") -%}
     <article class="hanger {{ 'pick' if first else '' }}" data-flip-id="p-{{ h.player_id }}" data-pid="{{ h.player_id }}" aria-label="Rank {{ loop.index }}, {{ h.name }}">
       <div class="peg"><span class="peg-dot"></span><span class="peg-hook"></span>{{ m.shirt(sn, loop.index) }}</div>
       <div class="who"><div class="nm">{{ h.name }}</div>
         <div class="cl">{{ h.get("club_name") or "Club not on record" }}</div>
-        <div class="cl tagline">{{ h.sub_position }}{% if lg %}, {% if first and h.get("league_flag") %}<span class="fl-nw">{{ m.flag(h.get("league_flag"), _st) }}{{ lg }}</span>{% else %}{{ lg }}{% endif %}{% endif %}{% if h.get("age") is not none %}, age {{ h.age }}{% endif %}{% if h.get("foot") %}, {{ h.foot }} foot{% endif %}{% set _bd = _badges.get(h.player_id|string) if first else none %}{% if not _bd %}{% if cz %}, {{ cz }}{% endif %}{% if "is_eu" in h %}, {{ "EU" if h.is_eu is true else ("non-EU" if h.is_eu is false else "EU status unknown") }}{% endif %}{% endif %}{{ m.cite(h.get("citations"), ("players",), "Club, age, foot and citizenship of " ~ h.name, ("data", "Club on " ~ as_of ~ ": the latest transfer or appearance dated before it. Age in completed years on that date, from the date of birth. Foot and citizenship from the player row."), prov) }}</div>
-        {%- if _bd %}<div class="cl"><span class="eu-badge {{ _bd.kind }}">{{ m.flag(_bd.get("flag"), _st) }}{{ _bd.text }}</span>{{ m.cite(h.get("citations"), ("players",), "Citizenship of " ~ h.name, ("data", "Citizenship from the player row (one value per player, recorded at the snapshot date). EU, EEA or Swiss on " ~ as_of ~ " by backend/data/eu.py; a missing citizenship counts as non-EU, as the solver counts it." ~ (" Places counted against this run's non-EU cap of " ~ cap ~ "." if cap is not none else " This run sets no non-EU cap.")), prov) }}</div>{% endif %}</div>
+        <div class="cl tagline">{{ h.sub_position }}{% if lg %}, {% if first and h.get("league_flag") %}<span class="fl-nw">{{ m.flag(h.get("league_flag"), _st) }}{{ lg }}</span>{% else %}{{ lg }}{% endif %}{% endif %}{% if h.get("age") is not none %}, age {{ h.age }}{% endif %}{% if h.get("foot") %}, {{ h.foot }} foot{% endif %}{% set _bd = _badges.get(h.player_id|string) if first else none %}{% if not _bd %}{% if cz %}, {{ cz }}{% endif %}{% if "is_eu" in h %}, {{ "counts as EU" if h.is_eu is true else ("non-EU" if h.is_eu is false else "EU status unknown") }}{% endif %}{% endif %}{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Club, age, foot and citizenship of " ~ h.name, ("data", "Club on " ~ as_of ~ ": the latest transfer or appearance dated before it. Age in completed years on that date, from the date of birth. Foot from the player row." ~ cz_from), prov) }}</div>
+        {%- if _bd %}<div class="cl"><span class="eu-badge {{ _bd.kind }}">{{ m.flag(_bd.get("flag"), _st) }}{{ _bd.text }}</span>{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Citizenship of " ~ h.name, ("data", "Citizenships from the player row plus Wikidata's recorded citizenships, both present-day values; the one shown is the one that decides." ~ cz_from ~ " Counts as EU on " ~ as_of ~ " when any is EU, EEA or Swiss, or, for a LaLiga target, a Cotonou (ACP) state's, by backend/data/eu.py; a missing citizenship counts as non-EU, as the solver counts it." ~ (" Places counted against this run's non-EU cap of " ~ cap ~ "." if cap is not none else " This run sets no non-EU cap.")), prov) }}</div>{% endif %}</div>
       <div class="hl"><span class="fig kit" data-v="{{ pb if pb is not none else '' }}">{{ m.pct(pb) }}</span><span class="cap"><span class="cs">to beat the pool</span><span class="cl2">chance to beat a typical {{ rnoun }}</span>
         {%- if pb is not none %}{{ m.cite(none, (), "Chance to beat a typical " ~ rnoun ~ ", " ~ h.name, ("model", "Beat-pool classifier: the chance " ~ sn ~ "'s market value grows more over 24 months than the median " ~ rnoun ~ " of the whole position pool, scored on data before " ~ as_of ~ "."), prov) }}{% endif %}
         {%- if first and pb is not none %} {{ m.q("Chance to beat a typical " ~ rnoun, "Line up every " ~ rnoun ~ " in the pool, at any price. Will " ~ sn ~ "'s value grow more over two years than the one in the middle? " ~ m.pct(pb) ~ " means picks given this chance did that about " ~ ((pb * 10)|round|int) ~ " times in 10 in past seasons.", beat_help_src, "What does " ~ m.pct(pb) ~ " mean?",
@@ -379,11 +381,11 @@
 {#- One re-solve in flight disables every rule switch but the locked ones (htmx re-enables what it disabled). -#}
 {%- set _busy = ".rules .mini-seg button:not([data-locked])" -%}
 {%- set cap_rule %}
-      <li><span class="ck {{ '' if cap is not none else 'off' }}">{{ m.icon("check") }}</span><div><div class="t">Non-EU cap {{ m.q("Non-EU cap", "Some leagues limit how many players from outside the EU a squad can register. Set how many non-EU places your club has free and the solver re-solves with that as a hard rule. A player whose citizenship is not on record counts as non-EU. Leagues have their own exceptions, dual nationals for example, so confirm a player's registration status before signing.", "Player citizenship in the Transfermarkt datasets snapshot" ~ (" " ~ data_version if data_version else "") ~ "; recorded at the snapshot date, so a later naturalisation shows as if it always held",
-          expert=[{"f": "Σ x_i over players not EU, EEA or Swiss (or unknown) ≤ k"},
+      <li><span class="ck {{ '' if cap is not none else 'off' }}">{{ m.icon("check") }}</span><div><div class="t">Non-EU cap {{ m.q("Non-EU cap", "Some leagues limit how many players from outside the EU a squad can register. Set how many non-EU places your club has free and the solver re-solves with that as a hard rule. A player whose citizenship is not on record counts as non-EU. Every recorded passport counts, and in LaLiga so does one from a Cotonou (ACP) state, but a passport the data does not record is missed, so confirm a player's registration status before signing.", "Player citizenship in the Transfermarkt datasets snapshot" ~ (" " ~ data_version if data_version else "") ~ " plus Wikidata country of citizenship (P27, CC0); both recorded at their snapshot date, so a later naturalisation shows as if it always held",
+          expert=[{"f": "Σ x_i over players not counted as EU (or unknown) ≤ k"},
                   "A quota row, not a filter: swapping one non-EU player for another stays feasible.",
-                  "is_eu(citizenship, as_of) in backend/data/eu.py: EU, EEA or Swiss on the decision date. The UK's nations count as EU up to 2020-12-31; Croatia from 2013-07-01.",
-                  "Citizenship is the snapshot's single value per player, so dual nationals are invisible. It is never a model feature."]) }}</div>
+                  "cap_status(citizenships, as_of, league) in backend/data/eu.py: any recorded citizenship EU, EEA or Swiss on the decision date, or, for a LaLiga target, a Cotonou (ACP) state's. The UK's nations count as EU up to 2020-12-31; Croatia from 2013-07-01.",
+                  "Citizenships are Transfermarkt's one value plus Wikidata's, both present-day: a later passport reads as held earlier, and one neither records is missed. On real 2018 to 2023 LaLiga squads the rule still over-counts non-EU players (reports/registration.md). It is never a model feature."]) }}</div>
         <div class="mini-seg" id="euSeg" role="group" aria-label="Non-EU places free"><span class="thumb"></span>
           {%- for v in [""] + (_choices|map("string")|list) %}
           {%- set lbl = "No cap" if v == "" else v %}
@@ -395,7 +397,7 @@
         <p class="seg-hint" id="euHint"><span class="hint-dot" aria-hidden="true"></span>{{ _euh.league }} clubs commonly have {{ _euh.value }} non-EU places, so {{ _euh.value }} is marked. It is a hint, not a rule: sources differ (five registered, three per matchday). {{ m.q("LaLiga non-EU places", "A LaLiga club may only use a few players from outside the EU. The figure most often quoted is " ~ _euh.value ~ ", but sources disagree, so the marked button is a starting point. Pick the number of places your club really has free.", "Commonly cited LaLiga figure; Goal (2022) reports five registered and three per matchday. Stored as LALIGA_NON_EU_CAP in backend/agent/rigor.py",
             expert=["LALIGA_NON_EU_CAP = " ~ _euh.value ~ " (backend/agent/rigor.py), shown only when the target league is ES1.",
                     "Sources conflict: five non-EU players registered, three per matchday squad (Goal, 2022). The solver uses whatever cap is chosen; it never sets this one by itself.",
-                    "Places already held by the club's current non-EU players are not subtracted: the data sees one citizenship per player and no registration list."]) }}</p>
+                    "Places already held by the club's current non-EU players are not subtracted: the data has no registration list and misses passports it does not record."]) }}</p>
         {%- endif %}
         <div class="s" style="margin-top:6px">
           {%- if cap is none and not _picks %}No selection meets the budget and positions even with no cap, so adding one cannot help; no model call is made.
@@ -404,14 +406,14 @@
           {%- elif _picks|length == 1 %}
             {%- set p1 = _picks[0] -%}
             {%- set first_name = p1.name.split(" ")[0] -%}
-            {%- if p1.get("is_eu") is true %}{{ first_name }} holds an EU, EEA or Swiss citizenship, so the cap does not apply to him.
+            {%- if p1.get("is_eu") is true %}{{ first_name }} counts as EU{% if p1.get("citizenship") %} through his {{ p1.citizenship }} citizenship{% endif %}, so the cap does not apply to him.
             {%- elif p1.get("is_eu") is false %}{{ first_name }} is a {{ p1.get("citizenship") or "non-EU" }} citizen, so he uses 1 of the {{ cap }} place{{ "" if cap == 1 else "s" }}.
             {%- else %}This run does not carry his citizenship; the solver counted it as non-EU.{% endif %}
           {%- else %}
             {%- set ns = namespace(using=[]) -%}
             {%- for p in _picks %}{% if p.get("is_eu") is not true %}{% set ns.using = ns.using + [p.name ~ (" (" ~ p.get("citizenship") ~ ")" if p.get("citizenship") and p.get("is_eu") is false else " (citizenship not on record, counted as non-EU)")] %}{% endif %}{% endfor -%}
-            {%- if ns.using %}{{ ns.using|length }} of the {{ _picks|length }} picks take{{ "s" if ns.using|length == 1 else "" }} a non-EU place ({{ ns.using|length }} of {{ cap }} used): {{ ns.using|join(", ") }}.{% if ns.using|length < _picks|length %} The others hold an EU, EEA or Swiss citizenship.{% endif %}
-            {%- else %}All {{ _picks|length }} picks hold an EU, EEA or Swiss citizenship, so none uses a place.{% endif %}
+            {%- if ns.using %}{{ ns.using|length }} of the {{ _picks|length }} picks take{{ "s" if ns.using|length == 1 else "" }} a non-EU place ({{ ns.using|length }} of {{ cap }} used): {{ ns.using|join(", ") }}.{% if ns.using|length < _picks|length %} The others count as EU.{% endif %}
+            {%- else %}All {{ _picks|length }} picks count as EU, so none uses a place.{% endif %}
           {%- endif %}</div></div></li>
 {%- endset %}
 {#- One re-solve switch (age, foot, over 29, squad places): the same mini-seg and post as #euSeg. `opts` come from

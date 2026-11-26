@@ -45,6 +45,7 @@ from backend.agent import memory as agent_memory
 from backend.agent.cost import Usage, cost_usd
 from backend.agent.spec import Spec, SubPosition
 from backend.agent.validator import Vocab, validate
+from backend.data import citizenship as citizenship_data
 from backend.data import squad as squad_data
 from backend.solver import milp
 from backend.solver.solution import Departure, Pick, Solution
@@ -258,7 +259,7 @@ def _pick_json(p: Pick, row: pd.Series | None) -> dict:
             "adaptation_sample_n": _int(row["adaptation_n"]),
             "days_since_valuation": _int(row["days_since_valuation"]),
             "citizenship": _str(row.get("citizenship")),
-            "eu_eea_swiss_on_decision_date": _bool(row.get("is_eu")),
+            "counts_as_eu_for_non_eu_cap": _bool(row.get("is_eu")),
         })  # fmt: skip
     return d
 
@@ -382,8 +383,8 @@ def solution_payload(spec: Spec, sol: Solution, scored: pd.DataFrame, backtest: 
 
 # ---------------------------------------------------------------- what the run page draws
 
-VIEW_VERSION = 3  # 2: per-player league, citizenship, is_eu, minutes and adaptation keys; 3: scores, weights,
-# budget_curve, squad_fit
+VIEW_VERSION = 4  # 2: per-player league, citizenship, is_eu, minutes and adaptation keys; 3: scores, weights,
+# budget_curve, squad_fit; 4: citizenship_source and citizenship_citation
 
 
 def _eligible(spec: Spec, scored: pd.DataFrame) -> pd.DataFrame:
@@ -508,6 +509,14 @@ def squad_fit(spec: Spec, sol: Solution, scored: pd.DataFrame, squad: pd.DataFra
     }  # fmt: skip
 
 
+def citizenship_citation(source: str | None, player_id: int, as_of: date, data_version: str | None) -> dict | None:
+    """The stored citation for a shown citizenship that came from Wikidata (CC0, pinned export date); None for
+    one from the player row, which the pick's `players` citation already covers."""
+    if source != "Wikidata":
+        return None
+    return citizenship_data.cite(as_of, data_version or "unknown", player_id).model_dump(mode="json")
+
+
 def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: str | None,
                 squad: pd.DataFrame | None = None, budget_curve: list | None = None) -> dict:  # fmt: skip
     """Everything the run page draws besides the Solution, frozen at run time so a later page view never
@@ -518,8 +527,14 @@ def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: s
     - club_name (str | None), age (int | None, completed years), foot (str | None);
     - league_id (str | None, the as-of league, e.g. "FR1"), league_name (str | None, `memory.LEAGUE_NAMES`,
       else the id);
-    - citizenship (str | None, Transfermarkt country_of_citizenship), is_eu (bool | None: EU/EEA/Swiss on
-      the decision date, None when citizenship is unknown);
+    - citizenship (str | None) and is_eu (bool | None), the pool's (`asof.candidate_pool`): is_eu is True when
+      the player counts as EU for the non-EU cap on the decision date (an EU/EEA/Swiss citizenship among those
+      on record, or a Cotonou (ACP) one for a LaLiga target), and citizenship names the one that decides it;
+      both None when no citizenship is recorded;
+    - citizenship_source (str | None): where that citizenship came from, "Transfermarkt" (the player row),
+      "Wikidata" or "extra"; and, when it is "Wikidata", citizenship_citation (the `citizenship.cite` dict for
+      the player, CC0, naming the pinned export date), which `api.context.solution_view` adds to the player's
+      citations;
     - prev_minutes (int: minutes in all recorded competitions in the 365 days before the decision date);
     - adaptation_rate (float | None) and adaptation_n (int | None): shrunk share of past movers from the
       player's league into the target league who became regulars, and how many movers; None when the
@@ -535,10 +550,13 @@ def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: s
     points = pool_points(spec, sol, scored)
     listed = {p.player_id for p in [*sol.picks, *sol.top_alternatives, *([sol.runner_up] if sol.runner_up else [])]}
     players = {}
+    dv = scored.attrs.get("data_version")
     for _, r in scored.drop_duplicates("player_id").iterrows():
         if int(r["player_id"]) in listed:
             lid = _str(r.get("league_id"))
             rate = _r(r.get("adaptation_rate"), 4)
+            src = _str(r.get("citizenship_source"))
+            cz_cite = citizenship_citation(src, int(r["player_id"]), spec.as_of, dv)
             players[str(int(r["player_id"]))] = {
                 "club_name": _str(r.get("club_name")),
                 "age": None if pd.isna(r.get("age")) else int(math.floor(float(r["age"]))),
@@ -547,6 +565,8 @@ def view_extras(spec: Spec, sol: Solution, scored: pd.DataFrame, model_bundle: s
                 "league_name": (agent_memory.LEAGUE_NAMES.get(lid) or lid) if lid else None,
                 "citizenship": _str(r.get("citizenship")),
                 "is_eu": _bool(r.get("is_eu")),
+                "citizenship_source": src,
+                "citizenship_citation": cz_cite,
                 "prev_minutes": _int(r.get("prev_minutes")),
                 "adaptation_rate": rate,
                 "adaptation_n": _int(r.get("adaptation_n")) if rate is not None else None,

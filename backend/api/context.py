@@ -31,6 +31,7 @@ from backend.api import flags
 from backend.approvals.payload import shortlist_payload, stored_answer
 from backend.approvals.payload import positions as _positions
 from backend.data.citation import Citation
+from backend.data.eu import ACP_STATES
 from backend.models.cohorts import growth_window
 from backend.solver.solution import Solution
 from backend.store import repo
@@ -62,9 +63,11 @@ def add_years(d: date, years: int) -> date:
 def solution_view(sol: Solution, players: dict | None) -> dict:
     """The Solution as a dict, each listed player carrying every display key stored with the run (club_name,
     age, foot, and on newer runs league_id, league_name, citizenship, is_eu, prev_minutes, adaptation_rate,
-    adaptation_n), plus derived display keys: `value_lo` and `value_hi` (the 80% range of the value in two
-    years, `ev / exp(q50) * exp(q10 or q90)`), `surname` (the shirt lettering) and `league_flag` (the flag code
-    of his league's country, backend/api/flags.py; None on runs that stored no league_id)."""
+    adaptation_n, and from view version 4 citizenship_source and citizenship_citation), plus derived display
+    keys: `value_lo` and `value_hi` (the 80% range of the value in two years, `ev / exp(q50) * exp(q10 or q90)`), `surname` (the shirt lettering) and `league_flag` (the flag code
+    of his league's country, backend/api/flags.py; None on runs that stored no league_id). A player whose shown
+    citizenship came from Wikidata gets its stored citation appended to `citations`, so the source popover
+    names it."""
     out = sol.model_dump(mode="python")
     players = players or {}
 
@@ -74,6 +77,9 @@ def solution_view(sol: Solution, players: dict | None) -> dict:
         d = players.get(str(p["player_id"]))
         if d:
             p.update({k: v for k, v in d.items() if k not in p})
+            cz_cite = d.get("citizenship_citation")
+            if cz_cite and cz_cite not in (p.get("citations") or []):
+                p["citations"] = [*(p.get("citations") or []), cz_cite]
         try:
             base = float(p["ev_eur"]) / math.exp(float(p["growth_q50"]))
             p["value_lo"] = base * math.exp(float(p["growth_q10"]))
@@ -268,6 +274,8 @@ def eu_badges(picks: list[dict], cap: int | None) -> dict[str, dict]:
     `flag` is the citizenship's flag code (backend/api/flags.py), None when no citizenship is recorded or the
     name has no flag.
     A pick whose stored view has no `is_eu` key (runs before citizenship was kept) gets no badge.
+    `citizenship` is the one that decides the status (an Argentine with an Italian passport shows Italy); a
+    Cotonou (ACP) national counting as EU in LaLiga reads "ACP national", not "EU citizen".
     Unknown citizenship counts as non-EU, as the solver counts it. With one pick under a cap the badge reads
     "uses 1 of 3"; with several it names the places all picks use together."""
     known = [p for p in picks if isinstance(p, dict) and "is_eu" in p]
@@ -275,8 +283,9 @@ def eu_badges(picks: list[dict], cap: int | None) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for p in known:
         cz = (p.get("citizenship") or "").strip() or None
-        if p.get("is_eu") is True:
-            text, kind = f"{cz + ', ' if cz else ''}EU citizen, no non-EU place used", "eu"
+        if p.get("is_eu") is True:  # cz is the citizenship that counts (asof.candidate_pool), EU or ACP
+            status = "Cotonou (ACP) national" if cz in ACP_STATES else "EU citizen"
+            text, kind = f"{cz + ', ' if cz else ''}{status}, no non-EU place used", "eu"
         else:
             if p.get("is_eu") is False and cz:
                 head, kind = cz, "non"

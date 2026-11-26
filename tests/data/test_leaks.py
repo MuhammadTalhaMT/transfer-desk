@@ -41,20 +41,21 @@ MARKET_VALUE_ALLOWED = {
 
 # `players.country_of_citizenship` is a scrape-date value (a later naturalisation is written back in time).
 # It is a passthrough for the non-EU registration cap only: never a model feature, never set on a backtest
-# Spec. Only these files may name it; asof.py selects it as `citizenship` for `eu.is_eu`.
+# Spec. Only these files may name it; citizenship.py reads it for `eu.cap_status`, which gives the pool its
+# `citizenship` and `is_eu`.
 CITIZENSHIP_ALLOWED = {
     "backend/data/duck.py",  # include-list
     "backend/data/asof.py",  # candidate pool passthrough
     "backend/data/eu.py",  # docstring stating the limit
+    "backend/data/citizenship.py",  # every recorded citizenship for the cap (Transfermarkt plus Wikidata)
 }
-CITIZENSHIP_COLUMNS = {"citizenship", "is_eu", "country_of_citizenship"}
+CITIZENSHIP_COLUMNS = {"citizenship", "is_eu", "citizenship_source", "country_of_citizenship"}
 
 # `wikidata_citizenship` (Wikidata P27 as of the export) has the same scrape-date limit: registration-cap
 # passthrough only. Besides the citizenship files, only the fetch, the DuckDB build and the source list may name it.
 WIKIDATA_CITIZENSHIP_ALLOWED = CITIZENSHIP_ALLOWED | {
     "backend/data/fetch.py",
     "backend/data/citation.py",  # source and licence note
-    "backend/data/citizenship.py",
 }
 
 

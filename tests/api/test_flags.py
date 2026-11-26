@@ -84,8 +84,12 @@ def test_only_known_aliases_share_a_flag():
 
 
 def test_every_mapped_name_occurs_in_the_snapshot(snapshot):
-    """No dead entries: each name in FLAG_CODES is a citizenship or a league country in the pinned snapshot."""
+    """No dead entries: each name in FLAG_CODES is a citizenship or a league country in the pinned snapshot, or a
+    Wikidata citizenship the pool can show (backend/data/wikidata_p27.csv)."""
+    from backend.data.citizenship import P27_MAP
+
     known = set(snapshot["citizenships"]) | {country for _, country in snapshot["leagues"] if country}
+    known |= set(P27_MAP.loc[P27_MAP["kind"] == "country", "name"])
     assert sorted(set(flags.FLAG_CODES) - known) == []
 
 
@@ -106,6 +110,7 @@ def test_uk_nations_and_respellings():
     assert flags.country_flag("Wales") == "gb-wls"
     assert flags.country_flag("Northern Ireland") == "gb-nir"
     assert flags.country_flag("Turkey") == flags.country_flag("Türkiye") == "tr"
+    assert flags.country_flag("United Kingdom") == "gb"  # a Wikidata citizenship: the state, not a home nation
     assert flags.country_flag(unicodedata.normalize("NFD", "Türkiye")) == "tr"
     assert flags.country_flag("Neukaledonien") == flags.country_flag("New Caledonia") == "nc"
     assert flags.country_flag("Korea, South") == "kr" and flags.country_flag("Korea, North") == "kp"

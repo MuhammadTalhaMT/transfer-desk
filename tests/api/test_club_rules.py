@@ -157,7 +157,7 @@ def test_pick_card_badge_matches_his_citizenship(env):
     card = html.split('class="hanger pick"', 1)[1].split("</article>", 1)[0]
     badge = card.split('class="eu-badge', 1)[1].split("</span>", 1)[0]
     if d.get("is_eu") is True:
-        assert "EU citizen, no non-EU place used" in badge
+        assert "no non-EU place used" in badge
     elif d.get("is_eu") is False:
         assert d["citizenship"] in badge and "no cap set" in badge
     else:
@@ -179,6 +179,10 @@ def test_badge_wording():
     two = cx.eu_badges([nonu, unk, eu], cap=2)
     assert two["1"]["text"] == "Brazil, uses a non-EU place (2 of 2 used)"
     assert two["3"]["text"] == "Citizenship not recorded, counted as non-EU (2 of 2 used)"
+    # a Cotonou (ACP) national counts as EU in LaLiga without being an EU citizen
+    acp = {"player_id": 5, "name": "I J", "is_eu": True, "citizenship": "Senegal"}
+    b = cx.eu_badges([acp], cap=3)["5"]
+    assert b["text"] == "Senegal, Cotonou (ACP) national, no non-EU place used" and b["kind"] == "eu"
     # old runs stored before citizenship was kept: no badge
     assert cx.eu_badges([{"player_id": 4, "name": "G H"}], cap=3) == {}
 
@@ -213,6 +217,45 @@ def test_source_league_chips_show_when_set(env):
 # ---- country flags (backend/api/flags.py)
 
 FLAG_IMG = re.compile(r'<img class="flag" src="/static/vendor/flags/([a-z-]+)\.svg" alt="" width="16" height="12"[^>]*>')
+
+
+def test_pick_card_names_where_his_citizenship_came_from(env):
+    """The pick card's source popovers say whether the shown citizenship is the player row's or Wikidata's, and a
+    Wikidata one carries its own citation (CC0, the pinned export date) on the pick."""
+    from backend.agent import orchestrator
+    from backend.data.citizenship import wikidata_pin
+
+    con, rid = env["con"], env["run"].id
+    srow = repo.latest_solution_for_spec(con, repo.get_run(con, rid).spec_id)
+    pid = srow.solution.picks[0].player_id
+    d = srow.payload["view"]["players"][str(pid)]
+    # the real run: the French pick's citizenship is the player row's, no Wikidata citation
+    assert d["citizenship_source"] == "Transfermarkt" and d["citizenship_citation"] is None
+    card = env["client"].get(f"/?run_id={rid}").text.split('class="hanger pick"', 1)[1].split("</article>", 1)[0]
+    assert "Citizenship from the player row." in card and "wikidata_citizenship" not in card
+
+    # a Wikidata-sourced citizenship: the stored citation reaches the pick through solution_view
+    cite = orchestrator.citizenship_citation("Wikidata", pid, AS_OF, "test-version")
+    assert orchestrator.citizenship_citation("Transfermarkt", pid, AS_OF, "test-version") is None
+    players = {k: dict(v) for k, v in srow.payload["view"]["players"].items()}
+    players[str(pid)] |= {"citizenship": "Spain", "is_eu": True, "citizenship_source": "Wikidata",
+                          "citizenship_citation": cite}  # fmt: skip
+    view = cx.solution_view(srow.solution, players)
+    tables = [c["table"] for c in view["picks"][0]["citations"]]
+    assert tables.count("wikidata_citizenship") == 1 and "players" in tables
+
+    # and the card's popovers name it
+    ctx = cx.ask_context(con, rid, report_path=REPORT)
+    h = ctx["rails"][0]["hangers"][0]
+    assert h["player_id"] == pid
+    h.update(view["picks"][0])
+    html = env["app"].state.templates.get_template("partials/result.html").render(**ctx)
+    card = html.split('class="hanger pick"', 1)[1].split("</article>", 1)[0]
+    on, sha = wikidata_pin()
+    assert "<span class=\"cite-v\">wikidata_citizenship</span>" in card
+    assert f"Wikidata export of {on}" in card and sha in card and "CC0" in card
+    assert "Citizenship (Spain) from Wikidata" in card
+    assert "Citizenship from the player row" not in card and "Foot and citizenship from the player row" not in card
 
 
 def test_pick_card_flags_his_citizenship_and_league(env):

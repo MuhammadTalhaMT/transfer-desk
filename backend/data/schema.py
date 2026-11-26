@@ -27,6 +27,7 @@ CANDIDATE_COLUMNS: list[str] = [
     # Passthrough for the non-EU registration cap (backend/data/eu.py); never a model feature.
     "citizenship",
     "is_eu",
+    "citizenship_source",
 ]
 
 SCORE_COLUMNS: list[str] = [

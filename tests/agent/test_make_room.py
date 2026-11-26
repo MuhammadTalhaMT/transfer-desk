@@ -5,6 +5,7 @@ Real Betis (club 150, LaLiga), on 2022-07-01."""
 from __future__ import annotations
 
 from datetime import date
+import pandas as pd
 import pytest
 
 from backend.agent import llm, memory, rigor
@@ -241,7 +242,13 @@ def test_betis_rigor_states_the_rule_and_asks_about_the_departure(betis_run):
     texts = [a["text"] for a in res.rigor["assumptions"]]
     assert any(t.startswith("Registration places: LaLiga") for t in texts)
     assert any("filial" in t and "cannot see" in t for t in texts)
-    assert any("counts 7 non-EU players in this squad on 2022-07-01" in t for t in texts)
+    # Every recorded citizenship (Transfermarkt plus Wikidata) leaves Betis with 3 non-EU squad players on 2022-07-01
+    # (Pezzella, Guido Rodriguez, Lainez), within LaLiga's 3, so the over-count note stays quiet. Transfermarkt alone
+    # counted 7. The note itself still fires on a squad over the cap.
+    assert not any("non-EU players in this squad" in t for t in texts)
+    over = pd.DataFrame({"is_eu": [False, False, None, False, False, True]})
+    assert any("counts 5 non-EU players in this squad on 2022-07-01" in a["text"]
+               for a in rigor._squad_assumptions(res.spec, over))  # fmt: skip
     assert any("Sale proceeds are not added" in t for t in texts)
     rule = next(a for a in res.rigor["assumptions"] if a["text"].startswith("Registration places"))
     assert rule["breaks_if"] and any("art" in u or "proliga" in u for u in rule["references"])

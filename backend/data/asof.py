@@ -39,10 +39,16 @@ Candidate pool, one row per player, columns exactly `CANDIDATE_COLUMNS`:
 - adaptation_rate, adaptation_n: shrunk rate of movers from the player's league into
   `league_hint` (see adaptation.py); `league_hint` is the target league, not a filter. NaN and
   0 when `league_hint` is None or the player already plays in it (no move, nothing to adapt to).
-- citizenship: `players.country_of_citizenship` (one value per player, the scrape-date value, assumed
-  stable over a career). Missing when unknown. Passthrough for the non-EU cap, not a model feature.
-- is_eu: `eu.is_eu(citizenship, as_of)`: EU/EEA/Swiss on the decision date (the UK's nations count
-  as EU before 2021-01-01); None when citizenship is unknown.
+- citizenship, is_eu: `eu.cap_status(citizenships, as_of, league_hint)` over every recorded citizenship
+  (`citizenship.citizenships`: Transfermarkt's `players.country_of_citizenship` plus Wikidata P27, both
+  present-day values assumed stable over a career). is_eu is True when the player counts as EU for the
+  non-EU cap on the decision date: any EU/EEA/Swiss citizenship (the UK's nations count as EU before
+  2021-01-01), or, when `league_hint` is LaLiga (ES1), a Cotonou (ACP) one. citizenship is the one that decides
+  it (an Argentine with an Italian passport reads Italy, is_eu True); for a non-EU player it is the first
+  recorded (Transfermarkt's when it has one). Both missing (None) when no citizenship is recorded.
+- citizenship_source: where the shown citizenship came from, "Transfermarkt" (the player row), "Wikidata"
+  (P27, cited by `citizenship.cite`) or "extra"; None when no citizenship is recorded.
+  Passthrough for the non-EU cap, not a model feature.
 """
 
 from __future__ import annotations
@@ -56,7 +62,8 @@ import pandas as pd
 from backend.data.adaptation import NONE_LEAGUE, adaptation_table, shrunk_lookup
 from backend.data.citation import Citation
 from backend.data.duck import data_version_of
-from backend.data.eu import is_eu
+from backend.data.citizenship import citizenships
+from backend.data.eu import cap_status
 from backend.data.price import price_eur, ratio_for
 from backend.data.schema import CANDIDATE_COLUMNS
 
@@ -191,8 +198,7 @@ select c.player_id, p.name, p.sub_position, p.foot,
        app.starts / nullif(app.n_covered, 0) as prev_starts_share,
        app.ga * 90.0 / nullif(app.prev_minutes, 0) as ga_per90,
        app.cards * 90.0 / nullif(app.prev_minutes, 0) as cards_per90,
-       cs.club_strength, ls.league_strength,
-       p.country_of_citizenship as citizenship
+       cs.club_strength, ls.league_strength
 from cur c
 join players p using (player_id)
 left join past pa using (player_id)
@@ -260,7 +266,15 @@ def candidate_pool(
         df.loc[movers, "adaptation_rate"] = source[movers].map(lambda s: rates[s][0]).astype(float)
         df.loc[movers, "adaptation_n"] = source[movers].map(lambda s: rates[s][1]).astype(int)
     df["adaptation_n"] = df["adaptation_n"].astype(int)
-    df["is_eu"] = pd.Series([is_eu(c, as_of) for c in df["citizenship"]], index=df.index, dtype=object)
+    cz = citizenships(con, df["player_id"].tolist())
+    cits = dict(zip(cz["player_id"], zip(cz["citizenships"], cz["sources"])))
+    status = [cap_status(cits[int(p)][0], as_of, league_hint) for p in df["player_id"]]
+    origin = [
+        None if c is None else cits[int(p)][1][cits[int(p)][0].index(c)] for p, (_, c) in zip(df["player_id"], status)
+    ]
+    df["citizenship"] = pd.Series([c for _, c in status], index=df.index, dtype=object)
+    df["is_eu"] = pd.Series([e for e, _ in status], index=df.index, dtype=object)
+    df["citizenship_source"] = pd.Series(origin, index=df.index, dtype=object)
     return df[CANDIDATE_COLUMNS].reset_index(drop=True)
 
 

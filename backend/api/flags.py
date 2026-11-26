@@ -5,7 +5,9 @@ Flags are SVGs vendored from the MIT-licensed npm package flag-icons 7.2.3 (4x3 
 frontend/static/vendor/flags/, only for the codes below, with the package's LICENSE beside them. SVG, not emoji:
 emoji flags render as two letters on Windows.
 
-Names are Transfermarkt's, as the snapshot spells them (player citizenship, competitions.country_name). Codes are
+Names are Transfermarkt's, as the snapshot spells them (player citizenship, competitions.country_name), plus the
+Wikidata citizenships Transfermarkt never spells (backend/data/wikidata_p27.csv, note "not a Transfermarkt
+spelling") that have a flag of their own: United Kingdom (gb, the state, not a home nation) and Dominica. Codes are
 ISO 3166-1 alpha-2, plus gb-eng, gb-sct, gb-wls and gb-nir for the UK nations, which play as separate countries.
 A name with no flag of its own returns None, never a near miss:
 - NO_FLAG lists the names in the snapshot that deliberately get none. flag-icons draws Bonaire as the Dutch
@@ -35,7 +37,8 @@ FLAG_CODES: dict[str, str] = {
     "Central African Republic": "cf", "Chad": "td", "Chile": "cl", "China": "cn", "Colombia": "co",
     "Comoros": "km", "Congo": "cg", "Costa Rica": "cr", "Cote d'Ivoire": "ci", "Croatia": "hr", "Cuba": "cu",
     "Curacao": "cw", "Cyprus": "cy", "Czech Republic": "cz", "DR Congo": "cd", "Denmark": "dk",
-    "Dominican Republic": "do", "Ecuador": "ec", "Egypt": "eg", "El Salvador": "sv", "England": "gb-eng",
+    "Dominica": "dm", "Dominican Republic": "do", "Ecuador": "ec", "Egypt": "eg", "El Salvador": "sv",
+    "England": "gb-eng",
     "Equatorial Guinea": "gq", "Eritrea": "er", "Estonia": "ee", "Ethiopia": "et", "Faroe Islands": "fo",
     "Fiji": "fj", "Finland": "fi", "France": "fr", "Gabon": "ga", "Georgia": "ge", "Germany": "de", "Ghana": "gh",
     "Gibraltar": "gi", "Greece": "gr", "Grenada": "gd", "Guatemala": "gt", "Guinea": "gn", "Guinea-Bissau": "gw",
@@ -59,7 +62,7 @@ FLAG_CODES: dict[str, str] = {
     "Sweden": "se", "Switzerland": "ch", "Syria": "sy", "Tahiti": "pf", "Tajikistan": "tj", "Tanzania": "tz",
     "Thailand": "th", "The Gambia": "gm", "Timor-Leste": "tl", "Togo": "tg", "Trinidad and Tobago": "tt",
     "Tunisia": "tn", "Turkey": "tr", "Turkmenistan": "tm", "Türkiye": "tr", "Uganda": "ug", "Ukraine": "ua",
-    "United Arab Emirates": "ae", "United States": "us", "Uruguay": "uy", "Uzbekistan": "uz", "Vanuatu": "vu",
+    "United Arab Emirates": "ae", "United Kingdom": "gb", "United States": "us", "Uruguay": "uy", "Uzbekistan": "uz", "Vanuatu": "vu",
     "Venezuela": "ve", "Vietnam": "vn", "Wales": "gb-wls", "Yemen": "ye", "Zambia": "zm", "Zimbabwe": "zw",
 }  # fmt: skip
 

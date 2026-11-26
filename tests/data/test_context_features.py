@@ -18,7 +18,7 @@ from backend.data.context_features import (
 )
 import duckdb
 
-from backend.data.duck import TABLES, data_version_of, snapshot_db_path
+from backend.data.duck import EXTERNAL_TABLES, TABLES, data_version_of, snapshot_db_path
 from tests.data.test_asof import POISON, _poisoned
 
 REAL_MADRID = 418
@@ -138,7 +138,8 @@ def _truncated(con, as_of: date) -> duckdb.DuckDBPyConnection:
     goals and dates, so a `<=` on games would read identical rows from both)."""
     t = duckdb.connect()
     t.execute(f"attach '{snapshot_db_path(data_version_of(con))}' as snap (read_only)")
-    for name in TABLES + ["meta"]:
+    present = {r[0] for r in t.execute("select table_name from duckdb_tables() where database_name = 'snap'").fetchall()}
+    for name in TABLES + [x for x in EXTERNAL_TABLES if x in present] + ["meta"]:  # the pool reads Wikidata
         where = f"where {POISON[name][0]} < date '{as_of.isoformat()}'" if name in POISON else ""
         t.execute(f"create view {name} as select * from snap.{name} {where}")
     return t

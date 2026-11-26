@@ -49,7 +49,7 @@ from pydantic import BaseModel
 from backend.agent.spec import Spec
 from backend.agent.validator import Vocab, load_vocab
 from backend.config import settings
-from backend.data import asof
+from backend.data import asof, citizenship
 from backend.data import squad as squad_data
 from backend.data.citation import Citation
 from backend.data.duck import build_tables, data_version_of, open_duck, pinned_version
@@ -296,6 +296,7 @@ def _pool_citations(as_of: date, dv: str, positions: list[str], target_league: s
         asof.cite("appearances", f"date in [{d} - 365 days, {d})", as_of, dv),
         asof.cite("transfers", f"to_club_id with transfer_date<{d} (as-of club); fee-paid before {d} (price ratio)", as_of, dv),
         asof.cite("games", f"competition_type=domestic_league, date<{d} (as-of league)", as_of, dv),
+        citizenship.cite(as_of, dv),
     ]
     if target_league:
         out.append(asof.cite("appearances", f"summer movers into {target_league} before {d}: appearance moves and transfers rows, origin in a covered league (adaptation rate)", as_of, dv))

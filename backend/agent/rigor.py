@@ -48,11 +48,13 @@ OBJECTIVE = (
 )
 
 NON_EU_ASSUMPTION = {
-    "text": "Non-EU status is the player's Transfermarkt citizenship checked against EU, EEA and Swiss membership on "
-            "the decision date (UK nations count as EU before 2021-01-01); one citizenship per player, and a player "
-            "with none recorded counts as non-EU.",
-    "breaks_if": "the player holds a second, EU passport, or the league exempts him (LaLiga's Cotonou-agreement "
-                 "nationals, homegrown rules).",
+    "text": "Non-EU status reads every citizenship on record (Transfermarkt's plus Wikidata's) against EU, EEA and "
+            "Swiss membership on the decision date (UK nations count as EU before 2021-01-01); for a LaLiga target, "
+            "nationals of Cotonou (ACP) states also count as EU. A player with no citizenship recorded counts as "
+            "non-EU.",
+    "breaks_if": "the player holds a second, EU passport neither source records, gained a passport after the "
+                 "decision date (both sources are present-day), or the league has another exemption (homegrown "
+                 "rules, bilateral agreements).",
 }  # fmt: skip
 
 PRICE_BREAKS_IF = "the selling club prices above market (release clauses, contract length, bidding wars)."
@@ -165,9 +167,10 @@ def _squad_assumptions(spec: Spec, squad: pd.DataFrame | None) -> list[dict]:
         n = int(sum(not (v is not None and not (isinstance(v, float) and math.isnan(v)) and bool(v)) for v in squad["is_eu"]))
         if n > LALIGA_NON_EU_CAP:
             out.append({
-                "text": f"The data sees one citizenship per player: it counts {n} non-EU players in this squad on "
-                        f"{spec.as_of.isoformat()}, while LaLiga commonly allows {LALIGA_NON_EU_CAP}, so several must "
-                        "hold a second, EU passport. Enter the non-EU places you actually have free.",
+                "text": f"The data counts {n} non-EU players in this squad on {spec.as_of.isoformat()}, while "
+                        f"LaLiga commonly allows {LALIGA_NON_EU_CAP}, so some must hold an EU passport the data does "
+                        "not record (the replay on real 2018 to 2023 LaLiga squads in reports/registration.md shows "
+                        "the count still runs high). Enter the non-EU places you actually have free.",
                 "breaks_if": "the count is read as the club's real non-EU registrations; a departing non-EU player "
                              "would also free a non-EU place, which the solver does not count.",
             })  # fmt: skip
@@ -197,8 +200,10 @@ def _formulation(spec: Spec, solution: Solution | None, pool: pd.DataFrame | Non
     if c.max_over_29 is not None:
         cons.append(f"max_over_29: at most {c.max_over_29} players aged 30 or more")
     if c.max_non_eu is not None:
-        cons.append(f"max_non_eu: at most {c.max_non_eu} players without an EU/EEA/Swiss citizenship on "
-                    f"{spec.as_of.isoformat()} (unknown citizenship counts as non-EU)")  # fmt: skip
+        acp = ", or a Cotonou (ACP) one for this LaLiga target" if c.target_league == "ES1" else ""
+        cons.append(f"max_non_eu: at most {c.max_non_eu} players who do not count as EU on {spec.as_of.isoformat()} "
+                    f"(an EU/EEA/Swiss citizenship among those on record{acp}; unknown citizenship counts as "
+                    "non-EU)")  # fmt: skip
     if c.exclude_player_ids:
         cons.append(f"exclusions: {len(c.exclude_player_ids)} player(s) excluded")
     squad_on = c.squad_places_free is not None
