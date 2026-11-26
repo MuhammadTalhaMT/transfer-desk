@@ -52,6 +52,7 @@ API-Football raw responses are not committed. They are fetched with the user's o
 - Season totals carry no pitch locations, pressing or runs.
 - API-Football stats start in 2014 to 2016 in most leagues, so the earliest training cohorts have NaN style features.
 - Whether a signing plays also depends on price, competition for the place and the manager's choice, which this family does not see.
+- 26 Nov 2026 (review I5): role familiarity ignores the buyer's back line for 8 of 14 positions. The role table changes role with the line only for centre-backs, full-backs and wide midfielders; goalkeeper, defensive, central and attacking midfield, both wingers, second striker and centre-forward keep one role whatever the line, so for those players role familiarity measures how consistently he played his position, not fit to the buyer's system. `tac_club_family_share` and `tac_new_manager_same_family` are dropped from every model arm and kept in the description only.
 
 ## Addendum, 26 Nov 2026, before the first test run
 

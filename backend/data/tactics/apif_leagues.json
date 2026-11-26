@@ -1,0 +1,423 @@
+{
+ "A1": {
+  "id": 218,
+  "name": "Bundesliga",
+  "player_stats_seasons": [
+   2015,
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "ARG1": {
+  "id": 128,
+  "name": "Liga Profesional Argentina",
+  "player_stats_seasons": [
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "AUS1": {
+  "id": 188,
+  "name": "A-League",
+  "player_stats_seasons": [
+   2014,
+   2015,
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "BE1": {
+  "id": 144,
+  "name": "Jupiler Pro League",
+  "player_stats_seasons": [
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "BRA1": {
+  "id": 71,
+  "name": "Serie A",
+  "player_stats_seasons": [
+   2015,
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "C1": {
+  "id": 207,
+  "name": "Super League",
+  "player_stats_seasons": [
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "DK1": {
+  "id": 119,
+  "name": "Superliga",
+  "player_stats_seasons": [
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "ES1": {
+  "id": 140,
+  "name": "La Liga",
+  "player_stats_seasons": [
+   2015,
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "FR1": {
+  "id": 61,
+  "name": "Ligue 1",
+  "player_stats_seasons": [
+   2015,
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "GB1": {
+  "id": 39,
+  "name": "Premier League",
+  "player_stats_seasons": [
+   2014,
+   2015,
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "GR1": {
+  "id": 197,
+  "name": "Super League 1",
+  "player_stats_seasons": [
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "IT1": {
+  "id": 135,
+  "name": "Serie A",
+  "player_stats_seasons": [
+   2015,
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "JAP1": {
+  "id": 98,
+  "name": "J1 League",
+  "player_stats_seasons": [
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "KR1": {
+  "id": 210,
+  "name": "HNL",
+  "player_stats_seasons": [
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "L1": {
+  "id": 78,
+  "name": "Bundesliga",
+  "player_stats_seasons": [
+   2015,
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "MEX1": {
+  "id": 262,
+  "name": "Liga MX",
+  "player_stats_seasons": [
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "MLS1": {
+  "id": 253,
+  "name": "Major League Soccer",
+  "player_stats_seasons": [
+   2015,
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "NL1": {
+  "id": 88,
+  "name": "Eredivisie",
+  "player_stats_seasons": [
+   2015,
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "NO1": {
+  "id": 103,
+  "name": "Eliteserien",
+  "player_stats_seasons": [
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "PL1": {
+  "id": 106,
+  "name": "Ekstraklasa",
+  "player_stats_seasons": [
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "PO1": {
+  "id": 94,
+  "name": "Primeira Liga",
+  "player_stats_seasons": [
+   2015,
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "RO1": {
+  "id": 283,
+  "name": "Liga I",
+  "player_stats_seasons": [
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "RSK1": {
+  "id": 292,
+  "name": "K League 1",
+  "player_stats_seasons": [
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "RU1": {
+  "id": 235,
+  "name": "Premier League",
+  "player_stats_seasons": [
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "SA1": {
+  "id": 307,
+  "name": "Pro League",
+  "player_stats_seasons": [
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "SC1": {
+  "id": 179,
+  "name": "Premiership",
+  "player_stats_seasons": [
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "SE1": {
+  "id": 113,
+  "name": "Allsvenskan",
+  "player_stats_seasons": [
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "SER1": {
+  "id": 286,
+  "name": "Super Liga",
+  "player_stats_seasons": [
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "TR1": {
+  "id": 203,
+  "name": "S\u00fcper Lig",
+  "player_stats_seasons": [
+   2015,
+   2016,
+   2017,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "TS1": {
+  "id": 345,
+  "name": "Czech Liga",
+  "player_stats_seasons": [
+   2022,
+   2023,
+   2024
+  ]
+ },
+ "UKR1": {
+  "id": 333,
+  "name": "Premier League",
+  "player_stats_seasons": [
+   2023,
+   2024
+  ]
+ }
+}
