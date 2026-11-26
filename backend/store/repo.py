@@ -12,7 +12,10 @@ Shapes stored in JSON columns:
   `backtest`, `rigor` (the rigor block, JSON-safe) and `issues` (steps after the solver that degraded, as plain sentences).
   The solution is stored as soon as the solver returns and updated once the later steps finish.
   `Solution.model_validate` ignores the extra keys; hash the Solution fields, not the whole payload.
-- `preferences.value_json` for kind `club_profile`: {"league_id": "ES1", "league_name": "LaLiga"}.
+- `preferences.value_json` for kind `club_profile`: {"league_id": "ES1", "league_name": "LaLiga"}, with a real
+  club also "club_id" and "club_name", or with a club the user typed "own_club_name" (display text only).
+  The profile defaults are one active row per kind: `profile_budget` (int euros), `profile_positions` (list of
+  SubPosition names), `profile_non_eu` (int), `profile_squad_places` (int).
   Other kinds (`exclude_player`, `age_max`) are documented in `backend/agent/memory.py`.
 - `solutions.json` also carries `parsed_spec`: the Spec as parsed, before memory was applied, so a
   watch can re-apply the memory that is active at each re-solve.
@@ -35,6 +38,11 @@ ProposalStatus = Literal["pending", "approved", "rejected", "stale", "sent"]
 DecisionAction = Literal["approve", "edit", "reject"]
 
 CLUB_PROFILE = "club_profile"
+PROFILE_BUDGET = "profile_budget"
+PROFILE_POSITIONS = "profile_positions"
+PROFILE_NON_EU = "profile_non_eu"
+PROFILE_SQUAD_PLACES = "profile_squad_places"
+PROFILE_DEFAULTS = (PROFILE_BUDGET, PROFILE_POSITIONS, PROFILE_NON_EU, PROFILE_SQUAD_PLACES)
 
 
 def _dumps(obj: Any) -> str:
@@ -503,8 +511,28 @@ def set_club_profile(con: sqlite3.Connection, league_id: str, league_name: str) 
     return add_preference(con, CLUB_PROFILE, {"league_id": league_id, "league_name": league_name})
 
 
+def set_own_club(con: sqlite3.Connection, name: str, league_id: str, league_name: str) -> int:
+    """Replace the active club profile with a club the user typed: display text, no club_id. The caller cleans
+    `name` (backend/agent/memory.py); it is stored as JSON through a bound parameter, never built into SQL."""
+    con.execute("update preferences set active = 0 where kind = ? and active = 1", (CLUB_PROFILE,))
+    return add_preference(con, CLUB_PROFILE, {"league_id": league_id, "league_name": league_name, "own_club_name": name})
+
+
+def replace_preference(con: sqlite3.Connection, kind: str, value: Any) -> int:
+    """Store `value` as the one active preference of `kind` (a profile default), replacing any earlier one."""
+    con.execute("update preferences set active = 0 where kind = ? and active = 1", (kind,))
+    return add_preference(con, kind, value)
+
+
+def clear_preferences(con: sqlite3.Connection, kind: str) -> None:
+    """Deactivate every active preference of `kind`."""
+    con.execute("update preferences set active = 0 where kind = ? and active = 1", (kind,))
+    con.commit()
+
+
 def club_profile_line(con: sqlite3.Connection) -> str | None:
-    """The parse memory line for the active club profile, "Our club plays in LaLiga (ES1)", or None."""
+    """The parse memory line for the active club profile, "Our club plays in LaLiga (ES1)", or None. A club the
+    user typed is named: "Our club, Atletico Barrio, plays in LaLiga (ES1)"."""
     prefs = list_preferences(con, CLUB_PROFILE)
     if not prefs:
         return None
@@ -512,7 +540,10 @@ def club_profile_line(con: sqlite3.Connection) -> str | None:
     league_id = v.get("league_id") if isinstance(v, dict) else None
     if not league_id:  # malformed preference: no memory line rather than a failed run
         return None
-    return f"Our club plays in {v.get('league_name') or league_id} ({league_id})"
+    league = f"{v.get('league_name') or league_id} ({league_id})"
+    if v.get("own_club_name"):
+        return f"Our club, {v['own_club_name']}, plays in {league}"
+    return f"Our club plays in {league}"
 
 
 # ---------------------------------------------------------------- watches

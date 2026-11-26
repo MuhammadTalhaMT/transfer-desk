@@ -992,3 +992,16 @@ html.ch-has-sel #charts .plot .pt:not(.is-sel){opacity:.16}
   .summary button{margin-left:0}
 }
 @media (prefers-reduced-motion:reduce){.step.running .mk .rg{animation:none;border-right-color:var(--mark)}}
+
+/* club profile: typed club and the defaults for every question (queue.html, club block) */
+.club-form .cp-gap{margin-top:10px}
+.cp-lab{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.cp-lab .field-label{margin-bottom:0}
+.cp-set{border:0;margin:0;padding:0;min-width:0}
+.cp-set legend{padding:0}
+.cp-pos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:2px 12px}
+.cp-check{display:flex;align-items:center;gap:8px;min-height:32px;cursor:pointer}
+.cp-check input{width:18px;height:18px;margin:0;accent-color:var(--mark)}
+.cp-err{margin-top:6px}
+.cp-err.err-msg{color:var(--trim-text)}
+.club-form .input[aria-invalid="true"]{border-color:var(--trim)}

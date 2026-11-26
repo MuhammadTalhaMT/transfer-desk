@@ -405,22 +405,55 @@ def add_watch(request: Request, run_id: int = Form(...), con=Depends(get_db)):
 
 
 @router.post("/preferences")
-def add_preference(request: Request, kind: str = Form(...), value: str = Form(...), con=Depends(get_db)):
+def add_preference(
+    request: Request,
+    kind: str = Form(...),
+    value: str = Form(""),
+    name: str = Form(""),
+    league: str = Form(""),
+    positions: list[str] = Form([]),
+    con=Depends(get_db),
+):
     """Save one preference. For kind "club", `value` is the club id; its league is the one the panel listed it
-    under for the decision date's season (backend/api/clubs.py), else the club's latest league game."""
+    under for the decision date's season (backend/api/clubs.py), else the club's latest league game.
+    Kind "own_club" takes `name` (the typed club) and `league`; "profile_positions" takes the `positions`
+    checkboxes; the other profile defaults take `value`, and an empty one clears that default.
+    A refused save stores nothing: HTMX (or a kind with no field in the club block) gets a 400 with the reason, a
+    plain form post gets the Queue page back (status 400) with the reason next to the field and the refused input
+    kept in the field."""
     from backend.agent import memory
     from backend.api import clubs
 
     try:
         if kind == memory.CLUB:
             memory.add_preference(kind, clubs.club_preference(value, _decision_date_or_none(con)), db=con)
+        elif kind == memory.OWN_CLUB:
+            memory.add_preference(kind, {"name": name, "league_id": league}, db=con)
+        elif kind == repo.PROFILE_POSITIONS:
+            memory.add_preference(kind, positions, db=con)
         else:
             memory.add_preference(kind, value, db=con)
     except (ValueError, KeyError, TypeError) as exc:
-        raise HTTPException(400, f"Not saved: {exc}.") from None
+        msg = f"Not saved: {exc}."
+        field_kinds = (memory.CLUB, memory.OWN_CLUB, memory.CLUB_LEAGUE, *repo.PROFILE_DEFAULTS)
+        if _is_htmx(request) or kind not in field_kinds:  # no field on Queue to show it next to
+            raise HTTPException(400, msg) from None
+        draft = {"name": name, "league": league} if kind == memory.OWN_CLUB else positions if kind == repo.PROFILE_POSITIONS else value
+        return _queue_page(request, con, errors={kind: msg}, draft={kind: draft}, status_code=400)
     if _is_htmx(request):
         return Response(status_code=200, headers={"HX-Refresh": "true"})
     return RedirectResponse(request.headers.get("referer") or "/queue", status_code=303)
+
+
+def _queue_page(request: Request, con, errors: dict, draft: dict, status_code: int) -> HTMLResponse:
+    """The Queue page with a refused club profile save shown next to its field (same context as `queue`)."""
+    from backend.api import proactive
+
+    return _render(request, "queue.html", base_ctx(con, "queue") | {
+        "proposals": proactive.proposal_views(con), "watches": cx.watch_views(con),
+        "club": cx.club_view(con, as_of=_decision_date_or_none(con), errors=errors, draft=draft),
+        "checks": proactive.watch_checks(con),
+    }, status_code=status_code)  # fmt: skip
 
 
 @router.post("/preferences/remove")

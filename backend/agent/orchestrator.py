@@ -850,6 +850,71 @@ def clarify_for(spec: Spec, vocab: Vocab, db=None) -> dict:
             "understood": understood}  # fmt: skip
 
 
+# Words that mark one clarification question (text up to a "?") as asking for a gap the club profile can close,
+# and words that mark it as asking about something else too. A question is dropped only when it names a closed
+# gap and nothing else: "Which Superliga, and what budget?" or "free agents only, or what budget?" stay asked.
+PROFILE_GAP_WORDS = {"budget": ("budget", "spend", "fee", "euro", "money"), "position": ("position", "role")}
+PROFILE_GAP_OTHER = {
+    "budget": ("league", "liga", "division", "free", "loan", "pound", "dollar", "sterling", "£", "$", "currency",
+               "position", "role", "age", "foot", "club"),
+    "position": ("league", "liga", "division", "budget", "fee", "euro", "spend", "money", "free", "loan", "age",
+                 "foot", "club", " or ", " is a ", " mean"),
+}  # fmt: skip
+
+
+def _names_gap(text: str, words) -> bool:
+    """True when `text` holds one of the gap words as a whole word (a plural or "-ing" form counts), so "euro"
+    matches "euros" but not "European"."""
+    alt = "|".join(re.escape(w) for w in words)
+    return bool(alt) and re.search(rf"\b(?:{alt})(?:s|ing)?\b", text, re.IGNORECASE) is not None
+
+
+def _solely_about(question: str, closed: list[str]) -> bool:
+    """True when the question names a gap the profile closed and nothing else: no word of another subject, and
+    every clause (split at full stops, "!", commas, ";", ":", "and", "or") names a closed gap as a whole word. A
+    word that marks another subject for one closed gap is allowed when it names another closed gap, so "what
+    budget, and which position?" goes when the profile filled both. A statement before the question is its own
+    clause, so "The request names two different targets. What budget?" stays."""
+    q = question.lower()
+    allowed = {w for g in closed for w in PROFILE_GAP_WORDS[g]}
+    other = {w for g in closed for w in PROFILE_GAP_OTHER[g]} - allowed
+    if any(w in q for w in other):  # substring on purpose: a false match only ever keeps a question
+        return False
+    # Every clause must name a closed gap, so "Serie A or Serie B, and what budget?" stays whatever the league.
+    # A bracketed list of examples, as in the validator's "(e.g. Left-Back, Centre-Back, ...)", is not a clause,
+    # and a full stop splits only when a space or the end follows, so "EUR 3.00M" stays whole.
+    bare = re.sub(r"\([^)]*\)", "", q)
+    clauses = [c for c in re.split(r"[.!](?=\s|$)|,|;|:|\band\b|\bor\b", bare) if c.strip(" ?.!")]
+    return bool(clauses) and all(_names_gap(c, allowed) for c in clauses)
+
+
+def close_profile_gaps(parsed: Spec, applied: Spec) -> Spec:
+    """When memory filled the budget or the positions a needs_clarification parse left empty, the parse's
+    questions solely about that gap are answered and go; every other question stays, and the profile value is
+    named after it as the suggested default ("Your club profile's default budget is EUR 3.00M."). The questions
+    are the text up to each "?" (the live parse is already validated, so its question holds the model's
+    sentences and the validator's). With nothing left the Spec is "ok" again, and `validate` runs next and asks
+    anew for any field still missing. An unsupported Spec, or one where memory filled neither gap, is returned
+    unchanged."""
+    if applied.status != "needs_clarification":
+        return applied
+    p, a = parsed.constraints, applied.constraints
+    closed = [g for g, done in (("budget", p.budget_eur <= 0 < a.budget_eur), ("position", not p.slots and bool(a.slots)))
+              if done]  # fmt: skip
+    if not closed:
+        return applied
+    parts = [x.strip() for x in re.findall(r"[^?]+\?|[^?]+$", applied.clarification_question or "") if x.strip()]
+    keep = [x for x in parts if not _solely_about(x, closed)]
+    if keep:
+        hint = {"budget": f"Your club profile's default budget is EUR {a.budget_eur / 1e6:.2f}M.",
+                "position": f"Your club profile's default position{'s are' if len(a.slots) > 1 else ' is'} "
+                            f"{', '.join(s.position for s in a.slots)}."}  # fmt: skip
+        keep += [hint[g] for g in closed if any(_names_gap(x, PROFILE_GAP_WORDS[g]) for x in keep)]
+    question = " ".join(keep) or None
+    return applied.model_copy(deep=True, update={"status": "needs_clarification" if question else "ok",
+                                                 "clarification_question": question})  # fmt: skip
+
+
 # ---------------------------------------------------------------- the run
 
 
@@ -1077,6 +1142,7 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         spec = spec.model_copy(deep=True, update={"constraints": spec.constraints.model_copy(update={"club_id": None})})
     res.parsed_spec = spec
     spec = agent_memory.apply(spec, db=db)  # before validate: a club-profile league fills target_league
+    spec = close_profile_gaps(res.parsed_spec, spec)  # a profile budget or position answers the parse's question
     spec = validate(spec, vocab)  # idempotent; guards an injected parser
     if spec.status == "ok" and spec.constraints.squad_places_free is not None and spec.constraints.club_id is None:
         spec = spec.model_copy(deep=True, update={"status": "needs_clarification",
@@ -1293,7 +1359,7 @@ def _no_explain(spec: Spec, payload: dict) -> tuple[str, Usage]:
     raise AssertionError("resolve_run never calls the explainer; the explanation is written only on request")
 
 
-SQUAD_NOTE_PREFIX = "Squad places set to "
+SQUAD_NOTE_PREFIX = agent_memory.RESOLVE_SQUAD_NOTE  # "Squad places set to "; memory reads it to let the switch win
 AGE_NOTE_PREFIX = "Age range set to "
 FOOT_NOTE_PREFIX = "Foot set to "
 OVER_29_NOTE_PREFIX = "Over-29 limit set to "
@@ -1305,7 +1371,7 @@ def _with_overrides(spec: Spec, ov: dict, notes: list[str]) -> Spec:
     c = spec.constraints.model_copy(update=ov)
     stale: tuple[str, ...] = ()
     if "max_non_eu" in ov:
-        stale += ("Non-EU cap set to ", llm.NON_EU_DROPPED_NOTE)
+        stale += (agent_memory.RESOLVE_NON_EU_NOTE, llm.NON_EU_DROPPED_NOTE)
     if "squad_places_free" in ov:
         stale += (SQUAD_NOTE_PREFIX, llm.SQUAD_DROPPED_NOTE)
     if "age_min" in ov or "age_max" in ov:
@@ -1397,7 +1463,7 @@ def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
         tail = f" on a re-solve of run R-{run_id:04d}; no new parse."
         notes = []
         if "max_non_eu" in ov:
-            notes.append(f"Non-EU cap set to {cap_text(ov['max_non_eu'])} (was {cap_text(c0.max_non_eu)}){tail}")
+            notes.append(f"{agent_memory.RESOLVE_NON_EU_NOTE}{cap_text(ov['max_non_eu'])} (was {cap_text(c0.max_non_eu)}){tail}")
         if "squad_places_free" in ov:
             notes.append(f"{SQUAD_NOTE_PREFIX}{places_text(ov['squad_places_free'])} "
                          f"(was {places_text(c0.squad_places_free)}){tail}")  # fmt: skip

@@ -15,13 +15,35 @@ Preferences live in the `preferences` table (`backend/store/repo.py`). Kinds and
   domestic league game in the snapshot. One profile at a time: either kind replaces the active one, and
   "club_league" alone drops the club. `DEMO_CLUB_ID` (Real Betis, ES1) is the demo club; `use_demo_club`
   sets it.
+  A club the user types: {"league_id": "ES1", "league_name": "LaLiga", "own_club_name": "Atletico Barrio"},
+  written by `add_preference("own_club", {"name": ..., "league_id": ...})`. The name is display text (1 to 60
+  characters once trimmed, control characters and runs of whitespace collapsed to one space); it has no
+  club_id, so the squad rule stays off. It also replaces the active profile, and so does a real club after it.
+- Profile defaults, one active row per kind, each cleared by saving an empty value:
+  `profile_budget` (int euros; input is millions, up to 2 decimals, 0.1 to 500), `profile_positions` (list of
+  SubPosition names), `profile_non_eu` (int 0 to 10, read as Constraints.max_non_eu) and `profile_squad_places`
+  (int 0 to 25, read as Constraints.squad_places_free; only with a real club, and cleared when the profile
+  moves to a typed club or a league alone).
 
 `apply(spec)` adds the active preferences to the Spec's constraints and appends one line per applied
 preference to `applied_from_memory`, so the UI can show and remove them. A constraint the ask itself
 states wins over memory: memory tightens an age cap, never loosens it, and fills a target league only
 when the ask names none. The club profile's club_id is the only source of `Constraints.club_id` (the parse
 never sets it); it is filled when the Spec has none and its target league is the profile's (an ask for
-another league is not about this club). `apply` is idempotent.
+another league is not about this club). The profile defaults follow the same rule: each fills its field only
+when the question left it empty and the ask is for the profile's league (or the profile names no league):
+- budget when `budget_eur <= 0` and the question states no budget: no money figure in any currency and no
+  free transfer / no fee wording (`names_budget`; a budget in pounds is left for the parse's own question);
+- positions when the Spec has no slots, the question names no position in any words (`names_position`: "a
+  sweeper-keeper" the parse could not map is still asked), and their number fits the problem: one position for
+  a single signing, two or more for a squad fill (otherwise the question of which position is still asked);
+- non-EU places when `max_non_eu` is None, and free squad places when `squad_places_free` is None and the
+  club_id is set (a typed club never turns the squad rule on).
+A re-solve's own switch for the non-EU cap or the squad places (its "... set to" note in the assumptions,
+backend/agent/orchestrator.py `resolve_run`, which uses the prefixes defined here) beats the profile, so "no
+cap" stays off, and the source run's stale profile line for it goes even when the default was removed since.
+A profile cap that fills a field also removes the parse check's "... was dropped" note for it. Each applied
+default adds one line ("Budget EUR 3.00M from your club profile."). `apply` is idempotent.
 
 `run_request` applies memory between parse and validate, so every caller gets it. `parser(base)` is
 kept for callers written before that; applying twice is harmless because `apply` is idempotent.
@@ -33,13 +55,16 @@ kept in `decisions` either way.
 
 from __future__ import annotations
 
+import re
 import sqlite3
+import unicodedata
 from contextlib import contextmanager
 from datetime import date
-from typing import Any, Callable, Iterator
+from decimal import Decimal, InvalidOperation
+from typing import Any, Callable, Iterator, get_args
 
 from backend.agent.cost import Usage
-from backend.agent.spec import Spec
+from backend.agent.spec import PositionSlot, Spec, SubPosition
 from backend.store import repo
 from backend.store.db import connect
 
@@ -47,7 +72,16 @@ EXCLUDE_PLAYER = "exclude_player"
 AGE_MAX = "age_max"
 CLUB_LEAGUE = "club_league"  # input kind; stored as repo.CLUB_PROFILE
 CLUB = "club"  # input kind: the club itself (club_id, name, league); stored as repo.CLUB_PROFILE
-KINDS = (EXCLUDE_PLAYER, AGE_MAX, CLUB_LEAGUE, CLUB)
+OWN_CLUB = "own_club"  # input kind: a club the user types (name, league), no club_id; stored as repo.CLUB_PROFILE
+KINDS = (EXCLUDE_PLAYER, AGE_MAX, CLUB_LEAGUE, CLUB, OWN_CLUB, *repo.PROFILE_DEFAULTS)
+OWN_CLUB_MAX = 60
+BUDGET_MIN_M, BUDGET_MAX_M = Decimal("0.1"), Decimal("500")
+NON_EU_MAX = 10
+SQUAD_PLACES_MAX = 25
+PROFILE_NOTE_TAIL = " from your club profile."
+# Re-solve notes (backend/agent/orchestrator.py, resolve_run): the user switched the constraint on that run.
+RESOLVE_NON_EU_NOTE = "Non-EU cap set to "
+RESOLVE_SQUAD_NOTE = "Squad places set to "
 DEMO_CLUB_ID = 150  # Real Betis Balompié, LaLiga (ES1): the club the demo and README use, summer 2022
 DEMO_CLUB_LEAGUE = "ES1"
 
@@ -144,6 +178,96 @@ def _set_club(con: sqlite3.Connection, value: Any) -> int:
     })  # fmt: skip
 
 
+def _clean_name(value: Any) -> str:
+    """A typed club name as display text: control characters become spaces, whitespace runs collapse, trimmed."""
+    text = "".join(" " if unicodedata.category(ch).startswith("C") else ch for ch in str(value or ""))
+    return " ".join(text.split())
+
+
+def _set_own_club(con: sqlite3.Connection, value: Any) -> int:
+    v = value if isinstance(value, dict) else {}
+    name = _clean_name(v.get("name"))
+    if not name:
+        raise ValueError("type your club's name")
+    if len(name) > OWN_CLUB_MAX:
+        raise ValueError(f"the club name is {len(name)} characters; keep it to {OWN_CLUB_MAX}")
+    league_id = str(v.get("league_id") or "").strip().upper()
+    lname = league_name(league_id) if league_id else None
+    if lname is None:
+        raise ValueError("choose the league your club plays in")
+    repo.clear_preferences(con, repo.PROFILE_SQUAD_PLACES)  # offered only with a real club
+    return repo.set_own_club(con, name, league_id, lname)
+
+
+def _budget_eur(value: Any) -> int:
+    text = str(value).strip()
+    try:
+        m = Decimal(text)
+    except InvalidOperation:
+        raise ValueError("enter the budget in millions of euros as a number, for example 3 or 2.5") from None
+    if not m.is_finite() or "e" in text.lower():
+        raise ValueError("enter the budget in millions of euros as a number, for example 3 or 2.5")
+    if m.as_tuple().exponent < -2:
+        raise ValueError("give the budget in millions with at most 2 decimals, for example 2.25")
+    if not BUDGET_MIN_M <= m <= BUDGET_MAX_M:
+        raise ValueError(f"a budget of {text}M is outside 0.1M to 500M")
+    return int(m * 1_000_000)
+
+
+def _count(value: Any, top: int, what: str) -> int:
+    text = str(value).strip()
+    if not text.isdigit() or not text.isascii():
+        raise ValueError(f"{what} must be a whole number from 0 to {top}")
+    n = int(text)
+    if n > top:
+        raise ValueError(f"{what} must be a whole number from 0 to {top}, not {n}")
+    return n
+
+
+def _positions(value: Any) -> list[str]:
+    items = [value] if isinstance(value, str) else list(value or [])
+    names = [str(p).strip() for p in items if str(p).strip()]
+    known = get_args(SubPosition)
+    unknown = [p for p in names if p not in known]
+    if unknown:
+        raise ValueError(f"{', '.join(unknown)} is not a position in the list")
+    return [p for p in known if p in names]  # the list's own order, each once
+
+
+def _empty(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    return isinstance(value, (list, tuple)) and not [v for v in value if str(v).strip()]
+
+
+def _set_default(con: sqlite3.Connection, kind: str, value: Any) -> int | None:
+    """Save one profile default, or clear it when `value` is empty (returns None then)."""
+    if _empty(value):
+        repo.clear_preferences(con, kind)
+        return None
+    if kind == repo.PROFILE_BUDGET:
+        stored: Any = _budget_eur(value)
+    elif kind == repo.PROFILE_POSITIONS:
+        stored = _positions(value)
+    elif kind == repo.PROFILE_NON_EU:
+        stored = _count(value, NON_EU_MAX, "Non-EU places left")
+    else:
+        stored = _count(value, SQUAD_PLACES_MAX, "Free squad places")
+        prof = repo.list_preferences(con, repo.CLUB_PROFILE)
+        if not (prof and isinstance(prof[-1].value, dict) and prof[-1].value.get("club_id") is not None):
+            raise ValueError("free squad places need a club from the list, so the agent can read its squad")
+    return repo.replace_preference(con, kind, stored)
+
+
+def profile_defaults(*, db: sqlite3.Connection | None = None) -> dict[str, Any]:
+    """The active profile defaults by kind (repo.PROFILE_DEFAULTS); a kind that is not set is left out."""
+    with _conn(db) as con:
+        prefs = repo.list_preferences(con)
+    return {p.kind: p.value for p in prefs if p.kind in repo.PROFILE_DEFAULTS}
+
+
 def use_demo_club(*, db: sqlite3.Connection | None = None) -> int:
     """Set the club profile to the demo club, Real Betis (club 150, LaLiga)."""
     return add_preference(CLUB, {"club_id": DEMO_CLUB_ID, "league_id": DEMO_CLUB_LEAGUE}, db=db)
@@ -159,16 +283,22 @@ def club_profile(*, db: sqlite3.Connection | None = None) -> dict | None:
 # ---------------------------------------------------------------- writing preferences
 
 
-def add_preference(kind: str, value: Any, *, db: sqlite3.Connection | None = None) -> int:
-    """Store one active preference and return its id. Raises ValueError for an unknown kind or value."""
+def add_preference(kind: str, value: Any, *, db: sqlite3.Connection | None = None) -> int | None:
+    """Store one active preference and return its id. Raises ValueError for an unknown kind or value, and then
+    saves nothing. A profile default saved with an empty value is cleared instead (returns None)."""
     with _conn(db) as con:
         if kind == CLUB:
             return _set_club(con, value)
+        if kind == OWN_CLUB:
+            return _set_own_club(con, value)
+        if kind in repo.PROFILE_DEFAULTS:
+            return _set_default(con, kind, value)
         if kind == CLUB_LEAGUE:
             league_id = str(value).strip().upper()
             name = league_name(league_id)
             if name is None:
                 raise ValueError(f"unknown league id {league_id!r} (not in the competitions table)")
+            repo.clear_preferences(con, repo.PROFILE_SQUAD_PLACES)  # offered only with a real club
             return repo.set_club_profile(con, league_id, name)
         if kind == AGE_MAX:
             cap = int(value)
@@ -249,8 +379,13 @@ def record_rejection(
 
 
 def remove_preference(preference_id: int, *, db: sqlite3.Connection | None = None) -> None:
+    """Deactivate one preference. Removing the club leaves no club_id, so the free squad places default (offered
+    only with a club from the list) goes with it rather than reviving under a later club."""
     with _conn(db) as con:
         repo.deactivate_preference(con, preference_id)
+        prof = repo.list_preferences(con, repo.CLUB_PROFILE)
+        if not (prof and isinstance(prof[-1].value, dict) and prof[-1].value.get("club_id") is not None):
+            repo.clear_preferences(con, repo.PROFILE_SQUAD_PLACES)
 
 
 def list_active(*, db: sqlite3.Connection | None = None) -> list[repo.PreferenceRow]:
@@ -308,8 +443,93 @@ def apply(spec: Spec, *, db: sqlite3.Connection | None = None) -> Spec:
         if isinstance(cid, int) and not isinstance(cid, bool) and c.target_league == v.get("league_id"):
             c.club_id = cid
             note(f"Club {v.get('club_name') or cid} (club {cid}) from the club profile.")
+    _apply_defaults(out, prefs, profiles, lines, note)
     out.applied_from_memory = lines
     return out
+
+
+def _names_money(text: str) -> bool:
+    """True when the question states a figure that reads as money (any currency), so it named a budget.
+
+    Reads `llm._values_in_text`, the parse check's grounding helper (llm.py is not this module's to change): it
+    over-approximates on purpose, so a bare count of 10,000 or more also reads as money and the default stays
+    out, the safe direction. tests/agent/test_club_profile_defaults.py pins the cases that matter here."""
+    from backend.agent import llm  # late import: llm pulls in the API client
+
+    return any(v >= 10_000 for v in llm._values_in_text(text or ""))
+
+
+# A budget stated without a figure: a free transfer, free agents, no fee, nothing to spend.
+_NO_FEE = re.compile(r"\b(free transfers?|on a free|free agents?|no fee|without a fee|nothing to spend|zero budget|no budget)\b",
+                     re.I)  # fmt: skip
+
+# Words that name a position, mapped or not ("a sweeper-keeper", "a number 9", "a full-back"): the question named
+# one, so the profile positions stay out even when the parse could not map it to a SubPosition.
+_NAMES_POSITION = re.compile(
+    r"\b(goal ?keepers?|keepers?|goalies?|gk|sweepers?|liberos?|defenders?|defen[cs]e|defensive|backs?|full-?backs?|"
+    r"wing-?backs?|centre-?halfs?|center-?halfs?|halves|half-?backs?|cb|lb|rb|dm|cf|midfield\w*|winger?s?|"
+    r"forwards?|strikers?|attackers?|playmakers?|pivots?|anchor|no\.? ?(?:6|8|9|10)|number (?:6|8|9|10|six|eight|nine|ten)|"
+    r"(?:a|an|our|new) (?:6|8|9|10))\b",
+    re.I,
+)
+
+
+def names_position(text: str) -> bool:
+    """True when the question names a position in any words, so the profile positions must not replace it."""
+    if _NAMES_POSITION.search(text or ""):
+        return True
+    low = (text or "").lower()
+    return any(p.lower() in low for p in get_args(SubPosition))
+
+
+def names_budget(text: str) -> bool:
+    """True when the question states a budget: a money figure in any currency, or a free transfer / no fee."""
+    return _names_money(text) or bool(_NO_FEE.search(text or ""))
+
+
+def _apply_defaults(out: Spec, prefs: list, profiles: list, lines: list[str], note: Callable[[str], None]) -> None:
+    """Fill the profile defaults into `out` in place (module docstring); question values always win."""
+    c = out.constraints
+    said = out.assumptions
+
+    def switched(prefix: str, line_head: str) -> bool:
+        """A re-solve's own switch beats the profile: its "... from your club profile." line goes, whether or not
+        the default is still set (the source run's line is stale either way)."""
+        if not any(a.startswith(prefix) for a in said):
+            return False
+        lines[:] = [ln for ln in lines if not (ln.startswith(line_head) and ln.endswith(PROFILE_NOTE_TAIL))]
+        return True
+
+    non_eu_switched = switched(RESOLVE_NON_EU_NOTE, "Non-EU places ")
+    squad_switched = switched(RESOLVE_SQUAD_NOTE, "Free squad places ")
+    vals = {p.kind: p.value for p in prefs if p.kind in repo.PROFILE_DEFAULTS}
+    prof = profiles[-1].value if profiles and isinstance(profiles[-1].value, dict) else {}
+    if prof.get("league_id") and c.target_league != prof["league_id"]:
+        return  # an ask for another league is not about this club
+
+    budget = vals.get(repo.PROFILE_BUDGET)
+    if isinstance(budget, int) and budget > 0 and c.budget_eur <= 0 and not names_budget(out.source_text):
+        c.budget_eur = budget
+        note(f"Budget EUR {budget / 1e6:.2f}M{PROFILE_NOTE_TAIL}")
+    pos = vals.get(repo.PROFILE_POSITIONS)
+    if isinstance(pos, list) and pos and not c.slots and not names_position(out.source_text):
+        fits = len(pos) == 1 if out.problem_type == "sign_one" else len(pos) >= 2
+        if fits:
+            c.slots = [PositionSlot(position=p) for p in pos]
+            note(f"{'Position' if len(pos) == 1 else 'Positions'} {', '.join(pos)}{PROFILE_NOTE_TAIL}")
+
+    from backend.agent import llm  # late import: llm pulls in the API client
+
+    non_eu = vals.get(repo.PROFILE_NON_EU)
+    if isinstance(non_eu, int) and not non_eu_switched and c.max_non_eu is None:
+        c.max_non_eu = non_eu
+        note(f"Non-EU places {non_eu}{PROFILE_NOTE_TAIL}")
+        out.assumptions = [a for a in out.assumptions if a != llm.NON_EU_DROPPED_NOTE]  # the profile cap applies
+    places = vals.get(repo.PROFILE_SQUAD_PLACES)
+    if isinstance(places, int) and not squad_switched and c.squad_places_free is None and c.club_id is not None:
+        c.squad_places_free = places
+        note(f"Free squad places {places}{PROFILE_NOTE_TAIL}")
+        out.assumptions = [a for a in out.assumptions if a != llm.SQUAD_DROPPED_NOTE]  # the profile rule applies
 
 
 def parser(base: ParseFn | None = None, *, db: sqlite3.Connection | None = None) -> ParseFn:

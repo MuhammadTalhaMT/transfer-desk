@@ -51,6 +51,7 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 from typing import Collection, Iterator, Literal
 
+from backend.agent import memory as agent_memory
 from backend.agent.orchestrator import DEFER, ExplainFn, run_request
 from backend.agent.spec import Spec
 from backend.approvals.payload import positions as _positions
@@ -113,6 +114,15 @@ def _state_from(base_spec_id: int, base_spec: dict, spec_id: int, run_id: int | 
         "pick_ids": [int(p.player_id) for p in sol.picks] if sol else [],
         "pick_names": [p.name for p in sol.picks] if sol else [],
     }
+
+
+def _why_not_solved(res) -> str:
+    """The watch's last_error: the error, or the question a re-solve now asks (say the club profile default it
+    relied on was removed since), so the Queue says why it stopped."""
+    q = res.spec.clarification_question if res.spec is not None else None
+    if res.status == "needs_clarification" and q:
+        return f"the problem now needs an answer: {q}"
+    return res.error or res.status
 
 
 def add_watch(spec_id: int, *, db: sqlite3.Connection | None = None) -> int:
@@ -207,7 +217,7 @@ def _baseline(w: repo.WatchRow, at: date, *, db: sqlite3.Connection) -> tuple[re
     res = run_request(base.source_text, at, "event", parse=same_spec, explain=_no_call, db=db,
                       explain_when=lambda sol: DEFER)  # fmt: skip
     if res.status != "ok" or res.solution is None:
-        state |= {"last_error": res.error or res.status, "last_run_id": res.run_id}
+        state |= {"last_error": _why_not_solved(res), "last_run_id": res.run_id}
         _save_state(db, w.id, state)
         return None, state
     spec_id = repo.get_run(db, res.run_id).spec_id
@@ -267,7 +277,7 @@ def resolve_watch(
     res = run_request(base.source_text, as_of, trigger, parse=same_spec, explain=explain, db=db,
                       explain_when=explain_when)  # fmt: skip
     if res.status != "ok" or res.solution is None:
-        state |= {"last_error": res.error or res.status, "last_run_id": res.run_id}
+        state |= {"last_error": _why_not_solved(res), "last_run_id": res.run_id}
         _save_state(db, w.id, state)
         return None
     sol = res.solution
@@ -290,7 +300,14 @@ def resolve_watch(
     after = ", ".join(p.name for p in sol.picks) or "no pick"
     cause = why or (f"after {_event_summary(events)} between {interval[0].isoformat()} and {interval[1].isoformat()}"
                     if events and interval else "")  # fmt: skip
-    head = f"Watch W-{w.id} ({_positions(base)}, budget EUR {base.constraints.budget_eur:,}) re-solved as of {as_of.isoformat()} {cause}."
+    # The Spec this re-solve solved, memory applied: a budget or positions from the club profile are in it (the
+    # stored base is the Spec as parsed, which may hold budget 0 and no position), as they were at this re-solve.
+    solved = res.spec or base
+    head = f"Watch W-{w.id} ({_positions(solved)}, budget EUR {solved.constraints.budget_eur:,}) re-solved as of {as_of.isoformat()} {cause}."
+    profile = [n.removesuffix(agent_memory.PROFILE_NOTE_TAIL) for n in solved.applied_from_memory
+               if n.endswith(agent_memory.PROFILE_NOTE_TAIL)]  # fmt: skip
+    if profile:
+        head += f" From your club profile: {'; '.join(profile)}."
     reason = f"{head} The answer changed from {before} to {after}."
     renewed = latest if renew and new_hash == w.last_solution_hash else None
     if renewed is not None:
@@ -299,8 +316,8 @@ def resolve_watch(
     reason = reason.replace("  ", " ")
     if sol.picks:
         kind = KIND_CHANGED
-        title = (f"Re-confirm the {_positions(base)} pick on new data: {after}" if renewed is not None
-                 else f"Send the updated {_positions(base)} pick to the club: {after}")  # fmt: skip
+        title = (f"Re-confirm the {_positions(solved)} pick on new data: {after}" if renewed is not None
+                 else f"Send the updated {_positions(solved)} pick to the club: {after}")  # fmt: skip
         # The shared builder (also used by the ask and the MCP server): each pick with its own price, and for
         # a squad the total, never the top pick's price standing in for the squad.
         payload: dict = shortlist_payload(db, res.run_id, source="watch", title=title, reason=reason) or {}
@@ -309,7 +326,7 @@ def resolve_watch(
     else:
         kind = KIND_INFEASIBLE
         payload = {
-            "title": f"Watch W-{w.id}: no candidate fits the {_positions(base)} problem any more",
+            "title": f"Watch W-{w.id}: no candidate fits the {_positions(solved)} problem any more",
             "reason": reason,
             "note": sol.deciding_constraint or "",
         }

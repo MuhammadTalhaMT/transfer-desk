@@ -1928,8 +1928,27 @@ def preference_text(p: repo.PreferenceRow) -> str:
         return f"Maximum age {v}"
     if p.kind == repo.CLUB_PROFILE and isinstance(v, dict):
         league = f"{v.get('league_name') or v.get('league_id')} ({v.get('league_id')})"
+        if v.get("own_club_name"):
+            return f"Club: {v['own_club_name']} (typed), {league}"
         return f"Club: {v['club_name']}, {league}" if v.get("club_name") else f"Club plays in {league}"
+    if p.kind == repo.PROFILE_BUDGET and isinstance(v, int):
+        return f"Default budget EUR {v / 1e6:.2f}M"
+    if p.kind == repo.PROFILE_POSITIONS and isinstance(v, list):
+        return f"Positions needed: {', '.join(map(str, v))}"
+    if p.kind == repo.PROFILE_NON_EU:
+        return f"Non-EU places left: {v}"
+    if p.kind == repo.PROFILE_SQUAD_PLACES:
+        return f"Free squad places: {v}"
     return f"{p.kind}: {json.dumps(v, default=str)}"
+
+
+def budget_millions(eur: int | None) -> str:
+    """A budget in euros as the millions the profile form takes: 3000000 -> "3", 2550000 -> "2.55"."""
+    if not eur:
+        return ""
+    from decimal import Decimal
+
+    return format((Decimal(eur) / 1_000_000).normalize(), "f")
 
 
 def season_label(season: int) -> str:
@@ -1956,10 +1975,19 @@ def club_groups(as_of: date) -> tuple[list[dict], int | None]:
     return groups, got["season"]
 
 
-def club_view(con, as_of: date | None = None) -> dict:
+def club_view(con, as_of: date | None = None, errors: dict | None = None, draft: dict | None = None) -> dict:
     """Club profile panel. With `as_of` (the decision date), also the clubs to choose from: `club_groups`,
-    `club_season` (e.g. "2023/24"), and `club_listed` (the saved club is one of the options)."""
+    `club_season` (e.g. "2023/24"), and `club_listed` (the saved club is one of the options).
+    The editable profile (frontend/CONTEXT.md, Queue, `club`): `own_club_name` (a typed club, display text),
+    `budget_eur` and `budget_m` (the millions the form shows), `positions`, `position_options` (every
+    sub-position), `non_eu`, `squad_places` (None when not set), `errors` (form kind -> plain-words message from a
+    refused save) and `draft` (form kind -> the refused input, shown again so nothing typed is lost)."""
+    from typing import get_args
+
+    from backend.agent.spec import SubPosition
+
     prefs = repo.list_preferences(con)
+    vals = {p.kind: p.value for p in prefs if p.kind in repo.PROFILE_DEFAULTS}
     profile = next((p.value for p in reversed(prefs) if p.kind == repo.CLUB_PROFILE and isinstance(p.value, dict)), None)
     try:
         labels = sorted(registry.vocab().league_labels.items())
@@ -1976,7 +2004,18 @@ def club_view(con, as_of: date | None = None) -> dict:
         "club_groups": groups,
         "club_season": season_label(season) if season is not None else None,
         "club_listed": club_id is not None and any(cid == club_id for g in groups for cid, _ in g["clubs"]),
-        "preferences": [{"id": p.id, "kind": p.kind, "text": preference_text(p)} for p in prefs],
+        "own_club_name": profile.get("own_club_name") if profile else None,
+        "budget_eur": vals.get(repo.PROFILE_BUDGET),
+        "budget_m": budget_millions(vals.get(repo.PROFILE_BUDGET)),
+        "positions": list(vals.get(repo.PROFILE_POSITIONS) or []),
+        "position_options": list(get_args(SubPosition)),
+        "non_eu": vals.get(repo.PROFILE_NON_EU),
+        "squad_places": vals.get(repo.PROFILE_SQUAD_PLACES),
+        "errors": dict(errors or {}),
+        "draft": dict(draft or {}),
+        "preferences": [{"id": p.id, "kind": p.kind, "text": preference_text(p) + (
+            " (not used: set a club from the list)" if p.kind == repo.PROFILE_SQUAD_PLACES and club_id is None else "")}
+            for p in prefs],
     }
 
 
@@ -1985,6 +2024,18 @@ def match_memory_note(con, note: str) -> list[int]:
     import re
 
     prefs = repo.list_preferences(con)
+    # The profile defaults' lines end "from your club profile."; each matches only the default with the value the
+    # line names, so the x on an older answer never clears a default changed since (the route then says 404).
+    profile_lines = (
+        (r"Budget EUR (\S+)M from", repo.PROFILE_BUDGET, lambda v: f"{v / 1e6:.2f}" if isinstance(v, int) else None),
+        (r"Positions? (.+) from", repo.PROFILE_POSITIONS, lambda v: ", ".join(v) if isinstance(v, list) else None),
+        (r"Non-EU places (\d+) from", repo.PROFILE_NON_EU, str),
+        (r"Free squad places (\d+) from", repo.PROFILE_SQUAD_PLACES, str),
+    )
+    if note.endswith("from your club profile."):
+        for head, kind, shown in profile_lines:
+            if m := re.match(head, note):
+                return [p.id for p in prefs if p.kind == kind and shown(p.value) == m.group(1)]
     if m := re.search(r"\(player (\d+)\)", note):
         pid = int(m.group(1))
         return [p.id for p in prefs if p.kind == "exclude_player" and isinstance(p.value, dict) and int(p.value.get("player_id", -1)) == pid]
