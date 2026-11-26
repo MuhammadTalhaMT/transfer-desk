@@ -49,3 +49,18 @@ All edits that change the backtest's cache key (`backend/data/*.py`, `backend/mo
 - `p_left` under-predicts in 2022 and 2023 (ECE 0.157 and 0.192 in the current bundles); Change 2 uses its level, not only its ranking, so a mis-calibrated `p_left` misprices leavers there. The rerun reports `p_left` ECE per year with Change 1 applied.
 - Valuing a leaver at zero is conservative and favours players already in big leagues.
 - The 2020 and 2021 holdout windows are not strictly out of time for a choice made on tune outcomes (realised up to 29 Sep 2021); 2022 and 2023 are.
+
+## Addendum, 26 Nov 2026 evening: the rest of the rerun batch
+
+Written after the tactical test and before any edit below is made or any rerun outcome is read.
+
+- Tactical family: not adopted (`reports/tactical.json`: the deciding arm's movers' log loss interval includes zero in 2018). `FIT_FEATURES` is unchanged.
+- `backend/data/fetch.py` reads `player_valuations.csv.gz` with `encoding="utf-8"` (Windows default encodings break on it).
+- Same-day transfer chains (`backend/data/asof.py`): when a player has several club events on one date, the as-of club is the end of the chain (the row whose `to_club_id` is not another same-day row's `from_club_id`), not the highest club id. `player_history` gets the same rule. A correctness fix: 18 valued players had a pass-through club at the 1 July windows 2015 to 2024.
+- `backend/data/adaptation.py`: the docstring stops claiming seasons "finished before as_of"; a season counts from 1 July of its second year, and 2019/20 (which ran into August 2020) is clipped at as_of for the 2020 window. Behaviour unchanged; stated as a limit.
+- Local paths in shipped files (`injuries.py`, `movers.py`) are replaced by plain citations of the research check.
+
+Consequences of Change 1 that are not tuning choices:
+
+- The earliest decision date the models can be trained for moves from 1 July 2017 to 1 July 2018 (calibration on 2015, training on 2013 and 2014). The tools, MCP and messages say so.
+- At a 36-month horizon k is 4, so the 2018 window has one training cohort and cannot be trained. The horizon robustness check is not rerun in this batch: `reports/sweep.md` (weights, minimum minutes, horizon, beat floor) stays the record made on the models before Change 1, and says so at its top. The weights it chose (lam 0.5, kappa 0) are kept, not re-tuned.
