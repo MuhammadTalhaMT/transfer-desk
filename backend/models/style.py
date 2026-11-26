@@ -198,14 +198,16 @@ def population_frame(con: duckdb.DuckDBPyConnection, as_of: date) -> pd.DataFram
 
 
 def similarity_to(
-    con: duckdb.DuckDBPyConnection, ref_id: int, player_ids: list[int], as_of: date
+    con: duckdb.DuckDBPyConnection, ref_id: int, player_ids: list[int], as_of: date,
+    population: pd.DataFrame | None = None,
 ) -> tuple[pd.Series, pd.DataFrame]:
     """Similarity of each of `player_ids` to `ref_id` on as_of, standardised against `population_frame`.
+    `population`: that frame for the same con and as_of, when the caller already built it (it is not rebuilt).
 
     Returns (similarity indexed by distinct player_id, in the order given, NaN where there is no vector; the
     `ea_as_of` frame of the reference and the candidates, for citations)."""
     ids = list(dict.fromkeys([int(ref_id), *(int(i) for i in player_ids)]))
-    pop = population_frame(con, as_of)
+    pop = population_frame(con, as_of) if population is None else population
     ea = ea_as_of(con, ids, as_of)
     frame = player_positions(con, ids).merge(ea, on="player_id", how="right", validate="one_to_one")
     frame.loc[frame["ea_match"] != MATCHED, STYLE_COLUMNS] = np.nan

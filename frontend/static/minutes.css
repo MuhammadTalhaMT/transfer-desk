@@ -1,14 +1,15 @@
 /* "His last 12 months": the pick's minutes per calendar month under the pitch (partials/result.html, section w1;
    geometry from minutes_view in backend/api/context.py). Tokens from app.css only. The bars are the pick series,
-   so --mark (kit navy in light, cream in dark); every month has a --line slot (--line-2 vanishes on the dark
-   ground), so a month at 0 reads as an empty slot; part months at the window's ends are an open dashed frame. The reference line sits under the bars
+   so --mark (kit navy in light, cream in dark); every month has a faint --hatch track (the 7 to 10% tint of the
+   mark at 35% opacity, about 3%, still visible on both grounds) behind its bar. A solid --line slot read as a full month played at a glance, so
+   a month at 0 is now a faint empty track and a played month the only solid shape; part months at the window's ends are an open dashed frame. The reference line sits under the bars
    (it shows in the gaps and over the empty slots) and is named in the key below, never on the plot. No red.
    SVG text is in viewBox units (340 across), so its size follows the drawing's width: 13 units on a narrow
    column (at least 12px from 314px wide, a 390px phone draws it about 340px), 11.5 from 400px (about 13.5px). */
 .mn{container-type:inline-size;margin-top:16px;padding-top:14px;border-top:1px solid var(--line-2)}
 .mn-h{display:flex;align-items:center;gap:4px;font-size:13.5px;font-weight:700;color:var(--ink);margin:0 0 8px}
 .mn-svg{display:block;width:100%;max-width:460px;height:auto;overflow:visible}
-.mn-slot{fill:var(--line)}
+.mn-slot{fill:var(--hatch);fill-opacity:.35}
 .mn-m.part .mn-slot{fill:none;stroke:var(--rail);stroke-width:1;stroke-dasharray:2 2}
 .mn-bars{pointer-events:none}
 .mn-bar{fill:var(--mark)}

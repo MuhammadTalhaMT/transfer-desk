@@ -617,6 +617,30 @@ def run_detail(request: Request, run_id: int, con=Depends(get_db)):
     })  # fmt: skip
 
 
+# ---------------------------------------------------------------- Player profile
+
+
+@router.get("/players/{player_id}", response_class=HTMLResponse)
+def player_profile(request: Request, player_id: int, run_id: int | None = None, con=Depends(get_db)):
+    """One player as of the date asks are decided as of (backend/api/profile.py). 404 for an unknown id and for a
+    player with nothing dated before that date, so the page never names someone who only appears later. `run_id`
+    (set by the result card's link) names the answer to go back to."""
+    from backend.api import profile
+    from backend.tools import registry
+
+    as_of = decision_date(con)
+    cur = registry.duck()
+    try:
+        ctx = profile.profile_context(cur, player_id, as_of)
+    except profile.UnknownPlayer:
+        raise HTTPException(404, f"There is no player {player_id} with a valuation or an appearance dated before "
+                                 f"{as_of.isoformat()}.") from None  # fmt: skip
+    finally:
+        cur.close()
+    ctx["came_from"] = profile.came_from(con, run_id, as_of)
+    return _render(request, "player.html", base_ctx(con, "player") | ctx)
+
+
 # ---------------------------------------------------------------- Backtest
 
 

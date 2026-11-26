@@ -1,0 +1,235 @@
+{%- extends "base.html" -%}
+{%- import "partials/macros.html" as m -%}
+{%- set page = "player" -%}
+{%- block title %}{{ player.name }} · Transfer Decision Agent{% endblock -%}
+{#- Context: frontend/CONTEXT.md, "Player profile" (backend/api/profile.py `profile_context`). Everything is read
+    strictly before as_of, the panel clock; every figure carries a source mark. -#}
+{%- block main %}
+{%- set _st = static_url | default('/static') -%}
+{%- set p = player -%}
+{%- set C = cites -%}
+{%- set d = as_of_label -%}
+{%- set v = value -%}
+{%- set cz = citizenship["items"] -%}
+<article class="pf" aria-labelledby="pfName">
+<header class="pf-head">
+  {{ m.shirt(p.surname, "", "shirt pf-shirt") }}
+  <div class="pf-who">
+    <h1 id="pfName">{{ p.name }}</h1>
+    <p class="pf-tag">{{ p.sub_position or "Position not recorded" }}
+      {%- if p.club_name %}, {{ p.club_name }}{% endif %}
+      {%- if p.league_name %}{% set lw = p.league_name.split(" ", 1) %}, <span class="fl-nw">{{ m.flag(p.league_flag, _st) }}{{ lw[0] }}</span>{% if lw|length > 1 %} {{ lw[1] }}{% endif %}{% endif %}
+      {%- if p.age is not none %}, age {{ p.age }}{% endif %}
+      {%- if p.foot %}, {{ p.foot }} foot{% endif %}
+      {%- if p.height_cm %}, {{ p.height_cm }} cm{% endif %}
+      {{- m.cite(C.players + C.club, ("players", "transfers", "appearances", "games"), "Position, club, league, age, foot and height of " ~ p.name, ("data", "Club on " ~ d ~ ": his latest transfer or appearance dated before it. League: that club's domestic league games in the 365 days before. Age in completed years on " ~ d ~ " from the date of birth. Position, foot and height from the player row."), prov) }}</p>
+    {%- if cz %}
+    <p class="pf-cz">{% for c in cz %}<span class="fl-nw">{{ m.flag(c.flag, _st) }}{{ c.name }}</span>{{ ", " if not loop.last }}{% endfor %}
+      {{- m.cite(citizenship.citations, ("players", "wikidata_citizenship"), "Citizenship of " ~ p.name, ("data", "Citizenships from the player row" ~ (" and Wikidata" if citizenship.citations|length > 1 else "") ~ ". These are present-day values: a later naturalisation is written back in time, so they may not hold on " ~ d ~ "."), prov) }}</p>
+    {%- endif %}
+    {%- set cf = came_from if came_from is defined else none %}
+    <p class="pf-asof muted small">As of {{ d }}, the panel clock: only rows dated before it.{% if cf and cf.differs %} The answer you came from, {{ m.catno("R", cf.run_id) }}, was decided as of {{ cf.as_of_label }}.{% endif %}
+      {%- if cf %} <a href="{{ cf.href }}">Back to the answer</a>{% else %} <a href="/">Ask a question</a>{% endif %}</p>
+  </div>
+  <dl class="pf-facts">
+    <div class="pf-fact pf-big">
+      <dt>Market value</dt>
+      {%- if v.latest %}
+      <dd><span class="kit pf-fig">{{ m.short(v.latest.mv_eur) }}</span>
+        <span class="pf-sub">EUR, on {{ v.latest.label }}{{ m.cite(C.latest_value, ("player_valuations",), "Market value of " ~ p.name, none, prov) }}</span></dd>
+      {%- else %}
+      <dd class="na">No valuation before {{ d }}{{ m.cite(C.valuations, ("player_valuations",), "Valuations of " ~ p.name, none, prov) }}</dd>
+      {%- endif %}
+    </div>
+    <div class="pf-fact">
+      <dt>Minutes, last 12 months</dt>
+      <dd>{{ m.int(minutes.total) }}{{ m.cite(C.minutes, ("appearances",), "Minutes of " ~ p.name, ("data", "appearances.minutes_played summed over the 365 days before " ~ d ~ ", all recorded competitions."), prov) }}</dd>
+    </div>
+    <div class="pf-fact">
+      <dt>EA overall / potential</dt>
+      {%- if ea.matched %}
+      <dd>{{ ea.overall if ea.overall is not none else "n/a" }} / {{ ea.potential if ea.potential is not none else "n/a" }}{{ m.cite(ea.citations, ("ea_players",), "EA ratings of " ~ p.name, none, prov) }}
+        <span class="pf-sub">EA edition of {{ ea.edition_label }}</span></dd>
+      {%- else %}
+      <dd class="na">No EA row</dd>
+      {%- endif %}
+    </div>
+  </dl>
+</header>
+
+<div class="pf-grid">
+<div class="pf-col">
+
+  <section class="pf-sec" aria-labelledby="pfValue">
+    <h2 id="pfValue">Market value {{ m.q("Market value", "Transfermarkt's market value for " ~ p.surname ~ ", every valuation dated before " ~ d ~ ". The line ends at that date; nothing after it is drawn.", "player_valuations, as of " ~ d, expert=["One point per player_valuations row with date < " ~ d ~ ". The x axis runs from his first valuation to " ~ d ~ ", so a long gap after the last point means no newer valuation existed then.", "Labelled: the last value and, when far enough from it, the peak. Hover a point, or open the table below, for every value."]) }}</h2>
+    {%- if v.wide %}
+    <div class="vc" role="img" aria-label="Market value of {{ p.name }} from {{ v.first_label }} to {{ v.latest.label }}: {{ v.n }} valuations, latest {{ m.money(v.latest.mv_eur) }}.">
+      {%- for g in (v.wide, v.narrow) %}
+      <svg class="vc-svg {{ 'vc-w' if loop.first else 'vc-n' }}" viewBox="0 0 {{ g.w }} {{ g.h }}" aria-hidden="true">
+        {%- for t in g.yticks %}<line class="vc-grid" x1="{{ g.l }}" x2="{{ g.r }}" y1="{{ t.y }}" y2="{{ t.y }}"/><text class="vc-t" x="{{ g.l - 8 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.label }}</text>{% endfor %}
+        {%- for t in g.xticks %}<line class="vc-xt" x1="{{ t.x }}" x2="{{ t.x }}" y1="{{ g.base }}" y2="{{ g.base + 5 }}"/><text class="vc-t" x="{{ t.x }}" y="{{ g.base + 19 }}" text-anchor="middle">{{ t.label }}</text>{% endfor %}
+        <line class="vc-base" x1="{{ g.l }}" x2="{{ g.r }}" y1="{{ g.base }}" y2="{{ g.base }}"/>
+        <path class="vc-area" d="{{ g.area }}"/>
+        <path class="vc-line" d="{{ g.line }}"/>
+        {%- for pt in g.points %}<g class="vc-pt"><title>{{ pt.label }}: {{ pt.value }}</title><circle class="vc-hit" cx="{{ pt.x }}" cy="{{ pt.y }}" r="9"/>{% if g.dots or loop.last %}<circle class="vc-dot" cx="{{ pt.x }}" cy="{{ pt.y }}" r="4"/>{% endif %}</g>{% endfor %}
+        {%- for l in g.labels %}<text class="vc-lab" x="{{ l.x }}" y="{{ l.y }}" text-anchor="{{ l.anchor }}">{{ l.text }}</text>{% endfor %}
+      </svg>
+      {%- endfor %}
+    </div>
+    <p class="pf-cap">{{ v.n }} valuation{{ "" if v.n == 1 else "s" }} from {{ v.first_label }} to {{ v.latest.label }}; the axis ends on {{ d }}.{{ m.cite(C.valuations + C.club, ("player_valuations", "transfers", "appearances"), "Valuations of " ~ p.name, ("data", "Every player_valuations row dated before " ~ d ~ ". Club then: his club on each valuation's date, the latest transfer or appearance dated before it (never the row's present-day club column); not recorded when neither exists yet."), prov) }}</p>
+    <details class="pf-more">
+      <summary>All {{ v.n }} valuations as a table</summary>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Valuations of {{ p.name }}">
+      <table class="nums pf-t">
+        <thead><tr><th scope="col">Date</th><th scope="col" class="r">Value</th><th scope="col">Club then</th></tr></thead>
+        <tbody>{% for r in v.rows %}<tr><td>{{ r.label }}</td><td class="r">{{ m.money(r.mv_eur) }}</td><td>{{ r.club or "not recorded" }}</td></tr>{% endfor %}</tbody>
+      </table>
+      </div>
+    </details>
+    {%- else %}
+    <p class="pf-none">No valuation of {{ p.surname }} is dated before {{ d }}.{{ m.cite(C.valuations, ("player_valuations",), "Valuations of " ~ p.name, none, prov) }}</p>
+    {%- endif %}
+  </section>
+
+  <section class="pf-sec" aria-labelledby="pfSeasons">
+    <h2 id="pfSeasons">By season {{ m.q("By season", "Appearances, minutes, goals, assists and cards in each season, from his appearances dated before " ~ d ~ ", all recorded competitions.", "appearances and games, as of " ~ d, expert=["Grouped by games.season of each appearance; only rows with date < " ~ d ~ ".", "A season with no recorded appearance is not listed: the snapshot covers some competitions only, so a missing season is a gap in the data, not proof he did not play.", "The season " ~ d ~ " falls in is marked so far."]) }}</h2>
+    {%- if seasons %}
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Seasons of {{ p.name }}">
+    <table class="nums pf-t pf-seasons">
+      <thead><tr><th scope="col">Season</th><th scope="col">Club</th><th scope="col" class="r">Apps</th><th scope="col" class="r">Min</th><th scope="col" class="r">Goals</th><th scope="col" class="r">Assists</th><th scope="col" class="r"><abbr title="Yellow cards">Yel</abbr></th><th scope="col" class="r"><abbr title="Red cards">Red</abbr></th></tr></thead>
+      <tbody>
+      {%- for s in seasons %}
+        <tr><td>{{ s.label }}{% if s.so_far %} <span class="pf-so">so far</span>{% endif %}</td><td class="pf-club">{{ s.clubs }}</td><td class="r">{{ s.apps }}</td><td class="r">{{ m.int(s.minutes) }}</td><td class="r">{{ s.goals }}</td><td class="r">{{ s.assists }}</td><td class="r">{{ s.yellow }}</td><td class="r">{{ s.red }}</td></tr>
+      {%- endfor %}
+      </tbody>
+    </table>
+    </div>
+    <p class="pf-cap">All recorded competitions, appearances dated before {{ d }}. Seasons with no recorded appearance are not listed.{{ m.cite(C.seasons, ("appearances", "games"), "Seasons of " ~ p.name, ("data", "Appearances with date < " ~ d ~ " joined to games for the season, summed per season: count, minutes_played, goals, assists, yellow_cards, red_cards."), prov) }}</p>
+    {%- else %}
+    <p class="pf-none">No appearance of {{ p.surname }} is dated before {{ d }}.{{ m.cite(C.seasons, ("appearances",), "Appearances of " ~ p.name, none, prov) }}</p>
+    {%- endif %}
+  </section>
+
+  <section class="pf-sec" aria-labelledby="pfPath">
+    <h2 id="pfPath">Club path {{ m.q("Club path", "The clubs he played for or joined before " ~ d ~ ", latest first. A spell starts at a recorded transfer or at his first appearance for a new club.", "transfers and appearances, as of " ~ d, expert=["Spells come from transfers with transfer_date < " ~ d ~ " and appearances with date < " ~ d ~ ", in date order; a new club opens a new spell.", "Fee: transfers.transfer_fee. A fee of 0 is a free transfer, a loan or a loan return; a missing fee can also be an undisclosed one.", "A transfer the snapshot does not hold shows as a spell that starts at his first appearance there."]) }}</h2>
+    {%- if club_path %}
+    <ol class="pf-path">
+      {%- for s in club_path %}
+      <li><span class="pf-pc">{{ s.club }}</span>
+        <span class="pf-pd">from {{ s.start_label }}{% if s.by_transfer %}{% if s.from_club %}, from {{ s.from_club }}{% endif %}, {{ "no fee (free transfer, loan or return)" if s.fee_eur == 0 else m.fee(s.fee_eur) }}{% endif %}</span>
+        <span class="pf-pd">{% if s.apps %}{{ s.apps }} appearance{{ "" if s.apps == 1 else "s" }}, last {{ s.last_label }}{% else %}no recorded appearance{% endif %}</span></li>
+      {%- endfor %}
+    </ol>
+    <p class="pf-cap">Transfers and appearances dated before {{ d }}.{{ m.cite(C.transfers + C.club, ("transfers", "appearances"), "Club path of " ~ p.name, ("data", "Transfers with transfer_date < " ~ d ~ " and appearances with date < " ~ d ~ ", ordered by date; a change of club opens a spell."), prov) }}</p>
+    {%- else %}
+    <p class="pf-none">No transfer or appearance before {{ d }}.{{ m.cite(C.transfers, ("transfers",), "Transfers of " ~ p.name, none, prov) }}</p>
+    {%- endif %}
+  </section>
+
+</div>
+<div class="pf-col">
+
+  {%- set ms = minutes.strip %}
+  <section class="pf-sec" aria-labelledby="pfMin">
+    <h2 id="pfMin">His last 12 months {{ m.q("His last 12 months", "Each bar is the minutes he played in one calendar month, all recorded competitions, before " ~ d ~ ". The dashed line is " ~ ((ms.ref.minutes ~ " minutes, " ~ ms.ref.matches ~ " full 90-minute matches") if ms else "four full matches") ~ ". An empty slot means no recorded minutes that month; the data does not say why.", "appearances dated before " ~ d,
+      expert=[{"f": "bar(month) = Σ appearances.minutes_played, player_id = " ~ p.player_id ~ ", date < " ~ d},
+              "The same 365-day window as the minutes figure in the head (and as prev_minutes in the candidate pool), so the bars add up to it. The strip is hidden when they do not.",
+              "Reference: four full matches of 90 minutes, a fixed yardstick, not a figure from the data.",
+              "A month at 0 carries no reason: the snapshot has no squad-list data."]) }}</h2>
+    {%- if ms %}
+    <div class="mn pf-mn">{{ m.minutes_strip(ms) }}</div>
+    <p class="pf-cap">Minutes in {{ ms.played_whole }} of {{ ms.n_whole }} whole months{% if ms.part_cap %}; {{ ms.part_cap }}{% endif %}. Most: {{ ms.busiest.label }}, {{ m.int(ms.busiest.minutes) }}.{{ m.cite(C.minutes, ("appearances",), "Minutes per month of " ~ p.name, ("data", "appearances.minutes_played dated " ~ ms.start ~ " to " ~ ms.end ~ ", summed by calendar month; they add up to the " ~ m.int(ms.total) ~ " above."), prov) }}</p>
+    {%- elif minutes.total == 0 %}
+    <p class="pf-none">No recorded minutes in the 365 days before {{ d }}.{{ m.cite(C.minutes, ("appearances",), "Minutes of " ~ p.name, none, prov) }}</p>
+    {%- else %}
+    <p class="pf-none">The month-by-month minutes could not be read from this snapshot.</p>
+    {%- endif %}
+  </section>
+
+  {%- set inj = injuries %}
+  <section class="pf-sec" aria-labelledby="pfInj">
+    <h2 id="pfInj">Injuries {{ m.q("Injuries", "Days he missed through injury before " ~ d ~ ", from Transfermarkt's injury list. Shown for reading only; no model uses it.", "injuries, rows with from_date before " ~ d, expert=["Rows with from_date < " ~ d ~ "; an injury still open on " ~ d ~ " is clipped at that date.", "Corona virus and illness rows are left out of the history.", "Not tracked: he has no injury row and fewer than " ~ (inj.coverage_min * 100)|round|int ~ "% of regular players in his cohort (the year of his last appearance) have one, so a blank cannot be read as zero.", "Rows can be entered after the fact and carry no entry date, so a row is assumed knowable on its from_date."]) }}</h2>
+    {%- if inj.tracked %}
+    <dl class="pf-kv">
+      <div><dt>Days missed, last 12 months</dt><dd>{{ inj.days_365 }}</dd></div>
+      <div><dt>Days missed, last 24 months</dt><dd>{{ inj.days_730 }}</dd></div>
+      <div><dt>Muscle injuries, last 24 months</dt><dd>{{ inj.muscle_730 }}</dd></div>
+      <div><dt>Cruciate ligament injury, ever</dt><dd>{{ "Yes" if inj.cruciate else "No" }}</dd></div>
+      <div><dt>Injured on {{ d }}</dt><dd>{{ "Yes" if inj.injured else "No" }}</dd></div>
+    </dl>
+    <p class="pf-cap">{% if not inj.has_rows %}No injury row before {{ d }}; his cohort is well covered, so that reads as none. {% endif %}Rows dated before {{ d }}.{{ m.cite(inj.citations, ("injuries", "appearances"), "Injuries of " ~ p.name, none, prov) }}</p>
+    {%- else %}
+    <p class="pf-none">Not tracked{% if inj.injured %}, though an injury is open on {{ d }}{% endif %}. {% if inj.coverage is not none %}Only {{ (inj.coverage * 100)|round|int }}% of regular players whose last appearance was in {{ inj.cohort_year }} have an injury row, under the {{ (inj.coverage_min * 100)|round|int }}% needed to read a blank as no injuries.{% else %}His cohort has too few regular players to measure coverage.{% endif %}{{ m.cite(inj.citations, ("injuries", "appearances"), "Injury coverage for " ~ p.name, none, prov) }}</p>
+    {%- endif %}
+  </section>
+
+  <section class="pf-sec" aria-labelledby="pfEa">
+    <h2 id="pfEa">EA ratings {{ m.q("EA ratings", "EA's ratings of " ~ p.surname ~ " in its latest edition dated before " ~ d ~ ". Each spoke is the average of one group of EA attributes, on EA's 0 to 100 scale.", "ea_players, edition dated before " ~ d, expert=["Latest ea_players row with fifa_update_date < " ~ d ~ ", matched to the Transfermarkt player by name and birth date (backend/data/ea.py).", "Spokes: the mean of the attr_attacking_, attr_skill_, attr_movement_, attr_power_, attr_mentality_ and attr_defending_ columns. A goalkeeper shows his six goalkeeping attributes instead.", ("The EA file ends with the edition of " ~ ea.file_ends ~ "; at later dates the page shows that edition and says so." if ea.file_ends else "Only EA editions dated before " ~ d ~ " are read.")]) }}</h2>
+    {%- if ea.matched %}
+    {%- set R = ea.radar %}
+    <p class="pf-ed">Edition of {{ ea.edition_label }}{% if ea.positions %}, {{ ea.positions }}{% endif %}{{ m.cite(ea.citations, ("ea_players",), "EA ratings of " ~ p.name, none, prov) }}</p>
+    {%- if ea.stale_note %}<p class="pf-note">{{ ea.stale_note }}</p>{% endif %}
+    {%- if ea.old_note %}<p class="pf-note">{{ ea.old_note }}</p>{% endif %}
+    <svg class="rd" viewBox="0 0 {{ R.w }} {{ R.h }}" role="img" aria-label="EA {{ 'goalkeeping attributes' if ea.goalkeeper else 'attribute groups' }} of {{ p.name }}, edition of {{ ea.edition_label }}: {% for a in R.axes %}{{ a.label }} {{ a.value if a.value is not none else 'n/a' }}{{ ', ' if not loop.last }}{% endfor %}.">
+      {%- for ring in R.rings %}<polygon class="rd-ring{{ ' rd-out' if loop.last }}" points="{{ ring }}"/>{% endfor %}
+      {%- for a in R.axes %}<line class="rd-ax" x1="{{ R.cx }}" y1="{{ R.cy }}" x2="{{ a.x2 }}" y2="{{ a.y2 }}"/>{% endfor %}
+      {%- if R.poly %}<polygon class="rd-poly" points="{{ R.poly }}"/>{% endif %}
+      {%- for pt in R.verts %}<g><title>{{ pt.label }}: {{ pt.value }}</title><circle class="rd-dot" cx="{{ pt.x }}" cy="{{ pt.y }}" r="4"/></g>{% endfor %}
+      {%- for a in R.axes %}<text class="rd-l" x="{{ a.lx }}" y="{{ a.ny }}" text-anchor="{{ a.anchor }}">{{ a.label }}</text><text class="rd-v" x="{{ a.lx }}" y="{{ a.vy }}" text-anchor="{{ a.anchor }}">{{ a.value if a.value is not none else "n/a" }}</text>{% endfor %}
+      <text class="rd-s" x="{{ R.cx + 4 }}" y="{{ R.cy - R.r + 12 }}">100</text>
+    </svg>
+    <details class="pf-more">
+      <summary>The six values as a table</summary>
+      <table class="nums pf-t"><thead><tr><th scope="col">{{ "Attribute" if ea.goalkeeper else "Group" }}</th><th scope="col" class="r">Rating</th></tr></thead>
+        <tbody>{% for x in ea["values"] %}<tr><td>{{ x.label }}</td><td class="r">{{ x.value if x.value is not none else "n/a" }}</td></tr>{% endfor %}</tbody></table>
+    </details>
+    {%- else %}
+    <p class="pf-none">{% if ea.why == "ambiguous" %}More than one EA player shares his name and birth date, so no EA row is used.{% else %}No EA row matches him before {{ d }}.{% endif %}{% if ea.file_ends %} EA's file runs from FIFA 15 to the edition of {{ ea.file_ends }}.{% else %} Only EA editions dated before {{ d }} are read.{% endif %}</p>
+    {%- endif %}
+  </section>
+
+  {%- set sim = similar %}
+  <section class="pf-sec" aria-labelledby="pfSim">
+    <h2 id="pfSim">Plays like {{ m.q("Plays like", "The five players whose EA attribute profile is closest to his, in the same position group, among players with 900 or more minutes in the 365 days before " ~ d ~ ". It compares style, not level.", "ea_players and appearances, as of " ~ d, expert=[{"f": "similarity = cos(v_him, v_other), v = z(EA attributes) − the player's own mean z"}, "z: each EA attribute standardised over the population's position group; subtracting each player's own mean removes overall level, so the same shape scores near 1 at any level (backend/models/style.py).", "Population: the as-of pool with 900+ minutes in the 365 days before " ~ d ~ " and an EA row dated before it; shown here: his position group, himself excluded.", "reports/style.md finds no evidence that similarity predicts a signing's first season: it describes a profile only."]) }}</h2>
+    {%- if sim.rows %}
+    <ol class="pf-sim">
+      {%- for r in sim.rows %}
+      <li><a href="/players/{{ r.player_id }}">{{ r.name }}</a><span class="pf-sv">{{ "%.2f"|format(r.similarity) }}</span>
+        <span class="pf-pd">{{ r.sub_position or "" }}{% if r.club %}{{ ", " if r.sub_position }}{{ r.club }}{% endif %}{% if r.edition_label %}; EA edition of {{ r.edition_label }}{% endif %}</span></li>
+      {%- endfor %}
+    </ol>
+    <p class="pf-cap">Closest of {{ m.int(sim.pool_n) }} players in the {{ sim.group }} group with an EA row and 900 or more minutes in the 365 days before {{ d }}.{{ m.cite(sim.citations, ("ea_players",), "Similar players to " ~ p.name, ("data", "Cosine similarity of standardised, level-removed EA attribute profiles (backend/models/style.py), position group " ~ sim.group ~ ", population as of " ~ d ~ "."), prov) }}</p>
+    {%- elif sim.reason == "no_ea" %}
+    <p class="pf-none">He has no EA row before {{ d }}, so there is no style profile to compare.</p>
+    {%- elif sim.reason == "no_group" %}
+    <p class="pf-none">His position has no style group, so no comparison is made.</p>
+    {%- else %}
+    <p class="pf-none">No player in his position group has a comparable EA profile on {{ d }}.</p>
+    {%- endif %}
+  </section>
+
+  {%- set af = api_football %}
+  <section class="pf-sec pf-af" aria-labelledby="pfAf">
+    <h2 id="pfAf">API-Football {{ m.q("API-Football", "A second source for his transfers and absences, shown for reading only. Nothing on this page outside this block, and no decision, uses it.", "API-Football v3 (api-sports.io), when a key is set", expert=["The server reads API_FOOTBALL_KEY from its environment. Answers are cached for 7 days under state/api_football/.", "He is matched by surname and birth date; a search with no single match shows nothing.", "Only items dated before " ~ d ~ " are shown: transfers by date, absences by start. An absence still open on " ~ d ~ " shows no end."]) }}</h2>
+    {%- if af.status == "not_connected" %}
+    <p class="pf-none"><span class="pill idle"><i></i>Not connected</span> Set <code>API_FOOTBALL_KEY</code> in the server's environment to show it here. The rest of the page does not need it.</p>
+    {%- elif af.status == "ok" %}
+    <p class="pf-ed">Matched to {{ af.api_name or "API-Football player" }} (id {{ af.api_id }}){{ m.cite(af.citations, ("api_football",), "API-Football match for " ~ p.name, none, prov) }}</p>
+    <h3>Transfers</h3>
+    {%- if af.transfers %}
+    <ul class="pf-af-l">{% for t in af.transfers %}<li><span class="pf-pd">{{ t.date.day }} {{ t.date.strftime("%b %Y") }}</span> {{ t["from"] or "unknown club" }} to {{ t.to or "unknown club" }}{% if t.type %}, {{ t.type }}{% endif %}</li>{% endfor %}</ul>
+    {%- else %}<p class="pf-none">None dated before {{ d }}.</p>{% endif %}
+    <h3>Absences</h3>
+    {%- if af.sidelined %}
+    <ul class="pf-af-l">{% for s in af.sidelined %}<li><span class="pf-pd">{{ s.start.day }} {{ s.start.strftime("%b %Y") }}{% if s.end %} to {{ s.end.day }} {{ s.end.strftime("%b %Y") }}{% else %}, open on {{ d }}{% endif %}</span> {{ s.type or "reason not given" }}</li>{% endfor %}</ul>
+    {%- else %}<p class="pf-none">None starting before {{ d }}.</p>{% endif %}
+    <p class="pf-cap">Display only.{{ m.cite(af.citations, ("api_football",), "API-Football data for " ~ p.name, none, prov) }}</p>
+    {%- else %}
+    <p class="pf-none">{{ af.message }}{% if af.citations %}{{ m.cite(af.citations, ("api_football",), "API-Football search for " ~ p.name, none, prov) }}{% endif %}</p>
+    {%- endif %}
+  </section>
+
+</div>
+</div>
+</article>
+{%- endblock %}

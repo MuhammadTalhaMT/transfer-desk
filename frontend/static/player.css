@@ -1,0 +1,136 @@
+/* The player profile (templates/player.html, backend/api/profile.py). Tokens from app.css only, the Dressing Room
+   of frontend/DESIGN.md: a flat page divided by hairlines like the result card's .why grid, no new surfaces, no
+   shadows on panels. The data colour is --mark (kit navy in light, cream in dark); red trim never appears in a
+   chart. Graduate appears twice: the shirt's collar name and the one big figure (market value).
+   Charts: SVG text is in viewBox units. The value chart ships two drawings (680 and 340 across) and the section's
+   container width picks one, so its labels stay about 12 to 13px at any width. */
+.pf{padding:28px 0 56px}
+
+/* head: shirt, name and tagline, three facts */
+.pf-head{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 28px;align-items:start;padding-bottom:24px;border-bottom:1px solid var(--line)}
+.pf-shirt{width:92px;filter:var(--shirt-shadow)}
+.pf-who{min-width:0;padding-top:10px}
+.pf-who h1{font-size:30px;line-height:1.15;letter-spacing:-.015em}
+.pf-tag,.pf-cz{margin-top:8px;font-size:15px;color:var(--ink);max-width:62ch}
+.pf-cz{margin-top:4px;color:var(--muted);font-size:14px}
+.pf-asof{margin-top:10px}
+.pf-asof a{margin-left:6px;font-weight:600;color:var(--ink)}
+.pf-facts{grid-column:1/-1;justify-self:start;display:grid;grid-template-columns:auto auto auto;gap:0;margin-top:14px}
+.pf-fact{padding:4px 0 4px 22px;margin-left:22px;border-left:1px solid var(--line);min-width:0}
+.pf-fact:first-child{margin-left:0;border-left:0;padding-left:0}
+.pf-fact dt{font-size:13px;font-weight:500;color:var(--muted);white-space:nowrap}
+.pf-fact dd{margin-top:6px;font-size:22px;font-weight:700;letter-spacing:-.01em;line-height:1.1;white-space:nowrap}
+.pf-fact dd.na{font-size:14px;font-weight:500;color:var(--faint)}
+.pf-fig{font-size:clamp(64px,6.6vw,92px);line-height:1;color:var(--mark)}
+.pf-sub{display:block;margin-top:6px;font-size:12.5px;font-weight:500;letter-spacing:0;color:var(--muted)}
+
+/* body: two columns split by a hairline */
+.pf-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);border-bottom:1px solid var(--line)}
+.pf-col{min-width:0}
+.pf-col+.pf-col{border-left:1px solid var(--line)}
+.pf-col:first-child .pf-sec{padding-left:0}
+.pf-col:last-child .pf-sec{padding-right:0}
+.pf-sec{padding:22px 28px 24px;container-type:inline-size;min-width:0}
+.pf-sec+.pf-sec{border-top:1px solid var(--line)}
+.pf-sec h2{display:flex;align-items:center;gap:4px;font-size:17px;margin-bottom:12px}
+.pf-sec h3{font-size:14px;margin:14px 0 6px}
+.pf-cap{margin-top:8px;font-size:12.5px;color:var(--muted);max-width:66ch}
+.pf-none{font-size:14px;color:var(--muted);max-width:52ch}
+.pf-none .pill{margin-right:6px;vertical-align:1px}
+.pf-none code{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:12.5px;color:var(--ink)}
+.pf-ed{font-size:13.5px;color:var(--ink);font-weight:600}
+.pf-note{margin-top:8px;font-size:13px;color:var(--muted);max-width:52ch;padding:8px 10px;background:var(--panel);border:1px solid var(--line-2);border-radius:8px}
+
+/* market value line: one series, so no legend; the title names it */
+.vc{position:relative}
+.vc-svg{display:block;width:100%;height:auto;overflow:visible}
+.vc-n{display:none}
+@container (max-width:520px){.vc-w{display:none}.vc-n{display:block}}
+.vc-grid{stroke:var(--line-2);stroke-width:1}
+.vc-base{stroke:var(--rail);stroke-width:1}
+.vc-xt{stroke:var(--rail);stroke-width:1}
+.vc-t{font-size:12px;fill:var(--muted)}
+.vc-area{fill:var(--mark);opacity:.1}
+.vc-line{fill:none;stroke:var(--mark);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.vc-dot{fill:var(--mark);stroke:var(--ground);stroke-width:2;pointer-events:none}
+.vc-hit{fill:transparent}
+.vc-pt:hover .vc-dot{r:5}
+.vc-pt:hover .vc-hit{fill:var(--ring)}
+.vc-lab{font-size:12.5px;font-weight:700;fill:var(--ink);paint-order:stroke;stroke:var(--ground);stroke-width:4px;stroke-linejoin:round}
+
+.pf-more{margin-top:10px;font-size:13.5px}
+.pf-more summary{cursor:pointer;color:var(--muted);font-weight:600;width:max-content;max-width:100%;min-height:32px;display:flex;align-items:center}
+.pf-more summary::marker{color:var(--faint)}
+.pf-more .table-wrap,.pf-more table{margin-top:8px}
+.pf-more .table-wrap{max-height:320px;overflow:auto}
+.pf-t{font-size:13.5px}
+.pf-t td{padding:8px 12px 8px 0}
+.pf-t th.r,.pf-t td.r{text-align:right}
+.pf-t td.r:last-child,.pf-t th.r:last-child{padding-right:0}
+.pf-t td:first-child{font-weight:600}
+.pf-seasons td:first-child{white-space:nowrap}
+.pf-seasons .pf-club{color:var(--muted);min-width:9em}
+.pf-seasons abbr{text-decoration:none}
+.pf-so{font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap}
+
+/* club path: one row per spell, latest first, hairlines between rows as in the plays-like list */
+.pf-path{list-style:none;padding:0;display:grid;gap:0}
+.pf-path li{display:grid;gap:2px;padding:8px 0;border-bottom:1px solid var(--line-2)}
+.pf-path li:first-child{padding-top:0}
+.pf-path li:last-child{border-bottom:0}
+.pf-pc{font-weight:700;font-size:14.5px}
+.pf-pd{font-size:13px;color:var(--muted)}
+
+/* minutes strip outside the result card (minutes.css scopes its key under .why) */
+.pf-mn{margin-top:0;padding-top:0;border-top:0}
+.pf-mn .mn-key{display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:4px;color:var(--muted)}
+
+/* injuries */
+.pf-kv{display:grid;gap:0}
+.pf-kv>div{display:flex;justify-content:space-between;gap:16px;padding:7px 0;border-bottom:1px solid var(--line-2);font-size:14px}
+.pf-kv>div:last-child{border-bottom:0}
+.pf-kv dt{color:var(--muted)}
+.pf-kv dd{font-weight:700;white-space:nowrap}
+
+/* EA radar: fixed 0 to 100 scale, rings every 20 */
+.rd{display:block;width:100%;max-width:380px;height:auto;margin:6px 0 0;overflow:visible}
+.rd-ring{fill:none;stroke:var(--line-2);stroke-width:1}
+.rd-ring.rd-out{stroke:var(--line)}
+.rd-ax{stroke:var(--line-2);stroke-width:1}
+.rd-poly{fill:var(--mark);fill-opacity:.12;stroke:var(--mark);stroke-width:2;stroke-linejoin:round}
+.rd-dot{fill:var(--mark);stroke:var(--ground);stroke-width:2}
+.rd-l{font-size:13px;fill:var(--muted)}
+.rd-v{font-size:14px;font-weight:700;fill:var(--ink)}
+.rd-s{font-size:12px;fill:var(--faint)}
+
+/* plays like */
+.pf-sim{list-style:none;padding:0;display:grid;gap:0}
+.pf-sim li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;padding:8px 0;border-bottom:1px solid var(--line-2)}
+.pf-sim li:last-child{border-bottom:0}
+.pf-sim a{font-weight:700;font-size:14.5px;text-decoration:none;min-height:24px}
+.pf-sim a:hover{text-decoration:underline}
+.pf-sv{font-weight:700;font-size:14.5px;justify-self:end}
+.pf-sim .pf-pd{grid-column:1/-1}
+
+.pf-af-l{list-style:none;padding:0;display:grid;gap:4px;font-size:13.5px}
+
+@media (max-width:900px){
+  .pf-grid{grid-template-columns:1fr}
+  .pf-col+.pf-col{border-left:0;border-top:1px solid var(--line)}
+  .pf-sec,.pf-col:first-child .pf-sec,.pf-col:last-child .pf-sec{padding-left:0;padding-right:0}
+}
+@media (max-width:760px){
+  .pf{padding-top:18px}
+  .pf-head{grid-template-columns:64px minmax(0,1fr);column-gap:14px}
+  .pf-shirt{width:64px}
+  .pf-who{padding-top:2px}
+  .pf-who h1{font-size:23px}
+  .pf-facts{grid-template-columns:1fr 1fr;justify-self:stretch}
+  .pf-fact.pf-big{grid-column:1/-1;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line-2)}
+  .pf-fact:nth-child(2){margin-left:0;border-left:0;padding-left:0}
+  .pf-fact dd{white-space:normal}
+}
+
+/* the result card links each pick's name here (partials/result.html); no restyle, an underline on hover only */
+.nm-a{color:inherit;text-decoration:none}
+.nm-a:hover{text-decoration:underline;text-decoration-thickness:1px}

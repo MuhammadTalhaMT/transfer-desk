@@ -29,7 +29,7 @@ Every template accepts dicts and objects, because Jinja attribute access covers 
 | `decision_date` | date or None | no | The as-of date an ask would use now (`routes.decision_date`): the clock when set, else the data end or today, whichever is earlier. |
 | `simulated` | bool | no | True when the clock is set. |
 | `data_version` | str | yes | Pinned snapshot id: named in the strip's cite pop (and the footer). |
-| `page` | str | no | Nav highlight: `ask`, `queue`, `runs`, `run`, `backtest`. Each page template sets its own; routes may omit it. |
+| `page` | str | no | Nav highlight: `ask`, `queue`, `runs`, `run`, `backtest` (`player` highlights none). Each page template sets its own; routes may omit it. |
 | `pending_count` | int | no | Badge on the Queue tab. |
 | `static_url` | str | no | Default `/static`. |
 | `preview_note` | str | no | Preview renders only. Routes pass `None` or omit it. |
@@ -373,6 +373,28 @@ Calibration bin:
 {bin_mid: float, predicted: float, observed: float, n: int}
 ```
 
+## Player profile: `player.html` (`GET /players/{player_id}`)
+
+`backend/api/profile.py` (`profile_context`) builds every key below as of the panel clock (`as_of`, from `routes.decision_date`), reading only rows dated strictly before it. Values are plain Python (no pandas types), so StrictUndefined never meets NA. Citations are `Citation` lists for `m.cite`; `prov` is `{as_of, data_version, model_bundle: None, solver: None}`.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `as_of`, `as_of_label` | date, str | The clock and its "1 Jul 2022" label. |
+| `player` | dict | `player_id, name, surname, sub_position, foot, age` (completed years on `as_of`), `height_cm, club_name, league_id, league_name, league_flag` (club and league from `asof.player_history`; `league_name` is `memory.league_name`, "Major League Soccer", never the vocab slug). |
+| `citizenship` | dict | `items` (`[{name, flag, source}]`, present-day values) and `citations`. Read it as `citizenship["items"]`: `.items` is the dict method. |
+| `value` | dict | `latest` (`{mv_eur, date, label}` or None), `n`, `rows` (latest first: `{date, label, mv_eur, club}`), `first_label`, and `wide` / `narrow`: geometry from `profile.value_chart` for a 680 and a 340 wide drawing (`w, h, l, r, t, base, line, area, points, yticks, xticks, labels, dots`), or None with no valuation. |
+| `minutes` | dict | `total` (minutes in the 365 days before `as_of`) and `strip` (the result card's `minutes_view`, drawn with `m.minutes_strip`; None hides it). |
+| `seasons` | list[dict] | Per `games.season`, latest first: `season, label, clubs, apps, minutes, goals, assists, yellow, red, first_date, last_date, so_far`. |
+| `club_path` | list[dict] | Spells, latest first: `club, start, start_label, last_label, apps, by_transfer, from_club, fee_eur`. |
+| `injuries` | dict | `tracked, days_365, days_730, muscle_730, cruciate, injured, has_rows, cohort_year, coverage, coverage_min, citations` (`backend/data/injuries.py`). Untracked values are None. |
+| `ea` | dict | `matched` and `file_ends` ("26 Sep 2022", only at a clock after EA's last edition, else None, so no later date is printed). Unmatched: `why` (`ambiguous` or `none`). Matched: `edition, edition_label, stale_note` (set when `as_of` is after the last EA edition, 2022-09-26), `old_note, overall, potential, positions, goalkeeper, values` (six `{label, value}`; read as `ea["values"]`), `radar` (`w, h, cx, cy, r, rings, axes, verts, poly`; a missing value has no vertex and `poly` is then None), `citations`. |
+| `similar` | dict | `rows` (`{player_id, name, similarity, club, sub_position, edition_label}`, five at most) and `reason` (`no_ea`, `no_group`, `no_vector` or None); with rows also `group, pool_n, citations`. |
+| `api_football` | dict | `backend/data/api_football.player_record`: `status` (`not_connected`, `ok`, `no_match`, `error`), `message, api_id, api_name, transfers, sidelined, citations`. Display only. |
+| `cites` | dict | Citation lists by figure: `players, club, valuations, latest_value, seasons, transfers, minutes`. |
+| `came_from` | dict or None | Set by the route from `?run_id=` (`profile.came_from`): `href` (`/?run_id=N`), `run_id`, `as_of_label` (the run's decision date), `differs` (True when that date is not this page's clock, which the as-of line then says). None: the page links "Ask a question" to `/`. |
+
+The page sets `page = "player"`, so no tab is highlighted. Flags: the profile head prints the league flag and one flag per citizenship, beside the names, as the result card's tagline does.
+
 ## Routes the templates call
 
 | Method | Path | Form fields | Returns |
@@ -398,6 +420,7 @@ Calibration bin:
 | GET | `/runs` | none | `runs.html` |
 | GET | `/runs/{id}` | none | `run_detail.html` |
 | GET | `/backtest` | none | `backtest.html`. It reads `reports/backtest.json`. When the file is missing, `available=False`. |
+| GET | `/players/{player_id}` | query `run_id` (optional) | `player.html` (see Player profile), as of `routes.decision_date`. 404 when no player has that id, or when he has no valuation and no appearance dated before that date. The result card links each pick's name here with `?run_id=` of the answer it shows, so the page can link back to it. |
 | GET | `/favicon.ico` | none | `frontend/static/favicon.svg` as `image/svg+xml` (base.html also links it). |
 
 `/backtest` and `/preferences/remove` are not in the plan's Task 11 route list. Task 11 must add them.

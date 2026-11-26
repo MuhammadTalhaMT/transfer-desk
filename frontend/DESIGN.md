@@ -416,7 +416,7 @@ A warm neutral room, one navy kit, cream lettering, and a rationed red trim. Tok
 **Character:** Graduate is the collegiate block lettering printed on a shirt; it is the kit, not the interface. Schibsted Grotesk is a sturdy newsroom grotesk that keeps every label, fact and number plain.
 
 ### Hierarchy
-- **Figure** (Graduate 400, clamp(64px, 6.6vw, 92px), line-height 1): the pick's chance to beat the pool. Backtest uses **Figure Backtest** (clamp(72px, 7vw, 104px)). Colour `kit`, cream in dark. Counts up on entry.
+- **Figure** (Graduate 400, clamp(64px, 6.6vw, 92px), line-height 1): the pick's chance to beat the pool. Backtest uses **Figure Backtest** (clamp(72px, 7vw, 104px)). The player profile uses the same step for his latest market value (static, no count-up). Colour `kit`, cream in dark. Counts up on entry.
 - **Kit lettering** (Graduate 400, 17px for names over 7 characters, else 20px, 1.5px tracking, set on an arc; the number at 96px): inside the shirt SVG (200 by 216 viewBox), uppercase surname, rank as the number.
 - **Figure Secondary** (700, 24 to 30px, line-height 1, -0.01em): non-pick shirt figures (24px) and the league-move percentage (30px). Schibsted, never Graduate.
 - **Headline** (700, 22px, -0.01em): page titles such as "1 waiting for you".
@@ -430,7 +430,7 @@ A warm neutral room, one navy kit, cream lettering, and a rationed red trim. Tok
 - **Formula** (mono 13px, 1.6): the formal problem block only.
 
 ### Named Rules
-**The One Big Figure Rule.** Graduate is used only for shirt names and numbers and for the ONE big figure per screen (the pick's chance on Ask, the headline rate on Backtest). Every other number, including secondary figures, is Schibsted Grotesk.
+**The One Big Figure Rule.** Graduate is used only for shirt names and numbers and for the ONE big figure per screen (the pick's chance on Ask, the headline rate on Backtest, the latest market value on a player profile). Every other number, including secondary figures, is Schibsted Grotesk.
 
 **The No Tabular Rule.** Never set `font-variant-numeric: tabular-nums`. In Schibsted Grotesk it makes punctuation tabular and opens gaps around decimal points and percent signs. Align numbers with grid columns or `text-align: right` instead.
 
@@ -494,7 +494,7 @@ Soft, practical corners: 12px for panels, the pick hanger and the date picker; 1
 - A 16 by 12px SVG (`m.flag(code, static)` in `partials/macros.html`), 2px radius, a 1px `line` ring drawn as `box-shadow` so a white flag keeps its edge on a light panel and the image keeps its full 16px. 6px after it (none inside a chip, whose gap spaces it); `vertical-align: -1.5px` centres it on the cap height of 13 to 15px text. Width and height are set on the `img` too, so it never shifts layout before it loads.
 - Decorative: `alt=""`, because the country or league name is always printed beside it. It is never a status, a link or the only carrier of a fact.
 - The SVGs are flag-icons 7.2.3 (MIT, `frontend/static/vendor/flags/`, LICENSE beside them), only the 194 codes the snapshot uses. SVG, not emoji: emoji flags render as two letters on Windows. Names with no flag of their own (Bonaire, French Guiana, Guadeloupe, Reunion, Saint-Martin, which flag-icons draws as the Dutch or French flag, and Chinese Taipei) get none rather than a wrong one (`backend/api/flags.py`).
-- Only five places carry one: the citizenship badge; the league in the pick card's tagline (the pick only, wrapped with its name in a no-wrap span); the move line and the "Into X from each league" rows in "Will he settle in?" (the flags hang in a 22px gutter so the names form one column; the "Lower or uncovered leagues" row keeps the gutter empty); the Club rules source-league chips; the league quick answers in a clarification (a wrapped label wraps beside its flag). Nowhere else: not the "Understood as" chips, the smaller hangers, the past movers or prose.
+- Only six places carry one: the citizenship badge; the league in the pick card's tagline (the pick only, wrapped with its name in a no-wrap span); the move line and the "Into X from each league" rows in "Will he settle in?" (the flags hang in a 22px gutter so the names form one column; the "Lower or uncovered leagues" row keeps the gutter empty); the Club rules source-league chips; the league quick answers in a clarification (a wrapped label wraps beside its flag); the player profile head (`player.html`), where a player's own page names his league on the clock date and his citizenships, one flag before each (the flag kept with the first word of the name in a no-wrap span, so a long league name wraps after it). Nowhere else: not the "Understood as" chips, the smaller hangers, the past movers, prose, or the rest of the profile (club path, seasons, plays like).
 - No player photos or club crests: both are copyrighted; flags are the visual cue for country and league.
 
 ### Peg rail and hanger (signature)

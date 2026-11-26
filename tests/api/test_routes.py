@@ -122,6 +122,12 @@ def test_ask_renders_shortlist(env):
     assert 'class="hanger pick"' in html and "Review in Queue" in html and 'id="verdict"' in html
     assert "The problem, written down" in html and 'id="askExpert"' in html
     assert "Watch this problem" in html
+    # each pick's name links to its profile page (GET /players/{player_id})
+    pick = repo.latest_solution_for_spec(con, run.spec_id).solution.picks[0]
+    link = f"/players/{pick.player_id}?run_id={run.id}"
+    assert f'<a class="nm-a" href="{link}">' in html
+    profile_page = env["client"].get(link)
+    assert profile_page.status_code == 200 and f'<a href="/?run_id={run.id}">Back to the answer</a>' in profile_page.text
     # the scatter got the eligible pool, and the model bundle is named in derivations
     assert "test_as_of=2022-07-01" in html
     # the answer was queued as a draft, logged as the run's propose_action call

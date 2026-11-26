@@ -178,3 +178,17 @@
 {%- else -%}<p>{{ v }}</p>
 {%- endif -%}
 {%- endmacro %}
+
+{#- "His last 12 months": the minutes bars and the reference key, from backend/api/context.py `minutes_view`. Used by
+    the result card (under the pitch) and the player profile; the caller writes the heading and the caption. -#}
+{%- macro minutes_strip(ms) -%}
+<svg class="mn-svg" viewBox="0 0 {{ ms.w }} {{ ms.h }}" role="img" aria-label="{{ ms.aria }}">
+  {%- for b in ms.bars %}
+  <g class="mn-m{{ ' part' if b.part }}{{ ' zero' if not b.minutes }}" data-min="{{ b.minutes }}"><title>{{ b.title }}</title><rect class="mn-slot" x="{{ b.x }}" y="{{ b.slot_y }}" width="{{ b.w }}" height="{{ b.slot_h }}" rx="2"/><text class="mn-ini" x="{{ b.cx }}" y="{{ ms.base + 15 }}" text-anchor="middle">{{ b.ini }}</text>{% if b.year_label %}<text class="mn-yr" x="{{ b.x }}" y="{{ ms.base + 30 }}">{{ b.year_label }}</text>{% endif %}</g>
+  {%- endfor %}
+  <line class="mn-ref" x1="0" x2="{{ ms.w }}" y1="{{ ms.ref.y }}" y2="{{ ms.ref.y }}"/>
+  <g class="mn-bars">{% for b in ms.bars if b.h > 0 %}<rect class="mn-bar" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2"/>{% endfor %}</g>
+  <line class="mn-base" x1="0" x2="{{ ms.w }}" y1="{{ ms.base }}" y2="{{ ms.base }}"/>
+</svg>
+<p class="mn-key"><svg viewBox="0 0 22 6" aria-hidden="true"><line x1="0" y1="3" x2="22" y2="3"/></svg>{{ ms.ref.matches }} full matches, {{ ms.ref.minutes }} min</p>
+{%- endmacro %}

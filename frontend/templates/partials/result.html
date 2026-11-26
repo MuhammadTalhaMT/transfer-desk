@@ -303,7 +303,7 @@
     {%- set mins = h.get("prev_minutes") -%}
     <article class="hanger {{ 'pick' if first else '' }}" data-flip-id="p-{{ h.player_id }}" data-pid="{{ h.player_id }}" aria-label="Rank {{ loop.index }}, {{ h.name }}">
       <div class="peg"><span class="peg-dot"></span><span class="peg-hook"></span>{{ m.shirt(sn, loop.index) }}</div>
-      <div class="who"><div class="nm">{{ h.name }}</div>
+      <div class="who"><div class="nm"><a class="nm-a" href="/players/{{ h.player_id }}{% if run_id is not none %}?run_id={{ run_id }}{% endif %}">{{ h.name }}</a></div>
         <div class="cl">{{ h.get("club_name") or "Club not on record" }}</div>
         <div class="cl tagline">{{ h.sub_position }}{% if lg %}, {% if first and h.get("league_flag") %}<span class="fl-nw">{{ m.flag(h.get("league_flag"), _st) }}{{ lg }}</span>{% else %}{{ lg }}{% endif %}{% endif %}{% if h.get("age") is not none %}, age {{ h.age }}{% endif %}{% if h.get("foot") %}, {{ h.foot }} foot{% endif %}{% set _bd = _badges.get(h.player_id|string) if first else none %}{% if not _bd %}{% if cz %}, {{ cz }}{% endif %}{% if "is_eu" in h %}, {{ "counts as EU" if h.is_eu is true else ("non-EU" if h.is_eu is false else "EU status unknown") }}{% endif %}{% endif %}{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Club, age, foot and citizenship of " ~ h.name, ("data", "Club on " ~ as_of ~ ": the latest transfer or appearance dated before it. Age in completed years on that date, from the date of birth. Foot from the player row." ~ cz_from), prov) }}</div>
         {%- if _bd %}<div class="cl"><span class="eu-badge {{ _bd.kind }}">{{ m.flag(_bd.get("flag"), _st) }}{{ _bd.text }}</span>{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Citizenship of " ~ h.name, ("data", "Citizenships from the player row plus Wikidata's recorded citizenships, both present-day values; the one shown is the one that decides." ~ cz_from ~ " Counts as EU on " ~ as_of ~ " when any is EU, EEA or Swiss, or, for a LaLiga target, a Cotonou (ACP) state's, by backend/data/eu.py; a missing citizenship counts as non-EU, as the solver counts it." ~ (" Places counted against this run's non-EU cap of " ~ cap ~ "." if cap is not none else " This run sets no non-EU cap.")), prov) }}</div>{% endif %}</div>
@@ -520,15 +520,7 @@
                   ms.part_help,
                   "Reference: " ~ ms.ref.matches ~ " × 90 = " ~ ms.ref.minutes ~ " minutes, a fixed yardstick, not a figure from the data; cup and midweek games can push a month past it.",
                   "A month at 0 carries no reason: the snapshot has no injury or squad-list data."]) }}</h4>
-      <svg class="mn-svg" viewBox="0 0 {{ ms.w }} {{ ms.h }}" role="img" aria-label="{{ ms.aria }}">
-        {%- for b in ms.bars %}
-        <g class="mn-m{{ ' part' if b.part }}{{ ' zero' if not b.minutes }}" data-min="{{ b.minutes }}"><title>{{ b.title }}</title><rect class="mn-slot" x="{{ b.x }}" y="{{ b.slot_y }}" width="{{ b.w }}" height="{{ b.slot_h }}" rx="2"/><text class="mn-ini" x="{{ b.cx }}" y="{{ ms.base + 15 }}" text-anchor="middle">{{ b.ini }}</text>{% if b.year_label %}<text class="mn-yr" x="{{ b.x }}" y="{{ ms.base + 30 }}">{{ b.year_label }}</text>{% endif %}</g>
-        {%- endfor %}
-        <line class="mn-ref" x1="0" x2="{{ ms.w }}" y1="{{ ms.ref.y }}" y2="{{ ms.ref.y }}"/>
-        <g class="mn-bars">{% for b in ms.bars if b.h > 0 %}<rect class="mn-bar" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2"/>{% endfor %}</g>
-        <line class="mn-base" x1="0" x2="{{ ms.w }}" y1="{{ ms.base }}" y2="{{ ms.base }}"/>
-      </svg>
-      <p class="mn-key"><svg viewBox="0 0 22 6" aria-hidden="true"><line x1="0" y1="3" x2="22" y2="3"/></svg>{{ ms.ref.matches }} full matches, {{ ms.ref.minutes }} min</p>
+      {{ m.minutes_strip(ms) }}
       <p class="mn-cap">Minutes in {{ ms.played_whole }} of {{ ms.n_whole }} whole months{% if ms.part_cap %}; {{ ms.part_cap }}{% endif %}. Most: {{ ms.busiest.label }}, {{ m.int(ms.busiest.minutes) }}.{{ m.cite(none, (), "Minutes per month of " ~ pick.name, ("data", "appearances.minutes_played for this player dated " ~ ms.start ~ " to " ~ ms.end ~ ", summed by calendar month: the same rows as the " ~ m.int(ms.total) ~ " above, which they add up to."), prov) }}</p>
     </div>
     {%- endif %}
