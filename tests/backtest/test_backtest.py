@@ -172,7 +172,7 @@ def test_report_has_fee_paid_section(con, window, tmp_path):
     assert "summer moves into clubs in the covered leagues" in text
     assert "Detected by" in text
     assert "\u2014" not in text
-    assert "fee-paid question set, with prices from the flat fee/value ratio" in text
+    assert "same question set as this report (2,716 tune questions), with fee-model prices" in text
     # the movers set is selected partly on the real signing's own outcome; the method text and caveats say so
     method = text.index("Method: ")
     assert "Selection on the outcome" in text[method:method + 1500]

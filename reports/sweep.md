@@ -1,6 +1,6 @@
 # Sweep of the fixed numbers
 
-Source: transfermarkt-datasets snapshot 2026-06-12-c629edba, summer windows as of 1 July 2018 and 2019 (tune) and 2020 to 2023 (holdout), generated 2026-11-26T08:53:16+00:00.
+Source: transfermarkt-datasets snapshot 2026-06-12-c629edba, summer windows as of 1 July 2018 and 2019 (tune) and 2020 to 2023 (holdout), generated 2026-11-26T10:43:22+00:00.
 
 Price (`PRICE_MODEL = "fee_model"`): as-of market value x fee model prediction at as_of for the question's buying club: HistGradientBoosting median on log(fee/value) trained on fee-paid transfers before as_of (`backend/data/fee_model.py`).
 
@@ -68,6 +68,58 @@ Bundles per horizon (training cohorts; calibration cohort):
 - 24 months, 2019: 2013-07-01, 2014-07-01, 2015-07-01, 2016-07-01; 2017-07-01
 - 36 months, 2018: 2013-07-01, 2014-07-01; 2015-07-01
 - 36 months, 2019: 2013-07-01, 2014-07-01, 2015-07-01; 2016-07-01
+
+## Beat-probability floor theta
+
+The floor adds one row to the MILP: the chosen signings' summed w = (1 - p_left) x p_beat_pool must reach theta times the best w on offer at each pick's position, among candidates that pass every filter and fit the budget. Comparator: lam 0.5, kappa 0, theta 0 (the agent's own pick), same questions, pools and prices. Tune windows only.
+
+Rule: Step 0 (reads no outcomes): primary theta 0.90; if it changes fewer than 30% of tune picks, the primary is 0.95. Step 0 is written to its own file before Step 1 loads any outcome column. Step 1, that theta only: sign_one beat rate with leavers counted as losses, candidate minus comparator on the same questions, paired linked-pick cluster bootstrap (1,000 resamples, seed 0), per tune year. Adopt as the default only if the 95% interval is above zero in 2018 and in 2019 separately and every guard holds in 2018 and in 2019 separately: left share no more than 2 points above the comparator's (point estimate of the difference); value per budget EUR not behind and minutes share not behind (for each, the 95% interval of candidate minus comparator not entirely below zero). A breach in either year blocks adoption. If both point estimates are positive and the guards hold but an interval includes zero: not adopted as default; the floor ships as a user-set option. Other theta values are a sensitivity table only. Comparator: lam 0.5, kappa 0, theta 0.
+
+When it was fixed: the decision rule in commit dccde4f, the per-year guard readings in the spec's Addendum (commit 47c7df7). Both came before any 2018 or 2019 floor outcome was read, but the guard readings came after an implementation smoke check had run Step 1 on the 2021 holdout window (relabelled as tune years) and printed "not adopted" on 8 questions. The test fixtures also hold 2021 floor outcomes (tests/backtest/fixtures/golden_flat_2021.json). 2021 is a holdout year, so its rows in any Step 2 rerun are not an untouched check.
+
+### Step 0: what the floor does to the picks (no outcomes read)
+
+Comparator: 2716 picks, 853 distinct (window, player), feasible set mean 217.7 (median 177.0), mean age 24.5, mean price / budget 85.9%, mean w 0.682 against a mean best on offer of 0.801, same pick as Youngest 4.5%. Written to floor-step0.json before Step 1 loaded any outcome column.
+
+| theta | picks changed | feasible set, mean (median) | new pick age (comparator's) | new pick price / budget (comparator's) | same as Youngest | distinct picks |
+|---|---|---|---|---|---|---|
+| 0.8 | 32.4% (880 of 2716) | 24.8 (15.0) | 24.2 (25.6) | 74.4% (86.4%) | 6.7% | 670 |
+| 0.9 | 51.7% (1403 of 2716) | 10.4 (7.0) | 23.9 (25.2) | 69.8% (86.5%) | 8.1% | 528 |
+| 0.95 | 61.1% (1660 of 2716) | 5.8 (3.0) | 23.3 (25.1) | 67.1% (86.6%) | 10.0% | 433 |
+| 1 | 77.5% (2104 of 2716) | 1.9 (1.0) | 23.2 (24.7) | 63.2% (86.1%) | 11.6% | 334 |
+
+Primary theta by the Step 0 rule: **0.9**.
+
+### Step 0b: the ratio pick (diagnostic, never used to choose)
+
+Argmax of growth_q50 - ln(price / market value) over the affordable pool: 2716 picks, beat rate 72.2% among those still valued, 62.7% with leavers as losses (comparator 64.6%), left 13.1%, mean age 24.2, same pick as Youngest 5.1%, same as the agent 42.8%.
+
+### Step 1: theta 0.9 against the comparator
+
+Candidate minus comparator on the questions where both picked, 95% interval from a paired linked-pick cluster bootstrap (1,000 resamples, seed 0). Beat rate counts leavers as losses.
+
+| | beat rate, leavers lost | left share | minutes share | value per budget EUR |
+|---|---|---|---|---|
+| 2018 (n 1287) | +3.3 pts (-1.2 to +7.9) | +1.9 pts (-0.4 to +4.5) | -4.8 pts (-7.7 to -2.0) | +2.6 cents (-7.1 to +13.8) |
+| 2019 (n 1429) | +1.7 pts (-8.1 to +10.2) | +4.7 pts (+0.1 to +10.7) | -10.0 pts (-17.5 to -1.8) | +4.0 cents (-4.1 to +12.8) |
+| pooled (n 2716) | +2.5 pts (-3.5 to +7.4) | +3.4 pts (+0.7 to +6.5) | -7.5 pts (-11.9 to -2.9) | +3.4 cents (-2.8 to +10.4) |
+
+Guards, per tune year (a breach in either year blocks adoption and the option):
+
+- 2018: left share no more than 2 points above the comparator's holds; value per budget not behind holds; minutes share not behind fails.
+- 2019: left share no more than 2 points above the comparator's fails; value per budget not behind holds; minutes share not behind fails.
+
+Decision (not adopted): the rule's conditions are not met. The default stays theta 0, so every run solves without the floor, and nothing in the panel or the parser sets theta for a user.
+
+Sensitivity (other thetas: differences only, never used to decide or to adopt):
+
+| theta | beat rate, leavers lost, 2018 | 2019 | left share, pooled | minutes share, pooled | value per budget, pooled |
+|---|---|---|---|---|---|
+| 0.8 | +1.9 pts (-1.1 to +4.9) | +2.0 pts (-3.2 to +7.4) | +2.0 pts (-0.5 to +4.5) | -2.6 pts (-5.8 to +1.0) | +0.1 cents (-2.4 to +2.6) |
+| 0.95 | -1.1 pts (-6.3 to +4.4) | -2.7 pts (-20.1 to +10.6) | +6.6 pts (+2.5 to +11.3) | -9.5 pts (-13.8 to -4.7) | +1.1 cents (-7.0 to +10.4) |
+| 1 | -0.7 pts (-15.0 to +11.8) | -6.3 pts (-23.0 to +8.2) | +9.5 pts (+4.0 to +15.4) | -14.3 pts (-19.5 to -8.9) | -2.7 cents (-13.2 to +8.3) |
+
+Limits: p_left under-predicts leaving in 2022 and 2023 (reports/backtest.md), so w ranks candidates but its level is not a calibrated probability. The headline test and every guard are read per tune year; the pooled row is shown, never used to decide. The holdout is not read here.
 
 ## Leakage and limits
 

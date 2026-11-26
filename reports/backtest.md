@@ -22,7 +22,7 @@ Read from the 95% intervals below (bootstrap that resamples a reused player as o
 
 ## Headline (2020 to 2023)
 
-The objective weights (lam 0.5, kappa 0) were tuned on the 2018 and 2019 windows (reports/sweep.md). Those outcomes were realised up to 2021-09-29, so 2022 and 2023 are strictly out of time for that choice; 2020 and 2021 are not. They were tuned on the fee-paid question set, with prices from the flat fee/value ratio, and are kept fixed here.
+The objective weights (lam 0.5, kappa 0) were tuned on the 2018 and 2019 windows (reports/sweep.md). Those outcomes were realised up to 2021-09-29, so 2022 and 2023 are strictly out of time for that choice; 2020 and 2021 are not. They were tuned on the same question set as this report (2,716 tune questions), with fee-model prices, and are kept fixed here.
 
 sign_one, 6,516 questions pooled over the windows as of 1 July 2020 to 2023, 1,734 resampled groups for the agent (questions linked by a shared agent pick or real signing); agent minus Actual signing 1,734, Highest MV 416, Youngest 186, Age curve 135, Most minutes 133 groups. Source: pinned snapshot `2026-06-12-c629edba` of transfermarkt-datasets (https://github.com/dcaribou/transfermarkt-datasets). Each cell: point estimate, then its 95% interval in brackets (percent, or multiples of the budget for regret).
 
@@ -754,7 +754,7 @@ The agent's picks are a selected subset (the solver favours high forecasts), so 
 
 - 2018 and 2019 are outside the headline: their bundles train on 3 and 4 cohorts and calibrate on 3,129 rows (2018), 3,435 rows (2019) (bundle cohort sizes).
 - Two Task 5 choices were made on 2021 to 2023 test-year ECE, which are also headline years: p_beat_pool is conditional on the player still being valued (left is NaN, not 0), and p_fit ships uncalibrated (isotonic made 2022 worse). The ECE table above splits 2018 to 2020 from 2021 to 2023 so the reader can see whether those choices hold outside the years used to make them.
-- The objective weights (lam 0.5, kappa 0) were tuned on the 2018 and 2019 windows (reports/sweep.md). Those outcomes were realised up to 2021-09-29, so 2022 and 2023 are strictly out of time for that choice; 2020 and 2021 are not. They were tuned on the fee-paid question set, with prices from the flat fee/value ratio, and are kept fixed here.
+- The objective weights (lam 0.5, kappa 0) were tuned on the 2018 and 2019 windows (reports/sweep.md). Those outcomes were realised up to 2021-09-29, so 2022 and 2023 are strictly out of time for that choice; 2020 and 2021 are not. They were tuned on the same question set as this report (2,716 tune questions), with fee-model prices, and are kept fixed here.
 - 2020: the summer window ran to 5 October because of COVID; only signings to 31 August are questions, so 2020 has fewer of them.
 - The agent's pool is players with 900+ minutes in covered competitions in the prior year; most real signings come from outside it (see the Windows table), so the agent and the club often chose from different sets. The subsets table compares like with like.
 - The agent repeats players: one strong, cheap player can be the pick for many questions at his position (see Pick concentration); Youngest reuses more than the agent (12.4 questions per pick against 3.3). The effective sample is the number of distinct picks, not the number of questions; the intervals resample a reused player as one block, for both sides of each comparison, and the "once per distinct pick" table reweights them. Reliability tables show distinct picks.

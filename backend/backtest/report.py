@@ -98,7 +98,7 @@ _W = Weights()
 WEIGHTS_TUNED_NOTE = (
     f"The objective weights (lam {_W.lam:g}, kappa {_W.kappa:g}) were tuned on the 2018 and 2019 windows (reports/sweep.md). "
     "Those outcomes were realised up to 2021-09-29, so 2022 and 2023 are strictly out of time for that choice; 2020 and 2021 are not. "
-    "They were tuned on the fee-paid question set, with prices from the flat fee/value ratio, and are kept fixed here."
+    "They were tuned on the same question set as this report (2,716 tune questions), with fee-model prices, and are kept fixed here."
 )
 
 def _nan(v) -> bool:

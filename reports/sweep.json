@@ -1,5 +1,5 @@
 {
-  "generated": "2026-11-26T08:53:16+00:00",
+  "generated": "2026-11-26T10:43:22+00:00",
   "data_version": "2026-06-12-c629edba",
   "tune_years": [
     2018,
@@ -202,5 +202,849 @@
         "n": 2489
       }
     ]
+  },
+  "beat_floor": {
+    "rule": "Step 0 (reads no outcomes): primary theta 0.90; if it changes fewer than 30% of tune picks, the primary is 0.95. Step 0 is written to its own file before Step 1 loads any outcome column. Step 1, that theta only: sign_one beat rate with leavers counted as losses, candidate minus comparator on the same questions, paired linked-pick cluster bootstrap (1,000 resamples, seed 0), per tune year. Adopt as the default only if the 95% interval is above zero in 2018 and in 2019 separately and every guard holds in 2018 and in 2019 separately: left share no more than 2 points above the comparator's (point estimate of the difference); value per budget EUR not behind and minutes share not behind (for each, the 95% interval of candidate minus comparator not entirely below zero). A breach in either year blocks adoption. If both point estimates are positive and the guards hold but an interval includes zero: not adopted as default; the floor ships as a user-set option. Other theta values are a sensitivity table only. Comparator: lam 0.5, kappa 0, theta 0.",
+    "weights": {
+      "lam": 0.5,
+      "kappa": 0.0,
+      "theta": 0.0
+    },
+    "thetas": [
+      0.8,
+      0.9,
+      0.95,
+      1.0
+    ],
+    "tune_years": [
+      2018,
+      2019
+    ],
+    "step0": {
+      "pooled": {
+        "comparator": {
+          "questions": 2716,
+          "distinct": 853,
+          "age_mean": 24.464857023907808,
+          "price_budget_mean": 0.8587618155590894,
+          "w_mean": 0.682032225740882,
+          "equals_youngest": 0.04455081001472754,
+          "feasible_mean": 217.67893961708396,
+          "feasible_median": 177.0,
+          "W_mean": 0.800657621030691
+        },
+        "rows": [
+          {
+            "theta": 0.8,
+            "questions": 2716,
+            "changed": 880,
+            "changed_share": 0.3240058910162003,
+            "feasible_mean": 24.8240058910162,
+            "feasible_median": 15.0,
+            "age_mean": 24.000022176994595,
+            "new_pick_age_mean": 24.196677244726526,
+            "comparator_age_on_changed": 25.63132661315413,
+            "price_budget_mean": 0.8198910014427312,
+            "new_pick_price_budget_mean": 0.7442972952963998,
+            "comparator_price_budget_on_changed": 0.8642667625009773,
+            "equals_youngest": 0.0666421207658321,
+            "distinct": 670,
+            "w_mean": 0.7475130741434798
+          },
+          {
+            "theta": 0.9,
+            "questions": 2716,
+            "changed": 1403,
+            "changed_share": 0.5165684830633285,
+            "feasible_mean": 10.419366715758468,
+            "feasible_median": 7.0,
+            "age_mean": 23.766473222791095,
+            "new_pick_age_mean": 23.854372877519236,
+            "comparator_age_on_changed": 25.206340378469328,
+            "price_budget_mean": 0.7725745024844798,
+            "new_pick_price_budget_mean": 0.6980221595201629,
+            "comparator_price_budget_on_changed": 0.8648680200409326,
+            "equals_youngest": 0.08100147275405008,
+            "distinct": 528,
+            "w_mean": 0.779582230711203
+          },
+          {
+            "theta": 0.95,
+            "questions": 2716,
+            "changed": 1660,
+            "changed_share": 0.6111929307805597,
+            "feasible_mean": 5.7639911634756995,
+            "feasible_median": 3.0,
+            "age_mean": 23.40404972082188,
+            "new_pick_age_mean": 23.319789218475545,
+            "comparator_age_on_changed": 25.05542333605469,
+            "price_budget_mean": 0.7398535744384633,
+            "new_pick_price_budget_mean": 0.6711198359624526,
+            "comparator_price_budget_on_changed": 0.8656709099887298,
+            "equals_youngest": 0.10014727540500737,
+            "distinct": 433,
+            "w_mean": 0.7939899984512515
+          },
+          {
+            "theta": 1.0,
+            "questions": 2716,
+            "changed": 2104,
+            "changed_share": 0.7746686303387335,
+            "feasible_mean": 1.9392488954344624,
+            "feasible_median": 1.0,
+            "age_mean": 23.271872816952097,
+            "new_pick_age_mean": 23.15463912159753,
+            "comparator_age_on_changed": 24.694632042743788,
+            "price_budget_mean": 0.6815060845258757,
+            "new_pick_price_budget_mean": 0.631721551520079,
+            "comparator_price_budget_on_changed": 0.8605364590705581,
+            "equals_youngest": 0.11597938144329897,
+            "distinct": 334,
+            "w_mean": 0.800657621030691
+          }
+        ]
+      },
+      "by_year": {
+        "2018": {
+          "comparator": {
+            "questions": 1287,
+            "distinct": 389,
+            "age_mean": 24.294317895960607,
+            "price_budget_mean": 0.8533595113649811,
+            "w_mean": 0.6605711642003305,
+            "equals_youngest": 0.04584304584304584,
+            "feasible_mean": 215.15928515928516,
+            "feasible_median": 174.0,
+            "W_mean": 0.7659171004036269
+          },
+          "rows": [
+            {
+              "theta": 0.8,
+              "questions": 1287,
+              "changed": 325,
+              "changed_share": 0.25252525252525254,
+              "feasible_mean": 32.4009324009324,
+              "feasible_median": 22.0,
+              "age_mean": 23.954605285200767,
+              "new_pick_age_mean": 24.198110882956883,
+              "comparator_age_on_changed": 25.54337282156584,
+              "price_budget_mean": 0.8322306202759574,
+              "new_pick_price_budget_mean": 0.7733325214936503,
+              "comparator_price_budget_on_changed": 0.8570029302061852,
+              "equals_youngest": 0.05439005439005439,
+              "distinct": 332,
+              "w_mean": 0.7220084385891398
+            },
+            {
+              "theta": 0.9,
+              "questions": 1287,
+              "changed": 565,
+              "changed_share": 0.439005439005439,
+              "feasible_mean": 12.153069153069152,
+              "feasible_median": 9.0,
+              "age_mean": 23.53814563260148,
+              "new_pick_age_mean": 23.51070487543385,
+              "comparator_age_on_changed": 25.233171606306747,
+              "price_budget_mean": 0.7972819435830405,
+              "new_pick_price_budget_mean": 0.7380127315578553,
+              "comparator_price_budget_on_changed": 0.8657504833018511,
+              "equals_youngest": 0.07226107226107226,
+              "distinct": 272,
+              "w_mean": 0.7462642451569876
+            },
+            {
+              "theta": 0.95,
+              "questions": 1287,
+              "changed": 659,
+              "changed_share": 0.5120435120435121,
+              "feasible_mean": 8.244755244755245,
+              "feasible_median": 5.0,
+              "age_mean": 23.222016404767945,
+              "new_pick_age_mean": 23.07855325981851,
+              "comparator_age_on_changed": 25.172714138672767,
+              "price_budget_mean": 0.7877630517619381,
+              "new_pick_price_budget_mean": 0.7358124038367415,
+              "comparator_price_budget_on_changed": 0.8639196018778896,
+              "equals_youngest": 0.10878010878010878,
+              "distinct": 241,
+              "w_mean": 0.756479316518516
+            },
+            {
+              "theta": 1.0,
+              "questions": 1287,
+              "changed": 1037,
+              "changed_share": 0.8057498057498057,
+              "feasible_mean": 1.745143745143745,
+              "feasible_median": 1.0,
+              "age_mean": 23.126204391091452,
+              "new_pick_age_mean": 22.999269334421083,
+              "comparator_age_on_changed": 24.448991688101504,
+              "price_budget_mean": 0.6906332002614376,
+              "new_pick_price_budget_mean": 0.6524999627937105,
+              "comparator_price_budget_on_changed": 0.854456339254907,
+              "equals_youngest": 0.14685314685314685,
+              "distinct": 162,
+              "w_mean": 0.7659171004036269
+            }
+          ]
+        },
+        "2019": {
+          "comparator": {
+            "questions": 1429,
+            "distinct": 464,
+            "age_mean": 24.61844964648867,
+            "price_budget_mean": 0.8636272917646994,
+            "w_mean": 0.7013606975412247,
+            "equals_youngest": 0.04338698390482855,
+            "feasible_mean": 219.9482155353394,
+            "feasible_median": 179.0,
+            "W_mean": 0.8319459695590545
+          },
+          "rows": [
+            {
+              "theta": 0.8,
+              "questions": 1429,
+              "changed": 555,
+              "changed_share": 0.38838348495451364,
+              "feasible_mean": 18.0,
+              "feasible_median": 12.0,
+              "age_mean": 24.040925983669656,
+              "new_pick_age_mean": 24.195837726843887,
+              "comparator_age_on_changed": 25.68283108570583,
+              "price_budget_mean": 0.8087775728644513,
+              "new_pick_price_budget_mean": 0.7272946853610728,
+              "comparator_price_budget_on_changed": 0.8685203579889186,
+              "equals_youngest": 0.07767669699090272,
+              "distinct": 338,
+              "w_mean": 0.7704833092438548
+            },
+            {
+              "theta": 0.9,
+              "questions": 1429,
+              "changed": 838,
+              "changed_share": 0.5864240727781665,
+              "feasible_mean": 8.857942617214835,
+              "feasible_median": 6.0,
+              "age_mean": 23.97211185720259,
+              "new_pick_age_mean": 24.086082210667488,
+              "comparator_age_on_changed": 25.188250111490643,
+              "price_budget_mean": 0.7503222444761887,
+              "new_pick_price_budget_mean": 0.6710595423348451,
+              "comparator_price_budget_on_changed": 0.8642730418280219,
+              "equals_youngest": 0.08887333799860042,
+              "distinct": 256,
+              "w_mean": 0.8095894017456853
+            },
+            {
+              "theta": 0.95,
+              "questions": 1429,
+              "changed": 1001,
+              "changed_share": 0.7004898530440867,
+              "feasible_mean": 3.529741077676697,
+              "feasible_median": 2.0,
+              "age_mean": 23.567994351865558,
+              "new_pick_age_mean": 23.47860489954946,
+              "comparator_age_on_changed": 24.978205914550884,
+              "price_budget_mean": 0.6967048709287977,
+              "new_pick_price_budget_mean": 0.628530023545713,
+              "comparator_price_budget_on_changed": 0.8668238690746874,
+              "equals_youngest": 0.09237228831350595,
+              "distinct": 192,
+              "w_mean": 0.8277732368329385
+            },
+            {
+              "theta": 1.0,
+              "questions": 1429,
+              "changed": 1067,
+              "changed_share": 0.7466759972008398,
+              "feasible_mean": 2.1140657802659204,
+              "feasible_median": 1.0,
+              "age_mean": 23.403066143811888,
+              "new_pick_age_mean": 23.305640498637807,
+              "comparator_age_on_changed": 24.93336592068572,
+              "price_budget_mean": 0.6732859320054642,
+              "new_pick_price_budget_mean": 0.6115273504978148,
+              "comparator_price_budget_on_changed": 0.8664456289382526,
+              "equals_youngest": 0.08817354793561931,
+              "distinct": 172,
+              "w_mean": 0.8319459695590545
+            }
+          ]
+        }
+      }
+    },
+    "step0_file": "floor-step0.json",
+    "primary_theta": 0.9,
+    "step0b": {
+      "pooled": {
+        "n": 2716,
+        "beat_valued": 0.7216101694915255,
+        "beat_ll": 0.6270250368188512,
+        "left_share": 0.13107511045655376,
+        "age_mean": 24.233935035518474,
+        "equals_youngest": 0.0508100147275405,
+        "equals_agent": 0.42820324005891014,
+        "agent_beat_ll": 0.6461708394698086
+      },
+      "by_year": {
+        "2018": {
+          "n": 1287,
+          "beat_valued": 0.6829470198675497,
+          "beat_ll": 0.6410256410256411,
+          "left_share": 0.061383061383061384,
+          "age_mean": 24.047385879008054,
+          "equals_youngest": 0.0473970473970474,
+          "equals_agent": 0.42735042735042733,
+          "agent_beat_ll": 0.6697746697746698
+        },
+        "2019": {
+          "n": 1429,
+          "beat_valued": 0.7621527777777778,
+          "beat_ll": 0.6144156752974108,
+          "left_share": 0.19384184744576627,
+          "age_mean": 24.40194676709923,
+          "equals_youngest": 0.053883834849545134,
+          "equals_agent": 0.4289713086074178,
+          "agent_beat_ll": 0.6249125262421273
+        }
+      }
+    },
+    "tests": {
+      "0.8": {
+        "by_year": {
+          "2018": {
+            "theta": 0.8,
+            "n": 1287,
+            "metrics": {
+              "beat_ll": {
+                "n": 1287,
+                "comparator": 0.6697746697746698,
+                "candidate": 0.6884226884226884,
+                "diff": 0.01864801864801857,
+                "lo": -0.010960863218526786,
+                "hi": 0.049311060804357806
+              },
+              "left_share": {
+                "n": 1287,
+                "comparator": 0.04428904428904429,
+                "candidate": 0.053613053613053616,
+                "diff": 0.009324009324009327,
+                "lo": -0.0016410382243410117,
+                "hi": 0.022795726930169832
+              },
+              "minutes_share": {
+                "n": 1287,
+                "comparator": 0.4265944597363574,
+                "candidate": 0.40493379342210595,
+                "diff": -0.021660666314251453,
+                "lo": -0.05217318789598372,
+                "hi": 0.007960177827149308
+              },
+              "value_per_budget": {
+                "n": 1287,
+                "comparator": 0.5243937794074526,
+                "candidate": 0.518678014731411,
+                "diff": -0.005715764676041624,
+                "lo": -0.04633630906658601,
+                "hi": 0.027425011511143557
+              }
+            },
+            "groups": 240
+          },
+          "2019": {
+            "theta": 0.8,
+            "n": 1429,
+            "metrics": {
+              "beat_ll": {
+                "n": 1429,
+                "comparator": 0.6249125262421273,
+                "candidate": 0.6452064380685795,
+                "diff": 0.020293911826452127,
+                "lo": -0.03229866802068827,
+                "hi": 0.07411716951963497
+              },
+              "left_share": {
+                "n": 1429,
+                "comparator": 0.12106368089573127,
+                "candidate": 0.1497550734779566,
+                "diff": 0.028691392582225334,
+                "lo": -0.01811479160799774,
+                "hi": 0.06916000638300762
+              },
+              "minutes_share": {
+                "n": 1429,
+                "comparator": 0.43120261312885655,
+                "candidate": 0.4007549976730271,
+                "diff": -0.03044761545582947,
+                "lo": -0.08337824303772645,
+                "hi": 0.03502886782183784
+              },
+              "value_per_budget": {
+                "n": 1429,
+                "comparator": -0.034328390662084304,
+                "candidate": -0.028741079452477728,
+                "diff": 0.005587311209606576,
+                "lo": -0.02652024017377476,
+                "hi": 0.03655438000278393
+              }
+            },
+            "groups": 208
+          }
+        },
+        "pooled": {
+          "theta": 0.8,
+          "n": 2716,
+          "metrics": {
+            "beat_ll": {
+              "n": 2716,
+              "comparator": 0.6461708394698086,
+              "candidate": 0.6656848306332842,
+              "diff": 0.01951399116347563,
+              "lo": -0.01033389476556273,
+              "hi": 0.05079246584953804
+            },
+            "left_share": {
+              "n": 2716,
+              "comparator": 0.08468335787923417,
+              "candidate": 0.10419734904270987,
+              "diff": 0.0195139911634757,
+              "lo": -0.005489383896028288,
+              "hi": 0.04475905654927003
+            },
+            "minutes_share": {
+              "n": 2716,
+              "comparator": 0.42901899994176285,
+              "candidate": 0.4027351560416074,
+              "diff": -0.026283843900155424,
+              "lo": -0.05842164158302158,
+              "hi": 0.0100800938800681
+            },
+            "value_per_budget": {
+              "n": 2716,
+              "comparator": 0.19604047608976236,
+              "candidate": 0.1969673730146399,
+              "diff": 0.000926896924877546,
+              "lo": -0.024090058105062786,
+              "hi": 0.02552764063034227
+            }
+          },
+          "groups": 448
+        },
+        "guards": {
+          "2018": {
+            "left": true,
+            "value_per_budget": true,
+            "minutes_share": true
+          },
+          "2019": {
+            "left": false,
+            "value_per_budget": true,
+            "minutes_share": true
+          }
+        }
+      },
+      "0.9": {
+        "by_year": {
+          "2018": {
+            "theta": 0.9,
+            "n": 1287,
+            "metrics": {
+              "beat_ll": {
+                "n": 1287,
+                "comparator": 0.6697746697746698,
+                "candidate": 0.7031857031857032,
+                "diff": 0.03341103341103335,
+                "lo": -0.012348395931142446,
+                "hi": 0.07854072563674269
+              },
+              "left_share": {
+                "n": 1287,
+                "comparator": 0.04428904428904429,
+                "candidate": 0.06293706293706294,
+                "diff": 0.018648018648018655,
+                "lo": -0.00402110161508465,
+                "hi": 0.04516958500588266
+              },
+              "minutes_share": {
+                "n": 1287,
+                "comparator": 0.4265944597363574,
+                "candidate": 0.3790508917406375,
+                "diff": -0.047543567995719904,
+                "lo": -0.07686550175383694,
+                "hi": -0.0199742604585149
+              },
+              "value_per_budget": {
+                "n": 1287,
+                "comparator": 0.5243937794074526,
+                "candidate": 0.5504453923141336,
+                "diff": 0.02605161290668101,
+                "lo": -0.07063710397247558,
+                "hi": 0.13785494837598875
+              }
+            },
+            "groups": 163
+          },
+          "2019": {
+            "theta": 0.9,
+            "n": 1429,
+            "metrics": {
+              "beat_ll": {
+                "n": 1429,
+                "comparator": 0.6249125262421273,
+                "candidate": 0.6417074877536739,
+                "diff": 0.01679496151154658,
+                "lo": -0.08127702937095287,
+                "hi": 0.10218765091038583
+              },
+              "left_share": {
+                "n": 1429,
+                "comparator": 0.12106368089573127,
+                "candidate": 0.16794961511546536,
+                "diff": 0.04688593421973408,
+                "lo": 0.0013297184620676382,
+                "hi": 0.10728284126028699
+              },
+              "minutes_share": {
+                "n": 1429,
+                "comparator": 0.43120261312885655,
+                "candidate": 0.3307439406896662,
+                "diff": -0.10045867243919032,
+                "lo": -0.17450803797621756,
+                "hi": -0.018096871362919268
+              },
+              "value_per_budget": {
+                "n": 1429,
+                "comparator": -0.034328390662084304,
+                "candidate": 0.005885463343735474,
+                "diff": 0.040213854005819775,
+                "lo": -0.040754230289817034,
+                "hi": 0.12773654821891395
+              }
+            },
+            "groups": 150
+          }
+        },
+        "pooled": {
+          "theta": 0.9,
+          "n": 2716,
+          "metrics": {
+            "beat_ll": {
+              "n": 2716,
+              "comparator": 0.6461708394698086,
+              "candidate": 0.6708394698085419,
+              "diff": 0.024668630338733344,
+              "lo": -0.03485671868011544,
+              "hi": 0.07380816131933952
+            },
+            "left_share": {
+              "n": 2716,
+              "comparator": 0.08468335787923417,
+              "candidate": 0.11818851251840942,
+              "diff": 0.03350515463917525,
+              "lo": 0.006960337859907014,
+              "hi": 0.06452731350953637
+            },
+            "minutes_share": {
+              "n": 2716,
+              "comparator": 0.42901899994176285,
+              "candidate": 0.3536346056390771,
+              "diff": -0.07538439430268573,
+              "lo": -0.11871458688898967,
+              "hi": -0.028559267416672522
+            },
+            "value_per_budget": {
+              "n": 2716,
+              "comparator": 0.19604047608976236,
+              "candidate": 0.23041504250785502,
+              "diff": 0.03437456641809267,
+              "lo": -0.028497951020824006,
+              "hi": 0.10425512634183924
+            }
+          },
+          "groups": 313
+        },
+        "guards": {
+          "2018": {
+            "left": true,
+            "value_per_budget": true,
+            "minutes_share": false
+          },
+          "2019": {
+            "left": false,
+            "value_per_budget": true,
+            "minutes_share": false
+          }
+        }
+      },
+      "0.95": {
+        "by_year": {
+          "2018": {
+            "theta": 0.95,
+            "n": 1287,
+            "metrics": {
+              "beat_ll": {
+                "n": 1287,
+                "comparator": 0.6697746697746698,
+                "candidate": 0.6588966588966589,
+                "diff": -0.01087801087801088,
+                "lo": -0.06270374440472742,
+                "hi": 0.04438393536087416
+              },
+              "left_share": {
+                "n": 1287,
+                "comparator": 0.04428904428904429,
+                "candidate": 0.07459207459207459,
+                "diff": 0.030303030303030304,
+                "lo": 0.0,
+                "hi": 0.06315782672371706
+              },
+              "minutes_share": {
+                "n": 1287,
+                "comparator": 0.4265944597363574,
+                "candidate": 0.3633393543926355,
+                "diff": -0.06325510534372192,
+                "lo": -0.10880126650579205,
+                "hi": -0.025829650949592046
+              },
+              "value_per_budget": {
+                "n": 1287,
+                "comparator": 0.5243937794074526,
+                "candidate": 0.5471788224899669,
+                "diff": 0.022785043082514278,
+                "lo": -0.1071286982697522,
+                "hi": 0.18229920405866581
+              }
+            },
+            "groups": 143
+          },
+          "2019": {
+            "theta": 0.95,
+            "n": 1429,
+            "metrics": {
+              "beat_ll": {
+                "n": 1429,
+                "comparator": 0.6249125262421273,
+                "candidate": 0.5976207137858642,
+                "diff": -0.02729181245626311,
+                "lo": -0.20062273074891646,
+                "hi": 0.1061319718928414
+              },
+              "left_share": {
+                "n": 1429,
+                "comparator": 0.12106368089573127,
+                "candidate": 0.21833449965010496,
+                "diff": 0.09727081875437368,
+                "lo": 0.027861627106983134,
+                "hi": 0.18793334227018335
+              },
+              "minutes_share": {
+                "n": 1429,
+                "comparator": 0.43120261312885655,
+                "candidate": 0.3076540377815615,
+                "diff": -0.12354857534729508,
+                "lo": -0.20134779523995414,
+                "hi": -0.045784831365403365
+              },
+              "value_per_budget": {
+                "n": 1429,
+                "comparator": -0.034328390662084304,
+                "candidate": -0.030982455553427945,
+                "diff": 0.0033459351086563595,
+                "lo": -0.10118579064704601,
+                "hi": 0.12430724769204224
+              }
+            },
+            "groups": 112
+          }
+        },
+        "pooled": {
+          "theta": 0.95,
+          "n": 2716,
+          "metrics": {
+            "beat_ll": {
+              "n": 2716,
+              "comparator": 0.6461708394698086,
+              "candidate": 0.6266568483063328,
+              "diff": -0.01951399116347574,
+              "lo": -0.10993405734381849,
+              "hi": 0.05308986957210146
+            },
+            "left_share": {
+              "n": 2716,
+              "comparator": 0.08468335787923417,
+              "candidate": 0.15022091310751104,
+              "diff": 0.06553755522827687,
+              "lo": 0.024942056881972995,
+              "hi": 0.11341408964210337
+            },
+            "minutes_share": {
+              "n": 2716,
+              "comparator": 0.42901899994176285,
+              "candidate": 0.33404100482075594,
+              "diff": -0.09497799512100691,
+              "lo": -0.13811746955395543,
+              "hi": -0.047235210293718195
+            },
+            "value_per_budget": {
+              "n": 2716,
+              "comparator": 0.19604047608976236,
+              "candidate": 0.20740142387287036,
+              "diff": 0.011360947783108005,
+              "lo": -0.06965654787644934,
+              "hi": 0.10431045331301896
+            }
+          },
+          "groups": 255
+        },
+        "guards": {
+          "2018": {
+            "left": false,
+            "value_per_budget": true,
+            "minutes_share": false
+          },
+          "2019": {
+            "left": false,
+            "value_per_budget": true,
+            "minutes_share": false
+          }
+        }
+      },
+      "1": {
+        "by_year": {
+          "2018": {
+            "theta": 1.0,
+            "n": 1287,
+            "metrics": {
+              "beat_ll": {
+                "n": 1287,
+                "comparator": 0.6697746697746698,
+                "candidate": 0.6627816627816627,
+                "diff": -0.006993006993007089,
+                "lo": -0.14975434560881926,
+                "hi": 0.11827648651794004
+              },
+              "left_share": {
+                "n": 1287,
+                "comparator": 0.04428904428904429,
+                "candidate": 0.10023310023310024,
+                "diff": 0.05594405594405595,
+                "lo": 0.009501517064576066,
+                "hi": 0.11047291768941252
+              },
+              "minutes_share": {
+                "n": 1287,
+                "comparator": 0.4265944597363574,
+                "candidate": 0.27870069187188945,
+                "diff": -0.14789376786446795,
+                "lo": -0.2249915797875255,
+                "hi": -0.0651690909299053
+              },
+              "value_per_budget": {
+                "n": 1287,
+                "comparator": 0.5243937794074526,
+                "candidate": 0.4646553418843656,
+                "diff": -0.059738437523086996,
+                "lo": -0.2489534863675793,
+                "hi": 0.16416949009739004
+              }
+            },
+            "groups": 84
+          },
+          "2019": {
+            "theta": 1.0,
+            "n": 1429,
+            "metrics": {
+              "beat_ll": {
+                "n": 1429,
+                "comparator": 0.6249125262421273,
+                "candidate": 0.5619314205738278,
+                "diff": -0.06298110566829951,
+                "lo": -0.23043667817484031,
+                "hi": 0.08223596256684496
+              },
+              "left_share": {
+                "n": 1429,
+                "comparator": 0.12106368089573127,
+                "candidate": 0.25052484254723584,
+                "diff": 0.12946116165150456,
+                "lo": 0.03727629936750366,
+                "hi": 0.24277865984543592
+              },
+              "minutes_share": {
+                "n": 1429,
+                "comparator": 0.43120261312885655,
+                "candidate": 0.29262246278339055,
+                "diff": -0.138580150345466,
+                "lo": -0.2012469847962172,
+                "hi": -0.07493235034704886
+              },
+              "value_per_budget": {
+                "n": 1429,
+                "comparator": -0.034328390662084304,
+                "candidate": -0.038675682106859066,
+                "diff": -0.004347291444774762,
+                "lo": -0.10679918764429562,
+                "hi": 0.11912610332835469
+              }
+            },
+            "groups": 104
+          }
+        },
+        "pooled": {
+          "theta": 1.0,
+          "n": 2716,
+          "metrics": {
+            "beat_ll": {
+              "n": 2716,
+              "comparator": 0.6461708394698086,
+              "candidate": 0.6097201767304861,
+              "diff": -0.036450662739322515,
+              "lo": -0.14677570623605488,
+              "hi": 0.068532423857868
+            },
+            "left_share": {
+              "n": 2716,
+              "comparator": 0.08468335787923417,
+              "candidate": 0.1793078055964654,
+              "diff": 0.09462444771723122,
+              "lo": 0.03987067676953502,
+              "hi": 0.15369551429681277
+            },
+            "minutes_share": {
+              "n": 2716,
+              "comparator": 0.42901899994176285,
+              "candidate": 0.2860255116924105,
+              "diff": -0.14299348824935237,
+              "lo": -0.1945951439831761,
+              "hi": -0.08874861157760941
+            },
+            "value_per_budget": {
+              "n": 2716,
+              "comparator": 0.19604047608976236,
+              "candidate": 0.1688546501573394,
+              "diff": -0.02718582593242297,
+              "lo": -0.13247799146977055,
+              "hi": 0.08272581173091802
+            }
+          },
+          "groups": 188
+        },
+        "guards": {
+          "2018": {
+            "left": false,
+            "value_per_budget": true,
+            "minutes_share": false
+          },
+          "2019": {
+            "left": false,
+            "value_per_budget": true,
+            "minutes_share": false
+          }
+        }
+      }
+    },
+    "decision": "not_adopted",
+    "resamples": 1000,
+    "seed": 0
   }
 }
