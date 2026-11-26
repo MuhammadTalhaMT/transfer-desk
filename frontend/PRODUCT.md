@@ -46,7 +46,7 @@ A decision process, not a chatbot. The LLM only parses, clarifies and explains; 
 ## Brand Commitments
 
 - Name: Transfer Decision Agent. No logo exists; do not invent one.
-- Voice: practitioner, precise, plain. No hype words. No em dashes anywhere (`.claude/rules/writing.md`).
+- Voice: practitioner, precise, plain. No hype words. No em dashes anywhere.
 - Never claim to replicate any vendor's own model.
 
 ## Evidence on Hand

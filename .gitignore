@@ -11,3 +11,13 @@ outbox/
 .pytest_cache/
 frontend/preview/shots/
 frontend/preview/out/
+.DS_Store
+
+# Local working notes, kept out of the repo
+CLAUDE.md
+.claude/*
+!.claude/rules/
+.claude/rules/*
+!.claude/rules/data-leakage.md
+docs/superpowers/plans/
+frontend/.impeccable/
