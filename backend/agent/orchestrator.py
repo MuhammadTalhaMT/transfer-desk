@@ -6,7 +6,7 @@
   failure: the part is left out, the reason goes into `RunResult.issues` and the stored payload, and
   the status stays ok so the solver table is still shown.
 - needs_clarification / unsupported: the Spec says what is missing or out of scope;
-- error: the parse call failed (missing key, API error, refusal, invalid output) or a step up to
+- error: the parse call failed (rejected key, API error, refusal, invalid output) or a step up to
   and including the solver failed. The message is plain and written for the user. There is no
   retry with another model.
 An interrupt (KeyboardInterrupt, SystemExit, asyncio cancellation) is recorded as an error and then
@@ -22,7 +22,11 @@ The explanation is checked: every number in it must be in the JSON the explainer
 "failed" and the caller shows the solver table only. The check runs here as well as inside
 `llm.explain`, so an injected explainer cannot bypass it.
 
-The app never reads a .env file: ANTHROPIC_API_KEY comes from the process environment only.
+The app never reads a .env file: ANTHROPIC_API_KEY comes from the process environment only. Without it (or
+with TDA_PARSER=offline) the default parse and explain are the offline reader (`backend/agent/offline_parse.py`):
+pattern matching and a figure-only summary, no model call, logged as model "offline-rules" at zero cost, and
+recorded as `reader: "offline"` / `explained_by: "offline"` in the stored solution so the page can say so. With a
+key set a failed live call is an error as before; it never falls back to the offline reader.
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ import pandas as pd
 
 from backend.agent import llm, rigor
 from backend.agent import memory as agent_memory
+from backend.agent import offline_parse
 from backend.agent.cost import Usage, cost_usd
 from backend.agent.spec import Spec, SubPosition
 from backend.agent.validator import Vocab, validate
@@ -953,8 +958,11 @@ def _log_llm(db, run_id: int | None, tool: str, usage: Usage | None, ms: int, ex
 
 
 def _explain(explain: ExplainFn, spec: Spec, payload: dict, meter: _Meter, db=None,
-             run_id: int | None = None) -> tuple[str | None, ExplanationCheck, str | None]:  # fmt: skip
-    """Call the explainer, check its numbers against the payload (raw and as shown), log the call."""
+             run_id: int | None = None, meta: dict | None = None) -> tuple[str | None, ExplanationCheck, str | None]:  # fmt: skip
+    """Call the explainer, check its numbers against the payload (raw and as shown), log the call.
+
+    When the offline summary wrote it, `meta` (if given) gets `explained_by: "offline"` and the reason, for the
+    stored solution."""
     t0 = time.perf_counter()
     usage: Usage | None = None
     error: str | None = None
@@ -982,7 +990,10 @@ def _explain(explain: ExplainFn, spec: Spec, payload: dict, meter: _Meter, db=No
             out = (text, "passed", None)
     meter.add(usage)
     ms = round((time.perf_counter() - t0) * 1000)
-    extra = {"explanation_check": out[1], **({"error": error} if error else {})}
+    by = {"explained_by": "offline", "explained_by_reason": offline_parse.reason()} if offline_parse.is_offline(usage) else {}
+    if meta is not None:
+        meta.update(by)
+    extra = {"explanation_check": out[1], **by, **({"error": error} if error else {})}
     _log_llm(db, run_id, "explain", usage, ms, extra, {"check": out[1], "text": out[0], "issue": out[2]})
     return out
 
@@ -1018,8 +1029,10 @@ def run_request(
     explain_when: ExplainWhen | None = None,
     link: dict | None = None,
     progress: ProgressFn | None = None,
+    reader: dict | None = None,
 ) -> RunResult:
-    """Run one request and store it. `parse`/`explain` default to the live LLM calls; tests inject fakes.
+    """Run one request and store it. `parse`/`explain` default to the live LLM calls, or to the offline reader when
+    no ANTHROPIC_API_KEY is set or TDA_PARSER=offline (`offline_parse.default_parse`); tests inject fakes.
 
     as_of defaults to min(today, the active snapshot's last valuation date). `db` is an open SQLite
     connection (default: `state/app.db`). Memory (`backend/agent/memory.py`: rejected players, stated
@@ -1038,12 +1051,16 @@ def run_request(
     `link` is set by `resolve_run` only: {"source_run_id": int, "overrides": dict}. It is stored in the
     solution payload and logged as a `resolve_run` tool call in place of the parse row.
 
+    `reader` ({"reader": "offline", "reader_reason": ...}) labels a run whose injected parse reuses a Spec the
+    offline reader read earlier (a "what if" re-solve, a watch re-solve), so the stored answer keeps the label.
+    A parse that is itself the offline reader labels the run whatever this says.
+
     `progress`, when given, is told what happens as it happens (`ProgressFn`): the run id once the row exists,
     each logged call with its row id, duration and a short detail of real counts from its result, and the
     Spec's status after validation. A progress callback that raises is logged and ignored.
     """
-    parse = parse or llm.parse_request
-    explain = explain or llm.explain
+    parse = parse or offline_parse.default_parse()
+    explain = explain or offline_parse.default_explain()
     t0 = time.perf_counter()
     own_db = db is None
     dv = None
@@ -1069,7 +1086,7 @@ def run_request(
     tap = _Tap(progress, run_id)
     tap.emit({"event": "run", "run_id": run_id})
     try:
-        _pipeline(res, text, as_of, parse, explain, db, vocab, meter, explain_when, link, tap)
+        _pipeline(res, text, as_of, parse, explain, db, vocab, meter, explain_when, link, tap, reader)
     except llm.LLMError as exc:
         meter.add(exc.usage)
         res.status, res.error = "error", _llm_message(exc)
@@ -1106,7 +1123,7 @@ def _degrade(res: RunResult, step: str, exc: Exception) -> None:
 def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, explain: ExplainFn, db,
               vocab: Vocab | None, meter: _Meter,
               explain_when: ExplainWhen | None = None, link: dict | None = None,
-              tap: "_Tap | None" = None) -> None:  # fmt: skip
+              tap: "_Tap | None" = None, reused_reader: dict | None = None) -> None:  # fmt: skip
     """Fills `res`; raises on failures up to and including the solver, degrades after it."""
     run_id = res.run_id
     tap = tap or _Tap(None, run_id)
@@ -1125,9 +1142,14 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
             tap.call("parse_request", row, ms, None, f"{type(exc).__name__}: {exc}")
         raise
     meter.add(usage)
+    # Which reader read the request: stored on the parse row and in the solution, so the page can label it.
+    reader: dict = {"reader": "offline", "reader_reason": offline_parse.reason()} if offline_parse.is_offline(usage) else {}
+    if not reader and reused_reader and reused_reader.get("reader"):  # a reused Spec keeps the label of its reader
+        reader = {"reader": reused_reader["reader"], "reader_reason": reused_reader.get("reader_reason")}
     if usage is not None:  # a watch re-solve reuses its stored Spec: no model call, no row
         ms = round((time.perf_counter() - t_parse) * 1000)
-        row = _log_llm(db, run_id, "parse_request", usage, ms, {"status": spec.status}, spec.model_dump(mode="json"))
+        row = _log_llm(db, run_id, "parse_request", usage, ms, {"status": spec.status, **reader},
+                       spec.model_dump(mode="json"))  # fmt: skip
         tap.call("parse_request", row, ms, spec, None)
     link_extra: dict = {}
     if link:  # a re-solve: the decision log names its source run and the changed constraint, no model call
@@ -1211,7 +1233,7 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         first = {"explanation": None, "explanation_check": res.explanation_check, "parsed_spec": parsed, "view": view}
         if link:
             first["explanation_issue"] = res.explanation_issue
-        solution_id = repo.insert_solution(db, spec_id, sol, {**first, **link_extra})
+        solution_id = repo.insert_solution(db, spec_id, sol, {**first, **link_extra, **reader})
         res.status = "ok"
 
         histories = {}
@@ -1253,6 +1275,7 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         _degrade(res, "explanation payload", exc)
 
     wanted: Any = True
+    explained_by: dict = {}  # filled by _explain when the offline summary wrote the explanation
     if explain_when is not None:
         try:
             wanted = explain_when(sol)
@@ -1268,7 +1291,8 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
     elif not wanted:
         res.explanation_check, res.explanation_issue = "skipped", None
     else:
-        res.explanation, res.explanation_check, res.explanation_issue = _explain(explain, spec, payload, meter, db, run_id)
+        res.explanation, res.explanation_check, res.explanation_issue = _explain(explain, spec, payload, meter, db, run_id,
+                                                                                 meta=explained_by)  # fmt: skip
 
     try:
         repo.update_solution(db, solution_id, sol, {
@@ -1282,6 +1306,8 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
             "parsed_spec": parsed,
             "view": view,
             **link_extra,
+            **reader,
+            **explained_by,
         })  # fmt: skip
     except Exception as exc:
         _degrade(res, "storing the explanation and rigor block", exc)
@@ -1504,9 +1530,16 @@ def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
         def same_spec(text: str, a: date, mem: list[str]):
             return target.model_copy(deep=True), None  # no usage: no parse row, nothing billed
 
+        link: dict = {"source_run_id": run_id, "overrides": ov}
+        reader: dict | None = None
+        try:  # carry the reader label: the re-solve reuses the source run's Spec, read by the same reader
+            src = repo.latest_solution_for_spec(db, run.spec_id)
+            if src is not None and src.payload.get("reader"):
+                reader = {"reader": src.payload["reader"], "reader_reason": src.payload.get("reader_reason")}
+        except Exception:
+            log.exception("run %s: reading the source run's reader failed", run_id)
         return run_request(target.source_text, target.as_of, "user", parse=same_spec, explain=_no_explain, db=db,
-                           explain_when=lambda sol: NOT_REQUESTED,
-                           link={"source_run_id": run_id, "overrides": ov})  # fmt: skip
+                           explain_when=lambda sol: NOT_REQUESTED, link=link, reader=reader)  # fmt: skip
     finally:
         if own_db:
             try:
@@ -1573,7 +1606,7 @@ def explain_run(run_id: int, *, explain: ExplainFn | None = None, db=None) -> Ex
     even that fails, the claim goes stale and ends as above, never billed again. Nothing raises except
     KeyError for an unknown run or a run without a stored solution.
     """
-    explain = explain or llm.explain
+    explain = explain or offline_parse.default_explain()
     own_db = db is None
     db = db if db is not None else connect()
     try:
@@ -1593,6 +1626,7 @@ def explain_run(run_id: int, *, explain: ExplainFn | None = None, db=None) -> Ex
 
         meter = _Meter()
         called = False
+        by: dict = {}
         t0 = time.perf_counter()
         text, check, issue = None, "unavailable", NO_PAYLOAD
         try:
@@ -1601,7 +1635,7 @@ def explain_run(run_id: int, *, explain: ExplainFn | None = None, db=None) -> Ex
             payload = srow.payload.get("solution_json")
             if spec is not None and payload is not None:
                 called = True
-                text, check, issue = _explain(explain, spec, payload, meter, db, run_id)
+                text, check, issue = _explain(explain, spec, payload, meter, db, run_id, meta=by)
         except Exception as exc:
             log.exception("run %s: the explanation step failed", run_id)
             text, check = None, "unavailable"
@@ -1611,7 +1645,9 @@ def explain_run(run_id: int, *, explain: ExplainFn | None = None, db=None) -> Ex
         row = meter.row()
         if called:
             _bill(db, run_id, row, ms)
-        fields = {"explanation": text, "explanation_check": check, "explanation_issue": issue}
+        # explained_by is always written, so a Retry with a key set clears an earlier offline label.
+        fields = {"explanation": text, "explanation_check": check, "explanation_issue": issue,
+                  "explained_by": by.get("explained_by"), "explained_by_reason": by.get("explained_by_reason")}
         if "explanation_requested" in srow.payload:  # a re-solve: the user has now asked for it
             fields["explanation_requested"] = True
         written = _store_terminal(db, srow.id, token, fields, run_id)

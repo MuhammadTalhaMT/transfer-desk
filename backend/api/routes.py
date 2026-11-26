@@ -123,6 +123,7 @@ def ask_page(request: Request, run_id: int | None = None, con=Depends(get_db)):
     if run_id is not None:
         try:
             ctx = cx.ask_context(con, run_id, report_path=request.app.state.cfg.backtest_path)
+            ctx.update(cx.explain_offline_keys(request.app.state.cfg.explain))
         except KeyError:
             raise HTTPException(404, f"There is no run R-{run_id:04d}.") from None
     return _render(request, "ask.html", base_ctx(con, "ask") | ctx)
@@ -178,6 +179,7 @@ def _ask_result(request: Request, con, res) -> HTMLResponse:
     if res.run_id is None:
         return _ask_page(request, con, dict(EMPTY_ASK) | {"error": res.error})
     ctx = cx.ask_context(con, res.run_id, report_path=request.app.state.cfg.backtest_path)
+    ctx.update(cx.explain_offline_keys(request.app.state.cfg.explain))
     # The fresh result carries what the store keeps as JSON in typed form (citations as objects).
     if res.rigor is not None:
         ctx["rigor"] = cx.rigor_view(res.rigor)
@@ -220,11 +222,13 @@ def explain(request: Request, run_id: int, con=Depends(get_db)):
     try:
         explain_run(run_id, explain=request.app.state.cfg.explain, db=con)
         ctx = cx.explain_context(con, run_id)
+        ctx.update(cx.explain_offline_keys(request.app.state.cfg.explain))
     except KeyError:
         raise HTTPException(404, f"There is no run R-{run_id:04d} with a stored solution.") from None
     except Exception as exc:  # a 500 would leave the spinner up (HTMX does not swap errors)
         log.exception("run %s: the explanation request failed", run_id)
         ctx = cx.explain_failed_context(run_id, exc)
+        ctx.update(cx.explain_offline_keys(request.app.state.cfg.explain))
     return _render(request, "partials/explain.html", ctx)
 
 
@@ -238,6 +242,7 @@ def explain_retry(request: Request, run_id: int, con=Depends(get_db)):
     try:
         reopen_explanation(run_id, db=con)
         ctx = cx.explain_context(con, run_id)
+        ctx.update(cx.explain_offline_keys(request.app.state.cfg.explain))
     except KeyError:
         raise HTTPException(404, f"There is no run R-{run_id:04d} with a stored solution.") from None
     return _render(request, "partials/explain.html", ctx)
@@ -253,7 +258,9 @@ def reveal(request: Request, run_id: int, con=Depends(get_db)):
         outcome = cx.reveal_for(con, run_id, spec, sol)
     except cx.RevealRefused as exc:
         raise HTTPException(400, str(exc)) from None
-    return _ask_page(request, con, cx.ask_context(con, run_id, reveal=outcome, report_path=request.app.state.cfg.backtest_path))
+    ctx = cx.ask_context(con, run_id, reveal=outcome, report_path=request.app.state.cfg.backtest_path)
+    ctx.update(cx.explain_offline_keys(request.app.state.cfg.explain))
+    return _ask_page(request, con, ctx)
 
 
 MAX_NON_EU = cx.MAX_NON_EU
@@ -364,6 +371,7 @@ def resolve(request: Request, run_id: int, max_non_eu: str = Form(""), squad_pla
     if new_id is None:
         raise HTTPException(500, f"The re-solve of R-{run_id:04d} stored no run ({getattr(res, 'error', None) or 'no reason given'}).")
     ctx = cx.ask_context(con, new_id, report_path=request.app.state.cfg.backtest_path)
+    ctx.update(cx.explain_offline_keys(request.app.state.cfg.explain))
     response = _ask_page(request, con, ctx)
     if _is_htmx(request):
         response.headers["HX-Push-Url"] = f"/?run_id={new_id}"

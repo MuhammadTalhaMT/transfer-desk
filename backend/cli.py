@@ -12,7 +12,16 @@ def version() -> None:
 
 
 @app.command("eval")
-def eval_cmd() -> None:
+def eval_cmd(
+    offline: bool = typer.Option(
+        False, "--offline", help="score the offline reader on all three case sets instead (no API calls, no cost); "
+        "writes reports/eval_offline.md (refused when it exists: that file holds the scored-once result)"
+    ),
+    rescore: bool = typer.Option(
+        False, "--rescore", help="with --offline: append one 'after review fixes' section to reports/eval_offline.md, "
+        "keeping the scored-once result above it"
+    ),
+) -> None:
     """Run the NL-to-Spec eval with the live model and write reports/eval.md (billed; needs ANTHROPIC_API_KEY)."""
     import importlib.util
 
@@ -25,6 +34,13 @@ def eval_cmd() -> None:
     spec = importlib.util.spec_from_file_location("run_eval", settings.root / "evals" / "run_eval.py")
     run_eval = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(run_eval)
+    if offline:
+        try:
+            run_eval.run_offline(rescore=rescore)
+        except (FileExistsError, FileNotFoundError) as exc:
+            typer.echo(f"tda eval: {exc}", err=True)
+            raise typer.Exit(code=2) from None
+        return
     try:
         run_eval.run()
     except MissingAPIKey as exc:

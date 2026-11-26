@@ -1,7 +1,7 @@
 """Orchestrator tests. The LLM is faked by injecting parse/explain callables; the data and models are real.
 
 No test calls the Anthropic API: the missing-key test uses the real `parse_request` with the key unset,
-which raises before any client is built.
+which raises before any client is built, and the no-key default test runs the offline reader.
 """
 
 from __future__ import annotations
@@ -141,6 +141,37 @@ def test_missing_api_key(db, monkeypatch):
     run = repo.get_run(db, res.run_id)
     assert run.status == "error" and run.error == res.error and run.cost_usd == 0
     assert repo.list_tool_calls(db, res.run_id) == []
+
+
+def test_no_key_defaults_to_offline_reader(db, monkeypatch):
+    """No key and nothing injected: the offline reader parses and summarises, at zero cost, and says so."""
+    from backend.agent.offline_parse import OFFLINE_MODEL
+    from backend.agent.orchestrator import resolve_run
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("TDA_PARSER", raising=False)
+    res = run_request(PDF_QUERY, AS_OF, db=db)
+    assert res.status == "ok", res.error
+    assert res.explanation_check == "passed" and res.explanation
+    run = repo.get_run(db, res.run_id)
+    assert run.cost_usd == 0 and OFFLINE_MODEL in (run.model or "")
+    srow = repo.latest_solution_for_spec(db, run.spec_id)
+    assert srow.payload["reader"] == "offline" and srow.payload["reader_reason"] == "no_key"
+    assert srow.payload["explained_by"] == "offline"
+    again = resolve_run(res.run_id, {"max_non_eu": 1}, db=db)  # a re-solve reuses the Spec, so keeps the label
+    srow2 = repo.latest_solution_for_spec(db, repo.get_run(db, again.run_id).spec_id)
+    assert srow2.payload["reader"] == "offline"
+
+
+def test_no_key_squad_fill_summary_passes_the_check(db, monkeypatch):
+    """A real squad fill with no key: the figure-only summary passes the orchestrator's number check."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("TDA_PARSER", raising=False)
+    res = run_request("We need two centre-backs for LaLiga with a shared budget of 25M euros.", AS_OF, db=db)
+    assert res.status == "ok", res.error
+    assert res.explanation_check == "passed", res.explanation_issue
+    picks = repo.latest_solution_for_spec(db, repo.get_run(db, res.run_id).spec_id).solution.picks
+    assert len(picks) == 2 and all(p.name in res.explanation for p in picks)
 
 
 def _response(status: int) -> httpx.Response:

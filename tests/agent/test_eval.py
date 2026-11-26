@@ -265,3 +265,56 @@ def test_source_only_dev_case_uses_belgium():
     src = [c for c in load_cases(CASES) if c["tag"] == "source_league" and c["expected"]["status"] == "needs_clarification"]
     assert [c["expected"]["source_leagues"] for c in src] == [["BE1"]]
     assert src[0]["expected"]["target_league"] is None
+
+
+def test_run_offline_writes_one_section_per_set(tmp_path):
+    """`tda eval --offline` scoring on synthetic case files (never the held-out sets): no client, no cost."""
+    from evals import run_eval
+
+    a, b = tmp_path / "set_a.jsonl", tmp_path / "set_b.jsonl"
+    a.write_text(json.dumps({"tag": "sign_one", "text": "Need a LB for La Liga, budget 3M",
+                             "expected": {"slots": [{"position": "Left-Back", "count": 1}], "budget_eur": 3000000,
+                                          "target_league": "ES1", "status": "ok"}}) + "\n", encoding="utf-8")
+    b.write_text(json.dumps({"tag": "sign_one", "text": "Need a striker for the Eredivisie, budget 7M",
+                             "expected": {"budget_eur": 1, "status": "ok"}}) + "\n", encoding="utf-8")
+    out = run_eval.run_offline(paths=(a, b), out_path=tmp_path / "eval_offline.md")
+    md = out.read_text(encoding="utf-8")
+    assert md.count("\n## `") == 2
+    assert "4/4 (100.0%)" in md and "1/1" in md  # set a: every field right, the case fully right
+    assert "1/2 (50.0%)" in md and "0/1" in md  # set b: budget wrong on purpose
+    assert "budget_eur=7000000" in md  # the miss names the field and what the reader got
+    assert "258/258" in md and "developed against `evals/nl_to_spec.jsonl` only" in md
+    assert "\u2014" not in md
+
+
+def test_offline_rescore_appends_and_keeps_the_first_scores(tmp_path):
+    """A re-score after review fixes is appended under its own heading; the scored-once section stays as written,
+    a second re-score is refused, and a plain run never overwrites an existing report."""
+    import pytest
+
+    from evals import run_eval
+
+    a = tmp_path / "set_a.jsonl"
+    a.write_text(json.dumps({"tag": "sign_one", "text": "Need a LB for La Liga, budget 3M",
+                             "expected": {"budget_eur": 3000000, "status": "ok"}}) + "\n", encoding="utf-8")
+    out = tmp_path / "eval_offline.md"
+    run_eval.run_offline(paths=(a,), out_path=out)
+    first = out.read_text(encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        run_eval.run_offline(paths=(a,), out_path=out)
+    run_eval.run_offline(paths=(a,), out_path=out, rescore=True)
+    md = out.read_text(encoding="utf-8")
+    assert md.startswith(first.rstrip("\n"))
+    assert md.count(run_eval.RESCORE_HEADING) == 1 and "informed by the misses" in md
+    with pytest.raises(FileExistsError):
+        run_eval.run_offline(paths=(a,), out_path=out, rescore=True)
+    assert "\u2014" not in md
+
+
+def test_offline_rescore_needs_the_first_report(tmp_path):
+    import pytest
+
+    from evals import run_eval
+
+    with pytest.raises(FileNotFoundError):
+        run_eval.run_offline(paths=(), out_path=tmp_path / "eval_offline.md", rescore=True)

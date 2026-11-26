@@ -102,8 +102,11 @@ def _save_state(con: sqlite3.Connection, watch_id: int, state: dict) -> None:
 
 
 def _state_from(base_spec_id: int, base_spec: dict, spec_id: int, run_id: int | None, as_of: date,
-                sol: Solution | None) -> dict:  # fmt: skip
+                sol: Solution | None, reader: dict | None = None) -> dict:  # fmt: skip
+    """`reader` is the label of the reader that read the watched question ({"reader": "offline", ...}), kept so
+    every re-solve of the same Spec carries it."""
     return {
+        "reader": reader if reader and reader.get("reader") else None,
         "base_spec_id": base_spec_id,
         "base_spec": base_spec,
         "spec_id": spec_id,
@@ -135,8 +138,10 @@ def add_watch(spec_id: int, *, db: sqlite3.Connection | None = None) -> int:
         sol = row.solution if row else None
         parsed = (row.payload.get("parsed_spec") if row else None) or spec.model_dump(mode="json")
         run = repo.latest_run_for_spec(con, spec_id)
+        reader = ({"reader": row.payload["reader"], "reader_reason": row.payload.get("reader_reason")}
+                  if row and row.payload.get("reader") else None)  # fmt: skip
         wid = repo.insert_watch(con, spec_id, solution_hash(sol))
-        _save_state(con, wid, _state_from(spec_id, parsed, spec_id, run.id if run else None, spec.as_of, sol))
+        _save_state(con, wid, _state_from(spec_id, parsed, spec_id, run.id if run else None, spec.as_of, sol, reader))
         return wid
 
 
@@ -215,13 +220,13 @@ def _baseline(w: repo.WatchRow, at: date, *, db: sqlite3.Connection) -> tuple[re
         return base.model_copy(update={"as_of": a}, deep=True), None
 
     res = run_request(base.source_text, at, "event", parse=same_spec, explain=_no_call, db=db,
-                      explain_when=lambda sol: DEFER)  # fmt: skip
+                      explain_when=lambda sol: DEFER, reader=state.get("reader"))  # fmt: skip
     if res.status != "ok" or res.solution is None:
         state |= {"last_error": _why_not_solved(res), "last_run_id": res.run_id}
         _save_state(db, w.id, state)
         return None, state
     spec_id = repo.get_run(db, res.run_id).spec_id
-    state = _state_from(w.spec_id, base_json, spec_id, res.run_id, at, res.solution)
+    state = _state_from(w.spec_id, base_json, spec_id, res.run_id, at, res.solution, state.get("reader"))
     _save_state(db, w.id, state)
     new_hash = solution_hash(res.solution)
     repo.set_watch_hash(db, w.id, new_hash)
@@ -275,7 +280,7 @@ def resolve_watch(
         return DEFER
 
     res = run_request(base.source_text, as_of, trigger, parse=same_spec, explain=explain, db=db,
-                      explain_when=explain_when)  # fmt: skip
+                      explain_when=explain_when, reader=state.get("reader"))  # fmt: skip
     if res.status != "ok" or res.solution is None:
         state |= {"last_error": _why_not_solved(res), "last_run_id": res.run_id}
         _save_state(db, w.id, state)
@@ -284,7 +289,7 @@ def resolve_watch(
     new_hash = solution_hash(sol)
     run = repo.get_run(db, res.run_id)
     spec_id = run.spec_id
-    new_state = _state_from(w.spec_id, base_json, spec_id, res.run_id, as_of, sol)
+    new_state = _state_from(w.spec_id, base_json, spec_id, res.run_id, as_of, sol, state.get("reader"))
     # What this re-solve looked at, for the Queue's "checked, no change" line (backend/api/proactive.py).
     new_state["last_check"] = {
         "as_of": as_of.isoformat(), "trigger": trigger, "changed": False,

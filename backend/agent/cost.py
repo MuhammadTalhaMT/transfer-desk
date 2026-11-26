@@ -6,6 +6,10 @@ from dataclasses import dataclass
 
 from backend.config import settings
 
+# Readers that make no model call, priced at zero. Kept here, not in `settings.prices`: backend/config.py feeds
+# the cohort and model cache keys, so a row there would invalidate every cached cohort and model.
+NO_CALL_PRICES = {"offline-rules": {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0}}
+
 
 @dataclass(frozen=True)
 class Usage:
@@ -45,9 +49,9 @@ class Usage:
 
 def cost_usd(u: Usage) -> float:
     """Estimated cost at list prices (USD per million tokens). Raises KeyError for a model with no price row."""
-    if u.model not in settings.prices:
+    p = settings.prices.get(u.model) or NO_CALL_PRICES.get(u.model)
+    if p is None:
         raise KeyError(f"no price for model {u.model!r}; add it to settings.prices")
-    p = settings.prices[u.model]
     return (
         u.input_tokens * p["input"]
         + u.output_tokens * p["output"]

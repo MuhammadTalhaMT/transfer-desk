@@ -535,16 +535,18 @@ def _apply_defaults(out: Spec, prefs: list, profiles: list, lines: list[str], no
 def parser(base: ParseFn | None = None, *, db: sqlite3.Connection | None = None) -> ParseFn:
     """A parse function for `run_request` that applies memory to whatever `base` parses.
 
-    `base` defaults to the live `llm.parse_request`. With `db=None` each call opens the default store.
+    `base` defaults to the live `llm.parse_request`, or to the offline reader when no ANTHROPIC_API_KEY is set or
+    TDA_PARSER=offline (`offline_parse.default_parse`, chosen at each call). With `db=None` each call opens the
+    default store.
     """
 
     def parse(text: str, as_of: date, mem: list[str]) -> tuple[Spec, Usage | None]:
-        nonlocal base
-        if base is None:
-            from backend.agent import llm
+        fn = base
+        if fn is None:
+            from backend.agent import offline_parse
 
-            base = llm.parse_request
-        spec, usage = base(text, as_of, mem)
+            fn = offline_parse.default_parse()
+        spec, usage = fn(text, as_of, mem)
         return apply(spec, db=db), usage
 
     return parse

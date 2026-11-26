@@ -18,7 +18,9 @@ page must not be able to drive it):
   `same-site`; otherwise 403 with a sentence. HTMX and form posts from the panel send Origin.
 
 The app never loads a .env file: ANTHROPIC_API_KEY comes from the process environment only. Without
-it every page renders and POST /ask returns the orchestrator's error card. `TDA_STATE_DB` points the
+it every page renders and POST /ask is answered by the offline reader (`backend/agent/offline_parse.py`, pattern
+matching and a figure-only summary, labelled on the page); `TDA_PARSER=offline` forces it with a key set. A key
+the API rejects still returns the orchestrator's error card. `TDA_STATE_DB` points the
 panel at another SQLite file (default `state/app.db`).
 """
 
@@ -80,8 +82,8 @@ def same_origin(request: Request) -> bool:
 @dataclass
 class Config:
     db_path: Path
-    parse: ParseFn | None = None  # None: the live LLM parse (tests inject a fake)
-    explain: ExplainFn | None = None  # None: the live LLM explain
+    parse: ParseFn | None = None  # None: the live LLM parse, or the offline reader with no key (tests inject a fake)
+    explain: ExplainFn | None = None  # None: the live LLM explain, or the figure-only summary with no key
     outbox_dir: Path | None = None
     backtest_path: Path = settings.reports_dir / "backtest.json"
 

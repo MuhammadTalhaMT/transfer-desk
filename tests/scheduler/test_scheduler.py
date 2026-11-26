@@ -805,3 +805,35 @@ def test_key_and_type_errors_from_the_writer_take_the_outbox_error_path(db, tmp_
         monkeypatch.setattr(approvals, "outbox_markdown", lambda *a, _e=exc, **k: (_ for _ in ()).throw(_e))
         d = approvals.decide(pid, "approve", db=db, outbox_dir=tmp_path / "outbox")
         assert d.status == "approved" and type(exc).__name__ in d.outbox_error
+
+
+# ---------------------------------------------------------------- the reader label on watch re-solves
+
+
+def test_watch_resolve_keeps_the_offline_reader_label(tmp_path):
+    """A watch made from an offline-read question re-solves the offline reader's Spec, so its new answers carry
+    the same reader label (passed through run_request's `reader` argument, not the re-solve `link`)."""
+    from backend.agent.offline_parse import OFFLINE_MODEL
+
+    def offline_parse_(text, as_of, mem):
+        return lb_spec(as_of), Usage(OFFLINE_MODEL)
+
+    con = connect(tmp_path / "app.db")
+    try:
+        res = run_request(QUERY, AS_OF, parse=offline_parse_, explain=fake_explain, db=con)
+        assert res.status == "ok", res.error
+        spec_id = repo.get_run(con, res.run_id).spec_id
+        assert repo.latest_solution_for_spec(con, spec_id).payload["reader"] == "offline"
+        wid = replay.add_watch(spec_id, db=con)
+        assert replay.watch_state(wid, db=con)["reader"] == {"reader": "offline", "reader_reason": "no_key"}
+        clock.set(AS_OF, db=con)
+        runs_before = {r.id for r in repo.list_runs(con, 1000)}
+        replay.resolve_all("schedule", db=con, explain=fake_explain, why="as a check")
+        new = [r for r in repo.list_runs(con, 1000) if r.id not in runs_before]
+        assert new, "the watch was re-solved"
+        payload = repo.latest_solution_for_spec(con, new[0].spec_id).payload
+        assert payload["reader"] == "offline" and payload["reader_reason"] == "no_key"
+        assert "source_run_id" not in payload  # a watch re-solve is not a "what if" re-solve
+        assert replay.watch_state(wid, db=con)["reader"] == {"reader": "offline", "reader_reason": "no_key"}
+    finally:
+        con.close()

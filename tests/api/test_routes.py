@@ -1,7 +1,7 @@
 """Control panel routes. The LLM is faked by injecting parse/explain (as in tests/agent/test_orchestrator.py);
 data, models, solver, queue and clock are real. No test calls the Anthropic API: ANTHROPIC_API_KEY is
-removed from the environment for every test, and the no-key test uses the real parser, which raises
-before any client is built.
+removed from the environment for every test, and the no-key tests use the default reader, which is then the
+offline reader (backend/agent/offline_parse.py), so no client is built.
 
 The clock is set to 2022-07-01 in a temporary state database, so the cached 2022-07-01 model bundle is
 reused (a cold cache trains it once, about 90 s).
@@ -156,17 +156,136 @@ def test_reveal_blocked_live(env):
         client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
 
 
-def test_runs_page_without_key(tmp_path):
-    app = create_app(tmp_path / "app.db", outbox_dir=tmp_path / "outbox", backtest_path=REPORT, warm=False, scheduler=False)
+OFFLINE_LINE = "Read by the offline reader (pattern matching, no Claude key set)."
+
+
+def _offline_app(tmp_path):
+    """The app as a reviewer runs it without a key: no injected parse or explain, so the defaults choose."""
+    return create_app(tmp_path / "app.db", outbox_dir=tmp_path / "outbox", backtest_path=REPORT, warm=False,
+                      scheduler=False)  # fmt: skip
+
+
+def test_runs_page_without_key(tmp_path, monkeypatch):
+    """No ANTHROPIC_API_KEY: every page renders and an ask is answered by the offline reader, labelled as such."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("TDA_PARSER", raising=False)
+    app = _offline_app(tmp_path)
     with client_for(app) as client:
         for path in ("/runs", "/queue", "/backtest", "/"):
             r = client.get(path)
             assert r.status_code == 200, (path, r.text[:300])
             assert "Traceback" not in r.text
+        client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
+        r = post_ask(client, {"query": PDF_QUERY})
+        assert r.status_code == 200
+        assert "could not finish this request" not in r.text
+        assert "export ANTHROPIC_API_KEY" not in r.text
+        assert OFFLINE_LINE in r.text
+        assert "set ANTHROPIC_API_KEY for the full reader" in r.text
+        assert "Check the \u201cUnderstood as\u201d chips above" in r.text
+        con = connect(tmp_path / "app.db")
+        run = repo.list_runs(con)[0]
+        assert run.status == "ok" and run.cost_usd == 0
+        srow = repo.latest_solution_for_spec(con, run.spec_id)
+        assert srow.payload["reader"] == "offline" and srow.payload["reader_reason"] == "no_key"
+        assert srow.solution.picks, "the offline reader's Spec was solved"
+        # The deferred explanation is the figure-only summary, labelled, and passes the number check.
+        assert "Summary from the figures" in r.text
+        ex = client.post(f"/explain/{run.id}", headers=HX)
+        assert ex.status_code == 200
+        assert "Summary from the figures (no Claude key set)" in ex.text
+        assert "In the agent's words" not in ex.text
+        srow = repo.latest_solution_for_spec(con, run.spec_id)
+        assert srow.payload["explanation_check"] == "passed" and srow.payload["explained_by"] == "offline"
+        calls = {c.tool: c.args for c in repo.list_tool_calls(con, run.id)}
+        assert calls["parse_request"]["model"] == "offline-rules" and calls["parse_request"]["cost_usd"] == 0
+        assert calls["parse_request"]["reader"] == "offline"
+        assert calls["explain"]["model"] == "offline-rules" and calls["explain"]["cost_usd"] == 0
+        trace = client.get(f"/runs/{run.id}")
+        assert trace.status_code == 200 and "offline-rules" in trace.text
+        con.close()
+
+
+def test_offline_reader_asks_then_solves(tmp_path, monkeypatch):
+    """No key: an ambiguous position is asked about (with the label on the question), and the answer solves it."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("TDA_PARSER", raising=False)
+    app = _offline_app(tmp_path)
+    query = "We need a full back under 3M EUR who fits LaLiga"
+    with client_for(app) as client:
+        client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
+        r = post_ask(client, {"query": query})
+        assert r.status_code == 200
+        assert "One question before solving" in r.text and "Left-Back or Right-Back" in r.text
+        assert OFFLINE_LINE in r.text
+        r = post_ask(client, {"query": query, "clarification": "Left-Back"})
+        assert r.status_code == 200
+        assert "One question before solving" not in r.text
+        con = connect(tmp_path / "app.db")
+        run = repo.list_runs(con)[0]
+        spec = repo.get_spec(con, run.spec_id)
+        assert run.status == "ok" and [s.position for s in spec.constraints.slots] == ["Left-Back"]
+        assert OFFLINE_LINE in r.text
+        con.close()
+
+
+def test_tda_parser_offline_without_key_keeps_the_no_key_wording(tmp_path, monkeypatch):
+    """TDA_PARSER=offline with no key: the missing key is the reason that matters, so the line says so."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("TDA_PARSER", "offline")
+    app = _offline_app(tmp_path)
+    with client_for(app) as client:
+        client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
+        r = post_ask(client, {"query": PDF_QUERY})
+        assert OFFLINE_LINE in r.text and "TDA_PARSER=offline is set" not in r.text
+
+
+def test_forced_offline_reader_wording(tmp_path, monkeypatch):
+    """The forced path (TDA_PARSER=offline with a key set) names that switch everywhere, never a missing key. No key
+    is set in tests, so the reason is patched to "forced"."""
+    from backend.agent import offline_parse
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("TDA_PARSER", "offline")
+    monkeypatch.setattr(offline_parse, "reason", lambda env=None: "forced")
+    app = _offline_app(tmp_path)
+    with client_for(app) as client:
+        client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
+        r = post_ask(client, {"query": PDF_QUERY})
+        assert "TDA_PARSER=offline is set" in r.text and OFFLINE_LINE not in r.text
+        assert "Summarising the solver output above (TDA_PARSER=offline is set)" in r.text
+        assert "no Claude key" not in r.text.replace(OFFLINE_LINE, "")
+        con = connect(tmp_path / "app.db")
+        run = repo.list_runs(con)[0]
+        con.close()
+        ex = client.post(f"/explain/{run.id}", headers=HX)
+        assert "Summary from the figures (TDA_PARSER=offline)" in ex.text
+        assert "No Claude key is set" not in ex.text and "Unset TDA_PARSER" in ex.text
+
+
+def test_rejected_key_keeps_the_error_card(tmp_path, monkeypatch):
+    """A key that the API rejects is an error card as before: no silent fall back to the offline reader."""
+    import anthropic
+    import httpx
+
+    from backend.agent import llm
+
+    def rejected(text, as_of, memory, vocab=None):
+        req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+        raise anthropic.AuthenticationError("invalid x-api-key", response=httpx.Response(401, request=req), body=None)
+
+    from backend.agent import offline_parse
+
+    monkeypatch.delenv("TDA_PARSER", raising=False)
+    monkeypatch.setattr(offline_parse, "use_offline", lambda env=None: False)  # as with a key set, without setting one
+    monkeypatch.setattr(llm, "parse_request", rejected)
+    app = _offline_app(tmp_path)  # nothing injected: the default selection picks the (rejecting) live parser
+    with client_for(app) as client:
+        client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX)
         r = post_ask(client, {"query": PDF_QUERY})
         assert r.status_code == 200
         assert "could not finish this request" in r.text
-        assert "export ANTHROPIC_API_KEY" in r.text
+        assert "offline reader" not in r.text
         runs = client.get("/runs")
         assert runs.status_code == 200 and "error" in runs.text
 
@@ -2087,3 +2206,16 @@ def test_hx_ask_returns_progress_then_the_answer_and_unknown_jobs_404(env):
     done = client.get(f"/ask/job/{r.headers['X-Job-Id']}", headers=HX)
     assert done.status_code == 200 and 'class="result progress"' not in done.text and 'id="runSummary"' in done.text
     assert client.get("/ask/job/no-such-job", headers=HX).status_code == 404
+
+
+def test_offline_offer_names_its_reason(env):
+    """The re-solve offer and the pending line carry a forced variant (TDA_PARSER=offline with a key)."""
+    tpl = env["client"].app.state.templates.get_template("partials/explain.html")
+    base = dict(explanation=None, explanation_blocks=None, explanation_issue=None, run_id=1,
+                explanation_requested=False, explain_offline_now=True)  # fmt: skip
+    offer_key = tpl.render(explanation_check="unavailable", explain_offline_reason="no_key", **base)
+    offer_forced = tpl.render(explanation_check="unavailable", explain_offline_reason="forced", **base)
+    assert "No Claude key is set" in offer_key
+    assert "TDA_PARSER=offline is set" in offer_forced and "No Claude key" not in offer_forced
+    pend = tpl.render(explanation_check="pending", explain_offline_reason="forced", **(base | {"explanation_requested": True}))
+    assert "(TDA_PARSER=offline is set)" in pend and "no Claude key" not in pend

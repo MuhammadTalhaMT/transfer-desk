@@ -74,6 +74,12 @@ Base keys, plus:
 | `explanation_blocks` | list[dict] or None | no | `explanation` parsed into a safe markdown subset by `backend/agent/prose.py`: `{kind: "p", runs}`, `{kind: "ul", items: [runs, ...]}` or `{kind: "ol", start, items}` (`start` is the first number the model wrote), each run `{text, style: None, "b" or "code"}`. Every run prints through autoescaping. |
 | `explanation_check` | str | no | `pending`, `running`, `passed`, `failed`, `unavailable` or `skipped`. `pending` and `running` render the waiting state of "Why this pick", which asks `POST /explain/{run_id}` on load. |
 | `explanation_issue` | str or None | no | Why there is no explanation (`failed` or `unavailable`), written for the user. Renders the warn card in place of "Why this pick". |
+| `explained_by` | str or None | no | `"offline"` when the offline reader's figure-only summary (`backend/agent/offline_parse.py` `explain_offline`, no Claude key set or `TDA_PARSER=offline`) wrote the text: "In the agent's words" is retitled "Summary from the figures (no Claude key set)" and no copy says Claude wrote it. None for Claude's text. |
+| `explained_by_reason` | str or None | no | `"no_key"` or `"forced"` (`TDA_PARSER=offline`), for the heading's wording. |
+| `explain_offline_now` | bool | no | Set by the routes (`context.explain_offline_keys(cfg.explain)`): True when the app uses the default explainer and no key is set (or `TDA_PARSER=offline`), so a pending or offered explanation is worded as the figure-only summary, not as a model call. An injected explainer (tests) keeps the model wording. |
+| `explain_offline_reason` | str or None | no | Set with `explain_offline_now`: `"no_key"` or `"forced"` (`TDA_PARSER=offline` with a key set), so the pending line and the re-solve offer name why the summary is offline. None when `explain_offline_now` is False. |
+| `reader` | str or None | no | `"offline"` when the offline reader (pattern matching, no model call) read the question. Shows one line under "Understood as": "Read by the offline reader (pattern matching, no Claude key set). It understands fewer phrasings; set ANTHROPIC_API_KEY for the full reader." From the stored solution, else the run's `parse_request` row (a question or an unsupported request stores no solution). A re-solve carries its source run's reader. |
+| `reader_reason` | str or None | no | `"no_key"` (no key set, whatever `TDA_PARSER` says) or `"forced"` (`TDA_PARSER=offline` with a key set); `"forced"` words the line for `TDA_PARSER=offline` instead. |
 | `explanation_requested` | bool | no | False only on a re-solve (`POST /runs/{id}/resolve`): no explanation was asked for, so "In the agent's words" shows a neutral "Write the explanation" card that posts `/explain/{run_id}/retry`. Never auto-loads, never styled as a warning. Missing reads as True. |
 | `rigor` | dict or None | yes | Values are str, list, mapping or Citation. |
 | `reveal` | dict or None | yes | See Reveal below. |
@@ -293,7 +299,7 @@ Each tool call:
  row_count, result_hash, duration_ms, result_summary (optional)}
 ```
 
-Model calls are tool calls too: `parse_request` and `explain` rows carry `args` `{model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd}` (plus `explanation_check` and `error` on `explain`), no citation, and their own `duration_ms`, so parse and explain latency read separately. A deferred `explain` row is logged when `POST /explain/{run_id}` runs, after the data tools.
+Model calls are tool calls too: `parse_request` and `explain` rows carry `args` `{model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd}` (plus `explanation_check` and `error` on `explain`; plus `reader` and `reader_reason` on `parse_request`, and `explained_by` and `explained_by_reason` on `explain`, when the offline reader ran, with model `offline-rules`, zero tokens and cost 0), no citation, and their own `duration_ms`, so parse and explain latency read separately. A deferred `explain` row is logged when `POST /explain/{run_id}` runs, after the data tools.
 
 ## Backtest: `backtest.html` (`GET /backtest`)
 

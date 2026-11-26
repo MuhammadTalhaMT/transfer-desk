@@ -17,6 +17,7 @@ Writes go through the registry (`propose_action`), never straight to the store.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 from dataclasses import asdict
@@ -25,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 
-from backend.agent import prose
+from backend.agent import offline_parse, prose
 from backend.agent.spec import Constraints, Spec
 from backend.api import flags
 from backend.approvals.payload import shortlist_payload, stored_answer
@@ -139,7 +140,24 @@ def explanation_view(payload: dict) -> dict:
         # False only on a re-solve (orchestrator.resolve_run): no explanation was asked for, so the card offers
         # "Write the explanation" (one billed call, on request) instead of a failure.
         "explanation_requested": payload.get("explanation_requested") is not False,
+        # "offline" when the figure-only summary (backend/agent/offline_parse.py) wrote the text, not Claude.
+        "explained_by": payload.get("explained_by"),
+        "explained_by_reason": payload.get("explained_by_reason"),
     }
+
+
+def explain_offline_now(explain: Any) -> bool:
+    """`explain_offline_now`: True when a pending or offered explanation will be the offline figure-only summary,
+    i.e. the app uses the default explainer (`Config.explain` is None) and no key is set or TDA_PARSER=offline.
+    The routes set it, since only they know whether an explainer was injected."""
+    return explain is None and offline_parse.use_offline()
+
+
+def explain_offline_keys(explain: Any) -> dict:
+    """`explain_offline_now` and `explain_offline_reason` ("no_key", "forced" or None) for the explanation partial,
+    so a pending or offered offline summary names why it is offline."""
+    now = explain_offline_now(explain)
+    return {"explain_offline_now": now, "explain_offline_reason": offline_parse.reason() if now else None}
 
 
 def explain_context(con, run_id: int) -> dict:
@@ -160,6 +178,24 @@ def explain_failed_context(run_id: int, exc: Exception) -> dict:
             "explanation_issue": issue}  # fmt: skip
 
 
+def reader_view(con, run_id: int, payload: dict | None) -> dict:
+    """`reader` ("offline" or None) and `reader_reason` ("no_key", "forced" or None): which reader read the question.
+
+    From the stored solution when there is one; a run that asked a question or was unsupported stores no solution,
+    so the run's `parse_request` row (its args carry the same keys) is read instead."""
+    if isinstance(payload, dict) and payload.get("reader"):
+        return {"reader": payload["reader"], "reader_reason": payload.get("reader_reason")}
+    try:
+        for c in repo.list_tool_calls(con, run_id):
+            if c.tool == "parse_request":
+                args = c.args if isinstance(c.args, dict) else {}
+                if args.get("reader"):
+                    return {"reader": args["reader"], "reader_reason": args.get("reader_reason")}
+    except Exception:  # noqa: BLE001 - the label is optional; the page still renders without it
+        logging.getLogger(__name__).exception("reader_view: could not read the tool calls of run %s", run_id)
+    return {"reader": None, "reader_reason": None}
+
+
 def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None, report_path: Path | None = None) -> dict:
     """Ask keys for a stored run (frontend/CONTEXT.md, Ask). `report_path` is reports/backtest.json, read for
     the record line under the why band."""
@@ -173,6 +209,7 @@ def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None
         if not ctx["error"]:
             ctx["error"] = f"Run R-{run.id:04d} stored no problem ({run.status})."
         return ctx
+    ctx |= reader_view(con, run.id, srow.payload if srow is not None else None)
     if srow is not None:
         ctx |= explanation_view(srow.payload)
         ctx["rigor"] = rigor_view(srow.payload.get("rigor"))

@@ -5,6 +5,8 @@ Scoring is partial: only the keys present in a case's `expected` are scored. Slo
 Writes reports/eval.md with per-field accuracy, per-case misses, tokens and estimated cost.
 
 Run: `uv run tda eval` (needs ANTHROPIC_API_KEY; every run is billed).
+`uv run tda eval --offline` scores the offline reader (`backend/agent/offline_parse.py`) on all three case sets with
+no API calls and writes reports/eval_offline.md.
 """
 
 from __future__ import annotations
@@ -182,5 +184,153 @@ def _report(field_hits, rows, usage_by_model, total_cost, data_end, cases_path: 
     return "\n".join(lines)
 
 
+OFFLINE_SETS = (ROOT / "evals" / "nl_to_spec.jsonl", ROOT / "evals" / "nl_to_spec_heldout.jsonl",
+                ROOT / "evals" / "nl_to_spec_blind_v2.jsonl")
+_OFFLINE_NOTE = (
+    "The offline reader's rules were developed against `evals/nl_to_spec.jsonl` only, so its score on that set is "
+    "in-sample and says little about phrasings it has not seen. "
+    "`evals/nl_to_spec_heldout.jsonl` and `evals/nl_to_spec_blind_v2.jsonl` were not read while the rules were "
+    "written; this report is the first score of the reader on them (a later re-score after changes is appended "
+    "under its own heading and never replaces this one). For comparison, the live "
+    "Claude reader scores 258/258 fields and 33/33 cases on `evals/nl_to_spec.jsonl` (`reports/eval.md`)."
+)
+
+
+RESCORE_HEADING = "## After review fixes (informed by the misses)"
+_RESCORE_NOTE = (
+    "A code review read the misses listed above and the reader's rules were changed in response (generic ask-guards "
+    "and context rules, checked on `evals/nl_to_spec.jsonl` and invented phrasings only, never on the text of these "
+    "sets). The scores below are therefore informed by the misses and are not a clean held-out measure: the scores "
+    "above stay the headline. A fresh unseen set is the only clean measure from here."
+)
+
+
+def score_offline(cases: list[dict], vocab) -> dict:
+    """Score one case list with the offline reader. A crash in the reader scores as a miss on every expected field."""
+    from backend.agent.offline_parse import parse_offline  # local: the live eval never needs it
+
+    field_hits: dict[str, list[bool]] = defaultdict(list)
+    rows: list[tuple[str, str, list[str], str]] = []
+    side_hits: list[bool] = []
+    side_rows: list[tuple[str, str, list[str], str]] = []
+    for case in cases:
+        side = bool(case.get("added_with_style"))
+        try:
+            spec, _ = parse_offline(case["text"], EVAL_AS_OF, list(case.get("memory", [])), vocab=vocab)
+        except Exception as exc:  # noqa: BLE001 - a reader crash is a scored miss, never a stopped run
+            for f in case["expected"]:
+                (side_hits if side else field_hits[f]).append(False)
+            (side_rows if side else rows).append((case["tag"], case["text"], list(case["expected"]),
+                                                  f"error: {type(exc).__name__}: {exc}"))  # fmt: skip
+            continue
+        scores = score_case(case["expected"], spec)
+        for f, ok in scores.items():
+            (side_hits if side else field_hits[f]).append(ok)
+        misses = [f for f, ok in scores.items() if not ok]
+        detail = "; ".join(f"{f}={_fmt(_actual(spec, f))}" for f in misses)
+        (side_rows if side else rows).append((case["tag"], case["text"], misses, detail))
+    return {"field_hits": field_hits, "rows": rows, "side_hits": side_hits, "side_rows": side_rows}
+
+
+def run_offline(paths=OFFLINE_SETS, out_path: Path | None = None, *, rescore: bool = False) -> Path:
+    """Score the offline reader (no API calls, no cost) on each case set and write one report with a section per set.
+
+    The first report holds the scored-once result, so a plain run never overwrites an existing one
+    (FileExistsError). `rescore=True` appends one "after review fixes" section to the existing report and leaves
+    everything above it as written; a second re-score is refused the same way."""
+    out_path = out_path or settings.reports_dir / "eval_offline.md"
+    if rescore:
+        return _rescore_offline(paths, out_path)
+    if out_path.exists():
+        raise FileExistsError(f"{out_path} already holds the scored-once result; use --rescore to append a re-score, "
+                              "or move the file away to start over")  # fmt: skip
+    vocab = load_vocab()
+    when = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    lines = [
+        "# NL-to-Spec eval, offline reader",
+        "",
+        f"Run {when}. Reader: `backend/agent/offline_parse.py` (pattern matching, model `offline-rules`, no API "
+        f"calls, cost $0). Decision date {EVAL_AS_OF.isoformat()}, Transfermarkt snapshot ending "
+        f"{vocab.data_end.isoformat()}. Same scoring as `tda eval` (`evals/run_eval.py` `score_case`), after the "
+        "validator.",
+        "",
+        _OFFLINE_NOTE,
+        "",
+        "| Set | Field accuracy | Cases fully correct |",
+        "|---|---|---|",
+    ]
+    sections: list[str] = []
+    for path in paths:
+        res = score_offline(load_cases(path), vocab)
+        hits = sum(res["field_hits"].values(), [])
+        exact = sum(1 for _, _, misses, _ in res["rows"] if not misses)
+        lines.append(f"| `{_display(path)}` | {_acc(hits)} | {exact}/{len(res['rows'])} |")
+        print(f"{_display(path)}: field accuracy {_acc(hits)}, cases {exact}/{len(res['rows'])}")
+        sections += _offline_section(path, res)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text("\n".join(lines + sections + [""]), encoding="utf-8")
+    print(f"wrote {out_path}")
+    return out_path
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _rescore_offline(paths, out_path: Path) -> Path:
+    if not out_path.exists():
+        raise FileNotFoundError(f"{out_path} does not exist: a re-score is appended to the scored-once report")
+    old = out_path.read_text(encoding="utf-8")
+    if RESCORE_HEADING in old:
+        raise FileExistsError(f"{out_path} already holds a re-score after review fixes; it is done once")
+    vocab = load_vocab()
+    when = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    lines = ["", RESCORE_HEADING, "",
+             f"Run {when}. Revised reader: `backend/agent/offline_parse.py` sha256 `{_sha256(ROOT / 'backend/agent/offline_parse.py')}`. "
+             f"Same decision date and scoring as above. {_RESCORE_NOTE}", "",
+             "| Set | Field accuracy | Cases fully correct |", "|---|---|---|"]  # fmt: skip
+    sections: list[str] = []
+    for path in paths:
+        res = score_offline(load_cases(path), vocab)
+        hits = sum(res["field_hits"].values(), [])
+        exact = sum(1 for _, _, misses, _ in res["rows"] if not misses)
+        lines.append(f"| `{_display(path)}` | {_acc(hits)} | {exact}/{len(res['rows'])} |")
+        print(f"after review fixes, {_display(path)}: field accuracy {_acc(hits)}, cases {exact}/{len(res['rows'])}")
+        # one heading level down, so the re-score sits under its own heading
+        sections += [ln.replace("## `", "### `", 1).replace("### Misses", "#### Misses", 1)
+                     for ln in _offline_section(path, res)]  # fmt: skip
+    out_path.write_text(old.rstrip("\n") + "\n" + "\n".join(lines + sections + [""]), encoding="utf-8")
+    print(f"appended to {out_path}")
+    return out_path
+
+
+def _offline_section(path: Path, res: dict) -> list[str]:
+    rows, field_hits = res["rows"], res["field_hits"]
+    exact = sum(1 for _, _, misses, _ in rows if not misses)
+    out = ["", f"## `{_display(path)}`", "",
+           f"**Field accuracy: {_acc(sum(field_hits.values(), []))}.** Cases fully correct: {exact}/{len(rows)}.", "",
+           "| Field | Correct | Accuracy |", "|---|---|---|"]  # fmt: skip
+    for f in FIELDS:
+        h = field_hits.get(f, [])
+        if h:
+            out.append(f"| {f} | {sum(h)}/{len(h)} | {100 * sum(h) / len(h):.1f}% |")
+    side_rows = res["side_rows"]
+    if side_rows:
+        side_exact = sum(1 for _, _, misses, _ in side_rows if not misses)
+        out += ["", f"Cases added with the style feature (not in the figures above): field accuracy "
+                    f"{_acc(list(res['side_hits']))}, fully correct {side_exact}/{len(side_rows)}."]  # fmt: skip
+    out += ["", "### Misses", ""]
+    missed = [r for r in rows if r[2]] + [(f"{t} (added with style)", x, m, d) for t, x, m, d in side_rows if m]
+    if not missed:
+        out.append("None.")
+    else:
+        out += ["| Tag | Request | Wrong fields (got) |", "|---|---|---|"]
+        for tag, text, _, detail in missed:
+            out.append(f"| {tag} | {text.replace('|', '/')} | {detail.replace('|', '/')} |")
+    return out
+
+
 if __name__ == "__main__":
-    run()
+    run_offline(rescore="--rescore" in sys.argv[1:]) if "--offline" in sys.argv[1:] else run()

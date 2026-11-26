@@ -618,6 +618,7 @@ table.nums.ivt td:first-child .small{font-weight:400}
 .assumed:not([open]) ul{display:none}
 .readline .resolved{flex:1 1 320px;margin:0}
 .resolved{max-width:90ch}
+.reader-note{max-width:90ch;margin:10px 0 0}
 .watch-form{display:inline-flex}
 .err-msg{color:var(--trim-deep)}
 .question{max-width:90ch}
