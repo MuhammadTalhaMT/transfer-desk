@@ -18,6 +18,7 @@ Never read these as historical features (they are present-day snapshots):
 - `clubs.domestic_competition_id` (static, ignores relegation and promotion)
 - `players.country_of_citizenship` (scrape-date: a later naturalisation is written back in time). Passthrough for the non-EU registration cap only (`citizenship`, `is_eu`, `citizenship_source` in the pool): never a model feature, never set on a backtest Spec. Only `backend/data/duck.py`, `asof.py`, `eu.py` and `citizenship.py` may name it.
 - `wikidata_citizenship` (Wikidata P27 as of the export date, same limit): registration-cap passthrough only. Only `duck.py`, `fetch.py`, `citation.py`, `asof.py`, `eu.py` and `citizenship.py` may name it.
+- `data/pinned/wikidata_photos.csv.gz` (Wikidata P18 player photos): display only, read by `backend/data/photos/` and the page view models, shown whatever their date with the date stated against as_of in the credit. Never a model feature, never read by `backend/data`, `backend/models`, `backend/backtest` or `backend/solver` code outside `backend/data/photos/`.
 
 Use instead:
 - value at a date: latest `player_valuations` row with `date < as_of`

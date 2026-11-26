@@ -38,7 +38,7 @@ import pandas as pd
 from backend.agent import memory
 from backend.api import flags
 from backend.api import minutes as minutes_mod
-from backend.api.context import day_label, minutes_view, season_label
+from backend.api.context import day_label, minutes_view, photo_view, season_label
 from backend.data import api_football
 from backend.data.asof import cite, mv_as_of, player_history
 from backend.data.citation import Citation
@@ -442,6 +442,7 @@ def profile_context(con: duckdb.DuckDBPyConnection, player_id: int, as_of: date)
             "league_flag": flags.league_flag(h["league_id"]),
         },
         "as_of": as_of, "as_of_label": day_label(d),
+        "photo": photo_view(pid, name or "", as_of),
         "prov": {"as_of": as_of, "data_version": dv, "model_bundle": None, "solver": None},
         "citizenship": _citizenship(con, pid, as_of, dv),
         "value": {

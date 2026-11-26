@@ -537,14 +537,113 @@ def rails_view(spec: Spec, sol: dict) -> list[dict]:
         return {"position": pos, "noun": pos_noun(pos), "plural": pos_noun(pos, True)}
 
     if spec.problem_type == "sign_one":
-        return [{"label": None, "hangers": _shortlist(sol)} | nouns(picks[0]["sub_position"])]
+        hs = _shortlist(sol)
+        return [{"label": None, "hangers": hs} | nouns(picks[0]["sub_position"]) | rail_photos(hs, spec.as_of)]
     alts = sol.get("top_alternatives") or []
     picked = {p["player_id"] for p in picks}
     rails = []
     for i, p in enumerate(picks, 1):
         same = [a for a in alts if a["sub_position"] == p["sub_position"] and a["player_id"] not in picked]
         rails.append({"label": f"Slot {i}: {p['sub_position']}", "hangers": [p, *same[:4]]} | nouns(p["sub_position"]))
-    return rails
+    return [rl | rail_photos(rl["hangers"], spec.as_of) for rl in rails]
+
+
+# ---------------------------------------------------------------- player photos (Wikimedia Commons)
+
+_PHOTO_NONE = {
+    "none": "no image on Wikidata",
+    "licence": "no openly licensed photo",
+    "unusable": "no openly licensed photo with an author to credit",
+}
+_AUTHOR_MAX = 80  # longer credits are cut in the view; the full text is in the link title and on the Commons page
+
+
+def initials(name: str) -> str:
+    """'Jordi Alba' -> 'JA', 'Pedri' -> 'P'."""
+    parts = [w for w in re.split(r"[\s-]+", str(name or "")) if w and w[0].isalpha()]
+    if not parts:
+        return "?"
+    return (parts[0][0] + (parts[-1][0] if len(parts) > 1 else "")).upper()
+
+
+def _short(text: str, n: int = _AUTHOR_MAX) -> str:
+    if len(text) <= n:
+        return text
+    cut = text[: n - 1].rsplit(" ", 1)[0].rstrip(" ,;:-/(")
+    return cut + "\u2026"
+
+
+def photo_when(ph: Any, as_of: date) -> str:
+    """The photo's date against `as_of`, as one credit clause: "Taken Nov 2017, 4 years before 1 Jul 2022",
+    "Taken May 2025, after this date", "Date unknown". A year-only or month-only date says "at least N years
+    before" (the photo may be older), and an upload time stands in as "Uploaded ..., date taken not recorded"."""
+    d = day_label(as_of)
+    when = ph.when(as_of)
+    if when == "unknown":
+        return "Date unknown"
+    verb = "Uploaded" if ph.uploaded_only else "Taken"
+    head = f"{verb} {ph.taken_label}"
+    if when == "before":
+        n = ph.years_before(as_of)
+        if ph.precise:
+            rel = "less than a year" if n == 0 else ("1 year" if n == 1 else f"{n} years")
+            tail = f"{rel} before {d}"
+        else:
+            tail = f"before {d}" if n == 0 else f"at least {'1 year' if n == 1 else f'{n} years'} before {d}"
+    elif when == "around":
+        tail = "around this date"
+    elif when == "on":
+        tail = "on this date"
+    else:
+        tail = "after this date"
+    return f"{head}, {tail}" + (" (date taken not recorded)" if ph.uploaded_only else "")
+
+
+def photo_view(player_id: Any, name: str, as_of: date) -> dict:
+    """A player's photo (backend/data/photos), with its date stated against `as_of`, or why there is none. A photo
+    is display only, so its date never hides it. Always carries the initials badge, drawn under the image so a
+    failed load shows the initials, never a broken image."""
+    from backend.data import photos
+
+    out = {"initials": initials(name), "name": name, "as_of_label": day_label(as_of), "alt": f"Photo of {name}"}
+    try:
+        pid = int(player_id)
+    except (TypeError, ValueError):
+        return out | {"shown": False, "reason": "none", "reason_text": _PHOTO_NONE["none"]}
+    ph = photos.photo_for(pid, as_of)
+    if ph is None:
+        why = photos.why_none(pid)
+        return out | {"shown": False, "reason": why, "reason_text": _PHOTO_NONE.get(why, _PHOTO_NONE["none"])}
+    when_text = photo_when(ph, as_of)
+    return out | {
+        "shown": True,
+        "src": ph.thumb_url,
+        "src_small": ph.thumb_url_small,
+        "author": _short(ph.author),
+        "author_full": ph.author,
+        "licence": ph.licence,
+        # public-domain files carry no licence URL: the Commons page names the exact public-domain template
+        "licence_url": ph.licence_url or ph.commons_page_url,
+        "commons_url": ph.commons_page_url,
+        "file": ph.file,
+        "when": ph.when(as_of),
+        "uploaded_only": ph.uploaded_only,  # the date is the upload time, not the date taken
+        "when_text": when_text,
+        "when_text_lc": when_text[0].lower() + when_text[1:],
+    }
+
+
+def rail_photos(hangers: list[dict], as_of: date) -> dict:
+    """Photos for one rail, by player id, and the rail's credits: every shown photo's author, licence and date,
+    then the players without one and why."""
+    by_id = {str(h["player_id"]): photo_view(h["player_id"], h.get("name") or "", as_of) for h in hangers}
+    shown = [(h, by_id[str(h["player_id"])]) for h in hangers if by_id[str(h["player_id"])]["shown"]]
+    missing = [(h, by_id[str(h["player_id"])]) for h in hangers if not by_id[str(h["player_id"])]["shown"]]
+    return {
+        "photos": by_id,
+        "photo_credits": [{"who": h.get("surname") or surname(h.get("name") or ""), **ph} for h, ph in shown],
+        "photo_missing": [{"who": h.get("surname") or surname(h.get("name") or ""), **ph} for h, ph in missing],
+    }
 
 
 def _cell_changed(c: dict, pick_id: Any) -> bool:

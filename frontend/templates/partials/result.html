@@ -302,9 +302,11 @@
     {%- set czs = h.get("citizenship_source") -%}
     {%- set cz_from = (" Citizenship (" ~ cz ~ ") from Wikidata's recorded citizenships (P27, CC0, pinned export), not the player row." if czs == "Wikidata" else (" Citizenship (" ~ cz ~ ") from an added nationality source, not the player row." if czs == "extra" else " Citizenship from the player row.")) if cz else "" -%}
     {%- set mins = h.get("prev_minutes") -%}
+    {%- set _ph = rl.photos.get(h.player_id|string) if rl.photos is defined else none -%}
     <article class="hanger {{ 'pick' if first else '' }}" data-flip-id="p-{{ h.player_id }}" data-pid="{{ h.player_id }}" aria-label="Rank {{ loop.index }}, {{ h.name }}">
       <div class="peg"><span class="peg-dot"></span><span class="peg-hook"></span>{{ m.shirt(sn, loop.index) }}</div>
-      <div class="who"><div class="nm"><a class="nm-a" href="/players/{{ h.player_id }}{% if run_id is not none %}?run_id={{ run_id }}{% endif %}">{{ h.name }}</a></div>
+      <div class="who{{ ' ph-who' if _ph else '' }}">
+        {%- if _ph %}<span class="ph-pt ph-th"><span class="ph-ini" aria-hidden="true">{{ _ph.initials }}</span>{% if _ph.shown %}<img src="{{ _ph.src if first else _ph.src_small }}" alt="{{ _ph.alt }}" width="{{ 250 if first else 120 }}" height="{{ 312 if first else 150 }}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% else %}<span class="sr">{{ _ph.alt }}: not shown, {{ _ph.reason_text }}.</span>{% endif %}</span>{% endif %}<div class="nm"><a class="nm-a" href="/players/{{ h.player_id }}{% if run_id is not none %}?run_id={{ run_id }}{% endif %}">{{ h.name }}</a></div>
         <div class="cl">{{ h.get("club_name") or "Club not on record" }}</div>
         <div class="cl tagline">{{ h.sub_position }}{% if lg %}, {% if first and h.get("league_flag") %}<span class="fl-nw">{{ m.flag(h.get("league_flag"), _st) }}{{ lg }}</span>{% else %}{{ lg }}{% endif %}{% endif %}{% if h.get("age") is not none %}, age {{ h.age }}{% endif %}{% if h.get("foot") %}, {{ h.foot }} foot{% endif %}{% set _bd = _badges.get(h.player_id|string) if first else none %}{% if not _bd %}{% if cz %}, {{ cz }}{% endif %}{% if "is_eu" in h %}, {{ "counts as EU" if h.is_eu is true else ("non-EU" if h.is_eu is false else "EU status unknown") }}{% endif %}{% endif %}{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Club, age, foot and citizenship of " ~ h.name, ("data", "Club on " ~ as_of ~ ": the latest transfer or appearance dated before it. Age in completed years on that date, from the date of birth. Foot from the player row." ~ cz_from), prov) }}</div>
         {%- if _bd %}<div class="cl"><span class="eu-badge {{ _bd.kind }}">{{ m.flag(_bd.get("flag"), _st) }}{{ _bd.text }}</span>{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Citizenship of " ~ h.name, ("data", "Citizenships from the player row plus Wikidata's recorded citizenships, both present-day values; the one shown is the one that decides." ~ cz_from ~ " Counts as EU on " ~ as_of ~ " when any is EU, EEA or Swiss, or, for a LaLiga target, a Cotonou (ACP) state's, by backend/data/eu.py; a missing citizenship counts as non-EU, as the solver counts it." ~ (" Places counted against this run's non-EU cap of " ~ cap ~ "." if cap is not none else " This run sets no non-EU cap.")), prov) }}</div>{% endif %}</div>
@@ -341,6 +343,10 @@
   {%- endfor %}
   </div>
 </div>
+{%- if rl.photo_credits is defined and (rl.photo_credits or rl.photo_missing) %}
+<p class="ph-credits">{% if rl.photo_credits %}Photos from Wikimedia Commons: {% for c in rl.photo_credits %}{{ c.who }}: <a href="{{ c.commons_url }}" rel="noopener" target="_blank"{% if c.author != c.author_full %} title="{{ c.author_full }}"{% endif %}>{{ c.author }}</a>, <a href="{{ c.licence_url }}" rel="license noopener" target="_blank">{{ c.licence }}</a>{% if c.when == "after" %}{{ " (uploaded after this date)" if c.uploaded_only else " (taken after this date)" }}{% endif %}{{ "; " if not loop.last else "." }}{% endfor %}{% endif %}
+  {%- if rl.photo_missing %}{{ " " if rl.photo_credits }}No photo: {% for c in rl.photo_missing %}{{ c.who }} ({{ c.reason_text }}){{ "; " if not loop.last else "." }}{% endfor %}{% endif %}</p>
+{%- endif %}
 {%- endfor %}
 
 <div class="actions">

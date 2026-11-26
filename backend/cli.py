@@ -41,6 +41,10 @@ def fetch(
     refresh_wikidata: bool = typer.Option(
         False, help="also run the live Wikidata export into a new file and print its sha256 (the pin is not changed)"
     ),
+    refresh_photos: bool = typer.Option(
+        False, help="also export Wikidata player photos (P18) with their Commons credits into a new file beside "
+        "data/raw-ext (the shipped data/pinned/wikidata_photos.csv.gz is not changed)",
+    ),
 ) -> None:
     """Fetch the pinned data snapshot into data/raw and the pinned external files (EA FC, injuries, Wikidata,
     football-data.co.uk) into data/raw-ext, skipping files whose sha256 already matches, and build the DuckDB.
@@ -79,6 +83,14 @@ def fetch(
             run_refresh(log=typer.echo)
         except Exception as exc:  # noqa: BLE001 - the query service fails in many ways; report it, no traceback
             typer.echo(f"tda fetch: Wikidata refresh failed: {exc}", err=True)
+            raise typer.Exit(code=1) from None
+    if refresh_photos:
+        from backend.data.photos.export import refresh_photos as run_photos
+
+        try:
+            run_photos(log=typer.echo)
+        except Exception as exc:  # noqa: BLE001 - network and API failures are reported, no traceback
+            typer.echo(f"tda fetch: photo refresh failed: {exc}", err=True)
             raise typer.Exit(code=1) from None
 
 

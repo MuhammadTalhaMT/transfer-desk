@@ -12,7 +12,8 @@
 {%- set v = value -%}
 {%- set cz = citizenship["items"] -%}
 <article class="pf" aria-labelledby="pfName">
-<header class="pf-head">
+{%- set ph = photo if photo is defined else none -%}
+<header class="pf-head{{ ' pf-ph' if ph else '' }}">
   {{ m.shirt(p.surname, "", "shirt pf-shirt") }}
   <div class="pf-who">
     <h1 id="pfName">{{ p.name }}</h1>
@@ -31,6 +32,20 @@
     <p class="pf-asof muted small">As of {{ d }}, the panel clock: only rows dated before it.{% if cf and cf.differs %} The answer you came from, {{ m.catno("R", cf.run_id) }}, was decided as of {{ cf.as_of_label }}.{% endif %}
       {%- if cf %} <a href="{{ cf.href }}">Back to the answer</a>{% else %} <a href="/">Ask a question</a>{% endif %}</p>
   </div>
+  {%- if ph %}
+  {#- The photo: the player's Wikidata image (P18) on Wikimedia Commons, open licence only, display only (it never
+      feeds the model), its date stated against the as-of date (backend/data/photos). The initials sit under the
+      image, so a failed load shows them, never a broken image. -#}
+  <figure class="ph-card">
+    <span class="ph-pt"><span class="ph-ini" aria-hidden="true">{{ ph.initials }}</span>
+      {%- if ph.shown %}<img src="{{ ph.src }}" alt="{{ ph.alt }}" width="250" height="312" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% else %}<span class="sr">{{ ph.alt }}: not shown, {{ ph.reason_text }}.</span>{% endif %}</span>
+    {%- if ph.shown %}
+    <figcaption>Photo: {% if ph.author != ph.author_full %}<span title="{{ ph.author_full }}">{{ ph.author }}</span>{% else %}{{ ph.author }}{% endif %}, <a href="{{ ph.licence_url }}" rel="license noopener" target="_blank">{{ ph.licence }}</a>, <a href="{{ ph.commons_url }}" rel="noopener" target="_blank">Wikimedia Commons</a>. {{ ph.when_text }}.</figcaption>
+    {%- else %}
+    <figcaption>No photo: {{ ph.reason_text }}.</figcaption>
+    {%- endif %}
+  </figure>
+  {%- endif %}
   <dl class="pf-facts">
     <div class="pf-fact pf-big">
       <dt>Market value</dt>

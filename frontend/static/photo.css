@@ -1,0 +1,40 @@
+/* Player photos (design option B, frontend/.impeccable/mocks/player-photo): a 4:5 portrait card in the profile head
+   with its credit written under it, and 4:5 thumbnails in the Ask result's rail with one credits line under the rail.
+   Photos are openly licensed Wikimedia Commons files (backend/data/photos). Flat Room Rule: no shadow on a photo.
+   The initials badge always sits under the image, so a photo that fails to load (onerror removes it) or is not
+   shown leaves the initials, never a broken image; a failed image's alt text is transparent so it never draws over
+   them. Initials in Schibsted Grotesk, never Graduate. The pick's thumbnail is 84px (64px at 760px and below), as in
+   the approved mock. */
+
+.ph-pt{position:relative;display:grid;place-items:center;width:var(--w,40px);aspect-ratio:4/5;border-radius:var(--r,6px);overflow:hidden;background:var(--ground);border:1px solid var(--line);color:var(--muted);font-weight:700;font-size:calc(var(--w,40px) * .3);letter-spacing:.03em;line-height:1;flex:none}
+.ph-pt img{color:transparent;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 15%}
+
+/* the profile head: a third column holds the card, spanning the name block and the facts */
+.pf-head.pf-ph{grid-template-columns:auto minmax(0,1fr) auto}
+.pf-ph .pf-facts{grid-column:1/3}
+.ph-card{grid-column:3;grid-row:1/span 2;align-self:start;width:196px;margin:0;padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.ph-card .ph-pt{--w:174px;--r:8px}
+.ph-card figcaption{margin-top:8px;font-size:12px;line-height:1.4;color:var(--muted)}
+.ph-card figcaption a,.ph-credits a{color:var(--ink);font-weight:600;text-underline-offset:2px}
+
+/* the rail: a thumbnail left of the name; on the pick, right of the name block */
+.hanger .who.ph-who{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;align-items:start;align-content:start}
+.ph-who>.ph-pt{grid-column:1;grid-row:1/span 3}
+.ph-who>:not(.ph-pt){grid-column:2}
+.hanger.pick .who.ph-who{grid-template-columns:minmax(0,1fr) auto;column-gap:16px}
+.hanger.pick .ph-who>.ph-pt{grid-column:2;grid-row:1/span 4;--w:84px;--r:8px}
+.hanger.pick .ph-who>:not(.ph-pt){grid-column:1}
+.ph-credits{margin-top:10px;font-size:12.5px;line-height:1.5;color:var(--muted);max-width:120ch}
+
+@media (max-width:1100px){
+  .ph-card{width:168px}
+  .ph-card .ph-pt{--w:146px}
+}
+@media (max-width:760px){
+  .pf-head.pf-ph{grid-template-columns:64px minmax(0,1fr)}
+  .pf-ph .pf-facts{grid-column:1/-1}
+  .ph-card{grid-column:1/-1;grid-row:auto;width:auto;display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;align-items:start;margin-top:10px}
+  .ph-card .ph-pt{--w:96px}
+  .ph-card figcaption{margin-top:0}
+  .hanger.pick .ph-who>.ph-pt{--w:64px}
+}
