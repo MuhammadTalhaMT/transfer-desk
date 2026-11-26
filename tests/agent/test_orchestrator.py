@@ -320,7 +320,8 @@ def test_infeasible_budget_is_answered_not_raised(db):
         return pdf_spec(as_of, budget_eur=1), PARSE_USAGE
 
     res = run_request("a left back for 1 euro who fits LaLiga", AS_OF, parse=broke, explain=grounded_explain_any, db=db)
-    assert res.status == "ok" and res.error is None
+    assert res.status == "infeasible" and res.error is None
+    assert repo.get_run(db, res.run_id).status == "infeasible"
     assert res.solution.status == "infeasible" and res.solution.picks == [] and res.solution.runner_up is None
     assert "budget" in res.solution.binding_constraints
     assert set(res.rigor) == set(rigor.KEYS)
@@ -537,7 +538,7 @@ def test_real_backtest_report_resolves_every_lookup_key():
     if not real.exists():
         pytest.skip("reports/backtest.json not generated")
     try:
-        report = json.loads(real.read_text())
+        report = json.loads(real.read_text(encoding="utf-8"))
     except ValueError:
         pytest.skip("reports/backtest.json is mid-write")
     body = report["report"]
@@ -1136,7 +1137,11 @@ def test_unknown_citizenship_under_a_cap_is_an_open_question(citizenship):
     hits = [q for q in qs if "citizenship is not recorded" in q]
     assert [h.split("'")[0] for h in hits] == ["Unknown Passport", "Unknown Runner"]
     assert all("counted as non-EU against the cap of 1" in h for h in hits)
-    assert not any("citizenship" in q for q in rigor._open_questions(pdf_spec(AS_OF), sol, pool))
+    # no cap: no "counted against the cap" line; a pick with unknown citizenship still asks whether a non-EU place is
+    # free (agentfix item 3), and the runner-up is not asked about
+    uncapped = rigor._open_questions(pdf_spec(AS_OF), sol, pool)
+    assert not any("against the cap" in q for q in uncapped)
+    assert [q.split("'")[0] for q in uncapped if "non-EU place free" in q] == ["Unknown Passport"]
 
 
 def test_resolve_drops_a_stale_parse_side_drop_note():

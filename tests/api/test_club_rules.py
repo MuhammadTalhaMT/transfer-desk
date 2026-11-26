@@ -133,7 +133,7 @@ def test_every_switch_is_on_the_page(env):
 def test_laliga_hint_marks_three_without_changing_the_button_label(env):
     html = env["client"].get(f"/?run_id={env['run'].id}").text
     eu = seg(html, "euSeg")
-    assert labels(eu) == ["No cap", "0", "1", "2", "3", "4", "5"]  # the existing contract holds
+    assert labels(eu) == ["No cap"] + [str(i) for i in range(11)]  # 0 to repo.MAX_NON_EU (review M6)
     three = re.search(r"<button[^>]*>3</button>", eu).group(0)
     assert 'data-hint="laliga"' in three and 'aria-describedby="euHint"' in three
     hint = html.split('id="euHint"', 1)[1].split("</p>", 1)[0]

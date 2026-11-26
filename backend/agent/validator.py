@@ -7,7 +7,9 @@ Style reference (`similar_to_name`, `similar_to`): `validate` resolves the name 
 known before as_of (`resolve_reference`) and checks that he has an EA FC row dated before as_of. No EA row, or
 an ambiguous EA match, makes the Spec `unsupported` (style is measured on EA attributes only), which wins over
 any clarification. A name that matches nobody is `unsupported` too (a player outside the data has no EA row),
-offering the minutes proxy. A name that matches several players always asks which one is meant: the list
+offering the minutes proxy. So is a reference with an EA row but no usable style vector (no position group, or
+more than half his group's attributes missing): every candidate would fail the filter. A name that matches
+several players always asks which one is meant: the list
 (up to 5, the highest-valued match always included) is ordered by the Spec's position group and as-of market
 value, and nothing is dropped from it. The answer picks one by full name, or by the birth date shown when two
 share a name. A resolved reference's `similar_to_name` becomes his full name, so every screen names the player
@@ -25,6 +27,7 @@ orchestrator before memory is applied); the orchestrator asks which club when th
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import lru_cache
@@ -35,14 +38,20 @@ import pandas as pd
 from backend.agent.spec import Spec
 from backend.config import settings
 from backend.data.ea import MATCHED, ea_as_of, name_tokens
-from backend.models.style import GOALKEEPER, POSITION_GROUPS, STYLE_THRESHOLD
+from backend.models.style import (
+    GOALKEEPER,
+    MIN_PRESENT_SHARE,
+    POSITION_GROUPS,
+    STYLE_THRESHOLD,
+    group_columns,
+)
 
 AGE_FLOOR, AGE_CEIL = 15, 45
 ADAPTATION_PROXY = (
     "P(900+ league minutes next season), estimated from the history of players who moved into the "
     "target league, alongside expected value created against price"
 )
-ACTIVE_DAYS = 365  # a reference valued in the 365 days before as_of is preferred over a namesake who was not
+ACTIVE_DAYS = 365  # Reference.active: valued in the 365 days before as_of; shown, never used to choose a match
 MAX_LISTED = 5
 MAX_SQUAD_PLACES = 25  # LaLiga first-team numbers 1 to 25; Premier League 25-man list
 
@@ -163,6 +172,38 @@ def validate(spec: Spec, vocab: Vocab, con: duckdb.DuckDBPyConnection | None = N
         cur.close()
 
 
+# ---------------------------------------------------------------- name folding
+
+# Letters NFKD does not split into a base letter and an accent, folded by hand. Mirrors backend/data/ea.py
+# _FOLD (which name_tokens applies) plus the capitals, so the SQL pre-filter and the Python token check agree
+# (review I1: "Ødegaard", "Kadıoğlu", "Błaszczykowski"). tests/agent/test_agentfix.py pins the two tables.
+NAME_FOLDS: dict[str, str] = {
+    "ø": "o", "Ø": "o", "æ": "ae", "Æ": "ae", "œ": "oe", "Œ": "oe", "ß": "ss", "ẞ": "ss", "ł": "l", "Ł": "l",
+    "đ": "d", "Đ": "d", "ð": "d", "Ð": "d", "þ": "th", "Þ": "th", "ı": "i",
+}  # fmt: skip
+_NAME_FOLD_TABLE = str.maketrans(NAME_FOLDS)
+
+
+def fold_name(name: str | None) -> str:
+    """A name for comparison: the hand folds above, lower case, accents stripped (NFKD, combining marks dropped).
+    "Martin Ødegaard" -> "martin odegaard", "Ferdi Kadıoğlu" -> "ferdi kadioglu". None gives ""."""
+    if not isinstance(name, str):
+        return ""
+    s = unicodedata.normalize("NFKD", name.translate(_NAME_FOLD_TABLE).lower().translate(_NAME_FOLD_TABLE))
+    return "".join(ch for ch in s if not unicodedata.combining(ch))
+
+
+def fold_sql(expr: str) -> str:
+    """The DuckDB expression that folds `expr` as `fold_name` does: the same hand folds as chained replace()
+    calls, then lower() and strip_accents(). Built from NAME_FOLDS so the two cannot drift apart. A chain of
+    replace() rather than a macro: the pre-filter runs on whatever cursor the caller passes, and a macro would
+    have to be created on each one."""
+    out = f"coalesce({expr}, '')"
+    for a, b in NAME_FOLDS.items():
+        out = f"replace({out}, '{a}', '{b}')"
+    return f"strip_accents(lower({out}))"
+
+
 # ---------------------------------------------------------------- style reference
 
 
@@ -201,8 +242,8 @@ def resolve_reference(con: duckdb.DuckDBPyConnection, name: str, as_of: date,
     q = name_tokens(name)
     if not q:
         return []
-    key = max(q, key=len)
-    like = " or ".join(f"strip_accents(lower(coalesce(p.{c}, ''))) like $pat" for c in ("name", "first_name", "last_name"))
+    key = max(q, key=len)  # already folded: name_tokens folds as fold_name does
+    like = " or ".join(f"{fold_sql(f'p.{c}')} like $pat" for c in ("name", "first_name", "last_name"))
     df = con.execute(_REFERENCE_SQL.format(like=like), {"as_of": as_of, "pat": f"%{key}%"}).df()
     if df.empty:
         return []
@@ -298,6 +339,10 @@ def _style(spec: Spec, con: duckdb.DuckDBPyConnection) -> Spec:
                   f"{spec.as_of.isoformat()} ({why}). The public data has no event-level style statistics to fall "
                   f"back on. I can rank candidates by {ADAPTATION_PROXY} instead.")  # fmt: skip
         return spec.model_copy(deep=True, update={"constraints": cons, "status": "unsupported", "unsupported_reason": reason})
+    if not _has_style_vector(ea, ref.sub_position):
+        reason = (f"Style is measured on EA FC attribute ratings, and {ref.name}'s cannot be compared: "
+                  f"{_no_vector_why(ea, ref.sub_position)}. I can rank candidates by {ADAPTATION_PROXY} instead.")  # fmt: skip
+        return spec.model_copy(deep=True, update={"constraints": cons, "status": "unsupported", "unsupported_reason": reason})
     ref_gk = ref.sub_position == GOALKEEPER
     if ref.sub_position and any((s.position == GOALKEEPER) != ref_gk for s in c.slots):
         kind, other = ("a goalkeeper", "outfield") if ref_gk else ("an outfield player", "goalkeeper")
@@ -308,3 +353,28 @@ def _style(spec: Spec, con: duckdb.DuckDBPyConnection) -> Spec:
     note = style_assumption(ref.name, ref.sub_position, pd.Timestamp(ea["ea_update_date"]).date())
     assumptions = [a for a in spec.assumptions if not a.startswith("Style reference: ")] + [note]
     return spec.model_copy(deep=True, update={"constraints": cons, "assumptions": assumptions})
+
+
+def _present_share(ea: pd.Series, sub_position: str | None) -> float | None:
+    group = POSITION_GROUPS.get(sub_position) if isinstance(sub_position, str) else None
+    if group is None:
+        return None
+    cols = group_columns(group)
+    vals = pd.to_numeric(pd.Series([ea.get(c) for c in cols]), errors="coerce")
+    return float(vals.notna().sum()) / len(cols)
+
+
+def _has_style_vector(ea: pd.Series, sub_position: str | None) -> bool:
+    """True when `backend.models.style.style_vectors` gives this EA row a vector: a position group from his
+    sub_position and at least MIN_PRESENT_SHARE of the group's attributes present (the model's own rule, read
+    from its constants). Checked here without the 13 s population frame (measured on 2022-07-01), which only
+    scales a vector and cannot turn one into NaN."""
+    share = _present_share(ea, sub_position)
+    return share is not None and share >= MIN_PRESENT_SHARE
+
+
+def _no_vector_why(ea: pd.Series, sub_position: str | None) -> str:
+    share = _present_share(ea, sub_position)
+    if share is None:
+        return "the data records no position for him, so there is no position group to compare within"
+    return f"only {share:.0%} of the attributes his position group is rated on are present in his EA FC row"

@@ -7,8 +7,9 @@ Without `ANTHROPIC_API_KEY` (or with `TDA_PARSER=offline`) the Ask page still an
   parse does, so the orchestrator gets a Spec shaped and checked identically. It follows the rules of the live parse
   prompt (`llm.build_system_prompt`): "under 23" is 22, "U23" is 23, "full back" with no side is asked about,
   "Bundesliga" is L1 unless Austria qualifies it (asked when Austria is named apart from it), "Superliga" and
-  "Premier Liga" are asked about, a non-euro budget is asked about, a style described only in words is unsupported
-  with the minutes proxy offered, wages and injuries are unsupported, and a club-profile memory line fills the
+  "Premier Liga" are asked about, a non-euro budget is asked about, a style described only in words is left out
+  of the solve with an assumption line saying so (`llm.check_parsed` adds it, for both readers), wages and injuries
+  are unsupported, and a club-profile memory line fills the
   club's league when the request does not state it. It asks about an ambiguous position or league, a second fee
   figure it cannot place, a who/that/which/with clause it cannot read, a figure it did not use, a place no league
   pattern matches, a league the request rules out ("not from ..."), a stated total ("the three") that disagrees with
@@ -38,7 +39,7 @@ from typing import Any, Mapping
 from backend.agent import llm
 from backend.agent.cost import Usage
 from backend.agent.spec import PositionSlot, Spec
-from backend.agent.validator import ADAPTATION_PROXY, Vocab, validate
+from backend.agent.validator import Vocab, validate
 from backend.data.ea import name_tokens
 
 OFFLINE_MODEL = "offline-rules"
@@ -388,14 +389,80 @@ _FOOT = [
 _STYLE_WORDS = re.compile(
     r"\b(?:good|great|strong|excellent|comfortable|dominant|composed)\s+(?:at\s+pressing|in\s+the\s+air|on\s+the\s+ball|with\s+the\s+ball"
     r"|at\s+(?:passing|dribbling|tackling|crossing|finishing|heading|defending|build[\s-]?up))\b"
-    r"|\bpress(?:ing|es|er)\b|\bpress[\s-]resistan\w*|\bhigh[\s-]press\w*|\bprogressive(?:\s+\w+)?|\bball[\s-]playing\b"
+    r"|\b(?:high[\s-]intensity\s+)?press(?:ing|es|er)\b(?:\s+(?:high|hard|well|aggressively|from\s+the\s+front))?"
+    r"|\bpress[\s-]resistan\w*|\bhigh[\s-]press\w*|\bprogressive(?:\s+\w+)?|\bball[\s-]playing\b|\bbreaks?\s+(?:the\s+)?lines\b"
     r"|\baerial(?:ly)?\b|\bdribbl\w+|\bcreativ\w+|\bpasser\b|\bpassing\s+range\b|\bvision\b|\bwork[\s-]?rate\b"
     r"|\btackl(?:er|ing)\b|\bcross(?:er|ing)\b|\bfinish(?:er|ing)\b|\bclinical\b|\bpacy\b|\bwith\s+(?:good\s+|real\s+|lots\s+of\s+"
-    r"|great\s+)?pace\b|\bfast\b(?!\s+as\b)|\bquick\b|\bphysical(?:ity|ly)?\b|\bathletic\w*|\bstamina\b|\bleader(?:ship)?\b"
+    r"|great\s+)?pace\b|\b(?:fast|quick)\b(?=(?:\s+and\s+\w+)?\s+(?:left|right|centre|center|full|wing|attacking|defensive"
+    r"|central|winger|striker|forward|defender|attacker|player|midfielder|back)\b)|\b(?:is|very|really|super)\s+(?:fast|quick)\b|\bphysical(?:ity|ly)?\b|\bathletic\w*|\bstamina\b|\bleader(?:ship)?\b"
     r"|\bgood\s+feet\b|\binverted\b|\boverlapping\b|\bline[\s-]breaking\b|\bset[\s-]pieces?\b|\bfree[\s-]kicks?\b"
     r"|\bbuild[\s-]?up\s+play\b|\bpositional(?:ly)?\b|\btechnical(?:ly)?\b|\bhard[\s-]working\b|\bwork\s+ethic\b"
     r"|\bheaders?\s+of\s+the\s+ball\b|\breads\s+the\s+game\b|\btarget\s+m[ae]n\b"
 )
+# The trait each style phrase names, for the assumption line (review: "presses high" is solved without it, not
+# refused). A phrase none of these names is quoted as written.
+_STYLE_TRAITS: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"press"), "Pressing"),
+    (re.compile(r"in\s+the\s+air|aerial|heading|headers?\s+of\s+the\s+ball|target\s+m[ae]n"), "Aerial ability"),
+    (re.compile(r"leader"), "Leadership"),
+    (re.compile(r"work[\s-]?rate|hard[\s-]working|work\s+ethic|stamina"), "Work rate"),
+    (re.compile(r"pace|pacy|fast|quick"), "Pace"),
+    (re.compile(r"dribbl"), "Dribbling"),
+]
+# Traits the EA FC file rates (backend/data/duck.py EA_ATTRIBUTES, and ea_players.work_rate), with the columns that
+# rate them. Their copy must not say "not measured" (review I-2): the shortlist only does not filter on words.
+# Pressing and leadership have no EA column (traits and tags are not loaded), so they are not measured.
+EA_RATED_TRAITS: dict[str, tuple[str, ...]] = {
+    "Pace": ("movement_acceleration", "movement_sprint_speed"),
+    "Dribbling": ("skill_dribbling",),
+    "Aerial ability": ("attacking_heading_accuracy", "power_jumping"),
+    "Work rate": ("work_rate", "power_stamina"),
+}
+STYLE_NOT_MEASURED = "{trait} is not measured in this data; the shortlist ignores it."
+STYLE_RATED = ("{trait} described in words is not filtered on; the shortlist ignores it. EA FC rates it: 'plays like "
+               "<player>' compares candidates on those ratings.")
+STYLE_UNMAPPED = "The style trait '{words}' described in words is not filtered on; the shortlist ignores it."
+STYLE_HINT = ("To filter on playing style, name a player who plays that way ('plays like ...'): the system then "
+              "compares EA FC attribute ratings.")
+
+
+def style_words(text: str) -> list[str]:
+    """Playing-style phrases described in words in `text` (`_STYLE_WORDS`), as written, in order, no repeats."""
+    norm = (text or "").replace("\u2019", "'").replace("\u2013", "-").replace("\u2014", "-")
+    low = norm.lower()
+    return list(dict.fromkeys(_quote(norm[m.start():m.end()]) for m in _STYLE_WORDS.finditer(low)))
+
+
+def style_notes(text: str) -> list[str]:
+    """One assumption line per trait the request describes in words, then STYLE_HINT; empty when it describes none.
+    A trait with no EA FC column gets "Pressing is not measured in this data; the shortlist ignores it."; one EA FC
+    rates (`EA_RATED_TRAITS`) says the shortlist does not filter on it and that 'plays like <player>' uses the
+    ratings; a phrase with no mapped trait is quoted."""
+    out: list[str] = []
+    for w in style_words(text):
+        trait = next((t for rx, t in _STYLE_TRAITS if rx.search(w.lower())), None)
+        line = (STYLE_UNMAPPED.format(words=w) if trait is None else
+                STYLE_RATED.format(trait=trait) if trait in EA_RATED_TRAITS else STYLE_NOT_MEASURED.format(trait=trait))
+        if line not in out:
+            out.append(line)
+    return out + [STYLE_HINT] if out else []
+
+
+def unread_items(text: str, vocab: Vocab) -> list[str]:
+    """What the reader could not read in the request (its first segment), style words left aside: the clauses and
+    names it would ask about. `llm.check_parsed` reads it before solving a refused request without its style words,
+    so a style word never hides another criterion (review I-1)."""
+    first = (text or "").split(CLARIFY_MARKER)[0]
+    return list(dict.fromkeys(_read(first, vocab).unread))
+
+
+def out_of_scope_items(text: str) -> list[str]:
+    """The out-of-scope items the request depends on (wages, contract terms, agent fees, clauses, injuries,
+    personal terms), as the reader names them."""
+    scope_text = _OWN_INJURY.sub(" ", (text or "").replace("\u2019", "'").lower())
+    return [item for rx, item in _OUT_OF_SCOPE if rx.search(scope_text)]
+
+
 _OUT_OF_SCOPE: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bwages?\b|\bsalar(?:y|ies)\b|\bweekly\s+pay\b|\bpay\s+packet\b"), "wages and salaries"),
     (re.compile(r"\bcontracts?\s+(?:length|years?|duration|expir\w*|runs?|until|till|to\s+\d|through|ending)\b"
@@ -451,6 +518,19 @@ _CAP_ANSWER = re.compile(
 )
 _NO_CAP_ANSWER = re.compile(r"^\s*(?:no\b|drop|skip|go\s+on|without|leave\s+it)", re.IGNORECASE)
 _COUNT_ANSWER = re.compile(r"^\s*(?:just\s+|only\s+)?(?P<n>\d|one|two|three|four|a\s+single|single)\b", re.IGNORECASE)
+# A record in past competitions is not a Spec filter; the competition name is read as a league and masked, so it is
+# asked about here instead of dropped (review I-1: "who is fast and has played in the Champions League").
+_PAST_COMPETITION = re.compile(
+    r"\b(?:has\s+|have\s+|with\s+)?(?:played|playing|plays|experience)\s+(?:in\s+)?(?:the\s+)?(?:champions\s+league"
+    r"|europa(?:\s+conference)?\s+league|conference\s+league|european\s+(?:cups?|competitions?|football)|world\s+cups?"
+    r"|internationals?)\b|\b(?:champions\s+league|european|international)\s+experience\b"
+)
+# Intensifiers that only qualify a style phrase ("a relentless work rate", "a huge engine"): read with it.
+_STYLE_FILLER = set(
+    "relentless huge real high intense big strong great natural proper tireless genuine true excellent elite top "
+    "dominant composed comfortable engine incredible outstanding superb brilliant exceptional serious massive "
+    "constant aggressive aggressively carrier runner passer".split()
+)
 _CLAUSE = re.compile(r"\b(?:who|that|which|whose|with)\b(?P<rest>[^.;!?:,]*)", re.IGNORECASE)
 
 
@@ -806,15 +886,21 @@ def _read(text: str, vocab: Vocab, *, answer: bool = False) -> _Read:
 
     for m in _STYLE_WORDS.finditer(low):
         r.style_words.append(_quote(norm[m.start():m.end()]))
+        masked = _mask(masked, *m.span())  # read: llm.check_parsed notes it as not measured
     scope_text = _OWN_INJURY.sub(" ", low)  # "our left back is injured": why they buy, not a filter on candidates
     for rx, item in _OUT_OF_SCOPE:
         if rx.search(scope_text) and item not in r.out_of_scope:
             r.out_of_scope.append(item)
 
     if not answer:
+        for m in _PAST_COMPETITION.finditer(low):
+            r.unread.append(_quote(norm[m.start():m.end()]))
         for m in _CLAUSE.finditer(masked):
+            # the style words are masked already; in a clause that had one, its intensifiers ("a relentless work
+            # rate") are read with it, and every other word is still asked about (review I-1)
+            styled = bool(_STYLE_WORDS.search(low[m.start():m.end()]))
             words = re.findall(r"[a-z][a-z'-]*", m.group("rest"))
-            odd = [w for w in words if w not in _BENIGN and len(w) > 2]
+            odd = [w for w in words if w not in _BENIGN and len(w) > 2 and not (styled and w in _STYLE_FILLER)]
             if odd:
                 r.unread.append(_quote(norm[m.start():m.end()]))
         masked_orig = "".join(c if masked[i] != " " or c.isspace() else " " for i, c in enumerate(norm))
@@ -1032,7 +1118,6 @@ def _to_parsed(base: _Read, extra: list[_Read], memory: list[str], vocab: Vocab)
             ref = cand  # the answer names the player in full
         elif x.similar_to_name:
             ref = x.similar_to_name
-    style_words = [] if ref else base.style_words
     if ref:
         notes.append(f"Style reference '{ref}' as named in the request; the system compares EA FC attribute ratings.")
         if base.style_words:
@@ -1041,10 +1126,7 @@ def _to_parsed(base: _Read, extra: list[_Read], memory: list[str], vocab: Vocab)
     reasons: list[str] = []
     if base.out_of_scope:
         reasons.append(f"The request depends on {', '.join(base.out_of_scope)}, which the public data does not hold. {COVERED}")
-    if style_words:
-        reasons.append(f"Playing style described in words ('{style_words[0]}') cannot be measured: the public data has no "
-                       f"event-level style statistics. I can rank candidates by {ADAPTATION_PROXY} instead, or match the "
-                       "EA FC profile of a player you name ('plays like ...').")  # fmt: skip
+    # a style described only in words is solved without it: llm.check_parsed adds the "not measured" lines
     if base.unread and not answered and not reasons:
         quoted = ", ".join(f"'{u}'" for u in dict.fromkeys(base.unread))
         questions.append(f"The offline reader could not read {quoted}. It reads position, fee, age, foot, "

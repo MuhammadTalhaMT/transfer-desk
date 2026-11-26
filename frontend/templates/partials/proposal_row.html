@@ -3,7 +3,9 @@
     landed, so app.js plays its motion ("send": the shirts leave the rail).
     p: {id, run_id, kind, payload (parsed payload_json), data_version, status, created_at, decided_at,
         shirts (surnames for the mini rail), reason (optional, last decision's reason), excluded (rejected
-        only: [{name, active}], the exclusions the rejection put in memory)}. Context: data_version (current).
+        only: [{name, active}], the exclusions the rejection put in memory)}. Context: data_version (current),
+    outbox_error (optional: an approve or send whose outbox file write failed; the row stays approved and its
+    Send button retries the write).
     Approve and Reject open an inline confirm: a reason is required to reject, a note is optional to approve.
     Approve then Send stay two steps; there is no undo.
     p.noticed (optional, backend/api/proactive.py `noticed_view`): a watch filed this proposal. The row then
@@ -176,6 +178,8 @@
     {%- if pl.note is defined and pl.note %}<p class="note">Note sent with the draft: {{ pl.note }}</p>{% endif %}
     {%- if st == "stale" %}
     <p class="note">Stale, re-solve. The data moved from {{ p.data_version }}{% if data_version is defined and data_version %} to {{ data_version }}{% endif %}; this draft can no longer be sent.</p>
+    {%- elif st == "approved" and outbox_error is defined and outbox_error %}
+    <p class="note outbox-error" role="alert">Approved and recorded, but the file for the club could not be written to the outbox, so nothing was sent. Send to the club tries the write again. <span class="muted small">Reason: {{ outbox_error }}</span></p>
     {%- elif st == "approved" %}
     <p class="note">Approved {{ m.date(p.decided_at) }}{% if p.reason is defined and p.reason %}: "{{ p.reason }}"{% endif %}. Sending writes a file to the outbox; nothing leaves the machine.</p>
     {%- elif st == "sent" %}

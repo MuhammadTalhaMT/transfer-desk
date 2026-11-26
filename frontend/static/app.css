@@ -384,6 +384,25 @@ textarea.input{height:auto;min-height:76px;padding:10px 12px;resize:vertical}
 .words .status{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:14px}
 .dotspin{width:14px;height:14px;border-radius:50%;border:2px solid var(--mark);border-right-color:transparent;animation:sp .8s linear infinite;flex:none}
 
+.outbox-error{color:var(--warn)}
+.outbox-error .muted{display:block;margin-top:4px;word-break:break-word}
+
+/* follow-up (partials/followup.html) */
+.followup .fu-list{display:grid;gap:14px;margin-bottom:6px}
+.followup .fu-list:empty{display:none}
+.fu-item{border-top:1px solid var(--line);padding-top:12px}
+.fu-q{font-weight:600;margin-bottom:6px}
+.fu-q .muted{font-weight:400;margin-right:6px}
+.fu-issue{color:var(--warn);font-size:14px;margin-top:4px}
+.fu-form .fu-issue{flex-basis:100%;margin-top:0}
+.fu-how{margin-top:10px;font-size:13.5px}
+.fu-how summary{cursor:pointer;color:var(--muted);font-weight:600}
+.fu-how[open] summary{margin-bottom:8px}
+.fu-steps{padding-left:20px;display:grid;gap:6px}
+.fu-steps li.fail b{color:var(--warn)}
+.fu-bad{color:var(--warn);font-weight:600}
+.followup .fu-form{margin-top:12px}
+
 /* reveal */
 .reveal{padding:20px 24px;margin-top:22px}
 .reveal-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}

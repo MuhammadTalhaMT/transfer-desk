@@ -105,9 +105,13 @@ PHRASINGS = [
     ("A left back, 5M euros", [], {"target_league": None, "status": "needs_clarification"}),
     ("hello there", [], {"status": "needs_clarification"}),
     # out of scope and style
+    # a style described only in words is solved without it, with an assumption line (agentfix item 5)
     ("We need a striker who is good at pressing, budget 20M euros, Premier League.", [],
-     {"target_league": "GB1", "status": "unsupported", "proxy_offered": True}),
-    ("A ball-playing centre-back for Serie A, up to 15M€.", [], {"status": "unsupported", "proxy_offered": True}),
+     {"target_league": "GB1", "status": "ok", "slots": [("Centre-Forward", 1)],
+      "assumption": "Pressing is not measured in this data; the shortlist ignores it."}),
+    ("A ball-playing centre-back for Serie A, up to 15M€.", [],
+     {"status": "ok", "slots": CB, "target_league": "IT1",
+      "assumption": "The style trait 'ball-playing' described in words is not filtered on; the shortlist ignores it."}),
     ("Find a centre-back for Ligue 1 under 6M€ whose wages stay below 40k a week.", [],
      {"target_league": "FR1", "status": "unsupported", "budget_eur": 6_000_000}),
     ("a right winger for the Eredivisie, budget 5M€, with no serious injury history.", [],
@@ -145,6 +149,8 @@ def _check(spec, expected: dict) -> list[str]:
             got = getattr(spec, k)
         elif k == "proxy_offered":
             got = bool(spec.unsupported_reason and ("minutes" in spec.unsupported_reason or "900" in spec.unsupported_reason))
+        elif k == "assumption":  # a substring of one assumption line
+            got = want if any(want in line for line in spec.assumptions) else spec.assumptions
         elif k == "source_leagues":
             got, want = sorted(c.source_leagues), sorted(want)
         else:
@@ -180,10 +186,34 @@ def test_spec_is_shaped_by_the_live_path(vocab):
     assert spec.constraints.club_id is None and spec.constraints.similar_to is None
 
 
-def test_unsupported_reason_offers_the_proxy_wording(vocab):
+def test_style_in_words_is_solved_without_it_and_says_how_to_filter(vocab):
+    """A style trait the data does not measure no longer refuses the request: it is left out of the solve, named
+    in an assumption line, and the reader says a named player ('plays like ...') is how to filter on style."""
     spec, _ = parse_offline("A progressive passer in central midfield for Serie A, up to 15M€.", AS_OF, [], vocab=vocab)
-    assert spec.status == "unsupported"
-    assert llm.ADAPTATION_PROXY in spec.unsupported_reason
+    assert spec.status == "ok" and spec.unsupported_reason is None
+    assert spec.constraints.similar_to is None
+    assert any("described in words is not filtered on; the shortlist ignores it." in a for a in spec.assumptions)
+    assert offline_parse.STYLE_HINT in spec.assumptions
+
+
+@pytest.mark.parametrize(("text", "trait"), [
+    ("A centre-back who is good in the air for Serie A, up to 15M€.", "Aerial ability"),
+    ("A defensive midfielder who is a leader, for LaLiga, 10M euros.", "Leadership"),
+    ("A right winger with a high work rate for the Eredivisie, 5M euros.", "Work rate"),
+    ("A striker who presses high for the Premier League, 20M euros.", "Pressing"),
+])
+def test_each_unmeasured_trait_gets_its_own_line(vocab, text, trait):
+    spec, _ = parse_offline(text, AS_OF, [], vocab=vocab)
+    assert spec.status == "ok", (spec.clarification_question, spec.unsupported_reason)
+    line = offline_parse.STYLE_RATED if trait in offline_parse.EA_RATED_TRAITS else offline_parse.STYLE_NOT_MEASURED
+    assert line.format(trait=trait) in spec.assumptions
+
+
+def test_style_words_do_not_hide_an_unsupported_ask(vocab):
+    """Wages stay out of scope even when the request also describes a style in words."""
+    spec, _ = parse_offline("A pressing striker for Ligue 1 under 6M€ whose wages stay below 40k a week.", AS_OF, [],
+                            vocab=vocab)
+    assert spec.status == "unsupported" and "wage" in spec.unsupported_reason.lower()
 
 
 def test_non_euro_budget_asks_for_euros(vocab):

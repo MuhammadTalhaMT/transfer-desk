@@ -41,6 +41,7 @@ CLUB_PROFILE = "club_profile"
 PROFILE_BUDGET = "profile_budget"
 PROFILE_POSITIONS = "profile_positions"
 PROFILE_NON_EU = "profile_non_eu"
+MAX_NON_EU = 10  # the one non-EU cap range, 0 to this: the profile default (memory), the re-solve route and the Ask cap control
 PROFILE_SQUAD_PLACES = "profile_squad_places"
 PROFILE_DEFAULTS = (PROFILE_BUDGET, PROFILE_POSITIONS, PROFILE_NON_EU, PROFILE_SQUAD_PLACES)
 
@@ -155,6 +156,7 @@ def sweep_running(con: sqlite3.Connection) -> int:
     """Mark runs left "running" by a stopped process as errors. Call once at app or scheduler startup,
     before any request runs. Returns the number of rows changed."""
     cur = con.execute("update runs set status = 'error', error = ? where status = 'running'", (INTERRUPTED,))
+    con.execute("update followups set status = 'error', error = ? where status = 'running'", (INTERRUPTED,))
     con.commit()
     return cur.rowcount
 
@@ -208,6 +210,73 @@ def list_tool_calls(con: sqlite3.Connection, run_id: int) -> list[ToolCallRow]:
         )  # fmt: skip
         for r in rows
     ]
+
+
+# ---------------------------------------------------------------- follow-ups
+
+FollowupStatus = Literal["running", "ok", "refused", "step_limit", "error"]
+
+
+@dataclass(frozen=True)
+class FollowupRow:
+    """A follow-up question on an Ask answer (`backend/agent/followup.py`). `run_id` is the follow-up's own run
+    (its tool calls and cost); `parent_run_id` the run whose answer it follows. `steps` is the ordered tool calls
+    as the page lists them: [{"name", "input", "summary", "duration_ms", "ok", "run_id"}]."""
+
+    id: int
+    run_id: int
+    parent_run_id: int
+    question: str
+    answer: str | None
+    status: str
+    error: str | None
+    reader: str | None
+    steps: list
+    created_at: str
+
+
+def insert_followup(con: sqlite3.Connection, run_id: int, parent_run_id: int, question: str, reader: str) -> int:
+    cur = con.execute(
+        "insert into followups(run_id, parent_run_id, question, reader) values (?, ?, ?, ?)",
+        (run_id, parent_run_id, question, reader),
+    )
+    con.commit()
+    return int(cur.lastrowid)
+
+
+def finish_followup(
+    con: sqlite3.Connection, followup_id: int, *, status: FollowupStatus, answer: str | None, error: str | None,
+    steps: list,
+) -> None:  # fmt: skip
+    con.execute(
+        "update followups set status = ?, answer = ?, error = ?, steps_json = ? where id = ?",
+        (status, answer, error, _dumps(steps), followup_id),
+    )
+    con.commit()
+
+
+def _followup(r: sqlite3.Row) -> FollowupRow:
+    return FollowupRow(
+        id=r["id"], run_id=r["run_id"], parent_run_id=r["parent_run_id"], question=r["question"], answer=r["answer"],
+        status=r["status"], error=r["error"], reader=r["reader"], steps=_loads(r["steps_json"]) or [],
+        created_at=r["created_at"],
+    )  # fmt: skip
+
+
+def get_followup(con: sqlite3.Connection, followup_id: int) -> FollowupRow | None:
+    r = con.execute("select * from followups where id = ?", (followup_id,)).fetchone()
+    return _followup(r) if r else None
+
+
+def followup_for_run(con: sqlite3.Connection, run_id: int) -> FollowupRow | None:
+    """The follow-up whose own run is `run_id`, or None when that run is not a follow-up."""
+    r = con.execute("select * from followups where run_id = ?", (run_id,)).fetchone()
+    return _followup(r) if r else None
+
+
+def list_followups(con: sqlite3.Connection, parent_run_id: int) -> list[FollowupRow]:
+    rows = con.execute("select * from followups where parent_run_id = ? order by id", (parent_run_id,)).fetchall()
+    return [_followup(r) for r in rows]
 
 
 # ---------------------------------------------------------------- specs and solutions

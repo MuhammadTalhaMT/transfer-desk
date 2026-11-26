@@ -377,7 +377,7 @@ def test_backtest_shows_real_numbers(env):
     html = r.text
     assert "No backtest report yet" not in html
     assert "no data" not in html
-    raw = json.loads(REPORT.read_text())
+    raw = json.loads(REPORT.read_text(encoding="utf-8"))
     panel, headline = raw["panel"], raw["headline"]
     # Beat rate: pooled 2020 to 2023 figure, picks still valued, beside the leavers-as-losses rate.
     assert f"{100 * headline['sign_one']['agent']['beat_rate']:.1f}%" in html
@@ -420,7 +420,7 @@ def _hero_verdict(tile_html: str) -> str:
 
 def test_backtest_verdict_tiles_show_the_reports_verdicts(env):
     html = env["client"].get("/backtest").text
-    raw = json.loads(REPORT.read_text())
+    raw = json.loads(REPORT.read_text(encoding="utf-8"))
     assert "Verdicts, 2020 to 2023" in html
     for tile_id, path in VERDICT_TILES.items():
         cell = _dig(raw, path)
@@ -446,7 +446,7 @@ def test_backtest_verdict_tiles_show_the_reports_verdicts(env):
 
 def test_backtest_verdicts_come_from_the_report_not_the_template(tmp_path):
     """A synthetic report whose verdict words disagree with their intervals renders them unchanged."""
-    raw = json.loads(REPORT.read_text())
+    raw = json.loads(REPORT.read_text(encoding="utf-8"))
     comp = raw["panel"]["comparison"]
     comp["agent_vs_actual"]["growth"]["verdict"] = "tie"  # interval excludes zero, report says tie
     comp["agent_vs_youngest"]["growth"].update(lo=0.02, hi=0.3, verdict="behind")
@@ -464,7 +464,7 @@ def test_backtest_verdicts_come_from_the_report_not_the_template(tmp_path):
 
 def test_backtest_without_comparison_still_renders(tmp_path):
     """An older report with no comparison or headline block drops the band, not the page."""
-    raw = json.loads(REPORT.read_text())
+    raw = json.loads(REPORT.read_text(encoding="utf-8"))
     raw["panel"].pop("comparison")
     raw.pop("headline")
     path = tmp_path / "backtest.json"
@@ -621,7 +621,7 @@ def test_ask_while_models_warm_is_503(tmp_path):
 
 
 def test_no_dotenv_loading():
-    src = "".join(p.read_text() for p in Path(settings.root / "backend" / "api").glob("*.py"))
+    src = "".join(p.read_text(encoding="utf-8") for p in Path(settings.root / "backend" / "api").glob("*.py"))
     assert "dotenv" not in src and "load_dotenv" not in src
 
 
@@ -1166,7 +1166,7 @@ def test_header_is_a_slim_bar_with_segmented_tabs_and_one_menu(env):
     # the menu starts closed: no inline style opens it, and the CSS hides it until the button opens it
     menu_tag = re.search(r'<div class="hmenu" id="hmenu"[^>]*>', header).group(0)
     assert "style=" not in menu_tag and "hidden" not in menu_tag.replace('aria-hidden', '')
-    css = (Path(__file__).resolve().parents[2] / "frontend/static/app.css").read_text()
+    css = (Path(__file__).resolve().parents[2] / "frontend/static/app.css").read_text(encoding="utf-8")
     hmenu_rule = re.search(r"(?m)^\.hmenu\{([^}]*)\}", css).group(1)
     assert "visibility:hidden" in hmenu_rule
     assert re.search(r'role="menuitemradio" aria-checked="true" data-theme-set="light"', html)
@@ -1210,7 +1210,7 @@ def test_header_has_no_detail_group(env):
     assert 'id="modeSeg"' not in html and 'aria-label="Detail level"' not in menu and "data-mode=" not in html
     assert 'class="mb-mode"' not in html and 'class="mm-s"' not in html and "is-expert" not in html
     assert "tda-mode" not in html.split("<body", 1)[0]  # the pre-paint script reads the theme only
-    css = (Path(__file__).resolve().parents[2] / "frontend/static/app.css").read_text()
+    css = (Path(__file__).resolve().parents[2] / "frontend/static/app.css").read_text(encoding="utf-8")
     assert "is-expert" not in css and ".mb-mode" not in css
 
 
@@ -1247,7 +1247,7 @@ def test_every_help_button_has_a_simple_and_an_expert_panel(env):
     # every q() call in the templates passes expert=, including the ones these fixtures do not render
     root = Path(__file__).resolve().parents[2] / "frontend/templates"
     for f in root.rglob("*.html"):
-        src = f.read_text()
+        src = f.read_text(encoding="utf-8")
         for mt in re.finditer(r"m\.q\(", src):
             i, d = mt.end(), 1
             while d:
@@ -1292,7 +1292,7 @@ def test_example_questions_ask_through_the_solve_form(env):
     forms = re.findall(r'<form action="/ask" method="post"><input type="hidden" name="query" value="([^"]+)"><button type="submit" class="try-ex" data-ask="([^"]+)">', ex)
     assert len(forms) == 3 and all(a == b for a, b in forms)
     assert "hx-post" not in ex  # no request of their own: they go through #askForm
-    js = (Path(__file__).resolve().parents[2] / "frontend/static/js/app.js").read_text()
+    js = (Path(__file__).resolve().parents[2] / "frontend/static/js/app.js").read_text(encoding="utf-8")
     assert '.examples [data-ask]' in js and "af.requestSubmit()" in js
 
 
@@ -1407,7 +1407,7 @@ def test_pending_explanation_carries_its_failure_card(deferred):
     assert f'hx-post="/explain/{run.id}/retry"' in fallback and 'class="explain-issue"' in fallback
     assert "about four minutes" not in html
     assert "240 s" in html and "480 s" in html
-    js = (settings.root / "frontend" / "static" / "js" / "app.js").read_text()
+    js = (settings.root / "frontend" / "static" / "js" / "app.js").read_text(encoding="utf-8")
     assert "explain-fallback" in js and "htmx.process" in js
 
 
@@ -1442,7 +1442,7 @@ def test_resolve_with_a_non_eu_cap_renders_a_linked_run_without_a_model_call(env
 def test_resolve_refuses_bad_caps_and_unknown_runs(env):
     client, con, run = env["client"], env["con"], env["run"]
     before = len(repo.list_runs(con))
-    for bad in ("abc", "-1", "9"):
+    for bad in ("abc", "-1", "11"):  # 0 to repo.MAX_NON_EU (10) is accepted
         r = client.post(f"/runs/{run.id}/resolve", data={"max_non_eu": bad}, headers=HX)
         assert r.status_code == 400 and "Nothing changed" in r.json()["detail"], bad
     assert client.post("/runs/999999/resolve", data={"max_non_eu": "1"}, headers=HX).status_code == 404
@@ -1510,7 +1510,7 @@ def test_other_kinds_wait_for_send_after_approval(env):
 def _report_dir(tmp_path, sweep: dict | None):
     d = tmp_path / "reports"
     d.mkdir()
-    (d / "backtest.json").write_text(REPORT.read_text())
+    (d / "backtest.json").write_text(REPORT.read_text(encoding="utf-8"))
     if sweep is not None:
         (d / "sweep.json").write_text(json.dumps(sweep))
     return d / "backtest.json"
@@ -1556,7 +1556,7 @@ def test_backtest_why_these_numbers_says_sweep_next_when_absent(tmp_path):
 
 def test_backtest_bars_and_honest_read_come_from_the_report(env):
     html = env["client"].get("/backtest").text
-    raw = json.loads(REPORT.read_text())
+    raw = json.loads(REPORT.read_text(encoding="utf-8"))
     so = raw["headline"]["sign_one"]
     bars = html.split('id="bars"', 1)[1].split("</section>", 1)[0]
     for k in ("agent", "youngest", "actual", "random", "most_minutes", "max_mv"):
@@ -1638,7 +1638,7 @@ def test_squad_labels_follow_each_picks_own_position(squad_env):
     for pos in order:
         assert f"<h4>{pos}</h4>" in deals, pos
     # one record line per position, each from that position's headline row
-    raw = json.loads(REPORT.read_text())
+    raw = json.loads(REPORT.read_text(encoding="utf-8"))
     lines = re.findall(r'<p class="record">(.*?)</p>', html, re.S)
     assert len(lines) == 2
     for line, pos in zip(lines, order):
@@ -1691,7 +1691,7 @@ def test_squad_budget_ghost_sits_at_the_total_with_him_in_place():
     assert g["available"] == 6_670_000 and g["sentence"].endswith("available.")
     assert v["ghost_pct"] > v["cap_pct"]  # over the line on the total scale, as the text says
     html = Path(__file__).parents[2] / "frontend" / "templates" / "partials" / "result.html"
-    assert "in {{ gh.replaces_surname }}'s place the total would be" in html.read_text()
+    assert "in {{ gh.replaces_surname }}'s place the total would be" in html.read_text(encoding="utf-8")
 
 
 def test_every_number_on_every_shirt_cites_its_source(squad_env):
@@ -1718,7 +1718,7 @@ def test_sign_one_verdict_and_hangers_cite_their_sources(env):
 
 def test_record_line_names_its_denominator_and_backtest_date(env):
     html = env["client"].get(f"/?run_id={env['run'].id}").text
-    raw = json.loads(REPORT.read_text())
+    raw = json.loads(REPORT.read_text(encoding="utf-8"))
     row = raw["headline"]["sign_one"]["by_position"]["left_back"]
     n, valued = row["questions"], row["agent"]["valued"]
     line = re.search(r'<p class="record">(.*?)</p>', html, re.S).group(1)
@@ -1736,7 +1736,7 @@ def test_record_note_when_the_report_is_newer_than_the_explanation(squad_env, tm
 
     con, run = squad_env["con"], squad_env["run"]
     copy = tmp_path / "backtest.json"
-    copy.write_text(REPORT.read_text())
+    copy.write_text(REPORT.read_text(encoding="utf-8"))
     old = time.time() - 3 * 24 * 3600
     os.utime(copy, (old, old))
     assert cx.ask_context(con, run.id, report_path=copy)["record_stale"] is False
@@ -1749,7 +1749,7 @@ def test_record_note_when_the_report_is_newer_than_the_explanation(squad_env, tm
     assert "The explanation below was written against an earlier backtest" in html
     # rule 1: the run's stored backtest is on another snapshot
     payload = {"backtest": {"data_version": "older", "generated": "2026-11-25"}}
-    assert cx.report_is_newer(json.loads(REPORT.read_text()), None, payload, "2099-01-01 00:00:00")
+    assert cx.report_is_newer(json.loads(REPORT.read_text(encoding="utf-8")), None, payload, "2099-01-01 00:00:00")
     # rule 2: the run was created on an earlier day than the report
     assert cx.report_is_newer({"report": {"generated": "2026-11-25"}}, None, {}, "2026-11-24 23:00:00")
     assert not cx.report_is_newer({"report": {"generated": "2026-11-25"}}, None, {}, "2026-11-26 01:00:00")
@@ -1815,7 +1815,7 @@ def test_infeasible_run_still_shows_the_cap_control(squad_env):
     html = squad_env["client"].get(f"/?run_id={rid}").text
     assert "No player satisfies every rule" in html
     seg = html.split('id="euSeg"', 1)[1].split("</div>", 1)[0]
-    assert seg.count(f'hx-post="/runs/{rid}/resolve"') == 6 and " disabled>" not in seg  # every cap but the current 0
+    assert seg.count(f'hx-post="/runs/{rid}/resolve"') == repo.MAX_NON_EU + 1 and " disabled>" not in seg  # every cap but the current 0
     assert "No selection meets every rule with 0 non-EU places free" in html
 
 

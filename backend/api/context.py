@@ -41,7 +41,8 @@ from backend.tools import registry
 from backend.tools.registry import ToolLog
 
 ASK_KIND = "shortlist_to_club"
-MAX_NON_EU = 5  # the largest non-EU cap POST /runs/{id}/resolve accepts; the Ask cap control offers 0 to this
+MAX_NON_EU = repo.MAX_NON_EU  # the largest non-EU cap POST /runs/{id}/resolve accepts; the Ask cap control offers 0 to this,
+# so any profile default (memory.NON_EU_MAX, the same constant) is on the card
 MAX_OVER_29 = 25  # the largest "at most N over 29" POST /runs/{id}/resolve accepts (a whole squad list)
 SQUAD_CHOICES = 3  # the free squad places switch offers Off and 0 to this (plus the run's own value if larger)
 AGE_PRESETS = ((None, 23), (None, 26), (23, 29))  # the age switch after "Any"; the asked range is added when different
@@ -206,7 +207,11 @@ def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None
         "cap_choices": list(range(MAX_NON_EU + 1)),
     }  # fmt: skip
     if spec is None:
-        if not ctx["error"]:
+        f = repo.followup_for_run(con, run.id)
+        if f is not None:  # a follow-up run stores no problem of its own; its answer is under the run it asked about
+            ctx["error"] = (f"Run R-{run.id:04d} is a follow-up question on R-{f.parent_run_id:04d}; its answer is "
+                            f"listed under that run's answer, at /?run_id={f.parent_run_id}.")  # fmt: skip
+        elif not ctx["error"]:
             ctx["error"] = f"Run R-{run.id:04d} stored no problem ({run.status})."
         return ctx
     ctx |= reader_view(con, run.id, srow.payload if srow is not None else None)
@@ -284,8 +289,11 @@ FOOT_WORDS = {"left": "left-footed", "right": "right-footed", "both": "two-foote
 
 def resolve_change(overrides: Any, constraints: Constraints | None = None) -> str | None:
     """"foot: left-footed; non-EU cap: 0": what a re-solve changed, for the "Re-solved from" line. None when the
-    run stored no overrides (runs before the field, or a plain ask). The age text reads the run's merged
-    `constraints` when given: a post of age_max alone keeps the run's age_min, so it says "20 to 23", not "up to 23"."""
+    run stored no overrides (runs before the field, or a plain ask) or none this function knows; the template then
+    says "with changed rules", never a rule it cannot name. Keys: the Re-solve form's (max_non_eu, age_min,
+    age_max, foot, max_over_29, squad_places_free) and the follow-up's resolve_with extras (budget_eur,
+    target_league, and the weights lam, kappa, theta). The age text reads the run's merged `constraints` when
+    given: a post of age_max alone keeps the run's age_min, so it says "20 to 23", not "up to 23"."""
     if not isinstance(overrides, dict) or not overrides:
         return None
     parts = []
@@ -304,6 +312,15 @@ def resolve_change(overrides: Any, constraints: Constraints | None = None) -> st
     if "squad_places_free" in overrides:
         v = overrides["squad_places_free"]
         parts.append("squad rule off" if v is None else f"free squad places: {v}")
+    if "budget_eur" in overrides:
+        parts.append(f"budget: {millions(overrides['budget_eur'])}")
+    if "target_league" in overrides:
+        lg = overrides["target_league"]
+        parts.append(f"target league: {league_short(lg) or lg}")
+    ws = [f"{k} {overrides[k]:g}" for k in ("lam", "kappa", "theta")
+          if isinstance(overrides.get(k), (int, float)) and not isinstance(overrides.get(k), bool)]  # fmt: skip
+    if ws:
+        parts.append("weights: " + ", ".join(ws))
     return "; ".join(parts) or None
 
 
@@ -574,15 +591,34 @@ def rails_view(spec: Spec, sol: dict) -> list[dict]:
         return {"position": pos, "noun": pos_noun(pos), "plural": pos_noun(pos, True)}
 
     if spec.problem_type == "sign_one":
-        hs = _shortlist(sol)
+        hs = _flagged(_shortlist(sol), spec.as_of)
         return [{"label": None, "hangers": hs} | nouns(picks[0]["sub_position"]) | rail_photos(hs, spec.as_of)]
     alts = sol.get("top_alternatives") or []
     picked = {p["player_id"] for p in picks}
     rails = []
     for i, p in enumerate(picks, 1):
         same = [a for a in alts if a["sub_position"] == p["sub_position"] and a["player_id"] not in picked]
-        rails.append({"label": f"Slot {i}: {p['sub_position']}", "hangers": [p, *same[:4]]} | nouns(p["sub_position"]))
+        hs = _flagged([p, *same[:4]], spec.as_of)
+        rails.append({"label": f"Slot {i}: {p['sub_position']}", "hangers": hs} | nouns(p["sub_position"]))
     return [rl | rail_photos(rl["hangers"], spec.as_of) for rl in rails]
+
+
+def _flagged(hangers: list[dict], as_of: date) -> list[dict]:
+    """Each card with `avail_flag`: rigor's availability flag (`rigor.availability_flag`, the same text and source)
+    for a player whose stored league is RU1 or UKR1 on or after 24 February 2022, else None. rigor stores flags for
+    the picks and the runner-up only; the rail also shows alternatives, which need it too (agentfix review I-4).
+    A run that stored no league_id on its players gets the stored flags only."""
+    from backend.agent import rigor  # imported in the function, as rigor_horizon_months does
+
+    out = []
+    for h in hangers:
+        lg = h.get("league_id")
+        text = rigor.availability_flag(str(h.get("name") or f"Player {h['player_id']}"), lg, as_of)
+        flag = ({"kind": "availability", "player_id": h["player_id"], "player": h.get("name"), "league_id": lg,
+                 "label": rigor.availability_label(lg), "text": text, "source": rigor.AVAILABILITY_SOURCE}
+                if text else None)  # fmt: skip
+        out.append({**h, "avail_flag": flag})
+    return out
 
 
 # ---------------------------------------------------------------- player photos (Wikimedia Commons)
@@ -776,20 +812,31 @@ def score_view(spec: Spec, sol: dict) -> dict | None:
     """The pick's objective term, split as backend/solver/milp.py `_coef` computes it:
     ev - price + lam * p_fit * price - kappa * downside, with downside = ev - value_lo (score.py). Shown as
     value minus fee at risk (price * (1 - lam * p_fit)) minus kappa * downside, only when the parts add up
-    to the stored objective contribution (older runs and squad terms may not)."""
+    to the stored objective contribution (older runs and squad terms may not).
+
+    With `spec.weights.price_left` on, `_coef` counts the value only for the chance he stays: `ev` here is
+    (1 - p_left) * ev and `leaving` is p_left * ev, the value the chance of leaving takes off (downside still
+    uses the full ev, as `_coef` does). That needs `p_left` on the stored pick; without it the split cannot be
+    checked, so None. Off, `leaving` is None and the figures are as before."""
     picks = sol.get("picks") or []
     if not picks or picks[0].get("value_lo") is None:
         return None
     p = picks[0]
     lam, kappa = float(spec.weights.lam), float(spec.weights.kappa)
-    ev, price, fit, lo = float(p["ev_eur"]), float(p["price_eur"]), float(p["p_fit"]), float(p["value_lo"])
+    full_ev, price, fit, lo = float(p["ev_eur"]), float(p["price_eur"]), float(p["p_fit"]), float(p["value_lo"])
+    ev, leaving = full_ev, None
+    if getattr(spec.weights, "price_left", False):
+        p_left = _num(p.get("p_left"))
+        if p_left is None:
+            return None
+        ev, leaving = (1.0 - p_left) * full_ev, p_left * full_ev
     fee_risk = price * (1 - lam * fit)
-    down = kappa * (ev - lo)
+    down = kappa * (full_ev - lo)
     total = ev - fee_risk - down
     stored = float(p["objective_contrib"])
     ok = abs(total - stored) <= max(1000.0, abs(stored) * 0.005)
     return {"ok": ok, "total": stored, "ev": ev, "price": price, "fit": fit, "lo": lo, "lam": lam, "kappa": kappa,
-            "fee_risk": fee_risk, "downside": down}  # fmt: skip
+            "fee_risk": fee_risk, "downside": down, "leaving": leaving, "full_ev": full_ev}  # fmt: skip
 
 
 def pitch_view(position: str | None, name: str) -> dict | None:
@@ -2190,10 +2237,19 @@ def match_memory_note(con, note: str) -> list[int]:
 
 def run_view(r: repo.RunRow, con=None) -> dict:
     """One run row; with `con`, also `question`: the stored Spec's source text, the clarification answer
-    shown after a colon, and `source_run_id` when the run re-solved another one with a new cap."""
+    shown after a colon, and `source_run_id` when the run re-solved another one. A follow-up run (no Spec, a
+    `followups` row) reads "Follow-up on R-0007: <question>", with source_run_id the run it asked about."""
     d = asdict(r)
     d["question"] = None
     d["source_run_id"] = None
+    if con is not None and not r.spec_id:
+        try:
+            f = repo.followup_for_run(con, r.id)
+        except Exception:
+            f = None
+        if f is not None:
+            d["question"] = f"Follow-up on R-{f.parent_run_id:04d}: {f.question}"
+            d["source_run_id"] = f.parent_run_id
     if con is not None and r.spec_id:
         try:
             spec = repo.get_spec(con, r.spec_id)
@@ -2214,15 +2270,19 @@ def run_view(r: repo.RunRow, con=None) -> dict:
 
 TOOL_LABEL = {"parse_request": "Read the question", "query_players": "Find candidates", "estimate_value": "Estimate values",
               "solve_spec": "Solve", "player_history": "Player history", "backtest_spec": "Look up backtest",
-              "propose_action": "File proposal", "explain": "Write explanation", "realised_outcome": "Reveal outcome", "resolve_run": "Re-solve"}  # fmt: skip
-LLM_TOOLS = ("parse_request", "explain")
+              "propose_action": "File proposal", "explain": "Write explanation", "realised_outcome": "Reveal outcome", "resolve_run": "Re-solve",
+              "followup": "Follow-up question", "followup_model": "Follow-up model call", "resolve_with": "Re-solve with changes",
+              "compare_players": "Compare players", "why_not": "Why not", "budget_curve": "Budget curve",
+              "backtest_evidence": "Backtest evidence", "style_similarity": "Style match", "squad_as_of": "Read the squad"}  # fmt: skip
+LLM_TOOLS = ("parse_request", "explain", "followup_model")
+_COST_BUCKET = {"parse_request": "parse", "explain": "explain", "followup_model": "followup"}
 
 
 def trace_view(calls: list[dict]) -> dict:
     """The run trace: each tool call as a bar laid end to end by duration_ms, and the model cost split."""
     total = sum(int(c.get("duration_ms") or 0) for c in calls) or 1
     acc, bars = 0, []
-    cost = {"parse": 0.0, "explain": 0.0, "other": 0.0}
+    cost = {"parse": 0.0, "explain": 0.0, "followup": 0.0, "other": 0.0}
     for c in calls:
         ms = int(c.get("duration_ms") or 0)
         args = c.get("args") if isinstance(c.get("args"), dict) else {}
@@ -2232,7 +2292,7 @@ def trace_view(calls: list[dict]) -> dict:
         acc += ms
         usd = _num(args.get("cost_usd"))
         if usd is not None:
-            cost["parse" if c["tool"] == "parse_request" else "explain" if c["tool"] == "explain" else "other"] += usd
+            cost[_COST_BUCKET.get(c["tool"], "other")] += usd
     return {"bars": bars, "total_ms": acc, "cost": cost}
 
 

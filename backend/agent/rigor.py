@@ -12,6 +12,10 @@ Keys:
 - assumptions: parse assumptions from the Spec, then the system's own, each with what breaks it.
 - open_questions: what a human should decide or check before acting.
 - runner_up: the runner-up pick, the deciding constraint and the binding constraints.
+- flags: plain warnings about a candidate's availability that the score does not include, one dict per flagged
+  pool player ({"kind", "player_id", "player", "league_id", "label", "text", "source"}). Today one kind: "availability",
+  for a player whose as-of club plays in Russia (RU1) or Ukraine (UKR1) on or after 24 February 2022
+  (`AVAILABILITY_LEAGUES`). The pick card shows it; a pick's flag is also an open question.
 
 With the squad rule on (`squad_places_free` set) the formulation adds the departure variables and constraints,
 the assumptions add the registration rule used (with `references`: source URLs), what the data cannot see
@@ -25,6 +29,7 @@ and `formulation["status"]` naming the Spec status.
 from __future__ import annotations
 
 import math
+from datetime import date
 from typing import Any
 
 import pandas as pd
@@ -35,7 +40,7 @@ from backend.data import squad as squad_data
 from backend.data.citation import Citation
 from backend.solver.solution import Pick, Solution
 
-KEYS = ("formulation", "sources", "disagreements", "assumptions", "open_questions", "runner_up")
+KEYS = ("formulation", "sources", "disagreements", "assumptions", "open_questions", "runner_up", "flags")
 
 GROWTH_HORIZON_MONTHS = 24
 INTERVAL_LEVEL = 0.8
@@ -46,6 +51,77 @@ OBJECTIVE = (
     "maximise sum_i x_i * (ev_eur_i - price_eur_i + lam * p_fit_i * price_eur_i - kappa * downside_eur_i), "
     "x_i binary"
 )
+
+OBJECTIVE_PRICE_LEFT = (
+    "maximise sum_i x_i * ((1 - p_left_i) * ev_eur_i - price_eur_i + lam * p_fit_i * price_eur_i "
+    "- kappa * downside_eur_i), x_i binary (p_left_i missing counts as 0)"
+)
+
+# Availability (agentfix item 4). The invasion of Ukraine began on 24 February 2022. On 7 March 2022 FIFA adopted a
+# temporary rule (Annexe 7 to the Regulations on the Status and Transfer of Players) that let foreign players and
+# coaches suspend their contracts with clubs in Russia and Ukraine (FIFA media release, 7 March 2022,
+# AVAILABILITY_URL). The copy says only that, the date and the source (review I-3). No end date is coded on purpose:
+# the release set one for that season and FIFA changed the rule in later decisions this code does not track, so the
+# flag shows for every as_of from 24 February 2022 and asks the user to check whether the rule still applies on
+# that date. The flag changes no score.
+AVAILABILITY_FROM = date(2022, 2, 24)
+AVAILABILITY_URL = ("https://inside.fifa.com/en/news/fifa-adopts-temporary-employment-and-registration-rules-to-"
+                    "address-several")
+AVAILABILITY_SOURCE = ("FIFA media release, 7 March 2022, temporary Annexe 7 to the Regulations on the Status and "
+                       f"Transfer of Players: {AVAILABILITY_URL}")
+AVAILABILITY_LEAGUES = {"RU1": "Russia", "UKR1": "Ukraine"}
+AVAILABILITY_RULE = ("On 7 March 2022 FIFA adopted a temporary rule letting foreign players and coaches suspend their "
+                     "contracts with clubs in Russia and Ukraine.")
+
+
+def availability_flag(name: str, league_id: Any, as_of: date) -> str | None:
+    """The availability warning for a player whose as-of club plays in RU1 or UKR1 on or after 24 February 2022,
+    else None. Plain text with its source and date; it changes no score."""
+    if not isinstance(league_id, str) or league_id not in AVAILABILITY_LEAGUES or as_of < AVAILABILITY_FROM:
+        return None
+    country = AVAILABILITY_LEAGUES[league_id]
+    return (f"{name} plays for a club in {country} ({league_id}) on {as_of.isoformat()}. {AVAILABILITY_RULE} "
+            f"Check whether it still applies on {as_of.isoformat()} and what it means for this player before acting; "
+            f"the score does not include this. Source: {AVAILABILITY_SOURCE}.")
+
+
+def _waives_non_eu(text: str | None) -> bool:
+    # Imported here: memory pulls in the store.
+    from backend.agent.memory import waives_non_eu_cap
+
+    return waives_non_eu_cap(text or "")
+
+
+def availability_label(league_id: str) -> str:
+    """The short line on the pick card: "Club in Russia after 24 Feb 2022: check availability"."""
+    return f"Club in {AVAILABILITY_LEAGUES[league_id]} after 24 Feb 2022: check availability"
+
+
+def _flags(spec: Spec, solution: Solution, pool: pd.DataFrame | None) -> list[dict]:
+    """Availability flags for the picks and the runner-up only (the cards that show them): flagging the whole pool
+    measured 30 to 74 flags and 25 to 63 KB per stored run on 2022-07-01 asks, none of them shown."""
+    if pool is None or not len(pool) or "league_id" not in pool.columns or spec.as_of < AVAILABILITY_FROM:
+        return []
+    shown = {p.player_id for p in [*solution.picks, *([solution.runner_up] if solution.runner_up else [])]}
+    out = []
+    rows = pool[pool["league_id"].isin(list(AVAILABILITY_LEAGUES)) & pool["player_id"].isin(shown)]
+    for r in rows.itertuples(index=False):
+        name = str(getattr(r, "name", None) or f"Player {int(r.player_id)}")
+        text = availability_flag(name, r.league_id, spec.as_of)
+        if text and all(f["player_id"] != int(r.player_id) for f in out):
+            out.append({"kind": "availability", "player_id": int(r.player_id), "player": name,
+                        "league_id": str(r.league_id), "label": availability_label(r.league_id), "text": text,
+                        "source": AVAILABILITY_SOURCE})  # fmt: skip
+    return out
+
+
+PRICE_LEFT_ASSUMPTION = {
+    "text": "The objective counts a signing's expected value only for the chance he is still valued in a covered "
+            "league in 24 months, (1 - p_left) * ev, so a leaver is worth 0, as the backtest scores him. A missing "
+            "p_left counts as 0. p_left under-predicts leaving in 2022 and 2023 (reports/backtest.md).",
+    "breaks_if": "a player who leaves the covered leagues keeps real value elsewhere, or p_left ranks players badly "
+                 "at this position or price band.",
+}  # fmt: skip
 
 NON_EU_ASSUMPTION = {
     "text": "Non-EU status reads every citizenship on record (Transfermarkt's plus Wikidata's) against EU, EEA and "
@@ -125,6 +201,9 @@ SQUAD_OBJECTIVE = (
     " - loan_j * lam * minutes_share_j * price_eur_j), sell_j and loan_j binary per own player j who holds a place"
 )
 LALIGA_NON_EU_CAP = 3  # commonly cited per squad; sources conflict (Goal 2022: five registered, three per matchday)
+# Leagues whose non-EU rule the club-rules data holds (the LaLiga hint on the Ask page, api/context.py eu_hint):
+# only these get the no-cap "is a non-EU place free?" question (review I-5).
+NON_EU_QUOTAS = {"ES1": ("LaLiga", LALIGA_NON_EU_CAP)}
 
 SQUAD_ASSUMPTIONS = [
     {
@@ -249,12 +328,13 @@ def _formulation(spec: Spec, solution: Solution | None, pool: pd.DataFrame | Non
     return {
         "problem_type": spec.problem_type,
         "as_of": spec.as_of.isoformat(),
-        "objective": OBJECTIVE + SQUAD_OBJECTIVE if squad_on else OBJECTIVE,
+        "objective": (OBJECTIVE_PRICE_LEFT if spec.weights.price_left else OBJECTIVE) + (SQUAD_OBJECTIVE if squad_on else ""),
         "constraints": cons,
         "pool_definition": pool_def,
         "variables": f"x_i binary for each of {len(pool) if pool is not None else 0} candidates in the requested positions",
         "weights": {"lam": spec.weights.lam, "kappa": spec.weights.kappa,
-                    **({"theta": spec.weights.theta} if spec.weights.theta > 0 else {})},
+                    **({"theta": spec.weights.theta} if spec.weights.theta > 0 else {}),
+                    **({"price_left": True} if spec.weights.price_left else {})},
         "status": solution.status if solution is not None else spec.status,
         "solver": solution.solver if solution is not None else None,
         "lp_text": solution.lp_text if solution is not None else "",
@@ -364,6 +444,25 @@ def _open_questions(spec: Spec, solution: Solution | None, pool: pd.DataFrame | 
                 if p.player_id in by_id.index and _unknown(by_id.loc[p.player_id].get("is_eu")):
                     q.append(f"{p.name}'s citizenship is not recorded, so he was counted as non-EU against the cap of "
                              f"{cap}. Confirm his passports: an EU one frees a non-EU place.")  # fmt: skip
+        elif ("is_eu" in by_id.columns and spec.constraints.target_league in NON_EU_QUOTAS
+              and not _waives_non_eu(spec.source_text)):
+            # item 3: no cap stated, but a non-EU pick still needs a free place, in a league with a known non-EU
+            # rule, unless the question said nationality does not matter (review I-5, M1)
+            league = NON_EU_QUOTAS[spec.constraints.target_league][0]
+            for p in solution.picks:
+                if p.player_id not in by_id.index:
+                    continue
+                eu = by_id.loc[p.player_id].get("is_eu")
+                if _unknown(eu):
+                    q.append(f"{p.name}'s citizenship is not recorded, so he may need a non-EU place. {league} limits "
+                             "non-EU players and the question set no non-EU cap: is a non-EU place free?")  # fmt: skip
+                elif not bool(eu):
+                    q.append(f"{p.name} does not count as EU on {spec.as_of.isoformat()}. {league} limits non-EU "
+                             "players and the question set no non-EU cap, so the solver did not count places: is a "
+                             "non-EU place free?")  # fmt: skip
+        for p in solution.picks:
+            if p.player_id in by_id.index and (text := availability_flag(p.name, by_id.loc[p.player_id].get("league_id"), spec.as_of)):
+                q.append(text)
     for d in solution.outgoing:
         ask = f"will a club pay EUR {d.price_eur:,.0f} for him" if d.mode == "sell" else "will a club take him on loan"
         q.append(f"Does {d.name} want to leave, and {ask}?")
@@ -400,6 +499,8 @@ def build(
         assumptions += [{**a, "source": "system"} for a in _squad_assumptions(spec, squad)]
     if spec.weights.theta > 0:
         assumptions.append({**FLOOR_ASSUMPTION, "source": "system"})
+    if spec.weights.price_left:
+        assumptions.append({**PRICE_LEFT_ASSUMPTION, "source": "system"})
     return {
         "formulation": _formulation(spec, solution, pool),
         "sources": _sources(solution, [*(extra_sources or []), *(c for d in disagreements for c in d["citations"])]),
@@ -411,6 +512,7 @@ def build(
             "deciding_constraint": solution.deciding_constraint if solution is not None else None,
             "binding_constraints": list(solution.binding_constraints) if solution is not None else [],
         },
+        "flags": _flags(spec, solution, pool) if solution is not None else [],
     }
 
 

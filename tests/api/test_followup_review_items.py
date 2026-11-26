@@ -1,0 +1,114 @@
+"""Review items that ride along with the follow-up work: one non-EU cap range (M6), the outbox write error on
+the Queue card, and the price_left term in the score breakdown."""
+
+from __future__ import annotations
+
+import re
+from datetime import date
+
+import pytest
+
+from backend.agent import memory
+from backend.agent.spec import Constraints, PositionSlot, Spec, Weights
+from backend.api import context as cx
+from backend.api import routes
+from backend.approvals import approvals
+from backend.store import repo
+from tests.api.test_followup import HX, env, no_key  # noqa: F401  (fixtures)
+
+AS_OF = date(2022, 7, 1)
+
+
+# ---------------------------------------------------------------- M6: one non-EU cap range
+
+
+def test_one_non_eu_cap_range_everywhere():
+    assert repo.MAX_NON_EU == 10
+    assert memory.NON_EU_MAX == cx.MAX_NON_EU == routes.MAX_NON_EU == repo.MAX_NON_EU
+
+
+def test_the_card_offers_and_marks_any_profile_cap(env):
+    client, con, run = env["client"], env["con"], env["run"]
+    r = client.post(f"/runs/{run.id}/resolve", data={"max_non_eu": "8"}, headers=HX)
+    assert r.status_code == 200, r.text[:300]
+    seg = r.text.split('id="euSeg"', 1)[1].split("</div>", 1)[0]
+    labels = re.findall(r"<button[^>]*>([^<]+)</button>", seg)
+    assert labels == ["No cap"] + [str(i) for i in range(repo.MAX_NON_EU + 1)]
+    assert re.search(r'aria-pressed="true"[^>]*>8</button>', seg)
+    assert client.post(f"/runs/{run.id}/resolve", data={"max_non_eu": "11"}, headers=HX).status_code == 400
+
+
+# ---------------------------------------------------------------- the outbox write error on the Queue card
+
+
+def test_outbox_write_error_is_shown_and_send_retries(env, monkeypatch):
+    client, con = env["client"], env["con"]
+    p = next(x for x in repo.list_proposals(con, "pending") if x.kind in approvals.OUTBOX_KINDS)
+    real = approvals._write_outbox
+
+    def full_disk(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(approvals, "_write_outbox", full_disk)
+    r = client.post(f"/proposals/{p.id}/approve", data={"note": ""}, headers=HX)
+    assert r.status_code == 200
+    assert repo.get_proposal(con, p.id).status == "approved"
+    assert "could not be written to the outbox, so nothing was sent" in r.text and "No space left on device" in r.text
+    assert f'hx-post="/proposals/{p.id}/send"' in r.text  # the retry
+    # Send fails the same way: the card says so instead of a 500
+    r = client.post(f"/proposals/{p.id}/send", headers=HX)
+    assert r.status_code == 200 and "No space left on device" in r.text
+    assert repo.get_proposal(con, p.id).status == "approved"
+    # the disk is back: Send writes the file
+    monkeypatch.setattr(approvals, "_write_outbox", real)
+    r = client.post(f"/proposals/{p.id}/send", headers=HX)
+    assert r.status_code == 200 and repo.get_proposal(con, p.id).status == "sent"
+    assert "could not be written" not in r.text and "Written to the outbox" in r.text
+
+
+# ---------------------------------------------------------------- price_left in the score breakdown
+
+
+def _spec(price_left: bool, lam=0.5, kappa=0.5) -> Spec:
+    return Spec(problem_type="sign_one", as_of=AS_OF, weights=Weights(lam=lam, kappa=kappa, price_left=price_left),
+                constraints=Constraints(budget_eur=3_000_000, slots=[PositionSlot(position="Left-Back")]))  # fmt: skip
+
+
+def _pick(price_left: bool, p_left=0.2, with_p_left=True) -> dict:
+    ev, price, fit, lo = 4_000_000.0, 2_000_000.0, 0.6, 3_000_000.0
+    stay = (1 - p_left) if price_left else 1.0
+    contrib = stay * ev - price + 0.5 * fit * price - 0.5 * (ev - lo)
+    p = {"ev_eur": ev, "price_eur": price, "p_fit": fit, "value_lo": lo, "objective_contrib": contrib}
+    if with_p_left:
+        p["p_left"] = p_left
+    return p
+
+
+def test_score_view_with_price_left_scales_ev_and_names_the_leaving_term():
+    s = cx.score_view(_spec(True), {"picks": [_pick(True)]})
+    assert s["ok"] and s["ev"] == pytest.approx(0.8 * 4_000_000) and s["leaving"] == pytest.approx(0.2 * 4_000_000)
+    assert s["full_ev"] == 4_000_000 and s["downside"] == pytest.approx(0.5 * 1_000_000)  # downside on the full ev
+    assert s["ev"] + s["leaving"] == pytest.approx(s["full_ev"])
+
+
+def test_score_view_with_price_left_needs_p_left_on_the_pick():
+    assert cx.score_view(_spec(True), {"picks": [_pick(True, with_p_left=False)]}) is None
+
+
+def test_score_view_off_is_unchanged():
+    s = cx.score_view(_spec(False), {"picks": [_pick(False)]})
+    assert s["ok"] and s["ev"] == 4_000_000 and s["leaving"] is None
+    # a price_left contribution read without the option does not add up, so the split is not claimed
+    assert not cx.score_view(_spec(False), {"picks": [_pick(True)]})["ok"]
+
+
+def test_result_card_prints_the_leaving_line(env):
+    app, con, run = env["client"].app, env["con"], env["run"]
+    ctx = cx.ask_context(con, run.id)
+    ctx["score"] = cx.score_view(_spec(True), {"picks": [_pick(True)]})
+    html = app.state.templates.get_template("partials/result.html").render(**ctx)
+    assert "chance of leaving: p_left &times; value" in html
+    assert "p_left) on EV when price_left is on" in html  # the deals chart caption (JSON-escaped in data-x)
+    ctx["score"] = cx.score_view(_spec(False), {"picks": [_pick(False)]})
+    html = app.state.templates.get_template("partials/result.html").render(**ctx)
+    assert "chance of leaving" not in html

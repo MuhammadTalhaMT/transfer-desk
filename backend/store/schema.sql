@@ -75,3 +75,21 @@ CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT
 );
+-- A follow-up question on an Ask answer. Its work is an ordinary run (trigger 'user', no Spec of its own), so its
+-- tool calls, tokens and cost land in runs/tool_calls like any run; this row links that run to the answer it
+-- follows (parent_run_id) and keeps the question, the answer and the loop's own status. Added by CREATE TABLE IF
+-- NOT EXISTS, so an existing state DB gains it on the next connect and no existing row changes.
+CREATE TABLE IF NOT EXISTS followups (
+  id INTEGER PRIMARY KEY,
+  run_id INTEGER NOT NULL REFERENCES runs(id),
+  parent_run_id INTEGER NOT NULL REFERENCES runs(id),
+  question TEXT NOT NULL,
+  answer TEXT,
+  status TEXT NOT NULL DEFAULT 'running'
+    CHECK (status IN ('running','ok','refused','step_limit','error')),
+  error TEXT,
+  reader TEXT,
+  steps_json TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS followups_parent ON followups(parent_run_id);

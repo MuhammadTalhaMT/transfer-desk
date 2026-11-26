@@ -37,8 +37,9 @@ def test_eval_set_shape():
             assert "source_leagues" in exp, c["text"]  # a spurious source league must cost a field
             assert exp.get("target_league"), c["text"]  # ok needs the club's league, from text or memory
     statuses = Counter(c["expected"]["status"] for c in cases)
-    assert statuses == {"ok": 25, "needs_clarification": 4, "unsupported": 4}
-    assert "\u2014" not in CASES.read_text()
+    # two style-in-words cases became ok (solved without the unmeasured trait, agentfix item 5)
+    assert statuses == {"ok": 27, "needs_clarification": 4, "unsupported": 2}
+    assert "\u2014" not in CASES.read_text(encoding="utf-8")
 
 
 def test_non_eu_cases_score_the_cap_and_include_a_league_only_ask():
@@ -141,7 +142,7 @@ def test_run_survives_a_failing_case(monkeypatch, tmp_path):
     monkeypatch.setattr(run_eval, "_client", lambda: None)
     monkeypatch.setattr(run_eval, "parse_request", fake_parse)
     out = run_eval.run(cases, tmp_path / "eval.md")
-    report = out.read_text()
+    report = out.read_text(encoding="utf-8")
     assert "**Field accuracy: 3/5 (60.0%).**" in report
     assert "Cases fully correct: 2/3" in report
     assert "error: Connection error." in report
@@ -181,7 +182,7 @@ def test_run_counts_usage_from_failed_billed_calls(monkeypatch, tmp_path):
 
     monkeypatch.setattr(run_eval, "_client", lambda: None)
     monkeypatch.setattr(run_eval, "parse_request", fake_parse)
-    report = run_eval.run(cases, tmp_path / "eval.md").read_text()
+    report = run_eval.run(cases, tmp_path / "eval.md").read_text(encoding="utf-8")
     assert "**Field accuracy: 0/1 (0.0%).**" in report
     assert "Total estimated cost: $0.0060" in report  # (1000 x $4 + 100 x $20) / 1e6
 
@@ -214,7 +215,7 @@ def test_report_names_the_actual_cases_file(monkeypatch, tmp_path):
     monkeypatch.setattr(run_eval, "_client", lambda: None)
     monkeypatch.setattr(run_eval, "parse_request",
                         lambda t, a, m, vocab=None: (_spec(), Usage(settings.parse_model, 1, 1, 0, 0)))
-    report = run_eval.run(cases, tmp_path / "eval.md").read_text()
+    report = run_eval.run(cases, tmp_path / "eval.md").read_text(encoding="utf-8")
     assert "other_cases.jsonl" in report
     assert "nl_to_spec.jsonl" not in report
 

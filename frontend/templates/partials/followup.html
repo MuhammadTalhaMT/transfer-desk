@@ -1,0 +1,74 @@
+{#- "Ask a follow-up" under the Ask answer. Included by result.html (form only; the list loads from
+    GET /runs/{run_id}/followup); returned on its own by GET and POST /runs/{run_id}/followup (HTMX swaps
+    #followup). Context (frontend/CONTEXT.md, Follow-up): run_id, followups (list, oldest first),
+    followup_question, followup_issue, followup_max_chars, followup_offline (no Claude key: the offline
+    reader answers; result.html passes explain_offline_now, the same test).
+    Each follow-up: question, status, answer_paras, issue, offline, offline_note, steps [{name, label,
+    input_text, summary, duration, ok, run_id}], cost_usd, run_id (the follow-up's own run), data_note. -#}
+{%- import "partials/macros.html" as m -%}
+{%- set _run = run_id if run_id is defined else none -%}
+{%- set _items = followups if followups is defined else none -%}
+{%- set _q = followup_question if followup_question is defined and followup_question else "" -%}
+{%- set _issue = followup_issue if followup_issue is defined else none -%}
+{%- set _max = followup_max_chars if followup_max_chars is defined else 600 -%}
+{%- set _off = followup_offline if followup_offline is defined else (explain_offline_now if explain_offline_now is defined else false) -%}
+{%- if _run is not none %}
+<section id="followup" class="panel words followup" aria-labelledby="fu-h">
+  {%- if _off %}
+  <h3 id="fu-h">Ask a follow-up {{ m.q("Ask a follow-up", "No Claude key is set, so the offline reader answers. It picks one tool from the wording: a budget figure re-solves this question at that budget, \"compare A and B\" or \"A vs B\" lists the players side by side, \"why not A\" says what kept a player out. It lists that tool's figures and nothing else. The decision above never changes; a re-solve is stored as a new run. Set ANTHROPIC_API_KEY for other questions.", "followup run (model offline-rules, no cost), its tool calls listed in Runs",
+      expert=["backend/agent/followup.py route_offline: why not, then compare or vs, then a money figure; anything else gets the list of what it handles.",
+              "The summary goes through the same figure check as Claude's answers (llm.ungrounded_in_shown)."]) }}</h3>
+  {%- else %}
+  <h3 id="fu-h">Ask a follow-up {{ m.q("Ask a follow-up", "Claude reads your question and picks tools: re-solve with a change, compare players, why a player was not picked, a player's history, the budget curve, the backtest. It writes the answer only from what those tools return. The decision above never changes; a re-solve is stored as a new run.", "followup run, its tool calls listed in Runs",
+      expert=["backend/agent/followup.py: a manual tool-use loop of at most 6 model requests (5 rounds of tool calls, then the answer), at most 8 tool calls and 3 re-solves, scoped to this run's stored problem and decision date.",
+              "Every figure in the answer is checked against the tool results (llm.ungrounded_in_shown). An unsupported figure gets one rewrite; if it stays, the answer is not shown.",
+              "Without a Claude key the offline reader picks one tool from the wording (a budget figure, compare, why not) and lists its figures."]) }}</h3>
+  {%- endif %}
+  {%- if _items is none %}
+  <div id="fu-list" class="fu-list"></div>
+  <div id="fu-load" hx-get="/runs/{{ _run }}/followup" hx-trigger="load" hx-select="#fu-list" hx-target="#fu-list" hx-swap="outerHTML" hidden></div>
+  {%- else %}
+  <div id="fu-list" class="fu-list">
+  {%- for f in _items %}
+    <article class="fu-item{{ ' fu-failed' if f.issue else '' }}">
+      <p class="fu-q"><span class="muted">You asked</span> {{ f.question }}</p>
+      {%- if f.issue %}
+      <p class="fu-issue" role="status">{{ f.issue }}</p>
+      {%- else %}
+      <div class="prose">{% for para in f.answer_paras %}<p>{{ para }}</p>{% endfor %}</div>
+      {%- endif %}
+      {%- if f.data_note %}<p class="fine">{{ f.data_note }}</p>{% endif %}
+      {%- if f.offline %}<p class="fine">{{ f.offline_note }}</p>{% endif %}
+      <details class="fu-how">
+        <summary>How this was answered: {{ f.steps|length }} tool call{{ "" if f.steps|length == 1 else "s" }}, ${{ "%.4f"|format(f.cost_usd) }}</summary>
+        {%- if f.steps %}
+        <ol class="fu-steps">
+          {%- for s in f.steps %}
+          <li class="{{ '' if s.ok else 'fail' }}"><b>{{ s.label }}</b> <span>{{ s.input_text }}</span>{% if s.duration %} <span class="muted">{{ s.duration }}</span>{% endif %}{% if not s.ok %} <span class="fu-bad">failed</span>{% endif %}
+            {%- if s.summary %}<br><span class="muted small">{{ s.summary }}</span>{% endif %}
+            {%- if s.run_id %}<br><a href="/?run_id={{ s.run_id }}">Open the re-solve, {{ m.catno("R", s.run_id) }}</a>{% endif %}</li>
+          {%- endfor %}
+        </ol>
+        {%- else %}
+        <p class="muted small">No tool was needed{{ "" if f.issue else ": the answer quotes no figures" }}.</p>
+        {%- endif %}
+        <p class="fine">Every figure in the answer comes from these tool results. Cost and every call: <a href="/runs/{{ f.run_id }}">{{ m.catno("R", f.run_id) }} in Runs</a>.</p>
+      </details>
+    </article>
+  {%- endfor %}
+  </div>
+  {%- endif %}
+  <form class="free fu-form" hx-post="/runs/{{ _run }}/followup" hx-target="#followup" hx-swap="outerHTML" hx-disabled-elt="find button">
+    <label class="field-label" for="fu-input">Your question about this answer</label>
+    <input class="input" id="fu-input" name="question" maxlength="{{ _max }}" required autocomplete="off" value="{{ _q }}"
+           placeholder="{{ 'What if the budget is 5M? Compare A and B. Why not A?' if _off else 'What if the budget is 5M? Why not the runner-up? How did he do last season?' }}"{% if _issue %} aria-invalid="true" aria-describedby="fu-err"{% endif %}>
+    <button type="submit" class="btn btn-primary"><span class="lbl">Ask</span><span class="spin" aria-hidden="true"></span></button>
+    {%- if _issue %}<p id="fu-err" class="fu-issue" role="alert">{{ _issue }}</p>{% endif %}
+  </form>
+  {%- if _off %}
+  <p class="fine">No Claude key is set: the offline reader answers budget, compare and why-not questions with no model call and no cost. Logged in Runs as its own run.</p>
+  {%- else %}
+  <p class="fine">Claude picks the tools; it usually takes under a minute, at most four. Billed and logged in Runs as its own run.</p>
+  {%- endif %}
+</section>
+{%- endif %}

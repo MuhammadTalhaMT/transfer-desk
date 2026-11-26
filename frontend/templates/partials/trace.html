@@ -23,6 +23,9 @@
     <div><span class="small muted">Cost</span><b>{{ m.usd(run.cost_usd) }}</b></div>
     <div><span class="small muted">Reading the question</span><b class="sm">{{ m.usd(trace.cost.parse) }}</b></div>
     <div><span class="small muted">Explanation</span><b class="sm">{{ m.usd(trace.cost.explain) }}</b></div>
+    {%- if trace.cost.get("followup") %}
+    <div><span class="small muted">Follow-up</span><b class="sm">{{ m.usd(trace.cost.followup) }}</b></div>
+    {%- endif %}
     <div><span class="small muted">Tokens in / out</span><b class="sm">{{ m.int(run.input_tokens) }} / {{ m.int(run.output_tokens) }}</b></div>
     <div><span class="small muted">Model</span><b class="sm">{{ run.model or "No model call" }}</b></div>
   </div>

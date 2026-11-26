@@ -37,8 +37,10 @@ when the question left it empty and the ask is for the profile's league (or the 
 - positions when the Spec has no slots, the question names no position in any words (`names_position`: "a
   sweeper-keeper" the parse could not map is still asked), and their number fits the problem: one position for
   a single signing, two or more for a squad fill (otherwise the question of which position is still asked);
-- non-EU places when `max_non_eu` is None, and free squad places when `squad_places_free` is None and the
-  club_id is set (a typed club never turns the squad rule on).
+- non-EU places when `max_non_eu` is None and the question does not say the cap is off ("nationality does not
+  matter", "no non-EU limit": `waives_non_eu_cap`; review M1), and free squad places when `squad_places_free` is
+  None, the club_id is set (a typed club never turns the squad rule on) and the question does not say squad
+  places are no constraint (`waives_squad_places`). A waived default adds a line saying it was not applied.
 A re-solve's own switch for the non-EU cap or the squad places (its "... set to" note in the assumptions,
 backend/agent/orchestrator.py `resolve_run`, which uses the prefixes defined here) beats the profile, so "no
 cap" stays off, and the source run's stale profile line for it goes even when the default was removed since.
@@ -76,7 +78,7 @@ OWN_CLUB = "own_club"  # input kind: a club the user types (name, league), no cl
 KINDS = (EXCLUDE_PLAYER, AGE_MAX, CLUB_LEAGUE, CLUB, OWN_CLUB, *repo.PROFILE_DEFAULTS)
 OWN_CLUB_MAX = 60
 BUDGET_MIN_M, BUDGET_MAX_M = Decimal("0.1"), Decimal("500")
-NON_EU_MAX = 10
+NON_EU_MAX = repo.MAX_NON_EU
 SQUAD_PLACES_MAX = 25
 PROFILE_NOTE_TAIL = " from your club profile."
 # Re-solve notes (backend/agent/orchestrator.py, resolve_run): the user switched the constraint on that run.
@@ -171,7 +173,10 @@ def _set_club(con: sqlite3.Connection, value: Any) -> int:
     lname = league_name(league_id) if league_id else None
     if lname is None:
         raise ValueError(f"no league for club {cid}: give league_id (a competitions id such as ES1)")
-    for p in repo.list_preferences(con, repo.CLUB_PROFILE):
+    old = [p for p in repo.list_preferences(con, repo.CLUB_PROFILE)]
+    if any(not isinstance(p.value, dict) or p.value.get("club_id") != cid for p in old):
+        repo.clear_preferences(con, repo.PROFILE_SQUAD_PLACES)  # free places belong to the old club (review M7)
+    for p in old:
         repo.deactivate_preference(con, p.id)
     return repo.add_preference(con, repo.CLUB_PROFILE, {
         "league_id": league_id, "league_name": lname, "club_id": cid, "club_name": name,
@@ -487,6 +492,37 @@ def names_budget(text: str) -> bool:
     return _names_money(text) or bool(_NO_FEE.search(text or ""))
 
 
+# The question says the non-EU cap does not apply: "nationality does not matter", "no non-EU limit", "any
+# nationality", "non-EU is fine", "no restriction on non-EU players". "No non-EU places" is a cap of 0, not this.
+_NO_NON_EU_CAP = re.compile(
+    r"\b(?:nationality|nationalities|passports?|citizenship)\s+(?:does\s*n[o']t|do\s*n[o']t|doesn't|don't|is\s+not|isn't)\s+"
+    r"(?:matter|count|apply|an\s+issue|a\s+problem)\b"
+    r"|\b(?:any|whatever)\s+(?:nationality|passport)\b"
+    r"|\bno\s+(?:non[\s-]?eu|foreign(?:er)?s?)\s+(?:cap|limit|restrictions?|quota)\b"
+    r"|\bno\s+(?:cap|limit|restrictions?|quota)\s+on\s+(?:non[\s-]?eu|foreign)"
+    r"|\bnon[\s-]?eu\s+(?:is|are)\s+(?:fine|ok|okay|not\s+an?\s+(?:issue|problem))\b"
+    r"|\bnon[\s-]?eu\s+(?:status\s+)?(?:does\s*n[o']t|doesn't)\s+matter\b",
+    re.IGNORECASE,
+)
+_NO_SQUAD_LIMIT = re.compile(
+    r"\bno\s+squad\s+(?:limit|cap|restrictions?)\b|\bsquad\s+(?:places?|size|space|room)\s+(?:does\s*n[o']t|doesn't|do\s*n[o']t|don't|is\s+not|isn't)\s+"
+    r"(?:matter|an\s+issue|a\s+problem)\b|\bplenty\s+of\s+(?:room|space)\s+in\s+the\s+squad\b",
+    re.IGNORECASE,
+)
+NON_EU_WAIVED_NOTE = "Non-EU places {n} from your club profile were not applied: the question says nationality does not matter."
+SQUAD_WAIVED_NOTE = "Free squad places {n} from your club profile were not applied: the question says squad places are no constraint."
+
+
+def waives_non_eu_cap(text: str) -> bool:
+    """True when the question says the non-EU cap does not apply (review M1), so a profile cap stays out."""
+    return bool(_NO_NON_EU_CAP.search(text or ""))
+
+
+def waives_squad_places(text: str) -> bool:
+    """True when the question says squad places are no constraint, so a profile figure stays out."""
+    return bool(_NO_SQUAD_LIMIT.search(text or ""))
+
+
 def _apply_defaults(out: Spec, prefs: list, profiles: list, lines: list[str], note: Callable[[str], None]) -> None:
     """Fill the profile defaults into `out` in place (module docstring); question values always win."""
     c = out.constraints
@@ -521,12 +557,19 @@ def _apply_defaults(out: Spec, prefs: list, profiles: list, lines: list[str], no
     from backend.agent import llm  # late import: llm pulls in the API client
 
     non_eu = vals.get(repo.PROFILE_NON_EU)
-    if isinstance(non_eu, int) and not non_eu_switched and c.max_non_eu is None:
+    if isinstance(non_eu, int) and not non_eu_switched and c.max_non_eu is None and waives_non_eu_cap(out.source_text):
+        if (msg := NON_EU_WAIVED_NOTE.format(n=non_eu)) not in out.assumptions:
+            out.assumptions = [*out.assumptions, msg]
+    elif isinstance(non_eu, int) and not non_eu_switched and c.max_non_eu is None:
         c.max_non_eu = non_eu
         note(f"Non-EU places {non_eu}{PROFILE_NOTE_TAIL}")
         out.assumptions = [a for a in out.assumptions if a != llm.NON_EU_DROPPED_NOTE]  # the profile cap applies
     places = vals.get(repo.PROFILE_SQUAD_PLACES)
-    if isinstance(places, int) and not squad_switched and c.squad_places_free is None and c.club_id is not None:
+    if (isinstance(places, int) and not squad_switched and c.squad_places_free is None and c.club_id is not None
+            and waives_squad_places(out.source_text)):
+        if (msg := SQUAD_WAIVED_NOTE.format(n=places)) not in out.assumptions:
+            out.assumptions = [*out.assumptions, msg]
+    elif isinstance(places, int) and not squad_switched and c.squad_places_free is None and c.club_id is not None:
         c.squad_places_free = places
         note(f"Free squad places {places}{PROFILE_NOTE_TAIL}")
         out.assumptions = [a for a in out.assumptions if a != llm.SQUAD_DROPPED_NOTE]  # the profile rule applies

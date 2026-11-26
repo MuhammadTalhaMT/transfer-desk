@@ -1,10 +1,11 @@
 """One request end to end: parse, validate, pool, score, solve, explain, rigor, store. A plain state machine.
 
 `run_request` never raises an `Exception`, and no run is left "running". Every outcome is a stored run:
-- ok: solved (optimal or infeasible; the Solution says which). The solution is stored as soon as the
-  solver returns. Later steps (player histories, backtest lookup, rigor, explanation) degrade on
-  failure: the part is left out, the reason goes into `RunResult.issues` and the stored payload, and
-  the status stays ok so the solver table is still shown.
+- ok: solved with a pick. infeasible: solved, and no selection meets every constraint (the Solution's binding
+  constraints and deciding constraint say which rule to relax). Both store the solution as soon as the solver
+  returns. Later steps (player histories, backtest lookup, rigor, explanation) degrade on failure: the part is
+  left out, the reason goes into `RunResult.issues` and the stored payload, and the status stays ok (or
+  infeasible) so the solver table is still shown. `SOLVED` holds both statuses.
 - needs_clarification / unsupported: the Spec says what is missing or out of scope;
 - error: the parse call failed (rejected key, API error, refusal, invalid output) or a step up to
   and including the solver failed. The message is plain and written for the user. There is no
@@ -63,6 +64,8 @@ from backend.tools.registry import ToolError, ToolLog
 log = logging.getLogger(__name__)
 
 ParseFn = Callable[[str, date, list[str]], tuple[Spec, Usage]]
+# Run statuses with a stored solution: "ok" (a pick) and "infeasible" (no selection meets every constraint).
+SOLVED = ("ok", "infeasible")
 # Live progress (backend/api/progress.py): run_request calls it with plain dicts, never raising into the run:
 #   {"event": "run", "run_id": int}                          the run row exists
 #   {"event": "call", "tool", "row_id", "ms", "detail", "error"} a tool_calls row was written
@@ -87,7 +90,14 @@ NOT_REQUESTED: Literal["not_requested"] = "not_requested"
 # The existing Retry (`reopen_explanation`, POST /explain/{id}/retry) moves it to pending: one call, on request.
 NOT_REQUESTED_ISSUE = ("No explanation was requested for this re-solve, so no model call was made. "
                        "Ask for one to have it written from the solver output.")  # fmt: skip
-RESOLVE_OVERRIDES = frozenset({"max_non_eu", "squad_places_free", "max_over_29", "age_min", "age_max", "foot"})
+RESOLVE_OVERRIDES = frozenset({"max_non_eu", "squad_places_free", "max_over_29", "age_min", "age_max", "foot",
+                               "budget_eur", "target_league"})
+RESOLVE_WEIGHTS = frozenset({"lam", "kappa", "theta"})  # Weights fields a re-solve may change (the follow-up loop)
+# A re-solve budget below this is refused, not solved: a figure this small is almost always millions written short
+# ("5" for 5M), and solving it would answer a question nobody asked. The ceiling only rejects absurd input.
+MIN_RESOLVE_BUDGET_EUR = 10_000
+MAX_RESOLVE_BUDGET_EUR = 2_000_000_000
+MAX_RESOLVE_WEIGHT = 10.0  # lam and kappa; the sensitivity grid tests 0 to 2
 RESOLVE_FEET = ("left", "right", "both")  # Constraints.foot; None means any foot
 NEEDS_CLUB_QUESTION = "Which club is this for? Set it in the club profile so the agent can read your squad."
 
@@ -449,6 +459,8 @@ def weights_json(spec: Spec) -> dict:
     out = {"lam": spec.weights.lam, "kappa": spec.weights.kappa}
     if spec.weights.theta > 0:
         out["theta"] = spec.weights.theta
+    if spec.weights.price_left:
+        out["price_left"] = True
     return out
 
 
@@ -459,7 +471,8 @@ def _f(v: Any) -> float | None:
 def pool_points(spec: Spec, sol: Solution, scored: pd.DataFrame) -> list[dict]:
     """The eligible pool (`_eligible`) with a positive price and EV, one dict per player: player_id, name,
     sub_position, price_eur, ev_eur, p_beat_pool, is_pick, is_runner_up, and the solver's score terms:
-    score_eur (c_i = ev - price + lam * p_fit * price - kappa * downside, computed by `milp._coef`, the function
+    score_eur (c_i = ev - price + lam * p_fit * price - kappa * downside, with ev times (1 - p_left) when
+    weights.price_left is on, computed by `milp._coef`, the function
     the MILP builds its objective with), p_fit, downside_eur, fit_bonus_eur (lam * p_fit * price), risk_eur
     (kappa * downside) and affordable (price <= budget_eur, the budget every position shares). EUR floats are
     unrounded, like price_eur and ev_eur. A missing p_fit or downside gives None for the terms it feeds."""
@@ -468,7 +481,7 @@ def pool_points(spec: Spec, sol: Solution, scored: pd.DataFrame) -> list[dict]:
     lam, kappa = spec.weights.lam, spec.weights.kappa
     budget = spec.constraints.budget_eur
     el = _eligible(spec, scored)
-    coef = milp._coef(el, lam, kappa) if len(el) else pd.Series(dtype=float)
+    coef = milp._coef(el, lam, kappa, spec.weights.price_left) if len(el) else pd.Series(dtype=float)
     out = []
     for r, c in zip(el.itertuples(), coef):
         if not (pd.notna(r.price_eur) and pd.notna(r.ev_eur) and r.price_eur > 0 and r.ev_eur > 0):
@@ -1234,7 +1247,7 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         if link:
             first["explanation_issue"] = res.explanation_issue
         solution_id = repo.insert_solution(db, spec_id, sol, {**first, **link_extra, **reader})
-        res.status = "ok"
+        res.status = "infeasible" if sol.status == "infeasible" else "ok"
 
         histories = {}
         for p in [*sol.picks, *([sol.runner_up] if sol.runner_up else [])]:
@@ -1324,14 +1337,17 @@ def _override(overrides: dict) -> dict:
     - `age_min`, `age_max`: an int from AGE_FLOOR to AGE_CEIL (15 to 45), or None for no bound; when both are
       given the range must not be empty. A preset sends both, so the other bound never lingers.
     - `foot`: "left", "right" or "both" (two-footed only), or None for any foot.
+    - `budget_eur`: an int from MIN_RESOLVE_BUDGET_EUR to MAX_RESOLVE_BUDGET_EUR.
+    - `target_league`: a league id in the data snapshot's vocabulary (e.g. "GB1"); never None, an ok Spec needs one.
+    - `lam`, `kappa` (Weights): a number from 0 to MAX_RESOLVE_WEIGHT; `theta`: a number from 0 to 1.
     Bools are refused everywhere, never read as 0 or 1."""
     from backend.agent.validator import AGE_CEIL, AGE_FLOOR, MAX_SQUAD_PLACES
 
     if not isinstance(overrides, dict) or not overrides:
         raise ValueError("overrides must be a non-empty dict, e.g. {'max_non_eu': 1}")
-    unknown = sorted(set(overrides) - RESOLVE_OVERRIDES)
+    unknown = sorted(set(overrides) - RESOLVE_OVERRIDES - RESOLVE_WEIGHTS)
     if unknown:
-        raise ValueError(f"cannot override {unknown}; supported: {sorted(RESOLVE_OVERRIDES)}")
+        raise ValueError(f"cannot override {unknown}; supported: {sorted(RESOLVE_OVERRIDES | RESOLVE_WEIGHTS)}")
     out = {}
     for key, off in (("max_non_eu", "no cap"), ("squad_places_free", "squad rule off"), ("max_over_29", "no limit")):
         if key not in overrides:
@@ -1342,6 +1358,8 @@ def _override(overrides: dict) -> dict:
         if key == "squad_places_free" and v is not None and v > MAX_SQUAD_PLACES:
             # The validator would turn this into a stored clarification run; refuse here so nothing is written.
             raise ValueError(f"squad_places_free must be at most {MAX_SQUAD_PLACES} (a whole squad list), not {v}")
+        if key == "max_non_eu" and v is not None and v > repo.MAX_NON_EU:  # M6: one cap range for every caller
+            raise ValueError(f"max_non_eu must be at most {repo.MAX_NON_EU}, not {v}")
         out[key] = v
     for key in ("age_min", "age_max"):
         if key not in overrides:
@@ -1357,7 +1375,31 @@ def _override(overrides: dict) -> dict:
         if v is not None and v not in RESOLVE_FEET:
             raise ValueError(f"foot must be one of {list(RESOLVE_FEET)} or None (any foot), not {v!r}")
         out["foot"] = v
+    if "budget_eur" in overrides:
+        v = overrides["budget_eur"]
+        if isinstance(v, bool) or not isinstance(v, int) or not MIN_RESOLVE_BUDGET_EUR <= v <= MAX_RESOLVE_BUDGET_EUR:
+            raise ValueError(f"budget_eur must be whole euros from {MIN_RESOLVE_BUDGET_EUR:,} to "
+                             f"{MAX_RESOLVE_BUDGET_EUR:,}, not {v!r}")  # fmt: skip
+        out["budget_eur"] = v
+    if "target_league" in overrides:
+        v = overrides["target_league"]
+        known = registry.vocab().competitions
+        if not isinstance(v, str) or v not in known:
+            raise ValueError(f"target_league must be a league id in the data ({', '.join(sorted(known))}), not {v!r}")
+        out["target_league"] = v
+    for key in sorted(RESOLVE_WEIGHTS & set(overrides)):
+        v = overrides[key]
+        hi = 1.0 if key == "theta" else MAX_RESOLVE_WEIGHT
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= hi:
+            raise ValueError(f"{key} must be a number from 0 to {hi:g}, not {v!r}")
+        out[key] = float(v)
     return out
+
+
+def _split(ov: dict) -> tuple[dict, dict]:
+    """(constraint overrides, weight overrides)."""
+    return ({k: v for k, v in ov.items() if k not in RESOLVE_WEIGHTS},
+            {k: v for k, v in ov.items() if k in RESOLVE_WEIGHTS})  # fmt: skip
 
 
 def _age_text(lo: int | None, hi: int | None) -> str:
@@ -1389,12 +1431,17 @@ SQUAD_NOTE_PREFIX = agent_memory.RESOLVE_SQUAD_NOTE  # "Squad places set to "; m
 AGE_NOTE_PREFIX = "Age range set to "
 FOOT_NOTE_PREFIX = "Foot set to "
 OVER_29_NOTE_PREFIX = "Over-29 limit set to "
+BUDGET_NOTE_PREFIX = "Budget set to "
+LEAGUE_NOTE_PREFIX = "Target league set to "
+WEIGHTS_NOTE_PREFIX = "Weights set to "
 
 
 def _with_overrides(spec: Spec, ov: dict, notes: list[str]) -> Spec:
     """The Spec with the overridden constraints replaced; earlier re-solve notes (and parse-side drop notes) for
     the same constraints are dropped, so a chain of re-solves keeps one note per constraint."""
-    c = spec.constraints.model_copy(update=ov)
+    cov, wov = _split(ov)
+    c = spec.constraints.model_copy(update=cov)
+    w = spec.weights.model_copy(update=wov)
     stale: tuple[str, ...] = ()
     if "max_non_eu" in ov:
         stale += (agent_memory.RESOLVE_NON_EU_NOTE, llm.NON_EU_DROPPED_NOTE)
@@ -1406,8 +1453,14 @@ def _with_overrides(spec: Spec, ov: dict, notes: list[str]) -> Spec:
         stale += (FOOT_NOTE_PREFIX,)
     if "max_over_29" in ov:
         stale += (OVER_29_NOTE_PREFIX,)
+    if "budget_eur" in ov:
+        stale += (BUDGET_NOTE_PREFIX,)
+    if "target_league" in ov:
+        stale += (LEAGUE_NOTE_PREFIX,)
+    if wov:
+        stale += (WEIGHTS_NOTE_PREFIX,)
     assumptions = [a for a in spec.assumptions if not a.startswith(stale)] + notes
-    return spec.model_copy(deep=True, update={"constraints": c, "assumptions": assumptions})
+    return spec.model_copy(deep=True, update={"constraints": c, "weights": w, "assumptions": assumptions})
 
 
 def _with_cap(spec: Spec, cap: int | None, note: str) -> Spec:
@@ -1445,8 +1498,9 @@ def _drift(before: Spec, after: Spec) -> list[str]:
 def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
     """Re-solve a stored run's Spec with changed constraints, with no LLM call, and store it as a new run.
 
-    `overrides` supports `max_non_eu`, `squad_places_free`, `max_over_29`, `age_min`, `age_max` and `foot`
-    (checked by `_override`), alone or together. Anything else raises ValueError before a run is
+    `overrides` supports `max_non_eu`, `squad_places_free`, `max_over_29`, `age_min`, `age_max`, `foot`,
+    `budget_eur`, `target_league` and the weights `lam`, `kappa`, `theta` (checked by `_override`), alone or
+    together. Anything else raises ValueError before a run is
     written; an unknown run, or one with no stored Spec, raises KeyError; a
     source Spec that is not "ok" (it asked a question or was unsupported) raises ValueError. So does an override
     the pipeline would turn into a stored question: an empty age range (after memory's stated maximum age), or
@@ -1483,7 +1537,9 @@ def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
             return "rule off" if v is None else f"{v} free registration place{'s' if v != 1 else ''}"
 
         c0 = spec.constraints
-        merged = c0.model_copy(update=ov)
+        cov, wov = _split(ov)
+        merged = c0.model_copy(update=cov)
+        w0, w1 = spec.weights, spec.weights.model_copy(update=wov)
         if merged.age_min is not None and merged.age_max is not None and merged.age_min > merged.age_max:
             raise ValueError(f"the age range {merged.age_min} to {merged.age_max} is empty")
         tail = f" on a re-solve of run R-{run_id:04d}; no new parse."
@@ -1501,10 +1557,19 @@ def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
         if "max_over_29" in ov:
             notes.append(f"{OVER_29_NOTE_PREFIX}{_over_29_text(merged.max_over_29)} "
                          f"(was {_over_29_text(c0.max_over_29)}){tail}")  # fmt: skip
+        if "budget_eur" in ov:
+            notes.append(f"{BUDGET_NOTE_PREFIX}EUR {merged.budget_eur:,} (was EUR {c0.budget_eur:,}){tail}")
+        if "target_league" in ov:
+            notes.append(f"{LEAGUE_NOTE_PREFIX}{merged.target_league} (was {c0.target_league or 'none'}){tail}")
+        if wov:
+            def wtext(w) -> str:
+                return ", ".join(f"{k} {getattr(w, k):g}" for k in ("lam", "kappa", "theta"))
+
+            notes.append(f"{WEIGHTS_NOTE_PREFIX}{wtext(w1)} (was {wtext(w0)}){tail}")
         # Memory is applied again in the pipeline; say so when that changes more than the override (review W1-5).
         # The pipeline strips club_id before memory, so compare against the club the profile names now. The
         # comparison starts from the overridden constraints, so the override itself never reads as drift.
-        pre = spec.model_copy(deep=True, update={"constraints": merged})
+        pre = spec.model_copy(deep=True, update={"constraints": merged, "weights": w1})
         bare = pre.model_copy(deep=True, update={"constraints": merged.model_copy(update={"club_id": None})})
         after = agent_memory.apply(bare, db=db)
         a = after.constraints

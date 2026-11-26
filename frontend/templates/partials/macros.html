@@ -108,7 +108,7 @@
 {%- set cls = {"pending": "warn", "approved": "ok", "sent": "ok", "ok": "ok", "optimal": "ok", "succeeded": "ok", "done": "ok",
                "rejected": "bad", "error": "bad", "failed": "bad", "infeasible": "bad",
                "hit": "ok", "missed": "warn", "stale": "warn", "running": "idle", "needs_clarification": "warn", "unsupported": "warn"}.get(s, "idle") -%}
-{%- set word = {"pending": "Waiting", "ok": "Answered", "needs_clarification": "Asked a question", "unsupported": "Not measurable",
+{%- set word = {"pending": "Waiting", "ok": "Answered", "infeasible": "No selection fits", "needs_clarification": "Asked a question", "unsupported": "Not measurable",
                 "hit": "Beat the pool", "missed": "Missed", "running": "Running"}.get(s, s|replace("_", " ")|capitalize) -%}
 <span class="pill {{ cls }}" data-status="{{ s }}"><i></i>{{ word }}</span>
 {%- endmacro %}

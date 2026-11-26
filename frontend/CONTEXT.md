@@ -104,10 +104,10 @@ Use one item per eligible pool player at the Spec's positions and age range. Eac
 
 | Key | Shape | Feeds |
 |---|---|---|
-| `rails` | `[{label: str or None, hangers: [pick, ...], position, noun, plural}]` | The peg rail. sign_one: one rail, the pick first. squad_fill: one rail per slot. `noun`/`plural` are the rail's own position words ("chance to beat a typical centre-forward"); every hanger on a rail shares its pick's position. Per-pick keys (`prev_minutes`, `is_eu`, `citizenship`, foot, league) come from `view.players`, merged by `solution_view`, which also adds `league_flag` (see Country flags below). |
+| `rails` | `[{label: str or None, hangers: [pick, ...], position, noun, plural}]` | The peg rail. sign_one: one rail, the pick first. squad_fill: one rail per slot. `noun`/`plural` are the rail's own position words ("chance to beat a typical centre-forward"); every hanger on a rail shares its pick's position. Per-pick keys (`prev_minutes`, `is_eu`, `citizenship`, foot, league) come from `view.players`, merged by `solution_view`, which also adds `league_flag` (see Country flags below). Each hanger also carries `avail_flag`: `rigor.availability_flag` for a player whose stored league is RU1 or UKR1 on or after 24 February 2022, as `{kind, player_id, player, league_id, label, text, source}`, else None. The card shows the run's stored `rigor.flags` for that player, else `avail_flag`, so an alternative is flagged as the pick is. |
 | `verdict` | dict or None | "Why X first" and the Close call chip. |
 | `budget_rule` | `{budget, used, total, used_pct, cap_pct, ghost, ghost_pct}` or None | Club rules budget bar. `ghost` (or None): `{name, surname, price, score, pick_score, over, total_with, replaces, replaces_surname, noun, available, sentence}` from the solver's budget sentence; the tick sits at `total_with` (budget plus overspend, the total with him in place of `replaces`), so on squad_fill it is measured against the money left for that pick's slot. `sentence` is cited. |
-| `score` | dict or None | Score breakdown under the formal problem (`ev`, `price`, `fit`, `lo`, `lam`, `kappa`, `total`, `ok`). |
+| `score` | dict or None | Score breakdown under the formal problem (`ev`, `price`, `fit`, `lo`, `lam`, `kappa`, `fee_risk`, `downside`, `total`, `ok`, `full_ev`, `leaving`). With the Spec's `weights.price_left` on, `ev` is (1 - p_left) times `full_ev` and `leaving` is p_left times `full_ev` (the "chance of leaving" line); it is None when the stored pick has no `p_left`. Off, `leaving` is None and `ev` equals `full_ev`. |
 | `pitch` | `{zone, tok, others, initials}` or None | "Where X plays". |
 | `settle` | dict or None | "Will he settle in?": the move (`from`, `to`, `same`), the shrunk `rate` over `n` movers with its dots, the 80% Beta-posterior range `lo`/`hi`, `compare` (the same rate from each source league into the target with n >= 20, his own always listed) and `examples` (the three most recent movers on his route with first-season minutes), both computed as of the run's as_of in `backend/api/settle.py` and None on old runs or when the recomputed rate differs from the stored one. Flags: `from_flag`, `to_flag`, and `flag` on each `compare.rows` item (None for the "Lower or uncovered leagues" row). |
 | `scatter` | `{w, h, l, r, t, b, xt, yt, dots, n, ...}` or None | Price against value. Pick and runner-up dots carry `label: {x, y, anchor, w}`, already flipped to stay inside the plot. |
@@ -124,8 +124,8 @@ Use one item per eligible pool player at the Spec's positions and age range. Eac
 | `fit_minutes` | int or None | The "plays regularly" threshold: the run's stored `fit_threshold_minutes`, else the orchestrator constant. |
 | `source_run_id` | int or None | Set on a re-solve: "Re-solved from R-xxxx". The primary button then posts `/runs/{run_id}/queue`. |
 | `queued_proposal_id` | int or None | On a re-solve, the ask draft already filed for this run, if any ("Filed in the Queue as P-xxxx"). |
-| `cap_choices` | `[int]` | Non-EU cap buttons after "No cap": 0 to `MAX_NON_EU` (5), the range the resolve route accepts. Also set when the solve is infeasible, which shows the cap rule on its own. |
-| `rules` | dict | Club rules switches from `rules_view` (backend/api/context.py): `age`, `foot`, `over29`, `squad` are lists of `{label, vals, on}` options whose `vals` are the `POST /runs/{id}/resolve` fields that option sends; `squad` carries `locked` and `reason` when the run has no buying club; `eu_hint` is LaLiga's commonly cited non-EU cap when the target is ES1; `leagues` lists the source leagues as `{id, name, flag}`. The pick card's citizenship badge comes from `eu_badges`: `badges` maps player_id (str) to `{text, kind, flag}`. |
+| `cap_choices` | `[int]` | Non-EU cap buttons after "No cap": 0 to `MAX_NON_EU` (10, `repo.MAX_NON_EU`, shared with the profile default in memory.py), the range the resolve route accepts, so any saved profile value is a button. Also set when the solve is infeasible, which shows the cap rule on its own. |
+| `rules` | dict | Club rules switches from `rules_view` (backend/api/context.py): `age`, `foot`, `over29`, `squad` are lists of `{label, vals, on}` options whose `vals` are the `POST /runs/{id}/resolve` fields that option sends; `squad` carries `locked` and `reason` when the run has no buying club; `eu_hint` is LaLiga's commonly cited non-EU cap when the target is ES1; `leagues` lists the source leagues as `{id, name, flag}`. `change` is `resolve_change` of a re-solve's overrides ("budget: EUR 5.0M; weights: lam 0.5"), naming the Re-solve form's keys and the follow-up's budget, target league and weights; None when it names none, and the "Re-solved from" line then says "with changed rules". The pick card's citizenship badge comes from `eu_badges`: `badges` maps player_id (str) to `{text, kind, flag}`. |
 | `deals` | `{panels, squad, budget, n_over, lam, kappa, ru_label}` or None | "Best deals within your budget" on the face (`deals_view`). None when any stored pool point lacks `score_eur`, fewer than 2 points, or no picks; the old scatter then stays in the working. One panel per position (squad_fill: two, each cut at the money left after the other pick, the stretch beyond shaded). A panel: `{position, h, lede (segments), tips ({index: {pid, head, sub, rows [[label, value]], note, src}}), layouts {in, all} x {w, m, n}, table (top 10), aria}`. A layout is a drawn SVG: `{w, h, ml, mt, pw, ph, yt, xt, zero, bud_x, band, strip, dots [{i, pid, x, y, c, r}], labels [{x, y, text, cls, lead}], bud_t, cap_t}`. `in` cuts the log price axis just past the budget and stacks over-budget players in a strip; `all` widens it to every price. Sizes: wide 1120, mid 680, narrow 340 units across, picked by the plot's own width (container queries). |
 | `money_curve` | `{sizes {w, m, n}, tips, n, lede, asked, lo, hi, nobody, steps}` or None | "What more money buys" (`curve_view`), from `view.budget_curve`: the same question re-solved at other budgets. A size: `{w, h, ml, mt, pw, ph, path, xt, yt, dots [{i, pid, x, y, c ("pk" asked, "sp")}], labels [{x, y, anchor, text, cur}], bud_x, zero}`. Labels avoid the step line, the budget line and each other; a change label with no clear spot is dropped. Budgets with `objective_eur` null (nobody can be signed) are not drawn; `nobody` names the highest of them below the line. `steps`: `[{budget, names (surnames, or "same pick"), full, score, asked, pid, i}]`. None when fewer than 2 budgets solved. |
 | `squad_fit` | `{position, plural, as_of, rows, cells, places, held, mode, lede, filial, dep, deps, minutes_source}` or None | "Our squad at this position" (`squad_view`), only when the make-room rule fired (the run stored `view.squad_fit`). `rows`: the signing first, then the club's players at his position by share of league minutes (`share` None for the signing). `deps`: every departure in `squad_fit.departures`, each `{name, sur, player_id, mode ("sold" or "loaned"), age, position, price, ev, share, obj}`; `dep` is the first. `cells`: the registration list, `{pid, name, sur, pos, age, status ("holding", "signing", "sold", "empty"), mode}`; a loaned player is status "sold" with mode "loaned"; a cell with no name and no player is "empty". |
@@ -169,6 +169,33 @@ The steps are drawn by `partials/steps.html` (`list(stages)`, `dur(ms)`), shared
 States: text present prints the explanation; `pending` or `running` prints the waiting line (`running` polls again after 3 s, while another request holds the call); `failed` or `unavailable` with an issue prints the warn card with a "Retry the explanation" button (`POST /explain/{run_id}/retry`); anything else prints nothing.
 
 Billing: one model call per pending state. A claim is never taken over; one older than `CLAIM_STALE_S` (480 s) ends as `unavailable` without a call. Only the user's Retry starts another call, and only from `failed` or `unavailable`.
+
+### Follow-up: `partials/followup.html`
+
+Under "Why this pick", `result.html` includes the follow-up box when the answer has a run and a solved Spec. The included box has the form and an empty `#fu-list`, which loads the follow-ups already asked on this run on load (`GET /runs/{run_id}/followup`, `hx-select="#fu-list"`). The form posts `POST /runs/{run_id}/followup` (`question`, at most 600 characters) and swaps the whole `#followup` section.
+
+`backend/agent/followup.py` answers: Claude picks tools (`resolve_with`, `compare_players`, `why_not`, `player_history`, `budget_curve`, `backtest_evidence`), reads their JSON results and writes a short answer; every figure in it is checked against those results. Without a key the offline reader runs one tool chosen from the wording. Each follow-up is its own run (trigger `user`, no Spec) with its tool calls and cost, linked to the parent run in the `followups` table. The parent run never changes; `resolve_with` stores a new linked re-solve.
+
+Keys:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `run_id` | int | The answer's run (the parent). |
+| `followups` | list[dict] or undefined | Every follow-up on this run, oldest first (`followup.history_view`). Undefined in the box `result.html` includes, which then loads the list. |
+| `followup_question` | str | The refused question, shown again in the field. |
+| `followup_issue` | str or None | Why the question was refused (empty, too long, no solved answer). Nothing was stored. |
+| `followup_max_chars` | int | `followup.MAX_QUESTION_CHARS` (600). |
+
+Each follow-up (`followup.followup_view`):
+
+```
+{id, run_id (the follow-up's own run), question, status: "ok"|"refused"|"step_limit"|"error"|"running",
+ answer_paras: [str] (empty unless ok), issue: str or None (the plain reason when not ok),
+ offline: bool, offline_note: str, cost_usd: float (the follow-up run's), data_note: str or None,
+ steps: [{name, label, input_text, summary, duration ("812 ms", "2.4 s"), ok: bool, run_id (resolve_with: the new run)}]}
+```
+
+The answer prints only when status is `ok`; it is stored without markdown markers, as the figure check read it. A name several players share comes back as candidates (each with `in_this_pool`), so the answer asks which one is meant. A player id must be known before the decision date, as a name must. A follow-up makes at most 6 model requests, 8 tool calls and 3 re-solves. An ungrounded answer is stored with status `error` and its issue names the unsupported figures; its text is not shown. "How this was answered" is a `<details>` listing the steps in call order, with a link to each re-solve (`/?run_id=N`) and to the follow-up's run in Runs.
 
 ### Reveal
 
@@ -248,6 +275,8 @@ Proposal dict:
 
 Kinds `shortlist_to_club` and `send_shortlist` are written to the outbox when approved (`backend/approvals`, `OUTBOX_KINDS`), so for them the confirm reads "Approve and send to the club" and the row goes straight to `sent`. Other kinds go `approved`, then wait for Send. There is no undo route.
 
+`POST /proposals/{id}/{action}` also passes `outbox_error` (str or None): set when an approve was recorded but its outbox file could not be written (`Decision.outbox_error`), or when Send's write failed (an `OSError`, `ValueError` such as an encoding error, `TypeError` or `sqlite3.Error` from `approvals.send`, the failures `approvals._finish_send` counts). The row then stays `approved`, says in plain words that nothing was sent, names the reason, and keeps its "Send to the club" button, which retries the write.
+
 `POST /proposals/{id}/{action}` also passes `acted` (the action that just landed: app.js plays its motion) and `oob_badge: True`, which renders the header badge and the Queue heading out of band.
 
 Queue also reads `club` (`club_view(con, as_of=decision date)`: `{line, league_id, leagues, club_id, club_name, club_groups, club_season, club_listed, own_club_name, budget_eur, budget_m, positions, position_options, non_eu, squad_places, errors, draft, preferences}`) for the club profile and preferences forms. `club_groups` is `[{league_id, label, name, season, season_label, clubs: [(club_id, name)]}]`, one per league with player minutes, sorted by name, for the season of the decision date, or the league's latest season when its games stop earlier, and then the optgroup label adds that season (`backend/api/clubs.py`); `club_season` reads like "2023/24"; `club_listed` is false when the saved club is not in that season's list, and the template then keeps it as the selected first option. The "Your club" form posts `kind=club, value=<club_id>`; the route saves the league the club was listed under. The league form (`kind=club_league`) drops the club.
@@ -271,14 +300,18 @@ Base keys, plus `runs: list[dict]`. Each run:
 {id, trigger: "user"|"schedule"|"event", status, model (None when no model call), input_tokens,
  output_tokens, cache_read_tokens, cost_usd, latency_ms, data_version, error, created_at, spec_id,
  question (str or None: the Spec's source text, a clarification answer after "(answered: ...)"),
- source_run_id (int or None: set on a re-solve)}
+ source_run_id (int or None: set on a re-solve, and on a follow-up run, the run it asked about)}
+
+A follow-up run (no Spec) has question "Follow-up on R-0007: <the question>". `/?run_id=` on one says it is a follow-up and names the run whose answer lists it.
 ```
 
 Also `selected` (the run in `?run_id=`, else the newest; None when there are none) and `trace` (`trace_view` of its tool calls, or None):
 
 ```
 trace: {bars: [{tool, label, ms, start (percent), width (percent), llm: bool, rows, summary}],
-        total_ms: int, cost: {parse: float, explain: float, other: float}}
+        total_ms: int, cost: {parse: float, explain: float, followup: float, other: float}}
+
+`followup_model` bars are model calls (`llm`), and their cost is `cost.followup`, shown as "Follow-up" when it is not zero. A follow-up tool's row is logged once, with its own time net of the registry calls it made (logged under their own names), so "Time in tools" counts each piece of work once.
 ```
 
 `label` comes from `TOOL_LABEL` in `backend/api/context.py` (`resolve_run` reads "Re-solve"). Model calls (`parse_request`, `explain`) set `llm`.
@@ -407,6 +440,8 @@ The page sets `page = "player"`, so no tab is highlighted. Flags: the profile he
 
 ## Routes the templates call
 
+Every run id, in a path, a query (`?run_id=`) or a form field (`/watches`), must be 1 to 2^63 - 1 (SQLite's signed 64-bit range); outside it the route answers 422, never a 500.
+
 | Method | Path | Form fields | Returns |
 |---|---|---|---|
 | GET | `/` | none | `ask.html` |
@@ -416,7 +451,9 @@ The page sets `page = "player"`, so no tab is highlighted. Flags: the profile he
 | POST | `/explain/{run_id}/retry` | none | `partials/explain.html`. Moves a failed or unavailable explanation back to pending (the returned partial then posts `/explain/{run_id}`); the ask is not re-run. A passed or running explanation is returned as it stands. 404 for an unknown run. |
 | POST | `/reveal/{run_id}` | none | `partials/result.html` with `reveal` filled. 400 when the clock is today (see Errors). |
 | POST | `/runs/{id}/queue` | none | Files the run's shortlist as a pending `shortlist_to_club` draft (`queue_shortlist`, source "ask"), then 303 to `/queue`. One draft per run: a repeat files nothing. 404 for an unknown run, 400 when the run has no solved answer with picks. Same-origin checked. |
-| POST | `/runs/{id}/resolve` | `max_non_eu`: "" or "none" for no cap, else 0 to 5; `squad_places_free`: "off" or 0 to 25; `max_over_29`, `age_min`, `age_max`: a number or "none"; `foot`: left, right, both or "none". An empty field leaves that rule as it is (except the cap-only post) | `partials/result.html` for the new, linked run, with `HX-Push-Url: /?run_id={new}`. No model call. 400 for a bad cap, 404 for an unknown run. |
+| POST | `/runs/{id}/resolve` | `max_non_eu`: "" or "none" for no cap, else 0 to 10; `squad_places_free`: "off" or 0 to 25; `max_over_29`, `age_min`, `age_max`: a number or "none"; `foot`: left, right, both or "none". An empty field leaves that rule as it is (except the cap-only post) | `partials/result.html` for the new, linked run, with `HX-Push-Url: /?run_id={new}`. No model call. 400 for a bad cap, 404 for an unknown run. |
+| GET | `/runs/{id}/followup` | none | `partials/followup.html` with every follow-up on the run (see Follow-up). 404 for an unknown run. |
+| POST | `/runs/{id}/followup` | `question` | `partials/followup.html`, the new follow-up last. Blocks while Claude picks tools (up to 240 s). Always 200 for a known run: a refused question comes back as `followup_issue` with nothing stored, a failed follow-up as its `issue`. 404 for an unknown run. |
 | POST | `/watches` | `run_id` | A short HTML note linking to Queue (HTMX), else a redirect to `/queue`. |
 | POST | `/preferences` | `kind`, `value` | `HX-Refresh: true`. 400 when the value is refused. |
 | POST | `/preferences/{id}/remove` | none | An empty 200 body. |

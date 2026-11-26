@@ -11,12 +11,14 @@ alert because HTMX does not swap 4xx and 5xx responses.
 from __future__ import annotations
 
 import logging
+import sqlite3
 import threading
 import time
 from datetime import date
 from typing import Any, Iterator
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+from fastapi import Path as FPath
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from backend.api import context as cx
@@ -111,6 +113,11 @@ def _ask_page(request: Request, con, ctx: dict) -> HTMLResponse:
     return _render(request, "partials/result.html" if _is_htmx(request) else "ask.html", full)
 
 
+# Ids are signed 64-bit in SQLite and DuckDB: a larger one is a 422 here, never an OverflowError (review M9). Every
+# run_id path, query and form parameter takes one of these bounds (agentfix review I-6).
+_ID_MAX = 2**63 - 1
+RUN_ID_PATH = FPath(ge=1, le=_ID_MAX)
+
 EMPTY_ASK = {"spec": None, "solution": None, "explanation": None, "rigor": None, "reveal": None, "error": None}
 
 
@@ -118,7 +125,7 @@ EMPTY_ASK = {"spec": None, "solution": None, "explanation": None, "rigor": None,
 
 
 @router.get("/", response_class=HTMLResponse)
-def ask_page(request: Request, run_id: int | None = None, con=Depends(get_db)):
+def ask_page(request: Request, run_id: int | None = Query(None, ge=1, le=_ID_MAX), con=Depends(get_db)):
     ctx = dict(EMPTY_ASK)
     if run_id is not None:
         try:
@@ -212,7 +219,7 @@ def ask_job(request: Request, job_id: str, con=Depends(get_db)):
 
 
 @router.post("/explain/{run_id}", response_class=HTMLResponse)
-def explain(request: Request, run_id: int, con=Depends(get_db)):
+def explain(request: Request, run_id: int = RUN_ID_PATH, con=Depends(get_db)):
     """Fill "Why this pick" for a run whose explanation is pending (partials/explain.html, swapped in place).
 
     Every outcome, a timeout included, is a 200 fragment: HTMX does not swap 4xx and 5xx responses.
@@ -233,7 +240,7 @@ def explain(request: Request, run_id: int, con=Depends(get_db)):
 
 
 @router.post("/explain/{run_id}/retry", response_class=HTMLResponse)
-def explain_retry(request: Request, run_id: int, con=Depends(get_db)):
+def explain_retry(request: Request, run_id: int = RUN_ID_PATH, con=Depends(get_db)):
     """Retry the explanation only: a failed or unavailable explanation goes back to pending, and the returned
     partial asks POST /explain/{run_id} on load. The ask (parse, solve, figures) is not re-run; a passed or
     running explanation is returned as it stands."""
@@ -249,7 +256,7 @@ def explain_retry(request: Request, run_id: int, con=Depends(get_db)):
 
 
 @router.post("/reveal/{run_id}", response_class=HTMLResponse)
-def reveal(request: Request, run_id: int, con=Depends(get_db)):
+def reveal(request: Request, run_id: int = RUN_ID_PATH, con=Depends(get_db)):
     from backend.scheduler import clock
 
     sim = clock.get(db=con)
@@ -313,7 +320,7 @@ def _rule_fields(max_over_29: str, age_min: str, age_max: str, foot: str) -> dic
 
 
 @router.post("/runs/{run_id}/resolve", response_class=HTMLResponse)
-def resolve(request: Request, run_id: int, max_non_eu: str = Form(""), squad_places_free: str = Form(""),
+def resolve(request: Request, run_id: int = RUN_ID_PATH, max_non_eu: str = Form(""), squad_places_free: str = Form(""),
             max_over_29: str = Form(""), age_min: str = Form(""), age_max: str = Form(""), foot: str = Form(""),
             con=Depends(get_db)):  # fmt: skip
     """Re-solve a stored run with other club rules: the non-EU cap, the free squad places, at most N over 29, the
@@ -326,7 +333,7 @@ def resolve(request: Request, run_id: int, max_non_eu: str = Form(""), squad_pla
     - max_over_29: "off" removes the limit; 0 to 25 sets it.
     - age_min, age_max: "none" removes that bound; 15 to 45 sets it. The Ask page sends both for a preset.
     - foot: "any" removes the requirement; "left", "right" or "both" (two-footed only) sets it.
-    - max_non_eu: 0 to 5 sets the cap; "none" removes it; "" removes it too when every other field is "", which
+    - max_non_eu: 0 to MAX_NON_EU (10) sets the cap; "none" removes it; "" removes it too when every other field is "", which
       is the cap-only post the Ask page sends, and leaves the cap as it is when another field is given."""
     overrides: dict = {}
     overrides |= _rule_fields(max_over_29, age_min, age_max, foot)
@@ -378,8 +385,55 @@ def resolve(request: Request, run_id: int, max_non_eu: str = Form(""), squad_pla
     return response
 
 
+def _followup_page(request: Request, con, run_id: int, *, question: str = "", issue: str | None = None,
+                   data_note: str | None = None) -> HTMLResponse:  # fmt: skip
+    from backend.agent import followup as fu
+
+    items = fu.history_view(con, run_id)
+    if data_note and items:
+        items[-1]["data_note"] = data_note
+    from backend.agent import offline_parse
+
+    ctx = {"run_id": run_id, "followups": items, "followup_question": question, "followup_issue": issue,
+           "followup_max_chars": fu.MAX_QUESTION_CHARS,
+           "followup_offline": fu.make_client is None and offline_parse.use_offline()}  # fmt: skip
+    return _render(request, "partials/followup.html", ctx)
+
+
+@router.get("/runs/{run_id}/followup", response_class=HTMLResponse)
+def followup_box(request: Request, run_id: int = RUN_ID_PATH, con=Depends(get_db)):
+    """The follow-up box with the follow-ups already asked on this run (partials/followup.html). 404 for an
+    unknown run."""
+    if repo.get_run(con, run_id) is None:
+        raise HTTPException(404, f"There is no run R-{run_id:04d}.")
+    return _followup_page(request, con, run_id)
+
+
+@router.post("/runs/{run_id}/followup", response_class=HTMLResponse)
+def followup(request: Request, run_id: int = RUN_ID_PATH, question: str = Form(""),
+             con=Depends(get_db)):  # fmt: skip
+    """Answer a follow-up question on a stored answer (backend/agent/followup.py): Claude picks tools, the
+    solver and the data answer, and every figure is checked. Blocks until the answer is in (up to
+    FOLLOWUP_TIMEOUT_S). Returns the follow-up box with every follow-up on this run, the new one last.
+
+    404 for an unknown run. A refused question (empty, too long, no solved answer to follow up on) is a 200
+    box with the reason under the field and nothing stored: HTMX does not swap 4xx responses. A failed
+    follow-up is stored and shown with its reason; the run above never changes."""
+    from backend.agent import followup as fu
+
+    if repo.get_run(con, run_id) is None:
+        raise HTTPException(404, f"There is no run R-{run_id:04d}.")
+    try:
+        res = fu.answer_followup(run_id, question, db=con)
+    except KeyError:
+        raise HTTPException(404, f"There is no run R-{run_id:04d}.") from None
+    except fu.FollowupError as exc:
+        return _followup_page(request, con, run_id, question=question[:fu.MAX_QUESTION_CHARS * 2], issue=str(exc))
+    return _followup_page(request, con, run_id, data_note=res.data_note)
+
+
 @router.post("/runs/{run_id}/queue")
-def queue_run(request: Request, run_id: int, con=Depends(get_db)):
+def queue_run(request: Request, run_id: int = RUN_ID_PATH, con=Depends(get_db)):
     """File this run's shortlist in the Queue as a pending draft, then go to the Queue. A re-solve files nothing
     on its own, so its "Review in Queue" button posts here. One draft per run: a second post files nothing new.
     Same-origin checked like every POST (backend/api/app.py)."""
@@ -397,7 +451,7 @@ def queue_run(request: Request, run_id: int, con=Depends(get_db)):
 
 
 @router.post("/watches")
-def add_watch(request: Request, run_id: int = Form(...), con=Depends(get_db)):
+def add_watch(request: Request, run_id: int = Form(..., ge=1, le=_ID_MAX), con=Depends(get_db)):
     from backend.scheduler import replay
 
     try:
@@ -477,7 +531,7 @@ def remove_preference_by_note(note: str = Form(...), con=Depends(get_db)):
 
 
 @router.post("/preferences/{pref_id}/remove")
-def remove_preference(request: Request, pref_id: int, con=Depends(get_db)):
+def remove_preference(request: Request, pref_id: int = FPath(ge=1, le=_ID_MAX), con=Depends(get_db)):
     from backend.agent import memory
 
     memory.remove_preference(pref_id, db=con)
@@ -500,11 +554,16 @@ def queue(request: Request, con=Depends(get_db)):
     })  # fmt: skip
 
 
+# A Send whose outbox write fails, as approvals._finish_send counts a failure (KeyError left out: UnknownProposal is
+# one, and is a 404): the proposal stays approved and the card says why, never a 500 (followup review Minor 8).
+_OUTBOX_ERRORS = (OSError, ValueError, TypeError, sqlite3.Error)
+
+
 @router.post("/proposals/{proposal_id}/{action}", response_class=HTMLResponse)
 def proposal_action(
     request: Request,
-    proposal_id: int,
-    action: str,
+    proposal_id: int = FPath(ge=1, le=_ID_MAX),
+    action: str = FPath(),
     note: str = Form(""),
     reason: str = Form(""),
     con=Depends(get_db),
@@ -519,16 +578,22 @@ def proposal_action(
     if before is None:
         raise HTTPException(404, f"There is no proposal P-{proposal_id:04d}.")
     message = None
+    outbox_error = None  # approved and recorded, but the outbox file was not written; Send retries it
     try:
         if action == "send":
-            approvals.send(proposal_id, db=con, outbox_dir=cfg.outbox_dir)
+            try:
+                approvals.send(proposal_id, db=con, outbox_dir=cfg.outbox_dir)
+            except _OUTBOX_ERRORS as exc:  # disk full, permissions, encoding: the proposal stays approved, Send retries
+                log.error("P-%s: the outbox file could not be written: %s", proposal_id, exc)
+                outbox_error = f"{type(exc).__name__}: {exc}"
         elif action == "edit":
             approvals.decide(proposal_id, "edit", edit={"note": note}, db=con, outbox_dir=cfg.outbox_dir)
         elif action == "reject":
             approvals.decide(proposal_id, "reject", reason=reason.strip() or None, db=con, outbox_dir=cfg.outbox_dir)
         else:
-            approvals.decide(proposal_id, "approve", reason=note.strip() or reason.strip() or None, db=con,
-                             outbox_dir=cfg.outbox_dir)  # fmt: skip
+            dec = approvals.decide(proposal_id, "approve", reason=note.strip() or reason.strip() or None, db=con,
+                                   outbox_dir=cfg.outbox_dir)  # fmt: skip
+            outbox_error = getattr(dec, "outbox_error", None)
     except approvals.UnknownProposal:
         raise HTTPException(404, f"There is no proposal P-{proposal_id:04d}.") from None
     except (approvals.StaleProposal, approvals.ProposalClosed) as exc:
@@ -543,7 +608,7 @@ def proposal_action(
     return _render(request, "partials/proposal_row.html", {
         "p": proactive.with_noticed(con, after, cx.proposal_view(con, after)), "data_version": _current_dv(con),
         "pending_count": len(repo.list_proposals(con, "pending")), "oob_badge": True,
-        "acted": action,
+        "acted": action, "outbox_error": outbox_error if after.status == "approved" else None,
     })  # fmt: skip
 
 
@@ -637,7 +702,7 @@ def _advance(request: Request, con, advance_days: str) -> dict | None:
 
 
 @router.get("/runs", response_class=HTMLResponse)
-def runs(request: Request, run_id: int | None = None, con=Depends(get_db)):
+def runs(request: Request, run_id: int | None = Query(None, ge=1, le=_ID_MAX), con=Depends(get_db)):
     """The run log with one run's trace under it: `run_id` when given, else the latest run."""
     rows = [cx.run_view(r, con) for r in repo.list_runs(con, 200)]
     sel = next((r for r in rows if r["id"] == run_id), None) if run_id is not None else (rows[0] if rows else None)
@@ -648,7 +713,7 @@ def runs(request: Request, run_id: int | None = None, con=Depends(get_db)):
 
 
 @router.get("/runs/{run_id}", response_class=HTMLResponse)
-def run_detail(request: Request, run_id: int, con=Depends(get_db)):
+def run_detail(request: Request, run_id: int = RUN_ID_PATH, con=Depends(get_db)):
     run = repo.get_run(con, run_id)
     if run is None:
         raise HTTPException(404, f"There is no run R-{run_id:04d}.")
@@ -662,7 +727,8 @@ def run_detail(request: Request, run_id: int, con=Depends(get_db)):
 
 
 @router.get("/players/{player_id}", response_class=HTMLResponse)
-def player_profile(request: Request, player_id: int, run_id: int | None = None, con=Depends(get_db)):
+def player_profile(request: Request, player_id: int = FPath(ge=1, le=_ID_MAX),
+                   run_id: int | None = Query(None, ge=1, le=_ID_MAX), con=Depends(get_db)):
     """One player as of the date asks are decided as of (backend/api/profile.py). 404 for an unknown id and for a
     player with nothing dated before that date, so the page never names someone who only appears later. `run_id`
     (set by the result card's link) names the answer to go back to."""

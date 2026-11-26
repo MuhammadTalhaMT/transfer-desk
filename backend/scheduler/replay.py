@@ -52,7 +52,7 @@ from datetime import date, timedelta
 from typing import Collection, Iterator, Literal
 
 from backend.agent import memory as agent_memory
-from backend.agent.orchestrator import DEFER, ExplainFn, run_request
+from backend.agent.orchestrator import DEFER, SOLVED, ExplainFn, run_request
 from backend.agent.spec import Spec
 from backend.approvals.payload import positions as _positions
 from backend.approvals.payload import shortlist_payload
@@ -221,7 +221,7 @@ def _baseline(w: repo.WatchRow, at: date, *, db: sqlite3.Connection) -> tuple[re
 
     res = run_request(base.source_text, at, "event", parse=same_spec, explain=_no_call, db=db,
                       explain_when=lambda sol: DEFER, reader=state.get("reader"))  # fmt: skip
-    if res.status != "ok" or res.solution is None:
+    if res.status not in SOLVED or res.solution is None:  # an infeasible re-solve is an answer, not a failure
         state |= {"last_error": _why_not_solved(res), "last_run_id": res.run_id}
         _save_state(db, w.id, state)
         return None, state
@@ -281,7 +281,7 @@ def resolve_watch(
 
     res = run_request(base.source_text, as_of, trigger, parse=same_spec, explain=explain, db=db,
                       explain_when=explain_when, reader=state.get("reader"))  # fmt: skip
-    if res.status != "ok" or res.solution is None:
+    if res.status not in SOLVED or res.solution is None:  # an infeasible re-solve is an answer, not a failure
         state |= {"last_error": _why_not_solved(res), "last_run_id": res.run_id}
         _save_state(db, w.id, state)
         return None

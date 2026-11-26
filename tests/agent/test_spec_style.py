@@ -180,7 +180,8 @@ def test_check_parsed_keeps_only_a_name_in_the_request(vocab):
     assert kept.constraints.similar_to_name == "Jordi Alba" and kept.constraints.similar_to is None
     dropped = llm.check_parsed(lb(text=text, similar_to_name="Marcelo", similar_to=ALBA), [], vocab)
     assert dropped.constraints.similar_to_name is None and dropped.constraints.similar_to is None
-    assert llm.STYLE_DROPPED_NOTE in dropped.assumptions
+    assert llm.STYLE_ASKED_NOTE in dropped.assumptions  # the who question is open (agentfix review minor 9)
+    assert dropped.status == "needs_clarification"
 
 
 def test_prompt_supports_named_players_and_keeps_eval_names_out(vocab):
@@ -253,7 +254,7 @@ def test_run_eval_scores_cases_added_with_style_on_their_own_line(monkeypatch, t
 
     monkeypatch.setattr(run_eval, "_client", lambda: None)
     monkeypatch.setattr(run_eval, "parse_request", fake_parse)
-    report = run_eval.run(cases, tmp_path / "eval.md").read_text()
+    report = run_eval.run(cases, tmp_path / "eval.md").read_text(encoding="utf-8")
     assert "**Field accuracy: 2/2 (100.0%).** Cases fully correct: 1/1." in report  # the headline leaves b out
     assert "Cases added with the style feature" in report and "field accuracy 1/2 (50.0%), fully correct 0/1" in report
     assert "similar_to (added with style)" in report  # its miss is listed, marked

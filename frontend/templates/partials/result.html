@@ -168,7 +168,7 @@
 </details>
 {%- endif %}
 {%- if _srid %}
-<p class="resolved small muted">Re-solved from <a href="/?run_id={{ _srid }}">{{ m.catno("R", _srid) }}</a>{% set _chg = rules.change if rules else none %}{% if _chg %} ({{ _chg }}){% else %} with a new non-EU cap{% endif %}: no model call. {% if queued_proposal_id %}Filed in the Queue as {{ m.catno("P", queued_proposal_id) }}.{% else %}Not in the Queue until you file it.{% endif %}</p>
+<p class="resolved small muted">Re-solved from <a href="/?run_id={{ _srid }}">{{ m.catno("R", _srid) }}</a>{% set _chg = rules.change if rules else none %}{% if _chg %} ({{ _chg }}){% else %} with changed rules{% endif %}: no model call. {% if queued_proposal_id %}Filed in the Queue as {{ m.catno("P", queued_proposal_id) }}.{% else %}Not in the Queue until you file it.{% endif %}</p>
 {%- endif %}
 </div>
 {%- endif %}
@@ -313,7 +313,11 @@
         {%- if _ph %}<span class="ph-pt ph-th"><span class="ph-ini" aria-hidden="true">{{ _ph.initials }}</span>{% if _ph.shown %}<img src="{{ _ph.src if first else _ph.src_small }}" alt="{{ _ph.alt }}" width="{{ 250 if first else 120 }}" height="{{ 312 if first else 150 }}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% else %}<span class="sr">{{ _ph.alt }}: not shown, {{ _ph.reason_text }}.</span>{% endif %}</span>{% endif %}<div class="nm"><a class="nm-a" href="/players/{{ h.player_id }}{% if run_id is not none %}?run_id={{ run_id }}{% endif %}">{{ h.name }}</a></div>
         <div class="cl">{{ h.get("club_name") or "Club not on record" }}</div>
         <div class="cl tagline">{{ h.sub_position }}{% if lg %}, {% if first and h.get("league_flag") %}<span class="fl-nw">{{ m.flag(h.get("league_flag"), _st) }}{{ lg }}</span>{% else %}{{ lg }}{% endif %}{% endif %}{% if h.get("age") is not none %}, age {{ h.age }}{% endif %}{% if h.get("foot") %}, {{ h.foot }} foot{% endif %}{% set _bd = _badges.get(h.player_id|string) if first else none %}{% if not _bd %}{% if cz %}, {{ cz }}{% endif %}{% if "is_eu" in h %}, {{ "counts as EU" if h.is_eu is true else ("non-EU" if h.is_eu is false else "EU status unknown") }}{% endif %}{% endif %}{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Club, age, foot and citizenship of " ~ h.name, ("data", "Club on " ~ as_of ~ ": the latest transfer or appearance dated before it. Age in completed years on that date, from the date of birth. Foot from the player row." ~ cz_from), prov) }}</div>
-        {%- if _bd %}<div class="cl"><span class="eu-badge {{ _bd.kind }}">{{ m.flag(_bd.get("flag"), _st) }}{{ _bd.text }}</span>{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Citizenship of " ~ h.name, ("data", "Citizenships from the player row plus Wikidata's recorded citizenships, both present-day values; the one shown is the one that decides." ~ cz_from ~ " Counts as EU on " ~ as_of ~ " when any is EU, EEA or Swiss, or, for a LaLiga target, a Cotonou (ACP) state's, by backend/data/eu.py; a missing citizenship counts as non-EU, as the solver counts it." ~ (" Places counted against this run's non-EU cap of " ~ cap ~ "." if cap is not none else " This run sets no non-EU cap.")), prov) }}</div>{% endif %}</div>
+        {%- if _bd %}<div class="cl"><span class="eu-badge {{ _bd.kind }}">{{ m.flag(_bd.get("flag"), _st) }}{{ _bd.text }}</span>{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Citizenship of " ~ h.name, ("data", "Citizenships from the player row plus Wikidata's recorded citizenships, both present-day values; the one shown is the one that decides." ~ cz_from ~ " Counts as EU on " ~ as_of ~ " when any is EU, EEA or Swiss, or, for a LaLiga target, a Cotonou (ACP) state's, by backend/data/eu.py; a missing citizenship counts as non-EU, as the solver counts it." ~ (" Places counted against this run's non-EU cap of " ~ cap ~ "." if cap is not none else " This run sets no non-EU cap.")), prov) }}</div>{% endif %}
+        {%- set _fls = (((rigor.get("flags") or []) if rigor else []) | selectattr("player_id", "equalto", h.player_id) | list) or ([h.avail_flag] if h.get("avail_flag") else []) %}
+        {%- for _fl in _fls %}
+        <details class="cl avail-flag" data-flag="{{ _fl.kind }}"><summary><span class="eu-badge non">{{ _fl.label }}</span></summary><p class="small">{{ _fl.text }}</p></details>
+        {%- endfor %}</div>
       <div class="hl"><span class="fig kit" data-v="{{ pb if pb is not none else '' }}">{{ m.pct(pb) }}</span><span class="cap"><span class="cs">to beat the pool</span><span class="cl2">chance to beat a typical {{ rnoun }}</span>
         {%- if pb is not none %}{{ m.cite(none, (), "Chance to beat a typical " ~ rnoun ~ ", " ~ h.name, ("model", "Beat-pool classifier: the chance " ~ sn ~ "'s market value grows more over 24 months than the median " ~ rnoun ~ " of the whole position pool, scored on data before " ~ as_of ~ "."), prov) }}{% endif %}
         {%- if first and pb is not none %} {{ m.q("Chance to beat a typical " ~ rnoun, "Line up every " ~ rnoun ~ " in the pool, at any price. Will " ~ sn ~ "'s value grow more over two years than the one in the middle? " ~ m.pct(pb) ~ " means picks given this chance did that about " ~ ((pb * 10)|round|int) ~ " times in 10 in past seasons.", beat_help_src, "What does " ~ m.pct(pb) ~ " mean?",
@@ -397,7 +401,7 @@
 {%- set _sol = solution if solution is defined else none -%}
 {%- set _picks = (picks if picks is defined else []) or [] -%}
 {%- set can_resolve = run_id is not none and _sol and _sol.status in ("optimal", "infeasible") -%}
-{%- set _choices = cap_choices if (cap_choices is defined and cap_choices) else range(6) -%}
+{%- set _choices = cap_choices if (cap_choices is defined and cap_choices) else range(11) -%}{#- 0 to repo.MAX_NON_EU, as context.ask_context sets it -#}
 {%- set _euh = rules.eu_hint if rules else none -%}
 {#- One re-solve in flight disables every rule switch but the locked ones (htmx re-enables what it disabled). -#}
 {%- set _busy = ".rules .mini-seg button:not([data-locked])" -%}
@@ -666,7 +670,7 @@
   <div class="ch-h"><h3 id="deals-h">Best deals within your budget {{ m.q("Best deals within your budget", "Each dot is one player in the pool. Further right costs more; higher is a better deal on the solver's score: his value in two years, minus the fee, plus a bonus for minutes he is likely to play, minus a charge for the value he could lose. Above the 0 line he is worth more than he costs. The highest dot you can afford wins unless another rule of the question rules him out.", "score_eur of every pool player, stored with this run; models and data as of " ~ as_of, "What is the score?",
       expert=[{"f": obj_f},
               "downside_i = ev_i − value low end = mv·(exp(q50) − exp(min(q10 − Q, q50))) (backend/models/score.py). Minutes bonus: λ·p_fit_i·price_i. Risk: κ·downside_i.",
-              "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ ". y is score_eur, the exact coefficient the MILP maximised (_coef in backend/solver/milp.py); x is price_eur on a log scale, cut just past the budget, with over-budget players in the strip on the right unless shown.",
+              "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ ". y is score_eur, the exact coefficient the MILP maximised (_coef in backend/solver/milp.py, times (1 − p_left) on EV when price_left is on); x is price_eur on a log scale, cut just past the budget, with over-budget players in the strip on the right unless shown.",
               ("One panel per picked position: with one shared budget each pick must leave room for the others, so the dashed line is the budget minus the other picks' prices and the shaded band is money that pick cannot spend." if dl.squad else "The runner-up is the solver's own (Solution.runner_up), not simply the second-highest dot.")]) }}</h3>
     {%- if dl.n_over %}<label class="sw-t"><input type="checkbox" class="ovr"> Show over-budget players ({{ dl.n_over }})</label>{% endif %}</div>
   <div class="{{ 'deal-pair' if dl.panels|length > 1 else '' }}">
@@ -805,7 +809,7 @@
         <dt>Solver</dt><dd>{{ (formulation.solver if formulation and formulation.solver is defined else none) or "PuLP with HiGHS" }}, status {{ solution.status }}</dd>
         {%- if score and pick %}
         <dt>{{ pick.get("surname") or pick.name }}'s score</dt>
-        <dd>{% if score.ok %}{{ m.money(score.total) }} = {{ m.short(score.ev) }} value in 2 years, minus {{ m.short(score.fee_risk) }} fee at risk ({{ m.short(score.price) }} &times; (1 &minus; {{ score.lam }} &times; {{ "%.3f"|format(score.fit) }} plays regularly)), minus {{ m.short(score.downside) }} downside ({{ score.kappa }} &times; ({{ m.short(score.ev) }} &minus; {{ m.short(score.lo) }} low end)){% else %}{{ m.money(score.total) }} on the objective (this run's parts do not add up to the stored term, so the split is not shown){% endif %}
+        <dd>{% if score.ok %}{{ m.money(score.total) }} = {{ m.short(score.ev) }} value in 2 years{% if score.leaving is defined and score.leaving is not none %} ({{ m.short(score.full_ev) }} minus {{ m.short(score.leaving) }} chance of leaving: p_left &times; value){% endif %}, minus {{ m.short(score.fee_risk) }} fee at risk ({{ m.short(score.price) }} &times; (1 &minus; {{ score.lam }} &times; {{ "%.3f"|format(score.fit) }} plays regularly)), minus {{ m.short(score.downside) }} downside ({{ score.kappa }} &times; ({{ m.short(score.full_ev if score.full_ev is defined else score.ev) }} &minus; {{ m.short(score.lo) }} low end)){% else %}{{ m.money(score.total) }} on the objective (this run's parts do not add up to the stored term, so the split is not shown){% endif %}
           <span class="src-note">Source: the objective term in backend/solver/milp.py, ev &minus; price + &lambda;&middot;p_fit&middot;price &minus; &kappa;&middot;(ev &minus; value low end).</span></dd>
         {%- endif %}
         {%- if solution.deciding_constraint %}<dt>Decided by</dt><dd id="decided">{{ solution.deciding_constraint }}</dd>{% endif %}
@@ -868,6 +872,7 @@
 </div>
 
 {% include "partials/explain.html" %}
+{%- if run_id is not none and spec and spec.status == "ok" and solution %}{% include "partials/followup.html" %}{% endif %}
 {%- endif %}
 {%- endif %}
 </div>

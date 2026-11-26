@@ -27,6 +27,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from datetime import date, timedelta
 from typing import Any
@@ -352,11 +353,28 @@ def club_path(con: duckdb.DuckDBPyConnection, h: dict) -> list[dict]:
 
 # ---------------------------------------------------------------- the page
 
+# Ids above SQLite's and DuckDB's signed 64-bit range raise OverflowError / InvalidInputException in the binds
+# (review M9); routes bound their path and query ids with it, and `came_from` checks it too.
+MAX_ID = 2**63 - 1
+
+
+def api_football_block(name: str | None, birth: date | None, as_of: date) -> dict:
+    """`api_football.player_record`, which says it never raises, guarded anyway (review M8): its cache writes can
+    raise OSError (an unwritable state/ folder, a full disk) and an `errors` field of an odd shape (`true`) can
+    raise TypeError. Any exception becomes the block's own error status, so the page never 500s on it."""
+    try:
+        return api_football.player_record(name, birth, as_of)
+    except Exception as exc:
+        logging.getLogger(__name__).exception("API-Football block failed")
+        return {"status": api_football.ERROR, "api_id": None, "api_name": None, "transfers": [], "sidelined": [],
+                "citations": [], "message": f"The API-Football lookup failed ({type(exc).__name__}). The rest of the "
+                                            "page does not use it."}  # fmt: skip
+
 
 def came_from(state: Any, run_id: int | None, as_of: date) -> dict | None:
     """The stored answer the result card linked from (`?run_id=`): where "Back to the answer" goes, and its as-of
     date when it differs from the clock this page uses. None for no run id or an unknown run."""
-    if run_id is None:
+    if run_id is None or not 0 < int(run_id) <= MAX_ID:
         return None
     from backend.store import repo
 
@@ -461,6 +479,6 @@ def profile_context(con: duckdb.DuckDBPyConnection, player_id: int, as_of: date)
         "injuries": injury_view(con, pid, as_of),
         "ea": ea,
         "similar": similar_view(con, pid, sub_position, ea, as_of, dv),
-        "api_football": api_football.player_record(name, dob, as_of),
+        "api_football": api_football_block(name, dob, as_of),
         "cites": base_cites,
     }

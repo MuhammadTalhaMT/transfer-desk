@@ -5,6 +5,11 @@ Scoring is partial: only the keys present in a case's `expected` are scored. Slo
 Writes reports/eval.md with per-field accuracy, per-case misses, tokens and estimated cost.
 
 Run: `uv run tda eval` (needs ANTHROPIC_API_KEY; every run is billed).
+`uv run tda eval --followup [--offline]` scores the follow-up loop on evals/followup.jsonl (`run_followup`).
+
+Case files: tests/agent/test_llm.py reads every evals/*.jsonl and, for a case whose `expected` has `budget_eur`,
+reads `case["text"]`. Follow-up cases use `question`, so they must never carry `expected.budget_eur` (a check on a
+tool's budget goes in `expected.checks`).
 `uv run tda eval --offline` scores the offline reader (`backend/agent/offline_parse.py`) on all three case sets with
 no API calls and writes reports/eval_offline.md.
 """
@@ -332,5 +337,274 @@ def _offline_section(path: Path, res: dict) -> list[str]:
     return out
 
 
+# ---------------------------------------------------------------- follow-up eval (tda eval --followup)
+#
+# Cases in evals/followup.jsonl are questions on one stored demo answer, built in a temporary state database
+# with the real pipeline (data, value model, solver) and a fixed parse: a left-back under EUR 3M who fits LaLiga,
+# as of 2022-07-01. Placeholders ({pick}, {runner_up}, {blocked}, {other_position} and their *_surname forms)
+# are filled from that answer, so the cases survive a data refresh.
+#
+# Each case: {"tag", "question", "expected": {"tools" or "any_of", "offline_tool", "facts", "checks"?}}.
+# Live (needs ANTHROPIC_API_KEY, billed): Claude runs the full loop on every case. Scored per case: tool choice
+# (every `tools` used, or one of `any_of`; an empty list means no tool), grounding (the answer passed the figure
+# check, status "ok"), facts (each `facts` string appears in the answer, names folded as the validator folds),
+# checks (each `checks` {tool, path, equals} holds on that tool's output when it ran) and no laundered figures
+# (the answer re-checked against the tool results with the model's own echoes removed; a regression guard that
+# equals grounding by construction).
+# Offline (no key, no cost): the router alone (`followup.route_offline` through the offline reader). Scored:
+# the tool it picks equals `offline_tool`, the summary is grounded, the facts appear and the checks hold. The
+# headline counts only the cases with an `offline_tool`; those with null (the router must decline: no tool, the
+# "offline reader handles" reply) are scored on their own line, so they cannot pad the headline.
+# Each mode writes its own section of reports/eval_followup.md and keeps the other's.
+
+FOLLOWUP_CASES = ROOT / "evals" / "followup.jsonl"
+FOLLOWUP_QUERY = "We need a left back under 3M EUR who fits LaLiga"
+_FU_MARK = {"live": ("<!-- followup:live -->", "<!-- /followup:live -->"),
+            "offline": ("<!-- followup:offline -->", "<!-- /followup:offline -->")}  # fmt: skip
+
+
+def _fu_spec(as_of: date) -> Spec:
+    from backend.agent.spec import Constraints, PositionSlot
+
+    return Spec(problem_type="sign_one", as_of=as_of, status="ok", source_text=FOLLOWUP_QUERY,
+                constraints=Constraints(budget_eur=3_000_000, slots=[PositionSlot(position="Left-Back")],
+                                        target_league="ES1"))  # fmt: skip
+
+
+def followup_fixture(db) -> tuple[int, dict]:
+    """Store the demo answer in `db` with the real pipeline and a fixed parse; return its run id and the
+    placeholder values the cases use."""
+    from backend.agent import followup as fu
+    from backend.agent.orchestrator import run_request
+
+    model = fu.followup_model()
+    res = run_request(FOLLOWUP_QUERY, EVAL_AS_OF, db=db,
+                      parse=lambda text, as_of, mem: (_fu_spec(as_of), Usage(model, 0, 0)),
+                      explain=lambda spec, payload: ("Fixture answer for the follow-up eval.", Usage(model, 0, 0)))  # fmt: skip
+    if res.status != "ok" or not res.solution or not res.solution.picks or res.solution.runner_up is None:
+        raise RuntimeError(f"the follow-up fixture did not solve ({res.status}: {res.error})")
+    pick, ru = res.solution.picks[0], res.solution.runner_up
+    ctx = fu._Context(db, res.run_id, None)
+    try:
+        df = ctx.pool.df
+        score = df.apply(lambda r: ctx.terms(r)["solver_score_eur"], axis=1)
+        over = df[(df["price_eur"] > 3_000_000) & (score > pick.objective_contrib)].sort_values("price_eur")
+        blocked = str(over.iloc[0]["name"]) if len(over) else ru.name
+        cf = ctx.cur.execute("select p.name from players p join player_valuations v using (player_id) "
+                             "where p.sub_position = 'Centre-Forward' and v.date < ? order by v.market_value_in_eur "
+                             "desc limit 1", [EVAL_AS_OF]).fetchone()  # fmt: skip
+    finally:
+        ctx.close()
+    names = {"pick": pick.name, "runner_up": ru.name, "blocked": blocked, "other_position": cf[0] if cf else ru.name}
+    names |= {f"{k}_surname": v.split()[-1] for k, v in list(names.items())}
+    return res.run_id, names
+
+
+def _fill(text: str, names: dict) -> str:
+    return re.sub(r"\{(\w+)\}", lambda m: names.get(m.group(1), m.group(0)), text)
+
+
+def _tool_ok(exp: dict, used: list[str]) -> bool:
+    if exp.get("any_of"):
+        return any(t in used for t in exp["any_of"])
+    want = exp.get("tools") or []
+    return not used if not want else all(t in used for t in want)
+
+
+def _at(obj, path: str):
+    """`obj` at a dotted path ("kept_out_by.0.filter"); a missing step is the sentinel _MISSING."""
+    for part in path.split("."):
+        if isinstance(obj, list) and part.isdigit() and int(part) < len(obj):
+            obj = obj[int(part)]
+        elif isinstance(obj, dict) and part in obj:
+            obj = obj[part]
+        else:
+            return _MISSING
+    return obj
+
+
+_MISSING = object()
+
+
+def _checks(exp: dict, res, names: dict) -> bool | None:
+    """`expected.checks` ([{tool, path, equals}]) on the tool outputs: a decision fact the tools must return, such
+    as why_not's `kept_out_by.0.filter` being "budget". A check counts only when its tool ran (tool choice is scored
+    on its own); None when no check applies."""
+    out = None
+    for c in exp.get("checks") or []:
+        steps = [s for s in res.steps if s.name == c["tool"] and s.ok]
+        if not steps:
+            if any(s.name == c["tool"] for s in res.steps):
+                out = False  # the tool ran and failed
+            continue
+        want = _fill(c["equals"], names) if isinstance(c["equals"], str) else c["equals"]
+        hit = any(_at(s.output, c["path"]) == want for s in steps)
+        out = hit if out is None else (out and hit)
+    return out
+
+
+def score_followup(case: dict, res, names: dict, *, live: bool) -> dict:
+    """One case. `grounded` is the loop's own status; `clean` (live) re-checks the answer against the tool results
+    as grounded (`ToolStep.grounding`, the model-written echoes removed). The loop checks against the same views, so
+    `clean` equals `grounded` by construction: it is a regression guard that fails if the loop's corpus ever goes
+    back to the raw outputs, not an independent measure;
+    `routed` (offline) is False for a case the router must decline, scored apart from the headline."""
+    from backend.agent import llm
+    from backend.agent.validator import fold_name
+
+    exp = case["expected"]
+    used = res.tools_used
+    answer = fold_name(res.answer or "")
+    if live:
+        tool_ok = _tool_ok(exp, used)
+        facts = [_fill(f, names) for f in exp.get("facts") or []]
+    else:
+        tool_ok = (used[0] if used else None) == exp.get("offline_tool")
+        facts = [_fill(f, names) for f in exp.get("facts") or []] if exp.get("offline_tool") else []
+    facts_ok = all(fold_name(f) in answer for f in facts)  # "Elmali" matches "Elmalı", as names resolve
+    clean = None
+    if live and res.status == "ok" and res.answer:
+        corpus = {"run_context": {k: v for k, v in (res.corpus.get("run_context") or {}).items() if k != "question"},
+                  "tool_results": [s.grounding for s in res.steps]}  # fmt: skip
+        clean = not llm.ungrounded_in_shown(res.answer, corpus)
+    return {"tool": tool_ok, "grounded": res.status == "ok", "facts": facts_ok, "checks": _checks(exp, res, names),
+            "clean": clean, "routed": bool(exp.get("offline_tool")) or live, "used": used, "status": res.status,
+            "error": res.error, "cost": res.cost_usd, "usage": res.usage}  # fmt: skip
+
+
+def run_followup(*, live: bool, cases_path: Path = FOLLOWUP_CASES, out_path: Path | None = None,
+                 client=None) -> Path:  # fmt: skip
+    """Score the follow-up loop (live) or its offline router on the cases; write this mode's section of
+    reports/eval_followup.md. Live without a key raises MissingAPIKey before anything runs. `client` (tests)
+    replaces the Anthropic client."""
+    import os
+    import tempfile
+
+    from backend.agent import followup as fu
+    from backend.store.db import connect
+
+    if live and client is None:
+        client = _client().with_options(max_retries=0)  # fail fast on a missing key
+    out_path = out_path or settings.reports_dir / "eval_followup.md"
+    cases = [json.loads(line) for line in Path(cases_path).read_text(encoding="utf-8").splitlines() if line.strip()]
+    saved = os.environ.get("TDA_PARSER")
+    if not live:
+        os.environ["TDA_PARSER"] = "offline"  # the router, even with a key set
+    rows = []
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            con = connect(Path(tmp) / "followup_eval.db")
+            try:
+                run_id, names = followup_fixture(con)
+                dv = repo_data_version(con, run_id)
+                for i, case in enumerate(cases, 1):
+                    q = _fill(case["question"], names)
+                    print(f"[{i}/{len(cases)}] {q}", file=sys.stderr)
+                    res = fu.answer_followup(run_id, q, db=con, client=client if live else None)
+                    if res.error_kind == "auth":  # the loop turns every API error into a status; a bad key stops here
+                        raise anthropic.AuthenticationError(res.error or "the API rejected the key",
+                                                            response=_auth_response(), body=None)  # fmt: skip
+                    rows.append((case, q, score_followup(case, res, names, live=live)))
+            finally:
+                con.close()
+    finally:
+        if not live:
+            if saved is None:
+                os.environ.pop("TDA_PARSER", None)
+            else:
+                os.environ["TDA_PARSER"] = saved
+    section = _followup_section(rows, live=live, cases_path=cases_path, names=names, data_version=dv)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(_merge_followup(out_path, "live" if live else "offline", section), encoding="utf-8")
+    cost = sum(r["cost"] for _, _, r in rows)
+    print(f"follow-up eval ({'live' if live else 'offline router'}): tool choice "
+          f"{_acc([r['tool'] for _, _, r in rows if r['routed']])}, grounded "
+          f"{_acc([r['grounded'] for _, _, r in rows if r['routed']])}, "
+          f"cost ${cost:.4f}; wrote {out_path}")  # fmt: skip
+    return out_path
+
+
+def _auth_response():
+    import httpx
+
+    return httpx.Response(401, request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+
+
+def repo_data_version(con, run_id: int) -> str | None:
+    from backend.store import repo
+
+    run = repo.get_run(con, run_id)
+    return run.data_version if run else None
+
+
+def _followup_section(rows, *, live: bool, cases_path: Path, names: dict, data_version: str | None) -> str:
+    from backend.agent import followup as fu
+
+    when = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    head_rows = [r for _, _, r in rows if r["routed"]]  # offline: the cases the router must answer
+    declined = [r for _, _, r in rows if not r["routed"]]
+    tools = [r["tool"] for r in head_rows]
+    grounded = [r["grounded"] for r in head_rows]
+    facts = [r["facts"] for r in head_rows]
+    checks = [r["checks"] for r in head_rows if r["checks"] is not None]
+    clean = [r["clean"] for r in head_rows if r["clean"] is not None]
+    cost = sum(r["cost"] for _, _, r in rows)
+    usage = [r["usage"] for _, _, r in rows if r["usage"] is not None]
+    tin, tout = sum(u.input_tokens for u in usage), sum(u.output_tokens for u in usage)
+    head = (f"## Live: Claude chooses the tools ({fu.followup_model()})" if live
+            else "## Offline router: one tool from the wording (no model call)")  # fmt: skip
+    out = [head, "",
+           f"Run {when} on `{_display(cases_path)}` ({len(rows)} cases). Fixture: the real pipeline on a temporary state "
+           f"database, \"{FOLLOWUP_QUERY}\" parsed by a fixed Spec, as of {EVAL_AS_OF}, data {data_version}. "
+           f"Pick {names['pick']}, runner-up {names['runner_up']}, kept out by the budget {names['blocked']}.", "",
+           (f"**Tool choice {_acc(tools)}. Grounded {_acc(grounded)}. Facts {_acc(facts)}. Checks {_acc(checks)}.**"
+            + (f" No laundered figures {_acc(clean)}." if live else "")), ""]  # fmt: skip
+    if not live:
+        out += [f"Headline: the {len(head_rows)} cases the router must answer with a tool. The {len(declined)} cases it "
+                f"must decline (it runs no tool and says what it handles) are scored apart: declined "
+                f"{_acc([r['tool'] for r in declined])}. Checks: decision facts read from the tool output (`expected.checks`).",
+                ""]  # fmt: skip
+    else:
+        out += ["Checks: decision facts read from the tool output (`expected.checks`), scored when that tool ran. No "
+                "laundered figures: the answer re-checked against the tool results with the model's own echoes removed "
+                "(`ToolStep.grounding`). The loop checks the same views, so this equals Grounded unless the loop's corpus "
+                "regresses to the raw outputs: a guard, not a second measure.", ""]  # fmt: skip
+    if live:
+        out += [f"Cost: ${cost:.4f} ({tin:,} input and {tout:,} output tokens over every request; prices in "
+                "backend/agent/cost.py).", ""]  # fmt: skip
+    else:
+        out += ["Cost: $0 (no model call). Tool choice here is the router's: `offline_tool` null means the case "
+                "needs Claude and the router must answer with what it handles.", ""]  # fmt: skip
+    out += ["| Tag | Question | Expected | Used | Tool | Grounded | Facts | Checks | Status |",
+            "|---|---|---|---|---|---|---|---|---|"]
+    for case, q, r in rows:
+        e = case["expected"]
+        exp = (" or ".join(e["any_of"]) if e.get("any_of") else ", ".join(e.get("tools") or []) or "none") \
+            if live else (e.get("offline_tool") or "none")  # fmt: skip
+        status = r["status"] + (f": {r['error']}" if r["error"] and r["status"] != "ok" else "")
+        out.append(f"| {case['tag']} | {q.replace('|', '/')} | {exp} | {', '.join(r['used']) or 'none'} | "
+                   f"{'yes' if r['tool'] else 'NO'} | {'yes' if r['grounded'] else 'NO'} | {'yes' if r['facts'] else 'NO'} | "
+                   f"{'n/a' if r['checks'] is None else 'yes' if r['checks'] else 'NO'} | "
+                   f"{status.replace('|', '/')[:160]} |")  # fmt: skip
+    return "\n".join(out)
+
+
+def _merge_followup(path: Path, mode: str, section: str) -> str:
+    """Replace this mode's section of the report and keep the other mode's."""
+    start, end = _FU_MARK[mode]
+    block = f"{start}\n{section}\n{end}"
+    old = path.read_text(encoding="utf-8") if path.exists() else ""
+    if start in old and end in old:
+        return old[: old.index(start)] + block + old[old.index(end) + len(end):]
+    if not old:
+        old = ("# Follow-up eval\n\nQuestions on a stored answer: does Claude (or the offline router) pick the right "
+               "tools, and does every figure in the answer come from a tool result? Run `uv run tda eval --followup` "
+               "(live, billed) or `uv run tda eval --followup --offline` (router, free).\n")  # fmt: skip
+    return old.rstrip("\n") + "\n\n" + block + "\n"
+
+
 if __name__ == "__main__":
-    run_offline(rescore="--rescore" in sys.argv[1:]) if "--offline" in sys.argv[1:] else run()
+    if "--followup" in sys.argv[1:]:
+        run_followup(live="--offline" not in sys.argv[1:])
+    else:
+        run_offline(rescore="--rescore" in sys.argv[1:]) if "--offline" in sys.argv[1:] else run()

@@ -1,5 +1,8 @@
 """`tda` command line. Subcommands are registered by their owning modules."""
 
+import pathlib
+import typing
+
 import typer
 
 app = typer.Typer(help="Transfer decision agent", no_args_is_help=True)
@@ -21,6 +24,11 @@ def eval_cmd(
         False, "--rescore", help="with --offline: append one 'after review fixes' section to reports/eval_offline.md, "
         "keeping the scored-once result above it"
     ),
+    followup: bool = typer.Option(
+        False, "--followup", help="score the follow-up loop on evals/followup.jsonl instead: tool choice, grounding and "
+        "facts, live with Claude (billed, reports its cost); with --offline, the offline router (free). Writes "
+        "reports/eval_followup.md"
+    ),
 ) -> None:
     """Run the NL-to-Spec eval with the live model and write reports/eval.md (billed; needs ANTHROPIC_API_KEY)."""
     import importlib.util
@@ -34,6 +42,16 @@ def eval_cmd(
     spec = importlib.util.spec_from_file_location("run_eval", settings.root / "evals" / "run_eval.py")
     run_eval = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(run_eval)
+    if followup:
+        try:
+            run_eval.run_followup(live=not offline)
+        except MissingAPIKey as exc:
+            typer.echo(f"tda eval --followup: {exc} Or add --offline to score the router with no key.", err=True)
+            raise typer.Exit(code=2) from None
+        except anthropic.AuthenticationError:
+            typer.echo("tda eval: the API rejected ANTHROPIC_API_KEY (authentication error). Check the key.", err=True)
+            raise typer.Exit(code=2) from None
+        return
     if offline:
         try:
             run_eval.run_offline(rescore=rescore)
@@ -143,7 +161,7 @@ def backtest(
 
 @app.command()
 def sweep(
-    part: str = typer.Option(None, help="weights | minutes | horizon | floor: run one part and write its partial result"),
+    part: str = typer.Option(None, help="weights | minutes | horizon | floor, or left (on request, never in a bare run): run one part and write its partial result"),
     value: int = typer.Option(None, help="one grid value of the minutes or horizon part (450/900/1350/1800 or 12/24/36)"),
     assemble: bool = typer.Option(False, "--assemble", help="merge the partial results into reports/sweep.json and reports/sweep.md"),
     estimate: bool = typer.Option(False, "--estimate", help="print the expected runtime of each part and exit"),
@@ -152,7 +170,8 @@ def sweep(
 
     Run `tda backtest` first (the weight grid and every default row come from its window checkpoints), then
     the parts, which may run as parallel processes, then `tda sweep --assemble`. With no option, runs every
-    part in this process and assembles."""
+    part in this process and assembles. `--part left` (pricing the chance of leaving, weights.price_left) runs only
+    when asked for by name; a bare `tda sweep` leaves it out."""
     from backend.backtest import sweep as sw
 
     typer.echo(sw.estimate_text())
@@ -178,12 +197,80 @@ def serve(
     host: str = typer.Option("127.0.0.1", help="interface to bind"),
     port: int = typer.Option(8000, help="port to listen on"),
     reload: bool = typer.Option(False, help="reload on code changes (development)"),
+    demo: bool = typer.Option(
+        False, "--demo", help="serve a scratch copy of the tracked demo database (demo/demo_state.db: three finished "
+        "runs with their explanations, no API key needed). Your own state/app.db and outbox/ are not opened and "
+        "the scheduler does not run; changes made in the panel stay in that copy, which is deleted when the server "
+        "stops. Not with --reload."
+    ),
 ) -> None:
     """Run the control panel (FastAPI + uvicorn) at http://localhost:8000. Reads ANTHROPIC_API_KEY from the
-    environment only; .env files are never loaded."""
+    environment only; .env files are never loaded. With --demo, serves a throwaway copy of the demo database."""
     import uvicorn
 
-    uvicorn.run("backend.api.app:app", host=host, port=port, reload=reload, env_file=None)
+    if not demo:
+        uvicorn.run("backend.api.app:app", host=host, port=port, reload=reload, env_file=None)
+        return
+    if reload:
+        raise typer.BadParameter("--demo cannot be combined with --reload (the reloader would start from your own state)")
+    import shutil
+
+    scratch = demo_scratch()
+    typer.echo(f"Demo: serving a scratch copy of {DEMO_SEED.name} from {scratch.db.parent}. Your own state is not "
+               "opened; the copy is deleted when the server stops.")
+    try:
+        uvicorn.run(demo_app(scratch), host=host, port=port, env_file=None)
+    finally:
+        shutil.rmtree(scratch.db.parent, ignore_errors=True)  # review minor 7
+
+
+DEMO_SEED = pathlib.Path(__file__).resolve().parent.parent / "demo" / "demo_state.db"
+
+
+class DemoScratch(typing.NamedTuple):
+    db: "pathlib.Path"
+    outbox: "pathlib.Path"
+
+
+def demo_scratch(seed: "pathlib.Path | None" = None, parent: "pathlib.Path | None" = None) -> DemoScratch:
+    """Copy the demo seed into a new temporary folder and point TDA_STATE_DB and TDA_OUTBOX_DIR at the copy, so
+    every path that reads the state database at call time (the store, the tool registry) uses it. Refuses when the
+    copy would be the user's own state database or outbox."""
+    import os
+    import shutil
+    import tempfile
+
+    from backend.config import settings
+
+    seed = pathlib.Path(seed or DEMO_SEED)
+    if not seed.is_file():
+        raise typer.BadParameter(f"the demo database {seed} is missing; rebuild it with scripts/build_demo_db.py")
+    folder = pathlib.Path(tempfile.mkdtemp(prefix="tda-demo-", dir=parent))
+    db = folder / "demo_state.db"
+    outbox = folder / "outbox"
+    outbox.mkdir()
+    shutil.copyfile(seed, db)
+    own = {pathlib.Path(settings.state_db).resolve(), pathlib.Path(settings.outbox_dir).resolve(),
+           (settings.root / "outbox").resolve(), seed.resolve()}
+    if db.resolve() in own or outbox.resolve() in own:
+        raise typer.BadParameter(f"the demo copy {db} would overwrite your own state; not serving")
+    os.environ["TDA_STATE_DB"] = str(db)
+    os.environ["TDA_OUTBOX_DIR"] = str(outbox)
+    return DemoScratch(db=db, outbox=outbox)
+
+
+def demo_app(scratch: DemoScratch):
+    """The panel app on the scratch copy: the state database and the approvals outbox are passed explicitly, and the
+    registry and store resolve TDA_STATE_DB (set by `demo_scratch`) at call time, so they agree. No scheduler (review
+    I-7): its upstream job writes state/upstream.json and state/snapshots/ under the repo, not the copy."""
+    from backend.api.app import create_app
+    from backend.store import db as store_db
+    from backend.tools import registry
+
+    for what, path in (("store", store_db.state_db_path()), ("tool registry", registry.state_db_path())):
+        if pathlib.Path(path).resolve() != scratch.db.resolve():
+            raise RuntimeError(f"the {what} would read {path}, not the demo copy {scratch.db}; not serving")
+    return create_app(db_path=scratch.db, outbox_dir=scratch.outbox, scheduler=False)
 
 
 @app.command()

@@ -199,13 +199,16 @@ Fill every field you can in every case, then set status:
   club's own league unknown, unknown or ambiguous league). Write one short clarification_question that covers every gap.
 - unsupported: the request depends on something the data cannot measure. Write unsupported_reason in plain words.
   It takes precedence over needs_clarification.
-  * Playing style described only in words, with no player named as the model ("good at pressing",
-    "progressive passer", "comfortable on the ball", "strong in the air", "a ball-playing centre-back"):
-    the public data has no event-level style statistics. unsupported_reason must say so and offer the
-    adaptation proxy instead: {ADAPTATION_PROXY}. A named player is different: see Style reference.
   * Wages, salary, contract length, agent fees, sell-on clauses, injury history, fitness or medical risk:
     not in the data. Say which item is out of scope and what the system does cover (fees, market value,
     minutes, age, position, league fit).
+  Playing style described only in words, with no player named as the model ("presses high", "good at pressing",
+  "progressive passer", "strong in the air", "a leader", "work rate", "a ball-playing centre-back"), is not a
+  reason for unsupported: the system does not filter on a style described in words, so it solves without that
+  criterion and states it in the assumptions itself. Fill every other field and set status from everything else.
+  A style word removes only itself: when the request also depends on anything else the data cannot check (a
+  spoken language, a particular passport, character, past competitions, wages, injuries), set unsupported and
+  name that item in unsupported_reason. A named player is different: see Style reference.
 
 ## Style reference
 A request may name one player as the model for the signing's style: "plays like Jordi Alba", "a left back like
@@ -342,6 +345,44 @@ SQUAD_DROPPED_NOTE = (
 )
 CLUB_ID_DROPPED_NOTE = "A club id set by the parser was dropped: the buying club comes from the club profile only."
 STYLE_DROPPED_NOTE = "A style reference was dropped: the player it names does not appear in the request."
+STYLE_ASKED_NOTE = ("The style reference the parser read is not named in the request, so it is not used until the "
+                    "question about it is answered.")
+STYLE_COMPLETED_NOTE = ("The style reference '{name}' is the parser's reading of '{asked}' in the request; check it is "
+                        "the player you meant.")
+STYLE_GENERIC_NOTE = "The playing style described in words is not filtered on; the shortlist ignores it."
+STYLE_WHO_QUESTION = ("Which player should the signing play like? I read '{name}', but the request does not name him. "
+                      "Answer with his full name, or say to go on without a style reference.")
+# A reason the parser gave for unsupported that names style (review minor 13: not "press conference", not "league
+# leader"). `_style_only` then checks it names nothing else.
+_STYLE_REASON = re.compile(
+    r"\bstyle\b|event[\s-]level|\bpress(?:ing|es)\b|\bpress[\s-]resist|\bhigh[\s-]press|\baerial\b|in the air"
+    r"|(?<!league\s)\bleader(?:ship)?\b|work[\s-]?rate|\bpace\b|\bdribbl",
+    re.IGNORECASE,
+)
+# Words a style-only reason may use besides the style words themselves ("Pressing is not measured in the public
+# data, which has no event-level style statistics"). Anything else in the reason is another criterion.
+_STYLE_REASON_WORDS = set(
+    "a an the and or of in on to for by with is are be been not no cannot can't can isn't aren't there this that it "
+    "its which who described words word only alone data public dataset measured measurable measure available "
+    "hold holds held hasn't has have statistics stats event level style styles playing play plays trait traits "
+    "criterion criteria pressing presses press resistant resistance high intensity aerial air ability heading "
+    "leader leadership work rate ethic pace pacy fast quick dribbling dribbler dribble creative creativity passer "
+    "passing progressive ball playing ball-playing carrier carrying vision range technical physical stamina "
+    "engine box-to-box like profile player players i we rank candidates instead offer system so".split()
+)
+
+
+def _style_only(reason: str | None) -> bool:
+    """True when the parser's unsupported reason is about playing style and nothing else (review I-1): the proxy
+    sentence and the style phrases removed, every word left is one a style-only reason uses."""
+    if not reason:
+        return False
+    from backend.agent import offline_parse  # here: offline_parse imports this module
+
+    rest = reason.replace(ADAPTATION_PROXY, " ").lower()
+    rest = offline_parse._STYLE_WORDS.sub(" ", rest)
+    words = re.findall(r"[a-z][a-z'-]*", rest)
+    return bool(_STYLE_REASON.search(reason)) and all(w in _STYLE_REASON_WORDS for w in words)
 # Free squad places must come from the user's words, never from a league's squad size or a player count.
 _SQUAD_WORDING = re.compile(
     r"\bsquad\b|\bregistration\b|\bplaces?\b|\b25[\s-]?man\b|\bmake\s+room\b|\bno\s+room\b",
@@ -477,9 +518,16 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
       count) and the figure is in the request (0 also from "full", "make room", "no room" or "no places");
       otherwise it and the parser's notes about it are dropped with a note. It is never read from memory.
     - `club_id` comes from the club profile only (`memory.apply`); a parser-set value is dropped with a note.
-    - `similar_to_name` is kept only when every one of its name tokens (`ea.name_tokens`) is in the request;
-      otherwise it is dropped with a note. `similar_to` (the id) is always cleared: the validator resolves it
-      from the name.
+    - `similar_to_name` is kept when its name tokens (`ea.name_tokens`) are all in the request, and also when
+      only some are (the parser completed "Alba" to "Jordi Alba"), then with a note naming what the request
+      said. A name sharing no token with the request is dropped and asked about (needs_clarification), so a
+      reference the parser invented never silently turns into an answer without the style filter.
+      `similar_to` (the id) is always cleared: the validator resolves it from the name.
+    - A playing style described only in words ("presses high", "good in the air", "a leader", "work rate";
+      `offline_parse.style_notes`) with no style reference kept: one line per trait goes into the assumptions
+      ("Pressing is not measured in this data; the shortlist ignores it."), and an `unsupported` the parser set
+      for that alone (no wages, contract, injury or other out-of-scope wording in the request, and a reason
+      about style or none) becomes ok, so the request is solved without the criterion. Both readers pass here.
     Membership, not attribution: a number from the request quoted in the wrong place still passes.
     """
     c = spec.constraints
@@ -503,9 +551,18 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
         places = None
     ref_name = (c.similar_to_name or "").strip() or None
     ref_tokens = name_tokens(ref_name) if ref_name else frozenset()
-    style_dropped = ref_name is not None and not (ref_tokens and ref_tokens <= name_tokens(text))
-    if style_dropped:
+    text_tokens = name_tokens(text)
+    in_request = ref_tokens & text_tokens
+    # review M2: "plays like Alba" read as "Jordi Alba" is kept when the request names part of it (with a note);
+    # a name the request does not mention at all is asked about, never dropped while the rest still solves
+    style_completed = ref_name is not None and bool(in_request) and not ref_tokens <= text_tokens
+    style_unnamed = ref_name is not None and not in_request
+    unnamed_ref = ref_name if style_unnamed else None
+    if style_unnamed:
         ref_name = None
+    from backend.agent import offline_parse  # here: offline_parse imports this module
+
+    traits = [] if ref_name else offline_parse.style_notes(text)
 
     from backend.agent.orchestrator import season_labels  # here, not at the top: orchestrator imports this module
 
@@ -529,8 +586,12 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
         notes.append(SQUAD_DROPPED_NOTE)
     if c.club_id is not None:
         notes.append(CLUB_ID_DROPPED_NOTE)
-    if style_dropped:
+    if style_unnamed:  # review minor 9: swapped for STYLE_ASKED_NOTE below while the who question is open
         notes.append(STYLE_DROPPED_NOTE)
+    if style_completed:
+        asked = " ".join(w for w in ref_name.split() if name_tokens(w) and name_tokens(w) <= text_tokens) or ref_name
+        notes.append(STYLE_COMPLETED_NOTE.format(name=ref_name, asked=asked))
+    notes += [t for t in traits if t not in spec.assumptions]
     assumptions = [a for a in kept if not _unsourced(a, allowed)]
     if len(assumptions) < len(kept):
         notes.append(DROPPED_NOTE)
@@ -545,8 +606,21 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
     reason = spec.unsupported_reason
     if reason and _unsourced(reason, allowed):
         reason = FALLBACK_UNSUPPORTED
+    style_reason = _style_only(reason)
+    if (status == "unsupported" and (traits or style_reason) and not ref_name and not offline_parse.out_of_scope_items(text)
+            and (not reason or reason == FALLBACK_UNSUPPORTED or style_reason)
+            and not offline_parse.unread_items(text, vocab)):
+        # a style described in words is solved without it (the trait lines say so), not refused. Only that: a
+        # reason naming anything else, or request words the reader cannot place, keep the refusal (review I-1)
+        status, reason = ("needs_clarification" if question else "ok"), None
+        if not traits:  # words the reader's English patterns miss ("un meneur de jeu créatif")
+            assumptions.append(STYLE_GENERIC_NOTE)
     if status == "unsupported" and not reason:
         reason = FALLBACK_UNSUPPORTED
+    if unnamed_ref is not None and status != "unsupported":
+        notes = [STYLE_ASKED_NOTE if n == STYLE_DROPPED_NOTE else n for n in notes]
+        ask = STYLE_WHO_QUESTION.format(name=unnamed_ref)
+        status, question = "needs_clarification", " ".join(q for q in (question, ask) if q)
     if not budget_ok and status != "unsupported":
         ask = (f"The budget I read, EUR {c.budget_eur:,}, is not a figure in the request. "
                "What is the fee budget in euros?")  # fmt: skip
