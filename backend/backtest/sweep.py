@@ -28,8 +28,8 @@ Leakage. Decisions in every variant read only rows dated before the window's as_
 default, the 2020 and 2021 holdout windows are not strictly out of time for it; 2022 and 2023 are.
 
 Parallel processes. Each part (and each value of a part) writes its own partial file under
-state/sweep/parts/<data_version>-<code hash incl. this file>/, and each variant window its own
-checkpoint under state/sweep/windows/<data_version>-<window code hash>/, named by every parameter
+state/sweep/parts/<data_version>-<code hash incl. this file>-<price model>/, and each variant window its own
+checkpoint under state/sweep/windows/<data_version>-<window code hash>-<price model>/, named by every parameter
 (a wording change here never orphans a computed window). Nothing here writes state/backtest/ except through `run_backtest`, which writes
 the default checkpoints exactly as `tda backtest` would (no reports). Run `tda backtest` first, then
 the parts in parallel, then `--assemble`.
@@ -52,6 +52,7 @@ from backend.backtest.run import (
     POOL_MIN_MINUTES,
     WindowResult,
     checkpoint_source,
+    checkpoint_tag,
     dump_atomic,
     run_backtest,
     run_window,
@@ -60,6 +61,7 @@ from backend.backtest.run import (
 from backend.agent.spec import Weights
 from backend.backtest.windows import HEADLINE_YEARS, TUNE_YEARS, window_as_of
 from backend.config import settings
+from backend.data import price
 from backend.models.cohorts import GROWTH_HORIZON_DAYS, data_version, horizon_days_of
 
 TUNE = list(range(TUNE_YEARS[0], TUNE_YEARS[1] + 1))
@@ -94,9 +96,9 @@ assert int(round(HORIZON_GRID[1] * 365 / 12)) == GROWTH_HORIZON_DAYS  # 24 month
 
 
 def source_tag() -> str:
-    """Code the sweep's results depend on: the window checkpoint hash plus this file."""
+    """What the sweep's results depend on: the window checkpoint hash, this file and `price.PRICE_MODEL`."""
     h = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:6]
-    return f"{checkpoint_source()}{h}"
+    return f"{checkpoint_source()}{h}-{price.PRICE_MODEL}"
 
 
 def sweep_dir(con: duckdb.DuckDBPyConnection) -> Path:
@@ -108,7 +110,7 @@ def variant_checkpoint_path(con: duckdb.DuckDBPyConnection, as_of: date, *, min_
     """One window of one variant, keyed like the backtest's checkpoints (data and window code) plus every
     parameter in the name, so no variant can load another's result or the default's."""
     return (
-        settings.state_dir / "sweep" / "windows" / f"{data_version(con)}-{checkpoint_source()}"
+        settings.state_dir / "sweep" / "windows" / checkpoint_tag(con)
         / f"{as_of.isoformat()}__m{int(min_minutes)}__h{int(horizon_months)}.joblib"
     )  # fmt: skip
 
@@ -448,11 +450,16 @@ def _int(v) -> str:
     return "n/a" if v is None else f"{v:,.0f}"
 
 
-def render_markdown(payload: dict, parts: dict) -> str:
+def render_markdown(payload: dict, parts: dict, model: str | None = None) -> str:
+    """sweep.md. `model` is the price model the parts were computed with; default `price.PRICE_MODEL`,
+    which is right for `assemble`: it loads parts from the directory keyed by that model (`source_tag`)."""
+    from backend.backtest.report import price_definition
+
+    model = model or price.PRICE_MODEL
     dv, tune, hold = payload["data_version"], payload["tune_years"], payload["holdout_years"]
     W, M, H = payload["weights"], payload["min_minutes"], payload["horizon_months"]
     src = f"Source: transfermarkt-datasets snapshot {dv}, summer windows as of 1 July {tune[0]} and {tune[-1]} (tune) and {hold[0]} to {hold[-1]} (holdout), generated {payload['generated']}."
-    L = ["# Sweep of the fixed numbers", "", src, ""]
+    L = ["# Sweep of the fixed numbers", "", src, "", f"Price (`PRICE_MODEL = \"{model}\"`): {price_definition(model)}.", ""]
     L += [
         "Each fixed number in the backtest was tried against alternatives on the 2018 and 2019 windows, the best taken by a rule set "
         "before looking, and the headline years 2020 to 2023 kept as the holdout. Beat rate throughout is the headline metric: share "

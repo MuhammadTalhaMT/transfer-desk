@@ -108,30 +108,50 @@ DATED = {"appearances": "date", "transfers": "transfer_date", "games": "date", "
          "game_events": "date"}  # fmt: skip
 
 
-def test_squad_is_the_same_on_a_snapshot_cut_at_as_of(con, betis):
-    """squad_as_of over views holding only rows dated before as_of returns the same frame: its SQL reads
-    nothing on or after the decision date."""
+def _cut_at(con, as_of: date) -> duckdb.DuckDBPyConnection:
+    """An in-memory connection whose views hold only the snapshot's rows dated before `as_of`."""
     path = con.execute("select path from duckdb_databases() where database_name = current_database()").fetchone()[0]
     cols: dict[str, list[str]] = {}
     for t, c in con.execute("select table_name, column_name from information_schema.columns").fetchall():
         cols.setdefault(t, []).append(c)
     cut = duckdb.connect()
+    cut.execute(f"attach '{path}' as src (read_only)")
+    d = as_of.isoformat()
+    for t in cols:
+        if t in DATED:
+            cut.execute(f"create view {t} as select * from src.{t} where {DATED[t]} < DATE '{d}'")
+        elif t == "club_games":
+            cut.execute(f"create view {t} as select * from src.{t} where game_id in "
+                        f"(select game_id from src.games where date < DATE '{d}')")  # fmt: skip
+        else:
+            cut.execute(f"create view {t} as select * from src.{t}")
+    return cut
+
+
+def test_squad_is_the_same_on_a_snapshot_cut_at_as_of(con, betis):
+    """squad_as_of over views holding only rows dated before as_of returns the same frame: its SQL reads
+    nothing on or after the decision date."""
+    cut = _cut_at(con, AS_OF)
     try:
-        cut.execute(f"attach '{path}' as src (read_only)")
-        d = AS_OF.isoformat()
-        for t in cols:
-            if t in DATED:
-                cut.execute(f"create view {t} as select * from src.{t} where {DATED[t]} < DATE '{d}'")
-            elif t == "club_games":
-                cut.execute(f"create view {t} as select * from src.{t} where game_id in "
-                            f"(select game_id from src.games where date < DATE '{d}')")  # fmt: skip
-            else:
-                cut.execute(f"create view {t} as select * from src.{t}")
         (n_after,) = cut.execute("select count(*) from src.appearances where date >= $d", {"d": AS_OF}).fetchone()
         assert n_after > 0  # the full snapshot does hold later rows, so the cut is a real test
         pd.testing.assert_frame_equal(squad.squad_as_of(cut, BETIS, AS_OF, league_hint="ES1"), betis)
     finally:
         cut.close()
+
+
+def test_cut_snapshot_fits_its_own_fee_model(con, monkeypatch):
+    """Under the fee model the cut connection fits its own model (it shares the snapshot's meta and so
+    its data_version, but not its database file) and still prices the squad the same."""
+    from tests.data.test_fee_model import assert_fits_its_own
+
+    cut = _cut_at(con, AS_OF)
+    try:
+        clean, got = assert_fits_its_own(con, cut, AS_OF, lambda c: squad.squad_as_of(c, BETIS, AS_OF, league_hint="ES1"),
+                                         monkeypatch)
+    finally:
+        cut.close()
+    pd.testing.assert_frame_equal(got, clean)
 
 
 def test_minutes_share_is_league_minutes_over_club_league_games(con, betis):

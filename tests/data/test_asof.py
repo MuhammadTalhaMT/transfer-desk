@@ -168,20 +168,42 @@ POISON = {
     "injuries": ("from_date", "days_missed + 1000 as days_missed, games_missed + 100 as games_missed"),
     "odds": ("date", "home_goals + 9 as home_goals, ps_close_home * 0 + 1.01 as ps_close_home"),
 }
+
+
+POISONED_SUFFIX = "-poisoned"
+
+
+def _unpoisoned(obj, con):
+    """`obj` (JSON-able) with the poisoned data_version written back as the clean one."""
+    clean = data_version_of(con)
+    return json.loads(json.dumps(obj, default=str).replace(clean + POISONED_SUFFIX, clean))
+
+
 def _poisoned(con, as_of: date) -> duckdb.DuckDBPyConnection:
     """Same snapshot, but every transfer, valuation, appearance, game and event dated on or after
     `as_of` is rewritten to be wildly different (fees x1000 and moves into Real Madrid, values
     x1000, appearances for Real Madrid with +5000 minutes, every game a LaLiga game), and so is every
     EA edition, injury and odds row dated on or after it (rating 99 at Real Madrid, +1000 days out,
     +9 home goals), and every injury still open on `as_of` (end and days out rewritten, so a reader
-    must clip at `as_of`). External tables absent from the snapshot (odds left out of a build) are skipped."""
+    must clip at `as_of`). External tables absent from the snapshot (odds left out of a build) are skipped.
+
+    Its meta table reports data_version + POISONED_SUFFIX, so any cache keyed by data version (the
+    fee model's, `fee_model._model_cache`) never serves a clean entry to it, nor it to a clean one.
+    """
     path = snapshot_db_path(data_version_of(con))
     p = duckdb.connect()
     p.execute(f"attach '{path}' as snap (read_only)")
     d = as_of.isoformat()
     present = {r[0] for r in p.execute("select table_name from duckdb_tables() where database_name = 'snap'").fetchall()}
-    for t in TABLES + [t for t in EXTERNAL_TABLES if t in present] + ["meta"]:
+    for t in TABLES + [t for t in EXTERNAL_TABLES if t in present]:
         p.execute(poisoned_view_sql(t, d, POISON, POISON_OPEN))
+    p.execute(
+        f"""
+        create view meta as
+        select * replace (case when key = 'data_version' then value || '{POISONED_SUFFIX}' else value end as value)
+        from snap.meta
+        """
+    )
     return p
 
 
@@ -259,11 +281,13 @@ def test_transfers_filtered(con, as_of):
 
     poisoned = _poisoned(con, as_of)
     try:
+        assert data_version_of(poisoned) == data_version_of(con) + POISONED_SUFFIX
         assert fee_value_ratio(poisoned, as_of) == fee_value_ratio(con, as_of)
         for src in ("GB1", "IT1", "NONE"):
             assert adaptation_rate(poisoned, src, "ES1", as_of) == adaptation_rate(con, src, "ES1", as_of)
         for pid in (50202, 69751, 81999):
-            assert player_history(poisoned, pid, as_of) == player_history(con, pid, as_of)
+            clean = json.loads(json.dumps(player_history(con, pid, as_of), default=str))
+            assert _unpoisoned(player_history(poisoned, pid, as_of), con) == clean
         a = candidate_pool(poisoned, as_of, ["Left-Back"], "ES1", 900)
         b = candidate_pool(con, as_of, ["Left-Back"], "ES1", 900)
         pd.testing.assert_frame_equal(a, b)

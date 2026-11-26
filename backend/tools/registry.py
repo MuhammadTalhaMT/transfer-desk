@@ -326,7 +326,7 @@ def query_players(spec: Spec, *, con: duckdb.DuckDBPyConnection | None = None) -
     cur = con or duck()
     dv = data_version_of(cur)
     positions = sorted({s.position for s in c.slots})
-    pool = asof.candidate_pool(cur, spec.as_of, positions, c.target_league, c.min_prev_minutes)
+    pool = asof.candidate_pool(cur, spec.as_of, positions, c.target_league, c.min_prev_minutes, buyer_club_id=c.club_id)
     if c.source_leagues:
         pool = pool[pool["league_id"].isin(c.source_leagues)].reset_index(drop=True)
     if c.club_id is not None:
@@ -387,6 +387,10 @@ def estimate_value(
     Scores rows of `pool` when given (the orchestrator passes the pool it just queried), otherwise
     builds the all-position pool with no minutes floor. Players absent from the as-of pool (no
     valuation in the year before as_of) are not scored.
+
+    The pool built here has no buying club, so price_eur is the no-buyer price. Under the flat ratio
+    that is every club's price; under the fee model (`price.PRICE_MODEL`) a club's own price can
+    differ, and `query_players` prices for the Spec's club, so pass its pool to get that price.
     """
     cur = con or duck()
     dv = data_version_of(cur)

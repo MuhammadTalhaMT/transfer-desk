@@ -11,14 +11,28 @@ valuation are dropped. The ratio is the median, so a handful of record fees cann
 Fewer than MIN_FEE_SAMPLE usable fees raises ValueError (first reached before 2012-07-01).
 
 Measured on the pinned snapshot (as_of 1 July): 2018 1.071, 2019 1.078, 2020 1.017, 2021 to 2023 1.000.
+
+`PRICE_MODEL` picks the ratio. "flat" is the single median above, for everyone. "fee_model" is a
+per-player ratio from `fee_model.fit_fee_model(con, as_of)` (age, value, leagues, club strength,
+sub-position, and the buying club's league and strength when a `buyer_club_id` is given), fitted
+on the same fee sample. Both the pool (`asof.candidate_pool`) and `proxy_price` go through
+`ratio_for`, so the switch moves both sides of a comparison together. The backtest prices every
+(buyer, player) pair of a window in one `model_ratio` call (`backtest.run._buyer_prices`).
 """
 
 from __future__ import annotations
 
 from datetime import date
+from typing import Literal
 
 import duckdb
+import numpy as np
 import pandas as pd
+
+PRICE_MODEL: Literal["flat", "fee_model"] = "flat"
+
+# How the fee model sets a ratio, for the texts that state the price basis (backtest report, rigor block).
+FEE_MODEL_BASIS = "HistGradientBoosting median on log(fee/value) trained on fee-paid transfers before as_of"
 
 
 VALUATION_LOOKBACK_DAYS = 365
@@ -64,12 +78,100 @@ def price_eur(mv_eur: float, ratio: float) -> float:
     return mv_eur * ratio
 
 
-def proxy_price(con: duckdb.DuckDBPyConnection, player_ids: list[int], as_of: date) -> pd.DataFrame:
-    """Proxy price for given players at `as_of`: columns player_id, mv_eur, valuation_date, ratio, price_eur."""
+def _seller_features(con: duckdb.DuckDBPyConnection, frame: pd.DataFrame, as_of: date, cache: bool) -> pd.DataFrame:
+    """age, mv_eur, seller league and strength, sub_position per row of `frame` at `as_of`.
+
+    `frame` needs player_id, mv_eur, club_id and league_id (the as-of club and its league, as
+    `asof.mv_as_of` and the pool give them). age, sub_position and club_strength are read from
+    the frame when present (the pool), else looked up at as_of with the pool's definitions.
+    """
+    from backend.data.fee_model import club_strength, player_bio
+
+    x = frame.reset_index(drop=True)
+    if "age" not in x or "sub_position" not in x:
+        bio = player_bio(con, x["player_id"]).set_index("player_id")
+        pid = x["player_id"].astype(int)
+        x = x.assign(
+            sub_position=pid.map(bio["sub_position"]),
+            age=(pd.Timestamp(as_of) - pd.to_datetime(pid.map(bio["date_of_birth"]))).dt.days / 365.25,
+        )
+    if "club_strength" not in x:
+        cs = club_strength(con, as_of, cache).set_index("club_id")["club_strength"]
+        x = x.assign(club_strength=x["club_id"].map(cs))
+    return pd.DataFrame(
+        {
+            "player_id": x["player_id"].astype("int64"),
+            "age": x["age"].astype(float),
+            "mv_eur": x["mv_eur"].astype(float),
+            "seller_league": x["league_id"].astype(object),
+            "seller_strength": x["club_strength"].astype(float),
+            "sub_position": x["sub_position"].astype(object),
+            "contract_years_left": np.nan,
+        }
+    )
+
+
+def _with_buyer(con: duckdb.DuckDBPyConnection, feats: pd.DataFrame, buyer, as_of: date, cache: bool) -> pd.DataFrame:
+    """Add buyer_league and buyer_strength for a per-row buyer club id (NaN where the id is missing)."""
+    from backend.data.fee_model import club_strength
+
+    cs = club_strength(con, as_of, cache).set_index("club_id")
+    b = pd.Series(np.asarray(buyer, dtype=float), index=feats.index)
+    return feats.assign(
+        buyer_league=b.map(cs["league_id"]).astype(object).where(b.notna(), None),
+        buyer_strength=b.map(cs["club_strength"]).astype(float),
+    )
+
+
+def model_ratio(
+    con: duckdb.DuckDBPyConnection,
+    frame: pd.DataFrame,
+    as_of: date,
+    buyer_club_id=None,
+    cache: bool = True,
+) -> np.ndarray:
+    """Fee model ratio per row of `frame` at `as_of` (see `_seller_features` for the columns needed).
+
+    `buyer_club_id`: one club id for every row, or one per row. The buyer's league and strength
+    are read at as_of from `asof.club_strength_as_of`. None (or NaN) leaves both buyer features
+    missing, which the model reads like a buyer outside the covered leagues.
+    """
+    from backend.data.fee_model import fit_fee_model
+
+    if len(frame) == 0:
+        return np.array([], dtype=float)
+    feats = _seller_features(con, frame, as_of, cache)
+    if buyer_club_id is None or np.ndim(buyer_club_id) == 0:
+        buyer = np.full(len(feats), np.nan if buyer_club_id is None else float(buyer_club_id))
+    else:
+        buyer = np.asarray(buyer_club_id, dtype=float)
+    feats = _with_buyer(con, feats, buyer, as_of, cache)
+    return fit_fee_model(con, as_of, cache=cache).predict_ratio(feats)
+
+
+def ratio_for(
+    con: duckdb.DuckDBPyConnection, frame: pd.DataFrame, as_of: date, buyer_club_id: int | None = None
+) -> float | np.ndarray:
+    """The fee/value ratio `PRICE_MODEL` selects: one float (flat) or one ratio per row (fee_model)."""
+    if PRICE_MODEL == "flat":
+        return fee_value_ratio(con, as_of)
+    if PRICE_MODEL == "fee_model":
+        return model_ratio(con, frame, as_of, buyer_club_id)
+    raise ValueError(f"unknown PRICE_MODEL {PRICE_MODEL!r}")
+
+
+def proxy_price(
+    con: duckdb.DuckDBPyConnection, player_ids: list[int], as_of: date, buyer_club_id: int | None = None
+) -> pd.DataFrame:
+    """Proxy price for given players at `as_of`, bought by `buyer_club_id` (fee model only).
+
+    Columns player_id, valuation_date, mv_eur, club_id, club_name, league_id, ratio, price_eur.
+    The flat ratio ignores the buyer.
+    """
     from backend.data.asof import mv_as_of
 
     mv = mv_as_of(con, player_ids, as_of)
-    ratio = fee_value_ratio(con, as_of)
+    ratio = ratio_for(con, mv, as_of, buyer_club_id)
     mv["ratio"] = ratio
     mv["price_eur"] = price_eur(mv["mv_eur"].astype(float), ratio)
     return mv

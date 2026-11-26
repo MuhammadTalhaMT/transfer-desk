@@ -30,6 +30,6 @@ Use instead:
 
 Model training and calibration cohorts need outcomes realised before the test `as_of`: with a 24-month horizon, cohort `as_of` must be at least 24 months earlier.
 
-Price on both sides of any comparison is the same proxy: as-of market value times the fee/value ratio fitted on fee-paid transfers before `as_of`. Real fees are reported beside it, never mixed in.
+Price on both sides is the fee model's prediction at `as_of`. The agent's pick, the baselines and the real signing are all priced as as-of market value times the fee/value ratio from `backend/data/fee_model.py`, fitted on fee-paid transfers dated before `as_of`, through `backend/data/price.py` (`ratio_for` in `candidate_pool` and `proxy_price`, `model_ratio` for the backtest's per-buyer table). In a backtest question all of them are priced for the same buyer, the question's buying club (`buyer_club_id`), and the budget is the real signing's price for that buyer. Its features are read as of the transfer date (training) or `as_of` (pricing): club strength and league come from `asof.club_strength_as_of`, never from a present-day column. `price.PRICE_MODEL` selects "fee_model" or the older flat median ratio; whichever it is, both sides use the same one. Real fees are reported beside it, never mixed in.
 
 `tests/data/test_leaks.py` checks the DuckDB include-list and greps the source for the columns above; keep it green.

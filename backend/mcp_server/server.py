@@ -259,7 +259,7 @@ def build_server(db_path: Path | None = None) -> tuple[MCPServer, Session]:
 
     @tool
     def estimate_value(player_ids: list[int], as_of: str, target_league: str | None = None) -> dict:
-        """Growth quantiles, expected value, downside, P(fit) and P(beat pool) for players eligible on as_of (ISO date). target_league is a competition id such as ES1. The first call for a new month trains a model and can take a minute or two."""
+        """Growth quantiles, expected value, downside, P(fit) and P(beat pool) for players eligible on as_of (ISO date). target_league is a competition id such as ES1. Prices are for no particular buying club; query_players prices for the Spec's club. The first call for a new month trains a model and can take a minute or two."""
         d = _check_range(_parse_date(as_of), earliest=MIN_MODEL_DATE)
         if not player_ids:
             raise ToolError("player_ids is empty; give at least one player id.")

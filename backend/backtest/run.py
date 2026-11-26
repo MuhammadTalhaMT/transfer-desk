@@ -6,10 +6,15 @@ Decide (reads dated strictly before as_of, through `con`):
 - `bundle_for(con, as_of)`: models trained by `train_models(con, as_of)` (outcomes before as_of),
   cached in state/models/bundles/.
 - the as-of pool: `candidate_pool(con, as_of, [], league, 900)`, scored by the bundle. One pool per
-  buying club's league (it drives the adaptation rate and so p_fit); the players and prices are the
-  same in every one.
-- the real signing's price: `proxy_price(con, [player], as_of)`, the same proxy that prices the pool.
-  budget_eur = ceil(that price), so the signing is affordable to himself.
+  buying club's league (it drives the adaptation rate and so p_fit); the players are the same in
+  every one.
+- prices (`price.PRICE_MODEL`): with "flat" (the default) every player has one price, as-of market
+  value x the median fee/value ratio before as_of, the same in every pool and for the real signing
+  (`proxy_price(con, [player], as_of)`). With "fee_model" a price depends on the buyer: every
+  question, club-window, baseline, random draw and evaluation reads the price for that question's
+  buying club (to_club_id) from one table, `_buyer_prices` (one fee model prediction for every
+  (buyer, pool player at its positions) pair, plus each real signing for his own buyer).
+- budget_eur = ceil(the real signing's price for his buyer), so the signing is affordable to himself.
 - sign_one: `solve` over the pool at the signing's sub_position under that budget, excluding the
   buying club's own players. Default weights `Weights()` (lam 0.5, kappa 0.5, tuned in sweep.py). `solve` also re-solves on its
   4 x 3 (lam, kappa) grid; each cell's pick is stored as `w<lam>_<kappa>_id` and evaluated as
@@ -67,6 +72,8 @@ from backend.backtest.windows import (DEFAULT_YEARS, HEADLINE_YEARS, QuestionSou
 from backend.config import settings
 from backend.data.asof import candidate_pool
 from backend.data.schema import CANDIDATE_COLUMNS
+from backend.data import price as price_model
+from backend.data.asof import mv_as_of
 from backend.data.price import proxy_price
 from backend.models.beat import beat_label
 from backend.models.cohorts import GROWTH_HORIZON_DAYS, _growth, build_cohort, data_version
@@ -107,6 +114,8 @@ class WindowResult:
     seconds: float = 0.0
     # per (lam, kappa) cell of the solver grid: {lam, kappa, beats, n, left, picks}, summed over optimal questions
     weight_grid: list = field(default_factory=list)
+    # `price.PRICE_MODEL` when the window was decided; the report states the basis from it
+    price_model: str = "flat"
 
 
 @dataclass
@@ -179,7 +188,9 @@ def _score(bundle: ModelBundle, pool: pd.DataFrame, as_of: date, dv: str) -> pd.
 class Decisions:
     as_of: date
     data_version: str
-    scored: pd.DataFrame  # base scored pool (league_hint None), all positions
+    # base scored pool (league_hint None), all positions. Under the fee model its price_eur is the
+    # no-buyer price: every decision and metric reprices per question from `buyer_prices`
+    scored: pd.DataFrame
     cases: pd.DataFrame
     squads: pd.DataFrame
     random_ids: np.ndarray  # (cases x draws), -1 where the question has no affordable pool
@@ -190,6 +201,10 @@ class Decisions:
     # agent (and weight-cell) picks outside `scored`, possible only when the agent's pool uses another
     # min_prev_minutes: player_id, sub_position, mv_eur, price_eur, so evaluation can value them
     extra_pool: pd.DataFrame | None = None
+    # fee model only (None under the flat ratio): price per (buyer_club_id, player_id) for every
+    # buying club of the window, see `_buyer_prices`
+    buyer_prices: pd.Series | None = None
+    price_model: str = "flat"  # `price.PRICE_MODEL` at decide time
 
 
 def _league(v) -> str | None:
@@ -218,6 +233,88 @@ def _spec(
         weights=Weights(),
         source_text="backtest",
     )
+
+
+# ---------------------------------------------------------------- per-buyer prices (fee model)
+
+
+def _buyer_prices(con: duckdb.DuckDBPyConnection, as_of: date, sig: pd.DataFrame, pools: list[pd.DataFrame]) -> pd.Series | None:
+    """Per-question pricing when `price.PRICE_MODEL` is "fee_model"; None (flat ratio, nothing changes) otherwise.
+
+    Rewrites sig's actual_price_eur / fee_value_ratio in place to the real signing's price for his own
+    buyer (to_club_id), and returns the price of every pool player at the positions each buying club
+    asks for (its questions' and club-window's slots), for that club, indexed (buyer_club_id,
+    player_id). The real signings are added for their own buyer. One fee model prediction covers
+    every pair.
+    """
+    if price_model.PRICE_MODEL != "fee_model":
+        return None
+    priced = sig["actual_mv_eur"].astype(float) > 0
+    rows = sig[priced]
+    mv = mv_as_of(con, rows["player_id"].astype(int).unique().tolist(), as_of).set_index("player_id")
+    own = mv.loc[rows["player_id"].astype(int)].reset_index()
+    ratio = price_model.model_ratio(con, own, as_of, rows["to_club_id"].astype(float).to_numpy())
+    sig.loc[priced, "fee_value_ratio"] = ratio
+    sig.loc[priced, "actual_price_eur"] = price_model.price_eur(rows["actual_mv_eur"].astype(float).to_numpy(), ratio)
+
+    players = pd.concat(pools).drop_duplicates("player_id")
+    by_pos = {pos: g for pos, g in players.groupby("sub_position")}
+    want = rows.groupby("to_club_id")["sub_position"].unique()
+    parts = []
+    for cid, positions in want.items():
+        found = [by_pos[p] for p in positions if p in by_pos]
+        if found:  # a club whose positions have no pool player falls through to empty_pool, as under flat
+            parts.append(pd.concat(found).assign(buyer_club_id=int(cid)))
+    pairs = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=["buyer_club_id", "player_id", "mv_eur"])
+    pairs["price_eur"] = price_model.price_eur(
+        pairs["mv_eur"].astype(float).to_numpy(),
+        price_model.model_ratio(con, pairs, as_of, pairs["buyer_club_id"].astype(float).to_numpy()),
+    ) if len(pairs) else np.array([], dtype=float)
+    own = pd.DataFrame({"buyer_club_id": rows["to_club_id"].astype(int), "player_id": rows["player_id"].astype(int),
+                        "price_eur": sig.loc[priced, "actual_price_eur"].astype(float)})
+    # own first: a real signing who is also in his buyer's pool keeps the price his budget came from
+    table = pd.concat([own, pairs[["buyer_club_id", "player_id", "price_eur"]]], ignore_index=True)
+    table = table.drop_duplicates(["buyer_club_id", "player_id"])
+    return table.set_index(["buyer_club_id", "player_id"])["price_eur"].sort_index()
+
+
+def _lookup(prices: pd.Series, buyers, ids) -> np.ndarray:
+    """Price per (buyer, player) pair; NaN where the pair is not priced (or the id is missing)."""
+    b = np.asarray(buyers, dtype=float).ravel()
+    i = np.asarray(ids, dtype=float).ravel()
+    ok = ~np.isnan(b) & ~np.isnan(i)
+    out = np.full(len(i), np.nan)
+    if ok.any():
+        key = pd.MultiIndex.from_arrays([b[ok].astype("int64"), i[ok].astype("int64")])
+        out[ok] = prices.reindex(key).to_numpy(dtype=float)
+    return out
+
+
+def _priced(frame: pd.DataFrame, prices: pd.Series | None, club_id, positions=None) -> pd.DataFrame:
+    """`frame` priced for buyer `club_id`, unchanged under the flat ratio.
+
+    With the fee model, rows are first narrowed to `positions` (the buyer's slots; the table prices
+    only those), and every remaining row must be priced.
+    """
+    if prices is None:
+        return frame
+    if positions is not None:
+        frame = frame[frame["sub_position"].isin(list(positions))]
+    p = _lookup(prices, np.full(len(frame), float(club_id)), frame["player_id"].to_numpy())
+    if np.isnan(p).any():
+        raise ValueError(f"{int(np.isnan(p).sum())} players have no price for buyer {club_id}")
+    return frame.assign(price_eur=p)
+
+
+def _out_for(out: pd.DataFrame, prices: pd.Series | None, club_id) -> pd.DataFrame:
+    """The outcome table with price and value created for buyer `club_id` (unchanged under the flat ratio).
+
+    Players not priced for that buyer (other clubs' real signings) get NaN, so they cannot be mixed in.
+    """
+    if prices is None:
+        return out
+    p = _lookup(prices, np.full(len(out), float(club_id)), out.index.to_numpy())
+    return out.assign(price_eur=p, value_created=out["mv_24m"].astype(float).to_numpy() - p)
 
 
 def decide_window(
@@ -278,6 +375,7 @@ def decide_window(
                  "valuation_date": "actual_valuation_date"}
     )
     sig = sig.merge(prices, on="player_id", how="left")
+    buyer_prices = _buyer_prices(con, as_of, sig, [scored] if not variant_pool else [scored, agent_base])
     priced = sig["actual_mv_eur"].astype(float) > 0
     sig = sig[priced].reset_index(drop=True)
     sig["budget_eur"] = sig["actual_price_eur"].map(lambda p: int(math.ceil(p)))
@@ -297,7 +395,7 @@ def decide_window(
     for i, s in sig.iterrows():
         pos, budget, league = s["sub_position"], int(s["budget_eur"]), _league(s["buyer_league"])
         exclude = club_players.get(int(s["to_club_id"]), set())
-        aff = bl.affordable(scored, pos, budget, exclude)
+        aff = bl.affordable(_priced(scored, buyer_prices, s["to_club_id"], [pos]), pos, budget, exclude)
         row = {
             "case_id": i,
             "as_of": as_of.isoformat(),
@@ -329,7 +427,7 @@ def decide_window(
         else:
             spec = _spec("sign_one", as_of, budget, {pos: 1}, league, list(exclude), agent_min_minutes)
             pool = scored_for(league)
-            pos_pool = pool[pool["sub_position"] == pos]
+            pos_pool = _priced(pool[pool["sub_position"] == pos], buyer_prices, s["to_club_id"])
             sol = solve(spec, pos_pool)
             row["status"] = sol.status
             if sol.status == "optimal":
@@ -377,7 +475,8 @@ def decide_window(
         league = _league(g["buyer_league"].iloc[0])
         exclude = club_players.get(int(cid), set())
         pool = scored_for(league)
-        pool = pool[pool["sub_position"].isin(slots)]
+        pool = _priced(pool[pool["sub_position"].isin(slots)], buyer_prices, cid)
+        sq_scored = _priced(scored, buyer_prices, cid, slots)
         spec = _spec("squad_fill", as_of, budget, slots, league, list(exclude))
         sol = solve(spec, pool)
         row = {
@@ -400,8 +499,8 @@ def decide_window(
         }
         # baselines share the agent's total budget across slots (no per-slot cap), no player twice
         for rule in bl.DETERMINISTIC:
-            row[f"{rule}_ids"] = bl.fill_shared(scored, row["slot_positions"], budget, exclude, rule)
-        squad_rand.append(bl.random_fill_shared(scored, row["slot_positions"], budget, exclude, srng))
+            row[f"{rule}_ids"] = bl.fill_shared(sq_scored, row["slot_positions"], budget, exclude, rule)
+        squad_rand.append(bl.random_fill_shared(sq_scored, row["slot_positions"], budget, exclude, srng))
         squads.append(row)
 
     counts = {
@@ -445,6 +544,8 @@ def decide_window(
         bundle_info=info,
         bundle=bundle,
         extra_pool=pd.DataFrame(list(extra_rows.values()), columns=["player_id", "sub_position", "mv0", "price_eur"]),
+        buyer_prices=buyer_prices,
+        price_model=price_model.PRICE_MODEL,
     )
 
 
@@ -501,6 +602,10 @@ def outcome_table(
 ) -> tuple[pd.DataFrame, float]:
     """Per player: mv0, price, 24-month value, log growth, left, beat, minutes share.
 
+    Under the fee model price_eur and value_created here are the no-buyer price (pool players) or the
+    real signing's own-buyer price; `evaluate_window` reprices every metric per question
+    (`_out_for`, `_strategy_cols`), so read these two columns only under the flat ratio.
+
     `extra`: players outside the pool (real signings) with player_id, sub_position, mv0, price_eur.
     Returns the table (indexed by player_id) and the season median log growth over the pool.
     `horizon_days` moves the value window (default 24 months); the columns keep their names.
@@ -537,8 +642,13 @@ def _hindsight_best(scored: pd.DataFrame, out: pd.DataFrame, pos: str, budget: f
     return float(v.max()) if v.notna().any() else np.nan
 
 
-def _strategy_cols(cases: pd.DataFrame, out: pd.DataFrame, season_median: float, prefix: str, ids: pd.Series) -> None:
+def _strategy_cols(cases: pd.DataFrame, out: pd.DataFrame, season_median: float, prefix: str, ids: pd.Series,
+                   prices: pd.Series | None = None) -> None:
+    """`prices`: the fee model's (buyer, player) prices; each pick is then priced for its own question's buyer."""
     o = out.reindex(ids.astype("float").astype("Int64"))
+    if prices is not None:
+        p = _lookup(prices, cases["to_club_id"].to_numpy(dtype=float), ids.to_numpy(dtype=float))
+        o = o.assign(price_eur=p, value_created=o["mv_24m"].to_numpy(dtype=float) - p)
     cases[f"{prefix}_log_growth"] = o["log_growth"].to_numpy(dtype=float)
     cases[f"{prefix}_dlog"] = cases[f"{prefix}_log_growth"] - season_median
     cases[f"{prefix}_left"] = o["left"].to_numpy(dtype=object)
@@ -587,14 +697,23 @@ def evaluate_window(
             club_players.setdefault(int(cid), set()).add(int(pid))
 
     ok = cases["status"] == "optimal" if len(cases) else pd.Series(dtype=bool)
+    bp = getattr(dec, "buyer_prices", None)  # None under the flat ratio
+    outs: dict = {}
+
+    def out_for(cid):
+        if cid not in outs:
+            outs[cid] = _out_for(out, bp, cid)
+        return outs[cid]
+
     cases["hindsight_value"] = [
-        _hindsight_best(scored, out, r.sub_position, r.budget_eur, club_players.get(r.to_club_id, set())) if r.status == "optimal" else np.nan
+        _hindsight_best(_priced(scored, bp, r.to_club_id, [r.sub_position]), out_for(r.to_club_id), r.sub_position, r.budget_eur,
+                        club_players.get(r.to_club_id, set())) if r.status == "optimal" else np.nan
         for r in cases.itertuples()
     ]
     id_cols = {"agent": "agent_id", "actual_signing": "player_id", **{r: f"{r}_id" for r in bl.DETERMINISTIC}}
     for s, col in id_cols.items():
         ids = cases[col].where(ok) if col in cases else pd.Series(np.nan, index=cases.index)
-        _strategy_cols(cases, out, season_median, s, ids)
+        _strategy_cols(cases, out, season_median, s, ids, bp)
     weight_grid = _weight_cells(cases, out, ok)
 
     # random: (cases x draws) matrices over the same questions
@@ -617,14 +736,21 @@ def evaluate_window(
         "regret": ((hind - mat("value_created")) / budget).astype(np.float32),
         "left": np.where(mask, np.nan, flat["left"].to_numpy(dtype=float).reshape(shape)).astype(np.float32),
     }
-    vc_ll = np.where(rnd["left"] > 0.5, -mat("price_eur"), mat("value_created"))
+    if bp is not None:
+        rp = _lookup(bp, np.repeat(cases["to_club_id"].to_numpy(dtype=float), shape[1]), np.where(rid < 0, np.nan, rid).ravel())
+        rp = rp.reshape(shape)
+        rp[mask] = np.nan
+        rnd["regret"] = ((hind - (mat("mv_24m") - rp)) / budget).astype(np.float32)
+        vc_ll = np.where(rnd["left"] > 0.5, -rp, mat("mv_24m") - rp)
+    else:
+        vc_ll = np.where(rnd["left"] > 0.5, -mat("price_eur"), mat("value_created"))
     rnd["regret_ll"] = ((hind - vc_ll) / budget).astype(np.float32)
 
     sel = cases[ok] if len(cases) else cases
     metrics = {s: strategy_metrics(sel, s) for s in id_cols}
     metrics["random"] = random_metrics(sel, {k: v[ok.to_numpy()] if len(cases) else v for k, v in rnd.items()})
 
-    squads, squad_metrics, squad_rnd = _evaluate_squads(dec, squads, out, season_median, club_players)
+    squads, squad_metrics, squad_rnd = _evaluate_squads(dec, squads, out, season_median, club_players, out_for if bp is not None else None)
 
     cal = {
         "picks": reliability(sel.get("agent_p_beat"), sel.get("agent_beat")),
@@ -670,6 +796,7 @@ def evaluate_window(
         season_median_log_growth=season_median,
         seconds=seconds,
         weight_grid=weight_grid,
+        price_model=getattr(dec, "price_model", "flat"),
     )
 
 
@@ -762,13 +889,20 @@ def _distinct(sel: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     return d["agent_p_beat"], d["agent_beat"]
 
 
-def _evaluate_squads(dec: Decisions, squads: pd.DataFrame, out: pd.DataFrame, season_median: float, club_players: dict):
+def _evaluate_squads(dec: Decisions, squads: pd.DataFrame, out: pd.DataFrame, season_median: float, club_players: dict,
+                     out_for=None):
+    """`out_for(club_id)`: the outcome table priced for that buyer (fee model); None uses `out` for every club."""
     strategies = ["agent", "actual_signing", *bl.DETERMINISTIC]
     if squads.empty:
         return squads, {s: _empty_squad_metrics() for s in [*strategies, "random"]}, {}
     scored = dec.scored
+    bp = getattr(dec, "buyer_prices", None) if out_for is not None else None
+    base_out = out
 
-    def portfolio(ids: list) -> dict:
+    def club_out(cid) -> pd.DataFrame:
+        return base_out if out_for is None else out_for(cid)
+
+    def portfolio(ids: list, out: pd.DataFrame = base_out) -> dict:
         ids = [int(i) for i in ids if i is not None and not (isinstance(i, float) and math.isnan(i))]
         o = out.reindex(ids)
         valued = o[~o["left"].astype(bool) & o["mv_24m"].notna()]
@@ -790,11 +924,13 @@ def _evaluate_squads(dec: Decisions, squads: pd.DataFrame, out: pd.DataFrame, se
 
     hind = []
     for r in squads.itertuples():
-        hind.append(_squad_hindsight(dec, scored, out, r, club_players.get(r.to_club_id, set())))
+        hind.append(_squad_hindsight(dec, _priced(scored, bp, r.to_club_id, set(r.slot_positions)), club_out(r.to_club_id), r,
+                                     club_players.get(r.to_club_id, set())))
     squads["hindsight_value"] = hind
     for s in strategies:
         col = {"agent": "agent_ids", "actual_signing": "actual_ids"}.get(s, f"{s}_ids")
-        res = [portfolio(ids) if st == "optimal" else {} for ids, st in zip(squads[col], squads["status"])]
+        res = [portfolio(ids, club_out(cid)) if st == "optimal" else {}
+               for ids, st, cid in zip(squads[col], squads["status"], squads["to_club_id"])]
         for k in ["dlog", "left", "beat", "minutes_share", "value", "dlog_ll", "beat_ll", "value_ll", "filled"]:
             squads[f"{s}_{k}"] = [x.get(k, np.nan) for x in res]
         squads[f"{s}_regret"] = (squads["hindsight_value"] - squads[f"{s}_value"]) / squads["budget_eur"]
@@ -809,6 +945,7 @@ def _evaluate_squads(dec: Decisions, squads: pd.DataFrame, out: pd.DataFrame, se
         if not ok[i]:
             continue
         bad = (ids < 0).any(axis=0)  # draws that could not fill every slot under the shared budget
+        out = club_out(r.to_club_id)
         o_mv24 = out["mv_24m"].reindex(ids.ravel()).to_numpy(dtype=float).reshape(ids.shape)
         o_mv0 = out["mv0"].reindex(ids.ravel()).to_numpy(dtype=float).reshape(ids.shape)
         o_left = out["left"].reindex(ids.ravel()).to_numpy(dtype=float).reshape(ids.shape)
@@ -1121,9 +1258,16 @@ def checkpoint_source() -> str:
 
 
 def checkpoint_path(con: duckdb.DuckDBPyConnection, as_of: date, source: QuestionSource = "movers") -> Path:
-    """The default backtest's window checkpoint. Sweep variants never use it (see sweep.py)."""
+    """The default backtest's window checkpoint, per price model and question source. Sweep variants never
+    use it (see sweep.py)."""
     suffix = "" if source == "movers" else f"-{source}"
-    return settings.state_dir / "backtest" / f"{data_version(con)}-{checkpoint_source()}" / f"{as_of.isoformat()}{suffix}.joblib"
+    return settings.state_dir / "backtest" / checkpoint_tag(con) / f"{as_of.isoformat()}{suffix}.joblib"
+
+
+def checkpoint_tag(con: duckdb.DuckDBPyConnection) -> str:
+    """Data version, window code hash and `price.PRICE_MODEL`: a window decided under one price model is
+    never loaded as the other's."""
+    return f"{data_version(con)}-{checkpoint_source()}-{price_model.PRICE_MODEL}"
 
 
 def dump_atomic(obj, path: Path) -> None:

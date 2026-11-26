@@ -55,6 +55,7 @@ from backend.backtest.run import (
     weight_grid_rates,
 )
 from backend.backtest.windows import TUNE_YEARS
+from backend.data import price as price_model
 from backend.data.citation import DATASET_URL
 
 LABELS = {
@@ -1022,8 +1023,35 @@ def fee_paid_section(report: BacktestReport, src: str, block: dict) -> list[str]
     return L
 
 
+FEE_MODEL_METHOD = f"as-of market value x fee model prediction at as_of for the question's buying club: {price_model.FEE_MODEL_BASIS}"
+
+
+def report_price_model(report: BacktestReport) -> str:
+    """The price model every window was computed with (`WindowResult.price_model`), the fee-paid run's
+    windows included. Windows saved before the field existed were flat. Raises if the windows disagree."""
+    models = {getattr(w, "price_model", "flat") for w in [*report.windows, *report.fee_paid]}
+    if len(models) > 1:
+        raise ValueError(f"windows were priced by different models: {sorted(models)}; rerun them under one PRICE_MODEL")
+    return models.pop() if models else price_model.PRICE_MODEL
+
+
+def price_method(model: str) -> str:
+    """The price basis in the Method paragraph, for price model `model`."""
+    if model == "fee_model":
+        return FEE_MODEL_METHOD
+    return "as-of market value x fee/value ratio fitted on fees before as_of"
+
+
+def price_definition(model: str) -> str:
+    """The price basis in the Definitions list, for price model `model`."""
+    if model == "fee_model":
+        return f"{FEE_MODEL_METHOD} (`backend/data/fee_model.py`)"
+    return "as-of market value x median fee/value ratio over fee-paid transfers before as_of (`backend/data/price.py`)"
+
+
 def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
     ws = report.windows
+    model = report_price_model(report)
     an = an if an is not None else st.analyse(report)
     dv = report.data_version
     a, b = report.headline_years
@@ -1041,8 +1069,7 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
     L.append("")
     L.append(
         "Method: for each real signing, the agent solves sign_one over the as-of pool (900+ minutes in the prior 365 days) "
-        "at the signing's sub_position, with budget = the signing's own proxied price (as-of market value x fee/value ratio "
-        "fitted on fees before as_of). Baselines choose from the same affordable pool. Models are retrained per window on "
+        f"at the signing's sub_position, with budget = the signing's own proxied price ({price_method(model)}). Baselines choose from the same affordable pool. Models are retrained per window on "
         "outcomes dated before its as_of. squad_fill is posed by the fee-paid signings (1 July to 31 August) whatever the sign_one question set. "
         "Definitions are at the end."
     )
@@ -1453,7 +1480,7 @@ def render_markdown(report: BacktestReport, an: dict | None = None) -> str:
             "- Pick reuse: per window, the agent's distinct picks and the most questions one player answers; overall, distinct (window, player) picks, distinct players, "
             "the most questions one (window, player) answers and the most one player answers across windows. "
             "Distinct picks by strategy: the same counts for the agent and each deterministic baseline over the headline's solved questions.",
-            "- Price: as-of market value x median fee/value ratio over fee-paid transfers before as_of (`backend/data/price.py`), for picks and actual signings alike. Real fees appear only as `fee_check` in backtest.json.",
+            f"- Price: {price_definition(model)}, for picks and actual signings alike. Real fees appear only as `fee_check` in backtest.json.",
         ]
     )
     L.append("")

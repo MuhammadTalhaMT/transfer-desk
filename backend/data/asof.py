@@ -11,7 +11,9 @@ Candidate pool, one row per player, columns exactly `CANDIDATE_COLUMNS`:
 - mv_eur: from that latest valuation row (only its value and date are read).
 - club_id: the as-of club, the club of the latest dated event before as_of among
   `transfers.to_club_id` (`transfer_date < as_of`) and `appearances.player_club_id`
-  (`date < as_of`); a transfer wins a same-day tie. A loanee is at his loan club.
+  (`date < as_of`); a transfer wins a same-day tie, and a remaining tie (two clubs, same day, same
+  source) goes to the higher club_id, so the result is the same on every run. A loanee is at his
+  loan club.
   club_name: `clubs.name`, else the transfer's `to_club_name`.
 - league_id: the `games.competition_id` of the club's latest `domestic_league` game dated in
   the 365 days before as_of. Null when the club played none (outside the covered leagues, or
@@ -31,7 +33,9 @@ Candidate pool, one row per player, columns exactly `CANDIDATE_COLUMNS`:
 - club_strength, league_strength: mean as-of value (EUR) over all players with a valuation in the
   365 days before as_of whose as-of club / league (as defined above) is that club / league.
   league_strength is NaN for players outside the covered leagues.
-- price_eur: mv_eur times `fee_value_ratio(con, as_of)` (see price.py).
+- price_eur: mv_eur times `ratio_for(con, pool, as_of, buyer_club_id)` (see price.py): the flat
+  median ratio, or the fee model's per-player ratio for that buyer when `price.PRICE_MODEL` is
+  "fee_model" (the same call `proxy_price` makes for the real signing).
 - adaptation_rate, adaptation_n: shrunk rate of movers from the player's league into
   `league_hint` (see adaptation.py); `league_hint` is the target league, not a filter. NaN and
   0 when `league_hint` is None or the player already plays in it (no move, nothing to adapt to).
@@ -53,7 +57,7 @@ from backend.data.adaptation import NONE_LEAGUE, adaptation_table, shrunk_lookup
 from backend.data.citation import Citation
 from backend.data.duck import data_version_of
 from backend.data.eu import is_eu
-from backend.data.price import fee_value_ratio, price_eur
+from backend.data.price import price_eur, ratio_for
 from backend.data.schema import CANDIDATE_COLUMNS
 
 RECENT_VALUATION_DAYS = 365
@@ -76,7 +80,7 @@ club_events as (
 ),
 asof_club as (
     select player_id, club_id, event_club_name, date as club_date from club_events
-    qualify row_number() over (partition by player_id order by date desc, prio desc) = 1
+    qualify row_number() over (partition by player_id order by date desc, prio desc, club_id desc) = 1
 ),
 dl_games as (
     select home_club_id as club_id, date, competition_id from games
@@ -125,8 +129,9 @@ def mv_as_of(con: duckdb.DuckDBPyConnection, player_ids: list[int], as_of: date)
     return con.execute(sql, {"as_of": as_of, "ids": ids}).df()
 
 
-_POOL_SQL = """
-with {club_ctes},
+# Players valued in the 365 days before as_of at their as-of club, and the mean value per club.
+# Shared by the pool and `club_strength_as_of`, so both read the same club strength.
+_STRENGTH_CTES = """
 lv as (
     select player_id, date as vdate, market_value_in_eur as mv_eur
     from player_valuations
@@ -138,7 +143,12 @@ cur as (
     from lv left join asof_club_full ac using (player_id)
     where lv.vdate >= $as_of - interval {recent} day and lv.mv_eur > 0
 ),
-club_s as (select club_id, avg(mv_eur) as club_strength from cur where club_id is not null group by club_id),
+club_s as (select club_id, avg(mv_eur) as club_strength from cur where club_id is not null group by club_id)
+"""
+
+
+_POOL_SQL = """
+with {club_ctes}, {strength_ctes},
 league_s as (select league_id, avg(mv_eur) as league_strength from cur where league_id is not null group by league_id),
 past as (
     select v.player_id,
@@ -194,25 +204,52 @@ order by c.player_id
 """
 
 
+def _strength_ctes() -> str:
+    return _STRENGTH_CTES.format(recent=RECENT_VALUATION_DAYS)
+
+
+_CLUB_STRENGTH_SQL = """
+with {club_ctes}, {strength_ctes}
+select club_id, cl.league_id, cs.club_strength
+from club_s cs full join club_league cl using (club_id)
+order by club_id
+"""
+
+
+def club_strength_as_of(con: duckdb.DuckDBPyConnection, as_of: date) -> pd.DataFrame:
+    """Every club with an as-of league or valued players: club_id, league_id, club_strength.
+
+    Same definitions as the pool's `league_id` and `club_strength` (see the module docstring):
+    league_id is null for a club with no domestic league game in the 365 days before as_of, and
+    club_strength is null for a club with no player valued in that window.
+    """
+    sql = _CLUB_STRENGTH_SQL.format(club_ctes=_club_ctes(), strength_ctes=_strength_ctes())
+    return con.execute(sql, {"as_of": as_of}).df()
+
+
 def candidate_pool(
     con: duckdb.DuckDBPyConnection,
     as_of: date,
     positions: list[str],
     league_hint: str | None,
     min_prev_minutes: int,
+    buyer_club_id: int | None = None,
 ) -> pd.DataFrame:
-    """As-of candidate pool with exactly `CANDIDATE_COLUMNS`. See the module docstring for definitions."""
+    """As-of candidate pool with exactly `CANDIDATE_COLUMNS`. See the module docstring for definitions.
+
+    `buyer_club_id` prices the pool for that buying club (fee model only; the flat ratio ignores it).
+    """
     params: dict = {"as_of": as_of, "min_minutes": int(min_prev_minutes)}
     pos_filter = ""
     if positions:
         pos_filter = "and list_contains($positions, p.sub_position)"
         params["positions"] = list(positions)
     sql = _POOL_SQL.format(
-        club_ctes=_club_ctes(), recent=RECENT_VALUATION_DAYS, window=PREV_WINDOW_DAYS, pos_filter=pos_filter
+        club_ctes=_club_ctes(), strength_ctes=_strength_ctes(), window=PREV_WINDOW_DAYS, pos_filter=pos_filter
     )
     df = con.execute(sql, params).df()
 
-    df["price_eur"] = price_eur(df["mv_eur"].astype(float), fee_value_ratio(con, as_of))
+    df["price_eur"] = price_eur(df["mv_eur"].astype(float), ratio_for(con, df, as_of, buyer_club_id))
     df["adaptation_rate"] = np.nan
     df["adaptation_n"] = 0
     if league_hint:

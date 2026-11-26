@@ -389,3 +389,20 @@ def test_fit_label_is_unknown_when_a_stayers_club_leaves_the_league(con):
     assert not (fit_rows(c.reset_index()) & flagged.to_numpy()).any()
     # in the Premier League the flagged clubs are exactly the three relegated in May 2018: Stoke, West Brom, Swansea
     assert set(c.loc[flagged & (c["fit_target"] == "GB1"), "fit_club_id"].astype(int)) == {512, 984, 2288}
+
+
+@pytest.mark.parametrize("mode", ["rewrite", "delete"])
+def test_poisoned_cohort_pool_fits_its_own_fee_model(con, mode, monkeypatch):
+    """Under the fee model, the cohort's pool (`build_cohort` prices through `candidate_pool`) on a
+    poisoned connection runs its own fee model fit: its meta, and so its data_version, is the clean
+    one, but it is not the snapshot's database file. The prices must not move."""
+    from tests.data.test_fee_model import assert_fits_its_own
+
+    poisoned = _poisoned(con, COHORT_AS_OF, mode=mode)
+    try:
+        assert data_version_of(poisoned) == data_version_of(con)
+        clean, got = assert_fits_its_own(con, poisoned, COHORT_AS_OF,
+                                         lambda c: candidate_pool(c, COHORT_AS_OF, ["Left-Back"], "ES1", 900), monkeypatch)
+    finally:
+        poisoned.close()
+    pd.testing.assert_frame_equal(got, clean)

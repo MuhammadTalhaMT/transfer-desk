@@ -383,3 +383,16 @@ def test_adopted_weights_are_the_spec_default_and_the_md_says_so():
     # the rule keeps the prior: the md says the Spec default differs
     p = sw.assemble_payload(_fake_parts(), "dv")
     assert "Not adopted" in sw.render_markdown(p, _fake_parts())
+
+
+@pytest.mark.parametrize("model", ["flat", "fee_model"])
+def test_sweep_report_names_the_price_model(model, monkeypatch):
+    from backend.backtest.report import price_definition
+    from backend.data import price
+
+    parts = _fake_parts()
+    p = sw.assemble_payload(parts, "test-version", generated="2026-11-26")
+    line = f'Price (`PRICE_MODEL = "{model}"`): {price_definition(model)}.'
+    assert line in sw.render_markdown(p, parts, model)
+    monkeypatch.setattr(price, "PRICE_MODEL", model)
+    assert line in sw.render_markdown(p, parts)  # the default is the switch the parts were loaded under

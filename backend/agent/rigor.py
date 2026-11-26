@@ -30,6 +30,7 @@ from typing import Any
 import pandas as pd
 
 from backend.agent.spec import Spec
+from backend.data import price
 from backend.data import squad as squad_data
 from backend.data.citation import Citation
 from backend.solver.solution import Pick, Solution
@@ -54,11 +55,27 @@ NON_EU_ASSUMPTION = {
                  "nationals, homegrown rules).",
 }  # fmt: skip
 
+PRICE_BREAKS_IF = "the selling club prices above market (release clauses, contract length, bidding wars)."
+PRICE_TEXT = {
+    "flat": "Price is the as-of market value times the median fee/value ratio of fee-paid transfers before as_of.",
+    "fee_model": "Price is the as-of market value times the fee model's fee/value ratio at as_of for the Spec's "
+                 f"buying club ({price.FEE_MODEL_BASIS}).",
+    "fee_model_no_buyer": "Price is the as-of market value times the fee model's fee/value ratio at as_of with no "
+                          f"buying club given, so the buyer's league and strength are missing ({price.FEE_MODEL_BASIS}).",
+}  # fmt: skip
+
+
+def price_assumption(spec: Spec) -> dict:
+    """The price assumption for the model `price.PRICE_MODEL` names, the one query_players priced with:
+    for the Spec's club, or with no buyer when the Spec names none."""
+    key = price.PRICE_MODEL
+    if key == "fee_model" and spec.constraints.club_id is None:
+        key = "fee_model_no_buyer"
+    return {"text": PRICE_TEXT[key], "breaks_if": PRICE_BREAKS_IF}
+
+
+# Stated on every answer after the price assumption.
 SYSTEM_ASSUMPTIONS = [
-    {
-        "text": "Price is the as-of market value times the median fee/value ratio of fee-paid transfers before as_of.",
-        "breaks_if": "the selling club prices above market (release clauses, contract length, bidding wars).",
-    },
     {
         "text": f"Value created is the median forecast of market value {GROWTH_HORIZON_MONTHS} months ahead minus price.",
         "breaks_if": "the club values sporting output over resale value, or holds the player for a different horizon.",
@@ -351,7 +368,7 @@ def build(
         disagreements += _beat_disagreement(solution)
     assumptions = [{"text": a, "breaks_if": "the request meant something else; correct the Spec and re-run.",
                     "source": "parse"} for a in spec.assumptions]  # fmt: skip
-    assumptions += [{**a, "source": "system"} for a in SYSTEM_ASSUMPTIONS]
+    assumptions += [{**a, "source": "system"} for a in [price_assumption(spec), *SYSTEM_ASSUMPTIONS]]
     if spec.constraints.max_non_eu is not None:
         assumptions.append({**NON_EU_ASSUMPTION, "source": "system"})
     if spec.constraints.squad_places_free is not None:
