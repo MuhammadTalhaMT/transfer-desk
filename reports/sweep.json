@@ -1,5 +1,5 @@
 {
-  "generated": "2026-11-26T06:29:30+00:00",
+  "generated": "2026-11-26T08:53:16+00:00",
   "data_version": "2026-06-12-c629edba",
   "tune_years": [
     2018,
@@ -22,7 +22,7 @@
     },
     "adopted": {
       "lam": 0.5,
-      "kappa": 0.5
+      "kappa": 0.0
     },
     "rule": "Among cells whose tune left share is no higher than the default's tune left share plus 2 percentage points, pick the highest pooled tune beat. Ties, and the case where no cell qualifies, go to the default; other ties go to grid order.",
     "grid": [
@@ -150,31 +150,31 @@
   },
   "min_minutes": {
     "default": 900,
-    "chosen": 450,
+    "chosen": 1800,
     "rule": "highest pooled beat rate on the tune years, benchmark fixed at the 900-minute pool",
     "grid": [
       {
         "value": 450,
-        "tune_beat": 0.7059543230016313,
-        "tune_n": 2452,
+        "tune_beat": 0.7082664526484751,
+        "tune_n": 2492,
         "pool_size_mean": 4862.5
       },
       {
         "value": 900,
-        "tune_beat": 0.6992203528929011,
-        "tune_n": 2437,
+        "tune_beat": 0.7059533386967015,
+        "tune_n": 2486,
         "pool_size_mean": 3996.5
       },
       {
         "value": 1350,
-        "tune_beat": 0.6823873121869783,
-        "tune_n": 2396,
+        "tune_beat": 0.6934426229508197,
+        "tune_n": 2440,
         "pool_size_mean": 3114.5
       },
       {
         "value": 1800,
-        "tune_beat": 0.7046521553563807,
-        "tune_n": 2343,
+        "tune_beat": 0.7100788054749066,
+        "tune_n": 2411,
         "pool_size_mean": 2334.5
       }
     ]
@@ -185,21 +185,21 @@
     "grid": [
       {
         "value": 12,
-        "agent_beat": 0.5768933539412674,
+        "agent_beat": 0.5880998080614204,
         "actual_beat": 0.607828377869778,
-        "n": 2588
+        "n": 2605
       },
       {
         "value": 24,
-        "agent_beat": 0.6992203528929011,
+        "agent_beat": 0.7059533386967015,
         "actual_beat": 0.6708365910867865,
-        "n": 2437
+        "n": 2486
       },
       {
         "value": 36,
-        "agent_beat": 0.8032445923460898,
+        "agent_beat": 0.7878666130976296,
         "actual_beat": 0.6823529411764706,
-        "n": 2404
+        "n": 2489
       }
     ]
   }

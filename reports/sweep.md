@@ -1,6 +1,6 @@
 # Sweep of the fixed numbers
 
-Source: transfermarkt-datasets snapshot 2026-06-12-c629edba, summer windows as of 1 July 2018 and 2019 (tune) and 2020 to 2023 (holdout), generated 2026-11-26T06:29:30+00:00.
+Source: transfermarkt-datasets snapshot 2026-06-12-c629edba, summer windows as of 1 July 2018 and 2019 (tune) and 2020 to 2023 (holdout), generated 2026-11-26T08:53:16+00:00.
 
 Price (`PRICE_MODEL = "fee_model"`): as-of market value x fee model prediction at as_of for the question's buying club: HistGradientBoosting median on log(fee/value) trained on fee-paid transfers before as_of (`backend/data/fee_model.py`).
 
@@ -31,7 +31,7 @@ Excluded by the left-share cap (6 of 12 cells, more than 2 points above the prio
 
 Choice by the rule: lam 0.5, kappa 0 (70.6% on tune against 67.5% for the prior, a gap of 3.1 points; one standard error of the prior's rate is about 0.9 points). Its holdout rate is in the table for honesty and played no part in the choice. The 2020 and 2021 holdout windows are not strictly out of time for it (see Leakage).
 
-Not adopted: the `Weights()` default in backend/agent/spec.py is lam 0.5, kappa 0.5, which the backtest and the parts below use.
+Adopted: lam 0.5, kappa 0 is the `Weights()` default in backend/agent/spec.py, so the backtest headline and the default rows of the two parts below use it. Of its holdout years, 2022 and 2023 are strictly out of time for this choice; 2020 and 2021 are not (see Leakage).
 
 ## Pool threshold min_prev_minutes
 
@@ -41,12 +41,12 @@ Beat rate counts valued picks only, so the left column matters: a looser pool ca
 
 | min minutes | tune beat | tune n | questions answered | picks that left | mean agent pool |
 |---|---|---|---|---|---|
-| 450 | 70.6% | 2452 | 2716 of 2725 | 264 | 4,862 |
-| 900 (default) | 69.9% | 2437 | 2716 of 2725 | 279 | 3,996 |
-| 1350 | 68.2% | 2396 | 2705 of 2725 | 309 | 3,114 |
-| 1800 | 70.5% | 2343 | 2690 of 2725 | 347 | 2,334 |
+| 450 | 70.8% | 2492 | 2716 of 2725 | 224 | 4,862 |
+| 900 (default) | 70.6% | 2486 | 2716 of 2725 | 230 | 3,996 |
+| 1350 | 69.3% | 2440 | 2705 of 2725 | 265 | 3,114 |
+| 1800 | 71.0% | 2411 | 2690 of 2725 | 279 | 2,334 |
 
-Choice by the rule: 450. Before adopting it, compare the answered counts: a stricter pool can raise the rate by answering fewer questions.
+Choice by the rule: 1800. Before adopting it, compare the answered counts: a stricter pool can raise the rate by answering fewer questions.
 
 ## Outcome horizon
 
@@ -54,9 +54,9 @@ The horizon defines success (value growth to 24 months), so it is not tuned. As 
 
 | horizon | agent beat | actual signing beat | agent n |
 |---|---|---|---|
-| 12 months | 57.7% | 60.8% | 2588 |
-| 24 months (default) | 69.9% | 67.1% | 2437 |
-| 36 months | 80.3% | 68.2% | 2404 |
+| 12 months | 58.8% | 60.8% | 2605 |
+| 24 months (default) | 70.6% | 67.1% | 2486 |
+| 36 months | 78.8% | 68.2% | 2489 |
 
 The agent's beat rate is above the actual signings' at 2 of 3 horizons on the tune years.
 
