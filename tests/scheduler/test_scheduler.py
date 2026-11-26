@@ -121,10 +121,12 @@ def test_replay_creates_proposal_on_change(watched):
     con, first, wid = watched
     start = clock.get(db=con)
     counting = CountingExplain()
-    ids = replay.advance(365, db=con, explain=counting)
+    # 2022-07-01 to 2022-12-28: the pick moves from Oleg Reabciuk to Greg Taylor. Since the calibration fix in
+    # 3a69e45 the pick on 2023-07-01 is Reabciuk again, so a one-year step no longer shows a change.
+    ids = replay.advance(180, db=con, explain=counting)
     end = clock.get(db=con)
     assert counting.calls == 0  # the explanation waits until the run is opened (no call inside the advance)
-    assert (start, end) == (AS_OF, AS_OF + timedelta(days=365))
+    assert (start, end) == (AS_OF, AS_OF + timedelta(days=180))
     assert len(ids) >= 1
     for pid in ids:
         p = repo.get_proposal(con, pid)
@@ -152,9 +154,8 @@ def test_newer_answer_stales_older_draft(watched, tmp_path):
     con, _, wid = watched
     older = [p.id for p in repo.list_proposals(con, "pending") if p.payload.get("watch_id") == wid]
     assert older
-    # 2023-07-01 to 2023-07-16: the pick changes again, from Neto Borges to Emanuele Valeri (the fee model's pick on
-    # 2023-07-15 to 2023-07-17). Under the flat ratio this was +30 d to 2023-07-31, but the fee model picks Neto
-    # Borges on both 2023-07-01 and 2023-07-31.
+    # 2022-12-28 to 2023-01-12: the pick changes again, from Greg Taylor to Oleg Reabciuk (since the calibration
+    # fix in 3a69e45; before it this step was 2023-07-01 to 2023-07-16, Neto Borges to Emanuele Valeri).
     newer = replay.advance(15, db=con, explain=fake_explain)
     assert len(newer) == 1
     for pid in older:
@@ -633,7 +634,7 @@ def test_schedule_resolve_never_calls_the_model(tmp_path):
     con = connect(tmp_path / "app.db")
     res = run_request(QUERY, AS_OF, parse=fake_parse, explain=fake_explain, db=con)
     wid = replay.add_watch(repo.get_run(con, res.run_id).spec_id, db=con)
-    clock.set(AS_OF + timedelta(days=365), db=con)  # the left-back pick changes within this year (see above)
+    clock.set(AS_OF + timedelta(days=180), db=con)  # the left-back pick changes within these 180 days (see above)
     counting = CountingExplain()
     ids = replay.resolve_all("schedule", db=con, explain=counting, why="as a check")
     assert len(ids) == 1 and counting.calls == 0

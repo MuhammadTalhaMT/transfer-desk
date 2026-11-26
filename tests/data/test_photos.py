@@ -196,14 +196,16 @@ def _key_tree(dst: Path, with_photos: bool) -> Path:
     return dst
 
 
-# The keys measured on 26 Nov 2026 before any photo code existed. The existing state/backtest and state/sweep
-# checkpoints are filed under them, so a change here orphans them. Update only on a deliberate re-key.
+# The cache keys photo code must not move. First measured on 26 Nov 2026 before any photo code existed; re-keyed
+# the same day after the calibration fix in 3a69e45 (the final backtest's checkpoints are filed under these). The
+# existing state/backtest and state/sweep checkpoints are filed under them, so a change here orphans them. Update
+# only on a deliberate re-key.
 BEFORE = {
-    "source_hash": "451f9cc6132c",
-    "checkpoint_source": "451f9cc6132c729b0201",
-    "source_tag": "451f9cc6132c729b0201964884-fee_model",
-    "model_code_hash": "e43785e21dc2",
-    "cohorts_source_hash": "6aa3733a0d88",
+    "source_hash": "95d49b6ccb78",
+    "checkpoint_source": "95d49b6ccb78d38755e4",
+    "source_tag": "95d49b6ccb78d38755e4471393-fee_model",
+    "model_code_hash": "263c378b69ac",
+    "cohorts_source_hash": "afadb238e327",
     "pins_digest": "3632732871f5cb66f6807117fb70462f341f3d3db96ca49b6e16c6b43dd5a53c",
 }
 

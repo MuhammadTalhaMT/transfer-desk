@@ -36,8 +36,10 @@ def _score(bundle, con, pool, as_of=TEST_AS_OF):
 def test_train_window_no_leak(con):
     train, cal = training_cohorts(con, TEST_AS_OF)
     assert len(train) > 10_000 and len(cal) > 2_000
-    assert pd.to_datetime(train["as_of"]).max() <= pd.Timestamp(date(2019, 7, 1))
-    assert set(pd.to_datetime(cal["as_of"]).dt.date) == {date(2020, 7, 1)}
+    # calibration sits 3 years back at 24 months (calibration_offset_years, 3a69e45), so its whole growth window
+    # ends before the test date; training ends a year before that
+    assert pd.to_datetime(train["as_of"]).max() <= pd.Timestamp(date(2018, 7, 1))
+    assert set(pd.to_datetime(cal["as_of"]).dt.date) == {date(2019, 7, 1)}
     for df in (train, cal):
         assert pd.to_datetime(df["mv_24m_date"]).max() < pd.Timestamp(TEST_AS_OF)
         assert pd.to_datetime(df["fit_last_date"]).max() < pd.Timestamp(TEST_AS_OF)
@@ -86,7 +88,7 @@ def test_cohort_sizes(bundle_2022):
     assert sizes["train_rows"] > 10_000
     assert sizes["calibration_rows"] > 2_000
     assert sizes["calibration_growth_rows"] > 2_000
-    assert set(sizes["per_cohort"]) >= {"2013-07-01", "2019-07-01", "2020-07-01"}
+    assert set(sizes["per_cohort"]) >= {"2013-07-01", "2018-07-01", "2019-07-01"}
     # stayers whose label club plays no target-league game in season Y are not fit rows (cohorts.py)
     assert sizes["per_cohort"]["2018-07-01"]["fit_stayers_dropped_club_off_league"] == 368
 
