@@ -96,20 +96,20 @@ def test_default_story_is_the_first_featured(client, featured):
 
 
 def test_story_by_key(client, featured):
-    havertz = next(f for f in featured if f["year"] == 2020)
-    r = client.get("/replay", params={"story": havertz["key"]})
+    mbappe = next(f for f in featured if f["year"] == 2018)
+    r = client.get("/replay", params={"story": mbappe["key"]})
     assert r.status_code == 200
     t = _text(r.text)
-    assert "Kai Havertz" in t and "Erling Haaland" in t and "Chelsea" in t
-    assert "EUR 100.00M" in t  # the real fee, beside the proxied budget
+    assert "Kylian Mbappé" in t and "Harry Kane" in t and "Paris Saint-Germain" in t
+    assert "EUR 180.00M" in t  # the real fee, beside the proxied budget
     m = re.search(r'<script type="application/json" id="storyData">(.*?)</script>', r.text, re.S)
     data = json.loads(m.group(1))
-    assert data["as_of"] == "2020-07-01"
-    assert data["club"]["name"] == "Kai Havertz" and data["agent"]["after"]
+    assert data["as_of"] == "2018-07-01"
+    assert data["club"]["name"] == "Kylian Mbappé" and data["agent"]["after"]
 
 
 def test_same_player_story_says_so(client, featured):
-    f = next(f for f in featured if f["year"] == 2018)
+    f = next(f for f in featured if f["year"] == 2019)
     t = _text(client.get("/replay", params={"story": f["key"]}).text)
     assert "picked the same player" in t
 

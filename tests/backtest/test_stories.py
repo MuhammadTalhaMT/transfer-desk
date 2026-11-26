@@ -71,9 +71,9 @@ def test_featured_names_known_signings(cases):
 
 def test_featured_outcome_words(cases):
     feat = {f["year"]: f for f in st.featured(cases)}
-    assert feat[2018]["result"] == "same"  # the agent picked Mbappé too
-    assert feat[2020]["result"] == "agent"  # Lautaro Martínez grew, Werner fell
-    assert feat[2021]["result"] == "club"  # Grealish held value better than Hudson-Odoi
+    assert feat[2018]["result"] == "club"  # Mbappé grew, the agent's Harry Kane fell
+    assert feat[2019]["result"] == "same"  # the agent picked João Félix too
+    assert feat[2021]["result"] == "club"  # Grealish held value better than Heung-min Son
 
 
 def test_search_filters(cases):
@@ -148,24 +148,24 @@ def test_growth_matches_the_backtest_on_a_sample(con, cases):
 
 
 def test_story_same_player(con, cases):
-    key = next(f["key"] for f in st.featured(cases) if f["year"] == 2018)
+    key = next(f["key"] for f in st.featured(cases) if f["year"] == 2019)
     s = st.story(con, cases, key)
     assert s["same_player"] is True
-    assert s["club"]["name"] == s["agent"]["name"] == "Kylian Mbappé"
+    assert s["club"]["name"] == s["agent"]["name"] == "João Félix"
 
 
 def test_story_carries_decision_and_outcome(con, cases):
-    key = next(f["key"] for f in st.featured(cases) if f["year"] == 2020)
+    key = next(f["key"] for f in st.featured(cases) if f["year"] == 2018)
     s = st.story(con, cases, key)
-    assert s["as_of"] == date(2020, 7, 1)
-    assert s["to_club_name"] == "Chelsea FC" and s["sub_position"] == "Centre-Forward"
+    assert s["as_of"] == date(2018, 7, 1)
+    assert s["to_club_name"] == "Paris Saint-Germain" and s["sub_position"] == "Centre-Forward"
     assert s["same_player"] is False
-    assert s["club"]["name"] == "Kai Havertz" and s["agent"]["name"] == "Erling Haaland"
+    assert s["club"]["name"] == "Kylian Mbappé" and s["agent"]["name"] == "Harry Kane"
     assert s["budget_eur"] >= s["agent"]["price_eur"]
-    assert s["fee_eur"] == 100_000_000
-    assert s["agent"]["growth"] > 0 > s["club"]["growth"]
-    assert s["winner"] == "agent"
-    assert 0 <= s["club"]["minutes_share"] <= 1 and s["season"] == "2020/21"
+    assert s["fee_eur"] == 180_000_000
+    assert s["club"]["growth"] > 0 > s["agent"]["growth"]
+    assert s["winner"] == "club"
+    assert 0 <= s["club"]["minutes_share"] <= 1 and s["season"] == "2018/19"
     # The decision side is dated before as_of; everything after it is the outcome.
     assert s["agent"]["path"]["start"]["date"] < s["as_of"]
     assert all(pt["date"] >= s["as_of"] for pt in s["agent"]["path"]["after"])

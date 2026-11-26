@@ -782,7 +782,7 @@
       <dl class="kv">
         {%- if formulation and formulation.variables is defined %}<dt>Candidates</dt><dd>{{ candidates_text or formulation.variables }}
           <span class="src-note">Source: the x_i count is the formulation's variables line (backend/agent/rigor.py); the after-rules and affordable counts are this run's stored pool_points (orchestrator _eligible).</span></dd>{% endif %}
-        <dt>Weights</dt><dd>&lambda; = {{ spec.weights.lam }}, &kappa; = {{ spec.weights.kappa }} ({% if spec.weights.lam == 0.5 and spec.weights.kappa == 0.5 %}the default, tuned on the 2018 and 2019 backtest windows, reports/sweep.md{% elif spec.weights.lam == 1.0 and spec.weights.kappa == 0.5 %}the earlier hand-set default, which reports/sweep.md calls the prior; the default is now &lambda; = 0.5, &kappa; = 0.5{% else %}set for this question; the default is &lambda; = 0.5, &kappa; = 0.5{% endif %}; the grid tests others)</dd>
+        <dt>Weights</dt><dd>&lambda; = {{ spec.weights.lam }}, &kappa; = {{ spec.weights.kappa }} ({% if spec.weights.lam == 0.5 and spec.weights.kappa == 0 %}the default, tuned on the 2018 and 2019 backtest windows, reports/sweep.md{% elif spec.weights.lam == 1.0 and spec.weights.kappa == 0.5 %}the earlier hand-set default, which reports/sweep.md calls the prior; the default is now &lambda; = 0.5, &kappa; = 0{% else %}set for this question; the default is &lambda; = 0.5, &kappa; = 0{% endif %}; the grid tests others)</dd>
         <dt>Solver</dt><dd>{{ (formulation.solver if formulation and formulation.solver is defined else none) or "PuLP with HiGHS" }}, status {{ solution.status }}</dd>
         {%- if score and pick %}
         <dt>{{ pick.get("surname") or pick.name }}'s score</dt>

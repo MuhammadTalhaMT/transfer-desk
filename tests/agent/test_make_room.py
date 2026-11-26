@@ -220,7 +220,7 @@ def test_betis_full_squad_makes_room_with_one_departure(betis_run):
     assert (out.name, out.mode, round(out.price_eur, -3)) == ("Borja Iglesias", "sell", 13_049_000)
     assert round(out.minutes_share, 3) == 0.459
     # under the flat ratio this was Carvalho sold for 16M and an objective of 12_837_000
-    assert round(sol.objective_value, -3) == 10_433_000
+    assert round(sol.objective_value, -3) == 14_402_000
     assert sol.binding_constraints == ["budget", "age", "squad_places"]  # the sale adds value, yet the rule shaped the answer
     assert sol.deciding_constraint.endswith("squad_places: no free place, so Borja Iglesias is sold to make room.")
     assert out.age >= 23  # LaLiga: an under-23 own player is filial and frees nothing

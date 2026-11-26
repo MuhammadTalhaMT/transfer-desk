@@ -1745,9 +1745,9 @@ def test_absent_sweep_has_no_unreadable_note_and_cites_the_code_constants(tmp_pa
     table = html.split("Why these numbers", 1)[1].split("</table>", 1)[0]
     assert "900 minutes" in table and "Source: backend/agent/spec.py, Constraints.min_prev_minutes default" in table
     assert "24 months" in table and "Source: backend/agent/rigor.py, GROWTH_HORIZON_MONTHS" in table
-    assert "&lambda; 0.5, &kappa; 0.5" in table and "Source: backend/agent/spec.py, Weights defaults" in table
+    assert "&lambda; 0.5, &kappa; 0.0" in table and "Source: backend/agent/spec.py, Weights defaults" in table
     # the not-yet-run grid outlines the cell the code uses today
-    assert 'class="c cur" aria-label="λ 0.5, κ 0.5, not run yet"' in html
+    assert 'class="c cur" aria-label="λ 0.5, κ 0, not run yet"' in html
 
 
 @pytest.mark.parametrize("body", ["{half a report", json.dumps({"panel": [1]}), json.dumps({"panel": {"windows": [{}]}})],

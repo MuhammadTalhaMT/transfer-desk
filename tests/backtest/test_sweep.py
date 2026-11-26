@@ -365,7 +365,7 @@ def test_none_values_do_not_crash():
 
 def test_adopted_weights_are_the_spec_default_and_the_md_says_so():
     """The backtest runs at Weights(); the sweep records the prior it was tuned from and whether the choice was adopted."""
-    assert sw.ADOPTED_WEIGHTS == (Weights().lam, Weights().kappa) == (0.5, 0.5)
+    assert sw.ADOPTED_WEIGHTS == (Weights().lam, Weights().kappa) == (0.5, 0.0)
     assert sw.PRIOR_WEIGHTS == (1.0, 0.5)
     # the rule picks the adopted cell: the md says it is adopted and names the out-of-time caveat
     parts = _fake_parts(w_best=sw.ADOPTED_WEIGHTS)
@@ -377,9 +377,9 @@ def test_adopted_weights_are_the_spec_default_and_the_md_says_so():
             parts["minutes"][v]["rows"][0]["tune_beat"] = 0.82
     parts["horizon"][24]["rows"][0]["agent_beat"] = 0.82
     p = sw.assemble_payload(parts, "dv")
-    assert p["weights"]["chosen"] == p["weights"]["adopted"] == {"lam": 0.5, "kappa": 0.5}
+    assert p["weights"]["chosen"] == p["weights"]["adopted"] == {"lam": 0.5, "kappa": 0.0}
     text = sw.render_markdown(p, parts)
-    assert "Adopted: lam 0.5, kappa 0.5" in text and "2020 and 2021 are not" in text and "(prior)" in text
+    assert "Adopted: lam 0.5, kappa 0" in text and "2020 and 2021 are not" in text and "(prior)" in text
     # the rule keeps the prior: the md says the Spec default differs
     p = sw.assemble_payload(_fake_parts(), "dv")
     assert "Not adopted" in sw.render_markdown(p, _fake_parts())

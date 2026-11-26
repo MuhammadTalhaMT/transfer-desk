@@ -107,9 +107,9 @@ def test_clock_advance_reports_new_proposals_in_hx_trigger(env):
 
 
 def test_clock_advance_with_the_same_pick_stays_quiet(tmp_path):
-    """Asked at 2023-07-10, +10 d: 11 real dated rows arrive and the re-solve keeps Neto Borges. No proposal,
+    """Asked at 2023-07-28, +10 d: real dated rows arrive and the re-solve keeps Neto Borges. No proposal,
     no HX-Trigger (no toast), and the watch notes that it checked and nothing changed."""
-    start, end = date(2023, 7, 10), date(2023, 7, 20)
+    start, end = date(2023, 7, 28), date(2023, 8, 7)
     con = connect(tmp_path / "app.db")
     first = run_request(QUERY, start, parse=fake_parse, explain=fake_explain, db=con)
     wid = replay.add_watch(repo.get_run(con, first.run_id).spec_id, db=con)
