@@ -1243,7 +1243,7 @@ def deals_view(spec: Spec, sol: dict, pool_points: list[dict] | None) -> dict | 
         if pos in seen_pos:
             continue
         seen_pos.append(pos)
-        others = [p for p in picks if p["sub_position"] != pos]
+        others = [p for p in picks if p["player_id"] != pick["player_id"]]
         cap = budget - sum(float(p["price_eur"]) for p in others) if squad else budget
         rows = [p for p in pts_all if p.get("sub_position") == pos] if squad else pts_all
         if len(rows) < 2:
@@ -1300,8 +1300,9 @@ def deals_view(spec: Spec, sol: dict, pool_points: list[dict] | None) -> dict | 
         ru_name = surname(next(p for p in rows if p["player_id"] == ru_id)["name"]) if ru_pt else None
         tail = [f" ({money(pk_pt['score'])}); next is ", ("b", ru_name), f" ({money(ru_pt['score'])})."] if ru_pt else [f" ({money(pk_pt['score'])})."]
         if squad:
-            lede = _segments(f"With {_and([surname(o['name']) for o in others])} at {money(sum(float(o['price_eur']) for o in others))}, "
-                             f"{money(cap)} is left for a {pos_noun(pos)}: ", ("b", pick["name"]),
+            head = (f"With {_and([surname(o['name']) for o in others])} at {money(sum(float(o['price_eur']) for o in others))}, "
+                    f"{money(cap)} is left for a {pos_noun(pos)}: ") if others else f"{money(cap)} for a {pos_noun(pos)}: "
+            lede = _segments(head, ("b", pick["name"]),
                              " scores highest within it" if top and top["player_id"] == pick["player_id"] else " is the best that meets every rule",
                              *tail)  # fmt: skip
         else:
