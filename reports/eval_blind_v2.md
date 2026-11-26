@@ -1,6 +1,6 @@
 # NL-to-Spec eval
 
-Run 2026-11-25 12:25 UTC. Cases: `evals/nl_to_spec_blind_v2.jsonl` (30 requests), decision date 2022-07-01, Transfermarkt snapshot ending 2026-06-12. Specs are scored after the validator.
+Run 2026-11-26 05:22 UTC. Cases: `evals/nl_to_spec_blind_v2.jsonl` (30 requests), decision date 2022-07-01, Transfermarkt snapshot ending 2026-06-12. Specs are scored after the validator.
 
 **Field accuracy: 224/224 (100.0%).** Cases fully correct: 30/30.
 
@@ -18,6 +18,8 @@ Run 2026-11-25 12:25 UTC. Cases: `evals/nl_to_spec_blind_v2.jsonl` (30 requests)
 | proxy_offered | 4/4 | 100.0% |
 | applied_from_memory | 10/10 | 100.0% |
 
+Cases added with the style feature (written alongside the parse prompt, so not blind; not in the figures above): field accuracy 22/22 (100.0%), fully correct 3/3.
+
 ## Misses
 
 None.
@@ -26,6 +28,6 @@ None.
 
 | Model | Input | Output | Cache read | Cache write | Cost (USD) |
 |---|---|---|---|---|---|
-| claude-opus-5-5 | 2885 | 10850 | 153840 | 0 | 0.2593 |
+| claude-opus-5-5 | 3137 | 12443 | 182721 | 0 | 0.2980 |
 
-**Total estimated cost: $0.2593**, at list prices in `backend/config.py` (Anthropic pricing, Nov 2026). Actual billing may differ.
+**Total estimated cost: $0.2980**, at list prices in `backend/config.py` (Anthropic pricing, Nov 2026). Actual billing may differ.
