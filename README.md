@@ -54,7 +54,7 @@ Both are logged in Runs as model `offline-rules` at $0. `TDA_PARSER=offline` for
 
 | Set | Offline reader, fields | Offline reader, cases fully correct | Claude reader, fields (`reports/eval*.md`) |
 |---|---:|---:|---:|
-| Dev (33), the set its rules were written against, so in-sample | 258/258 (100.0%) | 33/33 | 258/258 (100.0%) |
+| Dev (33), the set its rules were written against, so in-sample | 264/264 (100.0%) | 33/33 | 264/264 (100.0%) |
 | Held-out v1 (30), scored once, untouched | 186/221 (84.2%) | 16/30 | 218/221 (98.6%) |
 | Blind v2 (30), scored once, untouched | 185/224 (82.6%) | 11/30 | 224/224 (100.0%) |
 
@@ -219,11 +219,15 @@ Natural-language requests scored field by field against labelled Specs, after th
 
 | Set | Role | Field accuracy | Cases fully correct | Estimated cost | Source |
 |---|---|---:|---:|---:|---|
-| Dev (33 requests) | the set the parser prompt was built against | 258/258 (100.0%) | 33/33 | $0.2950 | `reports/eval.md` |
+| Dev (33 requests) | the set the parser prompt was built against | 264/264 (100.0%) | 33/33 | $0.2892 | `reports/eval.md` |
 | Held-out v1 (30) | written blind, but some of its wording reached the parser during development (commits f9e7679, 790b0cb, b478e65), so it is now a seen regression set | 218/221 (98.6%) | 27/30 | $0.3156 | `reports/eval_heldout.md` |
 | Blind v2 (30) | written by an agent that never read the prompt, the dev set or v1; 15 cases carry a club-profile memory line, 3 are not in English (commit 775f42a). This is the reported parsing score | 224/224 (100.0%) | 30/30 | $0.2980 | `reports/eval_blind_v2.md` |
 
 Each held-out file also carries a few "plays like" cases written alongside the style part of the parse prompt, so not blind. They are scored on their own line and kept out of the figures above: 15/17 fields (1/2 cases) in v1 and 22/22 (3/3) in v2. The cost column includes them.
+
+Dev labels changed on 2026-11-26 (style requests now solve with an assumption line instead of offering a proxy), so the dev field count moved from 258 to 264; both readers were re-scored on the new labels (`reports/eval.md`, `reports/eval_offline.md`).
+
+Follow-up questions on a solved run (19 cases in `evals/followup.jsonl`, pick Oleg Reabciuk as of 2022-07-01) are scored separately: Claude chose the right tool 19/19, every answer was grounded in the tool output 19/19, and decision facts matched 11/12 of the checks that applied, for $0.3830 (`reports/eval_followup.md`, live section, run 2026-11-26). The one miss is "Reabciuk vs Conté": its check expects `compare_players` to ask which player is meant, since surnames alone match several players, and in this run the tool compared instead of asking.
 
 The three held-out v1 misses are the only three of its 30 scored cases labelled `ok`. None names the buying club's league (expected `target_league` is null in `evals/nl_to_spec_heldout.jsonl`), and the validator asks for it whenever it is missing (`backend/agent/validator.py`: "Which league does your club play in?"). The app returned `needs_clarification`, which is what the current rules require, so these read as labels written before that rule rather than parser errors.
 
