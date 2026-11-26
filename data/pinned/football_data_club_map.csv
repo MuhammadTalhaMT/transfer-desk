@@ -1,0 +1,419 @@
+competition_id,fd_team,from_season,to_season,club_id,tm_name,matched_games,share
+BE1,Anderlecht,2012,2025,58,RSC Anderlecht,302,1.0
+BE1,Antwerp,2017,2025,1096,Royal Antwerp FC,196,1.0
+BE1,Beerschot VA,2020,2024,41274,Beerschot VA,67,1.0
+BE1,Bergen,2012,2013,1411,RAEC Mons (- 2015),42,1.0
+BE1,Cercle Brugge,2012,2025,520,Cercle Brugge,221,1.0
+BE1,Charleroi,2012,2025,172,Royal Charleroi Sporting Club,287,0.9965
+BE1,Club Brugge,2012,2025,2282,Club Brugge KV,316,1.0
+BE1,Dender,2024,2025,9010,FCV Dender EH,36,1.0
+BE1,Eupen,2016,2023,1245,KAS Eupen,177,1.0
+BE1,Genk,2012,2025,1184,KRC Genk,282,1.0
+BE1,Gent,2012,2025,157,KAA Gent,289,1.0
+BE1,Germinal,2012,2012,566,Beerschot AC,17,1.0
+BE1,Kortrijk,2012,2024,601,KV Kortrijk,291,1.0
+BE1,Lierse,2012,2014,204,Lierse SK (- 2018),54,1.0
+BE1,Lokeren,2012,2018,498,KSC Lokeren (- 2020),137,1.0
+BE1,Mechelen,2012,2025,354,KV Mechelen,280,1.0
+BE1,Mouscron,2016,2020,29228,Royal Excel Mouscron (-2022),106,1.0
+BE1,Mouscron-Peruwelz,2014,2015,29228,Royal Excel Mouscron (-2022),38,1.0
+BE1,Oostende,2013,2022,2861,KV Oostende,207,1.0
+BE1,Oud-Heverlee Leuven,2012,2025,2727,Oud-Heverlee Leuven,196,1.0
+BE1,RAAL La Louviere,2025,2025,3901,RAAL La Louvière,23,1.0
+BE1,RWD Molenbeek,2023,2023,54189,RWD Molenbeek,23,1.0
+BE1,Seraing,2021,2022,2715,RFC Seraing,47,1.0
+BE1,St Truiden,2015,2025,475,Sint-Truidense VV,214,1.0
+BE1,St. Gilloise,2021,2025,3948,Union Saint-Gilloise,105,1.0
+BE1,Standard,2012,2025,3057,Standard Liège,302,0.9934
+BE1,Waasland-Beveren,2012,2020,28643,SK Beveren,181,1.0
+BE1,Waregem,2012,2025,3508,Zulte Waregem,255,0.9961
+BE1,Westerlo,2014,2025,968,KVC Westerlo,161,1.0
+DK1,Aalborg,2012,2024,1053,Aalborg BK,262,1.0
+DK1,Aarhus,2012,2025,678,Aarhus GF,262,1.0
+DK1,Brondby,2012,2025,206,Bröndby IF,293,1.0
+DK1,Esbjerg,2012,2019,3426,Esbjerg fB,167,1.0
+DK1,FC Copenhagen,2012,2025,190,FC Copenhagen,286,1.0
+DK1,Fredericia,2025,2025,5776,FC Fredericia,18,1.0
+DK1,Helsingor,2016,2017,22110,FC Helsingör,21,1.0
+DK1,Hobro,2014,2019,5818,Hobro IK,112,1.0
+DK1,Horsens,2012,2022,2414,AC Horsens,142,1.0
+DK1,Hvidovre IF,2023,2023,1894,Hvidovre IF,22,1.0
+DK1,Lyngby,2016,2024,369,Lyngby Boldklub,133,1.0
+DK1,Midtjylland,2012,2025,865,FC Midtjylland,302,1.0
+DK1,Nordsjaelland,2012,2025,2778,FC Nordsjaelland,284,1.0
+DK1,Odense,2012,2025,173,Odense Boldklub,276,1.0
+DK1,Randers FC,2012,2025,5724,Randers FC,297,1.0
+DK1,Silkeborg,2012,2025,1177,Silkeborg IF,203,1.0
+DK1,Sonderjyske,2012,2025,5817,Sönderjyske Fodbold,256,1.0
+DK1,Vejle,2018,2025,443,Vejle Boldklub,116,1.0
+DK1,Vendsyssel,2016,2018,19657,Vendsyssel FF,23,1.0
+DK1,Vestsjaelland,2013,2014,20100,FC Vestsjaelland,52,1.0
+DK1,Viborg,2013,2025,1063,Viborg FF,159,1.0
+ES1,Alaves,2016,2025,1108,Deportivo Alavés,200,1.0
+ES1,Almeria,2013,2023,3302,UD Almería,98,1.0
+ES1,Ath Bilbao,2012,2025,621,Athletic Bilbao,318,1.0
+ES1,Ath Madrid,2012,2025,13,Atlético de Madrid,326,1.0
+ES1,Barcelona,2012,2025,131,FC Barcelona,374,1.0
+ES1,Betis,2012,2025,150,Real Betis Balompié,314,1.0
+ES1,Cadiz,2020,2023,2687,Cádiz CF,93,1.0
+ES1,Celta,2012,2025,940,Celta de Vigo,326,1.0
+ES1,Cordoba,2014,2014,993,Córdoba CF,25,1.0
+ES1,Eibar,2014,2020,1533,SD Eibar,165,1.0
+ES1,Elche,2013,2025,1531,Elche CF,145,1.0
+ES1,Espanol,2012,2025,714,RCD Espanyol Barcelona,292,1.0
+ES1,Getafe,2012,2025,3709,Getafe CF,309,1.0
+ES1,Girona,2017,2025,12321,Girona FC,146,1.0
+ES1,Granada,2012,2023,16795,Granada CF,201,1.0
+ES1,Huesca,2018,2020,5358,SD Huesca,48,1.0
+ES1,La Coruna,2012,2017,897,Deportivo de La Coruña,127,1.0
+ES1,Las Palmas,2015,2024,472,UD Las Palmas,116,1.0
+ES1,Leganes,2016,2024,1244,CD Leganés,110,1.0
+ES1,Levante,2012,2025,3368,Levante UD,231,1.0
+ES1,Malaga,2012,2017,1084,Málaga CF,139,1.0
+ES1,Mallorca,2012,2025,237,RCD Mallorca,151,1.0
+ES1,Osasuna,2012,2025,331,CA Osasuna,227,1.0
+ES1,Oviedo,2025,2025,2497,Real Oviedo,23,1.0
+ES1,Real Madrid,2012,2025,418,Real Madrid,362,1.0
+ES1,Sevilla,2012,2025,368,Sevilla FC,318,1.0
+ES1,Sociedad,2012,2025,681,Real Sociedad,333,1.0
+ES1,Sp Gijon,2015,2016,2448,Sporting Gijón,46,1.0
+ES1,Valencia,2012,2025,1049,Valencia CF,318,1.0
+ES1,Valladolid,2012,2024,366,Real Valladolid CF,175,1.0
+ES1,Vallecano,2012,2025,367,Rayo Vallecano,224,1.0
+ES1,Villarreal,2013,2025,1050,Villarreal CF,305,1.0
+ES1,Zaragoza,2012,2012,142,Real Zaragoza,23,1.0
+FR1,Ajaccio,2012,2022,1147,AC Ajaccio,68,1.0
+FR1,Ajaccio GFCO,2015,2015,3558,GFC Ajaccio,21,1.0
+FR1,Amiens,2017,2019,1416,Amiens SC,60,1.0
+FR1,Angers,2015,2025,1420,Angers SCO,220,1.0
+FR1,Auxerre,2022,2025,290,AJ Auxerre,71,1.0
+FR1,Bastia,2012,2016,595,SC Bastia,108,1.0
+FR1,Bordeaux,2012,2021,40,FC Girondins Bordeaux,221,1.0
+FR1,Brest,2012,2025,3911,Stade Brestois 29,180,1.0
+FR1,Caen,2014,2018,1162,SM Caen,117,1.0
+FR1,Clermont,2021,2023,3524,Clermont Foot 63,69,1.0
+FR1,Dijon,2016,2020,2969,Dijon FCO,106,1.0
+FR1,Evian Thonon Gaillard,2012,2014,14171,Thonon Évian Grand Genève FC,60,1.0
+FR1,Guingamp,2013,2018,855,EA Guingamp,133,1.0
+FR1,Le Havre,2023,2025,738,Le Havre AC,66,1.0
+FR1,Lens,2014,2025,826,RC Lens,157,1.0
+FR1,Lille,2012,2025,1082,LOSC Lille,305,1.0
+FR1,Lorient,2012,2025,1158,FC Lorient,241,1.0
+FR1,Lyon,2012,2025,1041,Olympique Lyon,331,1.0
+FR1,Marseille,2012,2025,244,Olympique Marseille,311,1.0
+FR1,Metz,2014,2025,347,FC Metz,172,1.0
+FR1,Monaco,2013,2025,162,AS Monaco,303,1.0
+FR1,Montpellier,2012,2024,969,Montpellier HSC,290,1.0
+FR1,Nancy,2012,2016,1159,AS Nancy-Lorraine,47,1.0
+FR1,Nantes,2013,2025,995,FC Nantes,277,1.0
+FR1,Nice,2012,2025,417,OGC Nice,312,1.0
+FR1,Nimes,2018,2020,1160,Nîmes Olympique,65,1.0
+FR1,Paris FC,2025,2025,10004,Paris FC,21,1.0
+FR1,Paris SG,2012,2025,583,Paris Saint-Germain,362,1.0
+FR1,Reims,2012,2024,1421,Stade Reims,229,1.0
+FR1,Rennes,2012,2025,273,Stade Rennais FC,308,1.0
+FR1,Sochaux,2012,2013,750,FC Sochaux-Montbéliard,43,1.0
+FR1,St Etienne,2012,2024,618,AS Saint-Étienne,259,1.0
+FR1,Strasbourg,2017,2025,667,RC Strasbourg Alsace,205,1.0
+FR1,Toulouse,2012,2025,415,FC Toulouse,260,1.0
+FR1,Troyes,2012,2022,1095,ESTAC Troyes,111,1.0
+FR1,Valenciennes,2012,2013,1423,Valenciennes FC,45,1.0
+GB1,Arsenal,2012,2025,11,Arsenal FC,346,1.0
+GB1,Aston Villa,2012,2025,405,Aston Villa,275,1.0
+GB1,Bournemouth,2015,2025,989,AFC Bournemouth,227,1.0
+GB1,Brentford,2021,2025,1148,Brentford FC,122,1.0
+GB1,Brighton,2017,2025,1237,Brighton & Hove Albion,200,1.0
+GB1,Burnley,2014,2025,1132,Burnley FC,216,1.0
+GB1,Cardiff,2013,2018,603,Cardiff City,40,1.0
+GB1,Chelsea,2012,2025,631,Chelsea FC,336,1.0
+GB1,Crystal Palace,2013,2025,873,Crystal Palace,302,1.0
+GB1,Everton,2012,2025,29,Everton FC,351,1.0
+GB1,Fulham,2012,2025,931,Fulham FC,183,1.0
+GB1,Huddersfield,2017,2018,1110,Huddersfield Town,54,1.0
+GB1,Hull,2013,2016,3008,Hull City,65,1.0
+GB1,Ipswich,2024,2024,677,Ipswich Town,24,1.0
+GB1,Leeds,2020,2025,399,Leeds United,98,1.0
+GB1,Leicester,2014,2024,1003,Leicester City,233,1.0
+GB1,Liverpool,2012,2025,31,Liverpool FC,341,1.0
+GB1,Luton,2023,2023,1031,Luton Town,29,1.0
+GB1,Man City,2012,2025,281,Manchester City,366,1.0
+GB1,Man United,2012,2025,985,Manchester United,344,1.0
+GB1,Middlesbrough,2016,2016,641,Middlesbrough FC,22,1.0
+GB1,Newcastle,2012,2025,762,Newcastle United,298,1.0
+GB1,Norwich,2012,2021,1123,Norwich City,118,1.0
+GB1,Nott'm Forest,2022,2025,703,Nottingham Forest,97,1.0
+GB1,QPR,2012,2014,1039,Queens Park Rangers,41,1.0
+GB1,Reading,2012,2012,1032,Reading FC,29,1.0
+GB1,Sheffield United,2019,2023,350,Sheffield United,71,1.0
+GB1,Southampton,2012,2024,180,Southampton FC,308,1.0
+GB1,Stoke,2012,2017,512,Stoke City,139,1.0
+GB1,Sunderland,2012,2025,289,Sunderland AFC,141,1.0
+GB1,Swansea,2012,2017,2288,Swansea City,138,1.0
+GB1,Tottenham,2012,2025,148,Tottenham Hotspur,348,1.0
+GB1,Watford,2015,2021,1010,Watford FC,153,1.0
+GB1,West Brom,2012,2020,984,West Bromwich Albion,168,1.0
+GB1,West Ham,2012,2025,379,West Ham United,334,1.0
+GB1,Wigan,2012,2012,1071,Wigan Athletic,26,1.0
+GB1,Wolves,2018,2025,543,Wolverhampton Wanderers,189,1.0
+GR1,AEK,2012,2025,2441,Athlitiki Enosi Konstantinoupoleos,216,1.0
+GR1,Apollon,2013,2021,441,Apollon Smyrnis,90,1.0
+GR1,Aris,2012,2025,605,Aris Thessalonikis,183,1.0
+GR1,Asteras Tripolis,2012,2025,6676,A.G.S Asteras Tripolis,235,1.0
+GR1,Athens Kallithea,2024,2024,3062,Athens Kallithea,19,1.0
+GR1,Atromitos,2012,2025,3060,APS Atromitos Athinon,247,1.0
+GR1,Ergotelis,2013,2014,5220,GS Ergotelis,47,1.0
+GR1,Giannina,2012,2023,2671,PAS Giannina,200,1.0
+GR1,Ionikos,2021,2022,553,Ionikos Nikeas,34,1.0
+GR1,Iraklis,2015,2016,47,Iraklis Thessaloniki,36,1.0
+GR1,Kallonis,2013,2015,28956,AEL Kalloni,58,1.0
+GR1,Kerkyra,2012,2017,5219,AOK Kerkyra,78,0.9873
+GR1,Kifisia,2023,2025,30120,Athlitiki Enosi Kifisias,34,0.9714
+GR1,Lamia,2017,2024,3999,PAS Lamia 1964,149,1.0
+GR1,Larisa,2016,2025,4603,Athlitiki Enosi Larisas,104,1.0
+GR1,Levadeiakos,2012,2025,2672,APO Levadiakos Football Club,171,1.0
+GR1,Niki Volos,2014,2014,5572,Niki Volou,17,1.0
+GR1,OFI,2012,2014,653,Omilos Filathlon Irakliou FC,49,1.0
+GR1,OFI Crete,2018,2025,653,Omilos Filathlon Irakliou FC,143,1.0
+GR1,Olympiakos,2012,2025,683,Olympiakos Syndesmos Filathlon Peiraios,258,1.0
+GR1,PAOK,2012,2025,1091,Panthessalonikios Athlitikos Omilos Konstantinoupoliton,263,1.0
+GR1,Panathinaikos,2012,2025,265,Panathinaikos Athlitikos Omilos,246,1.0
+GR1,Panetolikos,2013,2025,6418,Panetolikos Agrinio,230,1.0
+GR1,Panionios,2012,2019,169,Panionios Athens,136,1.0
+GR1,Panserraikos,2023,2025,3385,Panserraikos Serres,60,1.0
+GR1,Panthrakikos,2012,2015,7185,Panthrakikos Komotini,70,1.0
+GR1,Platanias,2012,2017,21957,AO Platanias,105,1.0
+GR1,Veria,2012,2016,2079,Veria NPS,92,1.0
+GR1,Volos NFC,2019,2025,60949,Volou Neos Podosferikos Syllogos,131,0.9924
+GR1,Xanthi,2012,2019,128,AO Xanthi,135,0.9926
+IT1,Atalanta,2012,2025,800,Atalanta BC,337,1.0
+IT1,Benevento,2017,2020,4171,Benevento Calcio,57,1.0
+IT1,Bologna,2012,2025,1025,Bologna Football Club 1909,288,1.0
+IT1,Brescia,2019,2019,19,Brescia Calcio,28,1.0
+IT1,Cagliari,2012,2025,1390,Cagliari Calcio,258,1.0
+IT1,Carpi,2015,2015,4102,AC Carpi,21,1.0
+IT1,Catania,2012,2013,1627,Catania FC,48,1.0
+IT1,Cesena,2014,2014,1429,Cesena FC,23,1.0
+IT1,Chievo,2012,2018,862,Chievo Verona,161,1.0
+IT1,Como,2024,2025,1047,Como 1907,42,1.0
+IT1,Cremonese,2022,2025,2239,US Cremonese,51,1.0
+IT1,Crotone,2016,2020,4083,FC Crotone,63,1.0
+IT1,Empoli,2014,2024,749,FC Empoli,178,1.0
+IT1,Fiorentina,2012,2025,430,ACF Fiorentina,337,1.0
+IT1,Frosinone,2015,2023,8970,Frosinone Calcio,78,1.0
+IT1,Genoa,2012,2025,252,Genoa CFC,295,1.0
+IT1,Inter,2012,2025,46,Inter Milan,318,1.0
+IT1,Juventus,2012,2025,506,Juventus FC,328,1.0
+IT1,Lazio,2012,2025,398,Società Sportiva Lazio S.p.A.,343,1.0
+IT1,Lecce,2019,2025,1005,US Lecce,116,1.0
+IT1,Livorno,2013,2013,1210,US Livorno 1915,27,1.0
+IT1,Milan,2012,2025,5,AC Milan,317,1.0
+IT1,Monza,2022,2024,2919,AC Monza,69,1.0
+IT1,Napoli,2012,2025,6195,SSC Napoli,348,1.0
+IT1,Palermo,2012,2016,458,Palermo FC,83,1.0
+IT1,Parma,2012,2025,130,Parma Calcio 1913,187,1.0
+IT1,Pescara,2012,2016,2921,Delfino Pescara 1936,48,1.0
+IT1,Pisa,2025,2025,4172,Pisa Sporting Club,24,1.0
+IT1,Roma,2012,2025,12,Associazione Sportiva Roma,332,1.0
+IT1,Salernitana,2021,2023,380,US Salernitana 1919,63,1.0
+IT1,Sampdoria,2012,2022,1038,UC Sampdoria,256,1.0
+IT1,Sassuolo,2013,2025,6574,US Sassuolo,282,1.0
+IT1,Siena,2012,2012,1387,Siena FC,26,1.0
+IT1,Spal,2017,2019,2722,SPAL,66,1.0
+IT1,Spezia,2020,2022,3522,Spezia Calcio,76,1.0
+IT1,Torino,2012,2025,416,Torino FC,323,1.0
+IT1,Udinese,2012,2025,410,Udinese Calcio,316,1.0
+IT1,Venezia,2021,2024,607,Venezia FC,50,1.0
+IT1,Verona,2013,2025,276,Hellas Verona,253,1.0
+L1,Augsburg,2012,2025,167,FC Augsburg,315,1.0
+L1,Bayern Munich,2012,2025,27,Bayern Munich,342,1.0
+L1,Bielefeld,2020,2021,10,Arminia Bielefeld,45,1.0
+L1,Bochum,2021,2024,80,VfL Bochum,94,1.0
+L1,Braunschweig,2013,2013,23,Eintracht Braunschweig,23,1.0
+L1,Darmstadt,2015,2023,105,SV Darmstadt 98,70,1.0
+L1,Dortmund,2012,2025,16,Borussia Dortmund,324,1.0
+L1,Ein Frankfurt,2012,2025,24,Eintracht Frankfurt,310,1.0
+L1,FC Koln,2014,2025,3,1.FC Köln,212,1.0
+L1,Fortuna Dusseldorf,2012,2019,38,Fortuna Düsseldorf,71,1.0
+L1,Freiburg,2012,2025,60,SC Freiburg,275,1.0
+L1,Greuther Furth,2012,2021,65,SpVgg Greuther Fürth,49,1.0
+L1,Hamburg,2012,2025,41,Hamburger SV,160,1.0
+L1,Hannover,2012,2018,42,Hannover 96,129,1.0
+L1,Heidenheim,2023,2025,2036,1. Fußballclub Heidenheim 1846,66,1.0
+L1,Hertha,2013,2022,44,Hertha BSC,206,1.0
+L1,Hoffenheim,2012,2025,533,TSG 1899 Hoffenheim,310,1.0
+L1,Holstein Kiel,2024,2024,269,Holstein Kiel,24,1.0
+L1,Ingolstadt,2015,2016,4795,FC Ingolstadt 04,36,1.0
+L1,Leverkusen,2012,2025,15,Bayer 04 Leverkusen,316,1.0
+L1,M'gladbach,2012,2025,18,Borussia Mönchengladbach,302,1.0
+L1,Mainz,2012,2025,39,1.FSV Mainz 05,308,1.0
+L1,Nurnberg,2012,2018,4,1.FC Nuremberg,71,1.0
+L1,Paderborn,2014,2019,127,SC Paderborn 07,46,1.0
+L1,RB Leipzig,2016,2025,23826,RB Leipzig,234,1.0
+L1,Schalke 04,2012,2022,33,FC Schalke 04,209,1.0
+L1,St Pauli,2024,2025,35,FC St. Pauli,42,1.0
+L1,Stuttgart,2012,2025,79,VfB Stuttgart,261,1.0
+L1,Union Berlin,2019,2025,89,1.FC Union Berlin,158,1.0
+L1,Werder Bremen,2012,2025,86,SV Werder Bremen,277,1.0
+L1,Wolfsburg,2012,2025,82,VfL Wolfsburg,313,1.0
+NL1,AZ Alkmaar,2012,2025,1090,AZ Alkmaar,317,1.0
+NL1,Ajax,2012,2025,610,Ajax Amsterdam,320,1.0
+NL1,Almere City,2023,2024,723,Almere City FC,41,1.0
+NL1,Cambuur,2013,2022,133,SC Cambuur Leeuwarden,120,1.0
+NL1,Den Haag,2012,2020,1268,ADO Den Haag,202,1.0
+NL1,Dordrecht,2014,2014,1455,FC Dordrecht,23,1.0
+NL1,Excelsior,2014,2025,798,Excelsior Rotterdam,192,1.0
+NL1,FC Emmen,2018,2022,1283,FC Emmen,91,1.0
+NL1,Feyenoord,2012,2025,234,Feyenoord Rotterdam,332,1.0
+NL1,For Sittard,2018,2025,385,Fortuna Sittardia Combinatie,193,1.0
+NL1,Go Ahead Eagles,2013,2025,1435,Go Ahead Eagles,188,1.0
+NL1,Graafschap,2015,2018,642,De Graafschap Doetinchem,43,1.0
+NL1,Groningen,2012,2025,202,FC Groningen,290,1.0
+NL1,Heerenveen,2012,2025,306,SC Heerenveen,312,1.0
+NL1,Heracles,2012,2025,1304,Heracles Almelo,304,1.0
+NL1,NAC Breda,2012,2025,132,NAC Breda,163,1.0
+NL1,Nijmegen,2012,2025,467,NEC Nijmegen,221,1.0
+NL1,PSV Eindhoven,2012,2025,383,PSV Eindhoven,333,1.0
+NL1,Roda,2012,2017,192,Roda JC Kerkrade,112,1.0
+NL1,Sparta Rotterdam,2016,2025,468,Sparta Rotterdam,190,1.0
+NL1,Telstar,2025,2025,1434,SC Telstar,21,1.0
+NL1,Twente,2012,2025,317,FC Twente Enschede,275,1.0
+NL1,Utrecht,2012,2025,200,FC Utrecht,311,1.0
+NL1,VVV Venlo,2012,2020,1426,VVV-Venlo,104,1.0
+NL1,Vitesse,2012,2023,499,Vitesse Arnhem,274,1.0
+NL1,Volendam,2022,2025,724,FC Volendam,69,1.0
+NL1,Waalwijk,2012,2024,235,RKC Waalwijk,180,1.0
+NL1,Willem II,2012,2024,403,Willem II Tilburg,232,1.0
+NL1,Zwolle,2012,2025,1269,PEC Zwolle,293,1.0
+PO1,AVS,2024,2025,110302,Avs Futebol,38,1.0
+PO1,Academica,2012,2015,2990,Académica Coimbra,97,1.0
+PO1,Alverca,2025,2025,2521,FC Alverca,23,1.0
+PO1,Arouca,2013,2025,8024,FC Arouca,208,1.0
+PO1,Aves,2017,2019,3336,Desportivo Aves (- 2020),65,1.0
+PO1,Beira Mar,2012,2012,1436,SC Beira-Mar,20,1.0
+PO1,Belenenses,2013,2017,68608,CF Os Belenenses,107,1.0
+PO1,Belenenses,2018,2021,2457,B SAD,93,1.0
+PO1,Benfica,2012,2025,294,SL Benfica,345,1.0
+PO1,Boavista,2014,2024,2503,Boavista FC,243,1.0
+PO1,Casa Pia,2022,2025,3268,Casa Pia AC,94,1.0
+PO1,Chaves,2016,2023,3325,GD Chaves,115,1.0
+PO1,Estoril,2012,2025,1465,GD Estoril Praia,243,1.0
+PO1,Estrela,2023,2025,2431,CF Estrela Amadora,68,1.0
+PO1,Famalicao,2019,2025,3329,FC Famalicão,155,1.0
+PO1,Farense,2020,2024,4294,SC Farense,64,1.0
+PO1,Feirense,2016,2018,3349,CD Feirense,70,1.0
+PO1,Gil Vicente,2012,2025,2424,Gil Vicente FC,207,1.0
+PO1,Guimaraes,2012,2025,2420,Vitória Guimarães SC,325,1.0
+PO1,Maritimo,2012,2022,1301,CS Marítimo,246,1.0
+PO1,Moreirense,2012,2025,979,Moreirense FC,278,1.0
+PO1,Nacional,2012,2025,982,CD Nacional,189,1.0
+PO1,Olhanense,2012,2013,4750,SC Olhanense,41,1.0
+PO1,Pacos Ferreira,2012,2022,2995,FC Paços de Ferreira,225,1.0
+PO1,Penafiel,2014,2014,3327,FC Penafiel,24,1.0
+PO1,Portimonense,2017,2023,7378,Portimonense SC,171,1.0
+PO1,Porto,2012,2025,720,FC Porto,329,1.0
+PO1,Rio Ave,2012,2025,2425,Rio Ave FC,275,1.0
+PO1,Santa Clara,2018,2025,2423,CD Santa Clara,152,1.0
+PO1,Setubal,2012,2019,1085,Vitória Setúbal FC,173,1.0
+PO1,Sp Braga,2012,2025,1075,SC Braga,321,1.0
+PO1,Sp Lisbon,2012,2025,336,Sporting CP,342,1.0
+PO1,Tondela,2015,2025,7179,CD Tondela,184,1.0
+PO1,Uniao Madeira,2015,2015,976,CF União Madeira (-2021),27,1.0
+PO1,Vizela,2021,2023,6912,FC Vizela,71,1.0
+RU1,Akhmat Grozny,2012,2025,3725,RFK Akhmat Grozny,271,1.0
+RU1,Akron Togliatti,2023,2025,71985,Akron Togliatti,46,1.0
+RU1,Amkar,2012,2017,4128,Amkar Perm,118,1.0
+RU1,Arsenal Tula,2014,2023,3729,Arsenal Tula,130,1.0
+RU1,Baltika,2023,2025,2741,FK Baltika,39,1.0
+RU1,CSKA Moscow,2012,2025,2410,PFK CSKA Moskva,283,1.0
+RU1,Dynamo Makhachkala,2024,2025,75231,Dinamo Makhachkala,37,1.0
+RU1,Dynamo Moscow,2012,2025,121,FK Dinamo Moskva,257,1.0
+RU1,FK Anzi Makhackala,2012,2018,2700,Anzhi Makhachkala ( -2022),121,1.0
+RU1,FK Rostov,2012,2025,1083,FK Rostov,281,1.0
+RU1,Fakel Voronezh,2022,2024,1124,Fakel Voronezh,59,1.0
+RU1,Khimki,2020,2024,3719,FC Khimki (-2025),81,1.0
+RU1,Krasnodar,2012,2025,16704,FK Krasnodar,285,1.0
+RU1,Krylya Sovetov,2012,2025,2696,PFK Krylya Sovetov Samara,214,1.0
+RU1,Kuban,2012,2015,2439,Kuban Krasnodar (-2018),82,1.0
+RU1,Lokomotiv Moscow,2012,2025,932,"Футбольный клуб ""Локомотив"" Москва",274,1.0
+RU1,M. Saransk,2012,2015,11126,Mordovia Saransk (-2020),61,1.0
+RU1,Orenburg,2016,2025,14589,FC Orenburg,136,1.0
+RU1,Pari NN,2018,2025,49702,FK Nizhny Novgorod,102,1.0
+RU1,R. Volgograd,2020,2020,3609,Rotor Volgograd,16,1.0
+RU1,Rodina Moscow,2022,2022,,,0,0.0
+RU1,Rubin Kazan,2012,2025,2698,FC Rubin Kazan,234,1.0
+RU1,SKA Khabarovsk,2012,2021,3690,SKA Khabarovsk,21,1.0
+RU1,Sochi,2019,2025,41231,FK Sochi,118,1.0
+RU1,Spartak Moscow,2012,2025,232,FK Spartak Moskva,292,1.0
+RU1,Spartak Nalchik,2012,2012,,,0,0.0
+RU1,T. Moscow,2013,2014,1186,Torpedo Moscow,19,1.0
+RU1,Tambov,2017,2020,41201,PFK Tambov (-2021),37,1.0
+RU1,Tomsk,2013,2018,3691,Tom Tomsk,40,1.0
+RU1,Torpedo Moscow,2022,2022,1186,Torpedo Moscow,19,1.0
+RU1,Tosno,2014,2017,40426,FC Tosno (-2018),19,1.0
+RU1,Ufa,2013,2021,28095,FK Ufa,149,1.0
+RU1,Ural,2013,2023,11127,Ural Yekaterinburg,215,1.0
+RU1,Vladikavkaz,2012,2012,2703,Spartak Vladikavkaz (-2020),23,1.0
+RU1,Volga N. Novgorod,2012,2013,12438,Volga Nizhniy Novgorod (- 2016),40,1.0
+RU1,Volgar-Astrakhan,2015,2015,,,0,0.0
+RU1,Yenisey,2016,2022,3714,Enisey Krasnoyarsk,19,1.0
+RU1,Zenit,2012,2025,964,AO FK Zenit Sankt-Peterburg,276,1.0
+SC1,Aberdeen,2012,2025,370,Aberdeen FC,354,1.0
+SC1,Celtic,2012,2025,371,Celtic FC,396,1.0
+SC1,Dundee,2012,2025,511,Dundee FC,275,1.0
+SC1,Dundee United,2012,2025,1519,Dundee United FC,239,1.0
+SC1,Falkirk,2025,2025,1191,Falkirk FC,22,1.0
+SC1,Hamilton,2014,2020,2999,Hamilton Academical FC,181,1.0
+SC1,Hearts,2012,2025,43,Heart of Midlothian FC,315,1.0
+SC1,Hibernian,2012,2025,903,Hibernian FC,285,1.0
+SC1,Inverness C,2012,2016,2451,Inverness Caledonian Thistle FC,147,1.0
+SC1,Kilmarnock,2012,2025,2553,Kilmarnock FC,325,1.0
+SC1,Livingston,2018,2025,1241,Livingston FC,175,1.0
+SC1,Motherwell,2012,2025,987,Motherwell FC,358,1.0
+SC1,Partick,2013,2017,2760,Partick Thistle FC,147,1.0
+SC1,Rangers,2016,2025,124,Rangers FC,265,1.0
+SC1,Ross County,2012,2024,2759,Ross County FC,305,1.0
+SC1,St Johnstone,2012,2024,2578,St. Johnstone FC,339,1.0
+SC1,St Mirren,2012,2025,465,St. Mirren FC,292,1.0
+TR1,Ad. Demirspor,2021,2024,3840,Adana Demirspor,110,1.0
+TR1,Adanaspor,2016,2016,6,Adanaspor,27,1.0
+TR1,Akhisar Belediyespor,2012,2018,19771,Akhisarspor,164,1.0
+TR1,Alanyaspor,2016,2025,11282,Alanyaspor,240,1.0
+TR1,Altay,2021,2021,2375,Altay SK,25,1.0
+TR1,Ankaragucu,2018,2023,868,MKE Ankaragücü,129,1.0
+TR1,Antalyaspor,2012,2025,589,Antalyaspor,307,1.0
+TR1,Balikesirspor,2014,2014,20698,Balikesirspor,21,1.0
+TR1,Besiktas,2012,2025,114,Beşiktaş Jimnastik Kulübü,351,1.0
+TR1,Bodrumspor,2024,2024,44006,Bodrum FK,26,1.0
+TR1,Bursaspor,2012,2018,20,Bursaspor,153,1.0
+TR1,Buyuksehyr,2012,2025,6890,Basaksehir FK,302,1.0
+TR1,Denizlispor,2019,2020,833,Denizlispor,53,1.0
+TR1,Elazigspor,2012,2013,2292,Elazigspor,44,1.0
+TR1,Erciyesspor,2013,2014,6894,Kayseri Erciyesspor,49,1.0
+TR1,Erzurum BB,2018,2020,39722,Erzurumspor FK,47,1.0
+TR1,Eskisehirspor,2012,2015,825,Eskisehirspor,78,1.0
+TR1,Eyupspor,2024,2025,7160,Eyüpspor,44,1.0
+TR1,Fenerbahce,2012,2025,36,Fenerbahce,351,0.9972
+TR1,Galatasaray,2012,2025,141,Galatasaray,354,1.0
+TR1,Gaziantep,2019,2025,2832,Gaziantep FK,167,0.994
+TR1,Gaziantepspor,2012,2016,524,Gaziantepspor (- 2020),115,1.0
+TR1,Genclerbirligi,2012,2025,820,Gençlerbirliği Spor Kulübü,216,1.0
+TR1,Giresunspor,2021,2022,11688,Giresunspor,48,1.0
+TR1,Goztep,2017,2025,1467,Göztepe,183,1.0
+TR1,Hatayspor,2020,2024,7775,Hatayspor,121,1.0
+TR1,Istanbulspor,2022,2023,924,Istanbulspor,49,1.0
+TR1,Karabukspor,2012,2017,1506,Kardemir Karabükspor,113,1.0
+TR1,Karagumruk,2020,2025,6646,Fatih Karagümrük,129,1.0
+TR1,Kasimpasa,2012,2025,10484,Kasimpasa,335,1.0
+TR1,Kayserispor,2012,2025,3205,Kayserispor,314,1.0
+TR1,Kocaelispor,2025,2025,120,Kocaelispor,19,1.0
+TR1,Konyaspor,2013,2025,2293,Konyaspor,297,1.0
+TR1,Mersin Idman Yurdu,2012,2015,3216,Mersin Talimyurdu SK,63,1.0
+TR1,Orduspor,2012,2012,2323,Orduspor,21,1.0
+TR1,Osmanlispor,2015,2017,2944,Ankaraspor,77,1.0
+TR1,Pendikspor,2023,2023,3209,Pendikspor,23,1.0
+TR1,Rizespor,2013,2025,126,Caykur Rizespor,255,1.0
+TR1,Samsunspor,2023,2025,152,Samsunspor,67,1.0
+TR1,Sivasspor,2012,2024,2381,Sivasspor,285,1.0
+TR1,Trabzonspor,2012,2025,449,Trabzonspor,324,1.0
+TR1,Umraniyespor,2022,2022,24245,Ümraniyespor,23,1.0
+TR1,Yeni Malatyaspor,2017,2021,19789,Yeni Malatyaspor,135,1.0

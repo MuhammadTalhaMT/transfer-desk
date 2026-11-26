@@ -1,0 +1,668 @@
+{
+ "data_version": "2026-06-12-c629edba",
+ "generated": "2026-11-26",
+ "bootstrap": 1000,
+ "seed": 0,
+ "omp_num_threads": "4",
+ "seconds": 228.1,
+ "bootstrap_unit": "as-of club",
+ "sizes": {
+  "2018": {
+   "train_cohorts": [
+    "2013-07-01",
+    "2014-07-01",
+    "2015-07-01"
+   ],
+   "train_growth_rows": 9543,
+   "test_growth_rows": 3573,
+   "test_under_22": 333,
+   "coverage_test": {
+    "elo_rel": 0.9882451721242653,
+    "elo_lg": 0.9778897285194514,
+    "odds_rel": 0.9378673383711167
+   },
+   "coverage_test_under_22": {
+    "elo_rel": 0.9579579579579579,
+    "elo_lg": 0.954954954954955,
+    "odds_rel": 0.918918918918919
+   },
+   "coverage_train": {
+    "elo_rel": 0.9960180236822802,
+    "elo_lg": 0.9930839358692235,
+    "odds_rel": 0.9375458451220791
+   },
+   "odds_missing_by_league": {
+    "UKR1": 143,
+    "no league": 79
+   },
+   "odds_missing_no_club": 1,
+   "odds_sources_test_window": {
+    "ps_close": 0.9913945836497089,
+    "avg_close": 0.0012655024044545685,
+    "avg_pre": 0.007339913945836497,
+    "none": 0.0
+   },
+   "odds_sources_train_windows": {
+    "2013-07-01": {
+     "ps_close": 0.9929467084639498,
+     "avg_close": 0.0007836990595611285,
+     "avg_pre": 0.006269592476489028,
+     "none": 0.0
+    },
+    "2014-07-01": {
+     "ps_close": 0.9946070878274268,
+     "avg_close": 0.0,
+     "avg_pre": 0.005136106831022085,
+     "none": 0.00025680534155110427
+    },
+    "2015-07-01": {
+     "ps_close": 0.9868686868686869,
+     "avg_close": 0.0,
+     "avg_pre": 0.007070707070707071,
+     "none": 0.006060606060606061
+    }
+   }
+  },
+  "2019": {
+   "train_cohorts": [
+    "2013-07-01",
+    "2014-07-01",
+    "2015-07-01",
+    "2016-07-01"
+   ],
+   "train_growth_rows": 13070,
+   "test_growth_rows": 3541,
+   "test_under_22": 315,
+   "coverage_test": {
+    "elo_rel": 0.9892685682010731,
+    "elo_lg": 0.9751482632024852,
+    "odds_rel": 0.9373058458062694
+   },
+   "coverage_test_under_22": {
+    "elo_rel": 0.9714285714285714,
+    "elo_lg": 0.9555555555555556,
+    "odds_rel": 0.9238095238095239
+   },
+   "coverage_train": {
+    "elo_rel": 0.9945677123182861,
+    "elo_lg": 0.9912012241775058,
+    "odds_rel": 0.9373374139250191
+   },
+   "odds_missing_by_league": {
+    "UKR1": 134,
+    "no league": 88
+   },
+   "odds_missing_no_club": 1,
+   "odds_sources_test_window": {
+    "ps_close": 0.9997466430200151,
+    "avg_close": 0.0,
+    "avg_pre": 0.0002533569799847986,
+    "none": 0.0
+   },
+   "odds_sources_train_windows": {
+    "2013-07-01": {
+     "ps_close": 0.9929467084639498,
+     "avg_close": 0.0007836990595611285,
+     "avg_pre": 0.006269592476489028,
+     "none": 0.0
+    },
+    "2014-07-01": {
+     "ps_close": 0.9946070878274268,
+     "avg_close": 0.0,
+     "avg_pre": 0.005136106831022085,
+     "none": 0.00025680534155110427
+    },
+    "2015-07-01": {
+     "ps_close": 0.9868686868686869,
+     "avg_close": 0.0,
+     "avg_pre": 0.007070707070707071,
+     "none": 0.006060606060606061
+    },
+    "2016-07-01": {
+     "ps_close": 0.9961479198767335,
+     "avg_close": 0.0005136106831022085,
+     "avg_pre": 0.003338469440164355,
+     "none": 0.0
+    }
+   }
+  }
+ },
+ "results": [
+  {
+   "year": 2018,
+   "arm": "base",
+   "rows": "under_22",
+   "n": 333,
+   "spearman": 0.2726048434128006
+  },
+  {
+   "year": 2018,
+   "arm": "elo_rel",
+   "rows": "under_22",
+   "n": 333,
+   "spearman": 0.24376490694398098
+  },
+  {
+   "year": 2018,
+   "arm": "elo_lg",
+   "rows": "under_22",
+   "n": 333,
+   "spearman": 0.28194978890378486
+  },
+  {
+   "year": 2018,
+   "arm": "odds_rel",
+   "rows": "under_22",
+   "n": 333,
+   "spearman": 0.2580868785499072
+  },
+  {
+   "year": 2018,
+   "arm": "elo_rel+odds_rel",
+   "rows": "under_22",
+   "n": 333,
+   "spearman": 0.2856088172459209
+  },
+  {
+   "year": 2018,
+   "arm": "elo_lg+odds_rel",
+   "rows": "under_22",
+   "n": 333,
+   "spearman": 0.2674690400075958
+  },
+  {
+   "year": 2018,
+   "arm": "base",
+   "rows": "all_ages",
+   "n": 3573,
+   "spearman": 0.5008335140679704
+  },
+  {
+   "year": 2018,
+   "arm": "elo_rel",
+   "rows": "all_ages",
+   "n": 3573,
+   "spearman": 0.4986720995849259
+  },
+  {
+   "year": 2018,
+   "arm": "elo_lg",
+   "rows": "all_ages",
+   "n": 3573,
+   "spearman": 0.5036775825115577
+  },
+  {
+   "year": 2018,
+   "arm": "odds_rel",
+   "rows": "all_ages",
+   "n": 3573,
+   "spearman": 0.5033292667150532
+  },
+  {
+   "year": 2018,
+   "arm": "elo_rel+odds_rel",
+   "rows": "all_ages",
+   "n": 3573,
+   "spearman": 0.5028177970131227
+  },
+  {
+   "year": 2018,
+   "arm": "elo_lg+odds_rel",
+   "rows": "all_ages",
+   "n": 3573,
+   "spearman": 0.502299763122069
+  },
+  {
+   "year": 2019,
+   "arm": "base",
+   "rows": "under_22",
+   "n": 315,
+   "spearman": 0.1584910729276962
+  },
+  {
+   "year": 2019,
+   "arm": "elo_rel",
+   "rows": "under_22",
+   "n": 315,
+   "spearman": 0.17055744745591606
+  },
+  {
+   "year": 2019,
+   "arm": "elo_lg",
+   "rows": "under_22",
+   "n": 315,
+   "spearman": 0.19882099629594885
+  },
+  {
+   "year": 2019,
+   "arm": "odds_rel",
+   "rows": "under_22",
+   "n": 315,
+   "spearman": 0.20546725615041914
+  },
+  {
+   "year": 2019,
+   "arm": "elo_rel+odds_rel",
+   "rows": "under_22",
+   "n": 315,
+   "spearman": 0.18648139837402938
+  },
+  {
+   "year": 2019,
+   "arm": "elo_lg+odds_rel",
+   "rows": "under_22",
+   "n": 315,
+   "spearman": 0.21513836586036608
+  },
+  {
+   "year": 2019,
+   "arm": "base",
+   "rows": "all_ages",
+   "n": 3541,
+   "spearman": 0.47911920824536297
+  },
+  {
+   "year": 2019,
+   "arm": "elo_rel",
+   "rows": "all_ages",
+   "n": 3541,
+   "spearman": 0.46741026710828126
+  },
+  {
+   "year": 2019,
+   "arm": "elo_lg",
+   "rows": "all_ages",
+   "n": 3541,
+   "spearman": 0.48851451584914646
+  },
+  {
+   "year": 2019,
+   "arm": "odds_rel",
+   "rows": "all_ages",
+   "n": 3541,
+   "spearman": 0.490373051165148
+  },
+  {
+   "year": 2019,
+   "arm": "elo_rel+odds_rel",
+   "rows": "all_ages",
+   "n": 3541,
+   "spearman": 0.4772823304903657
+  },
+  {
+   "year": 2019,
+   "arm": "elo_lg+odds_rel",
+   "rows": "all_ages",
+   "n": 3541,
+   "spearman": 0.49329565482796595
+  }
+ ],
+ "pairs": [
+  {
+   "year": 2018,
+   "arm": "elo_rel",
+   "ref": "base",
+   "rows": "under_22",
+   "n": 333,
+   "delta": -0.028839936468819632,
+   "ci_lo": -0.07911124705272778,
+   "ci_hi": 0.020364393865112983
+  },
+  {
+   "year": 2018,
+   "arm": "elo_lg",
+   "ref": "base",
+   "rows": "under_22",
+   "n": 333,
+   "delta": 0.009344945490984247,
+   "ci_lo": -0.05100803357542627,
+   "ci_hi": 0.06668241423260482
+  },
+  {
+   "year": 2018,
+   "arm": "odds_rel",
+   "ref": "base",
+   "rows": "under_22",
+   "n": 333,
+   "delta": -0.014517964862893418,
+   "ci_lo": -0.06926452222541825,
+   "ci_hi": 0.03457332194551245
+  },
+  {
+   "year": 2018,
+   "arm": "elo_rel+odds_rel",
+   "ref": "base",
+   "rows": "under_22",
+   "n": 333,
+   "delta": 0.013003973833120297,
+   "ci_lo": -0.04790734045352929,
+   "ci_hi": 0.07632638323701982
+  },
+  {
+   "year": 2018,
+   "arm": "elo_lg+odds_rel",
+   "ref": "base",
+   "rows": "under_22",
+   "n": 333,
+   "delta": -0.0051358034052048085,
+   "ci_lo": -0.06932452934540216,
+   "ci_hi": 0.06206743557602757
+  },
+  {
+   "year": 2018,
+   "arm": "odds_rel",
+   "ref": "elo_rel",
+   "rows": "under_22",
+   "n": 333,
+   "delta": 0.014321971605926215,
+   "ci_lo": -0.04368972879108211,
+   "ci_hi": 0.07539877326579457
+  },
+  {
+   "year": 2018,
+   "arm": "odds_rel",
+   "ref": "elo_lg",
+   "rows": "under_22",
+   "n": 333,
+   "delta": -0.023862910353877664,
+   "ci_lo": -0.08521224610569389,
+   "ci_hi": 0.03721267471180257
+  },
+  {
+   "year": 2018,
+   "arm": "elo_rel+odds_rel",
+   "ref": "elo_rel",
+   "rows": "under_22",
+   "n": 333,
+   "delta": 0.04184391030193993,
+   "ci_lo": -0.01167086577701759,
+   "ci_hi": 0.09816190908655417
+  },
+  {
+   "year": 2018,
+   "arm": "elo_lg+odds_rel",
+   "ref": "elo_lg",
+   "rows": "under_22",
+   "n": 333,
+   "delta": -0.014480748896189055,
+   "ci_lo": -0.05524501660228585,
+   "ci_hi": 0.031137222486167904
+  },
+  {
+   "year": 2018,
+   "arm": "elo_rel",
+   "ref": "base",
+   "rows": "all_ages",
+   "n": 3573,
+   "delta": -0.002161414483044466,
+   "ci_lo": -0.009938041649178164,
+   "ci_hi": 0.0050674099078692235
+  },
+  {
+   "year": 2018,
+   "arm": "elo_lg",
+   "ref": "base",
+   "rows": "all_ages",
+   "n": 3573,
+   "delta": 0.002844068443587311,
+   "ci_lo": -0.004864504646596457,
+   "ci_hi": 0.01066654103882443
+  },
+  {
+   "year": 2018,
+   "arm": "odds_rel",
+   "ref": "base",
+   "rows": "all_ages",
+   "n": 3573,
+   "delta": 0.002495752647082794,
+   "ci_lo": -0.005818151763582653,
+   "ci_hi": 0.011266018527465796
+  },
+  {
+   "year": 2018,
+   "arm": "elo_rel+odds_rel",
+   "ref": "base",
+   "rows": "all_ages",
+   "n": 3573,
+   "delta": 0.0019842829451522936,
+   "ci_lo": -0.0072200344349703915,
+   "ci_hi": 0.010980705330783602
+  },
+  {
+   "year": 2018,
+   "arm": "elo_lg+odds_rel",
+   "ref": "base",
+   "rows": "all_ages",
+   "n": 3573,
+   "delta": 0.001466249054098645,
+   "ci_lo": -0.008077550418030079,
+   "ci_hi": 0.010772023818409356
+  },
+  {
+   "year": 2018,
+   "arm": "odds_rel",
+   "ref": "elo_rel",
+   "rows": "all_ages",
+   "n": 3573,
+   "delta": 0.00465716713012726,
+   "ci_lo": -0.0037998624232653696,
+   "ci_hi": 0.013286303292038023
+  },
+  {
+   "year": 2018,
+   "arm": "odds_rel",
+   "ref": "elo_lg",
+   "rows": "all_ages",
+   "n": 3573,
+   "delta": -0.00034831579650451694,
+   "ci_lo": -0.007644997963606072,
+   "ci_hi": 0.007045690519833237
+  },
+  {
+   "year": 2018,
+   "arm": "elo_rel+odds_rel",
+   "ref": "elo_rel",
+   "rows": "all_ages",
+   "n": 3573,
+   "delta": 0.00414569742819676,
+   "ci_lo": -0.002898215576111333,
+   "ci_hi": 0.011400866281570502
+  },
+  {
+   "year": 2018,
+   "arm": "elo_lg+odds_rel",
+   "ref": "elo_lg",
+   "rows": "all_ages",
+   "n": 3573,
+   "delta": -0.0013778193894886659,
+   "ci_lo": -0.007871110691590638,
+   "ci_hi": 0.004395223274970205
+  },
+  {
+   "year": 2019,
+   "arm": "elo_rel",
+   "ref": "base",
+   "rows": "under_22",
+   "n": 315,
+   "delta": 0.012066374528219848,
+   "ci_lo": -0.03609740110711679,
+   "ci_hi": 0.059189995691135915
+  },
+  {
+   "year": 2019,
+   "arm": "elo_lg",
+   "ref": "base",
+   "rows": "under_22",
+   "n": 315,
+   "delta": 0.04032992336825264,
+   "ci_lo": -0.007970669698185745,
+   "ci_hi": 0.09317123262203403
+  },
+  {
+   "year": 2019,
+   "arm": "odds_rel",
+   "ref": "base",
+   "rows": "under_22",
+   "n": 315,
+   "delta": 0.04697618322272293,
+   "ci_lo": -0.007721769099629089,
+   "ci_hi": 0.10574979673362662
+  },
+  {
+   "year": 2019,
+   "arm": "elo_rel+odds_rel",
+   "ref": "base",
+   "rows": "under_22",
+   "n": 315,
+   "delta": 0.027990325446333175,
+   "ci_lo": -0.03205809376684498,
+   "ci_hi": 0.08601769419333267
+  },
+  {
+   "year": 2019,
+   "arm": "elo_lg+odds_rel",
+   "ref": "base",
+   "rows": "under_22",
+   "n": 315,
+   "delta": 0.056647292932669874,
+   "ci_lo": 0.004936407975773959,
+   "ci_hi": 0.10935966808271463
+  },
+  {
+   "year": 2019,
+   "arm": "odds_rel",
+   "ref": "elo_rel",
+   "rows": "under_22",
+   "n": 315,
+   "delta": 0.03490980869450308,
+   "ci_lo": -0.018576780358393812,
+   "ci_hi": 0.08681317906108332
+  },
+  {
+   "year": 2019,
+   "arm": "odds_rel",
+   "ref": "elo_lg",
+   "rows": "under_22",
+   "n": 315,
+   "delta": 0.006646259854470288,
+   "ci_lo": -0.043029341972000715,
+   "ci_hi": 0.05685925124932973
+  },
+  {
+   "year": 2019,
+   "arm": "elo_rel+odds_rel",
+   "ref": "elo_rel",
+   "rows": "under_22",
+   "n": 315,
+   "delta": 0.015923950918113328,
+   "ci_lo": -0.02827492457909063,
+   "ci_hi": 0.06296268864087072
+  },
+  {
+   "year": 2019,
+   "arm": "elo_lg+odds_rel",
+   "ref": "elo_lg",
+   "rows": "under_22",
+   "n": 315,
+   "delta": 0.016317369564417233,
+   "ci_lo": -0.021593601184601137,
+   "ci_hi": 0.05478345738811574
+  },
+  {
+   "year": 2019,
+   "arm": "elo_rel",
+   "ref": "base",
+   "rows": "all_ages",
+   "n": 3541,
+   "delta": -0.011708941137081708,
+   "ci_lo": -0.019904867781634437,
+   "ci_hi": -0.0038482579187706554
+  },
+  {
+   "year": 2019,
+   "arm": "elo_lg",
+   "ref": "base",
+   "rows": "all_ages",
+   "n": 3541,
+   "delta": 0.009395307603783487,
+   "ci_lo": 0.0011866503690605103,
+   "ci_hi": 0.017425947381040773
+  },
+  {
+   "year": 2019,
+   "arm": "odds_rel",
+   "ref": "base",
+   "rows": "all_ages",
+   "n": 3541,
+   "delta": 0.01125384291978504,
+   "ci_lo": 0.002639704989316731,
+   "ci_hi": 0.01930909492098404
+  },
+  {
+   "year": 2019,
+   "arm": "elo_rel+odds_rel",
+   "ref": "base",
+   "rows": "all_ages",
+   "n": 3541,
+   "delta": -0.001836877754997246,
+   "ci_lo": -0.009979255287599676,
+   "ci_hi": 0.007311696571357961
+  },
+  {
+   "year": 2019,
+   "arm": "elo_lg+odds_rel",
+   "ref": "base",
+   "rows": "all_ages",
+   "n": 3541,
+   "delta": 0.014176446582602975,
+   "ci_lo": 0.004933825885332053,
+   "ci_hi": 0.024083077548455956
+  },
+  {
+   "year": 2019,
+   "arm": "odds_rel",
+   "ref": "elo_rel",
+   "rows": "all_ages",
+   "n": 3541,
+   "delta": 0.022962784056866747,
+   "ci_lo": 0.012254203038435732,
+   "ci_hi": 0.033917707148564534
+  },
+  {
+   "year": 2019,
+   "arm": "odds_rel",
+   "ref": "elo_lg",
+   "rows": "all_ages",
+   "n": 3541,
+   "delta": 0.0018585353160015528,
+   "ci_lo": -0.006031209310251214,
+   "ci_hi": 0.009813583363865662
+  },
+  {
+   "year": 2019,
+   "arm": "elo_rel+odds_rel",
+   "ref": "elo_rel",
+   "rows": "all_ages",
+   "n": 3541,
+   "delta": 0.009872063382084462,
+   "ci_lo": 0.0022823887869148365,
+   "ci_hi": 0.018182424275467624
+  },
+  {
+   "year": 2019,
+   "arm": "elo_lg+odds_rel",
+   "ref": "elo_lg",
+   "rows": "all_ages",
+   "n": 3541,
+   "delta": 0.004781138978819488,
+   "ci_lo": -0.001225239588875672,
+   "ci_hi": 0.01053654441284395
+  }
+ ],
+ "rule": "odds_rel minus Elo on under-22 rank skill above zero with the interval above zero in 2018 and 2019",
+ "decision": {
+  "vs_elo_rel": false,
+  "vs_elo_lg": false,
+  "adopted": false
+ }
+}
