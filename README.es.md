@@ -105,6 +105,7 @@ Archivos externos fijados el 26 de noviembre de 2026. Fuentes descartadas y por 
 - **Valor**: la mediana prevista del valor en Transfermarkt a 24 meses, menos el precio. Falla si al club le importa más el rendimiento deportivo que la reventa, o si mantiene al jugador otro plazo.
 - **Encaje**: P(900+ minutos de liga la temporada siguiente). Falla si la profundidad de plantilla del club difiere de la de un club típico de esa liga.
 - **Sin valoración a los 24 meses** se interpreta como salida de las ligas cubiertas. Falla si la fuente simplemente actualizó valores con menos frecuencia; esta proporción subió al 24.1% del grupo de 2023, causa no verificada (reports/backtest.md, Caveats).
+- **El backtest cubre 14 ligas.** El snapshot tiene 31 primeras divisiones, pero 17 de ellas (entre otras Brasil, MLS, Arabia Saudí y Austria) solo tienen partidos desde la temporada 2024, así que ninguna de sus ventanas tiene todavía un resultado a 24 meses; se evalúan las 14 con partidos desde 2012 (tabla `games`, snapshot `2026-06-12-c629edba`, contado el 2026-11-27). Las segundas divisiones no están en el dataset. Falla si al agente le va mejor o peor en esas ligas que en las 14 europeas.
 - **Salarios, comisiones de agentes, duración del contrato y lesiones** no se modelan. Falla siempre que uno de ellos decida el fichaje.
 
 Todos los supuestos y las preguntas abiertas: [detalles](docs/details.md#assumptions-and-what-breaks-them), [preguntas abiertas](docs/details.md#open-questions).

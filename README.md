@@ -105,6 +105,7 @@ External files pinned 26 Nov 2026. Rejected sources and why: [Data sources](docs
 - **Value** is the median forecast of Transfermarkt value 24 months on, minus price. Breaks if the club cares more about sporting output than resale, or holds for a different horizon.
 - **Fit** is P(900+ league minutes next season). Breaks if the club's depth chart differs from a typical club in that league.
 - **No valuation after 24 months** is read as leaving the covered leagues. Breaks if the source simply updated values less often; this share rose to 24.1% of the 2023 pool, cause not verified (reports/backtest.md, Caveats).
+- **The backtest covers 14 leagues.** The snapshot has 31 top divisions, but 17 of them (Brazil, MLS, Saudi Arabia and Austria among them) have games only from the 2024 season, so none of their windows has a known 24-month outcome yet; the 14 with games from 2012 are the ones scored (`games` table, snapshot `2026-06-12-c629edba`, counted 2026-11-27). Second divisions are not in the dataset. Breaks if the agent does better or worse in those leagues than in the 14 European ones.
 - **Wages, agent fees, contract length and injuries** are not modelled. Breaks whenever one of them decides the signing.
 
 All assumptions and the open questions: [details](docs/details.md#assumptions-and-what-breaks-them), [open questions](docs/details.md#open-questions).
