@@ -23,12 +23,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Transfer Decision Agent{% endblock %}</title>
 <script>
-/* Theme before first paint, so a reload never flashes the wrong one. Storage can be off. */
+/* Theme and sidebar state before first paint, so a reload never flashes the wrong one. Storage can be off. */
 (function () {
   var r = document.documentElement;
   try {
     var t = localStorage.getItem("tda-theme"); if (t === "light" || t === "dark") r.dataset.theme = t;
   } catch (e) {}
+  /* Sidebar: the saved choice wins; with none saved, windows narrower than 1200px start as the icon rail, so
+     the Ask result's player columns keep their width. */
+  var sb = null;
+  try { sb = localStorage.getItem("tda-sidebar"); } catch (e) {}
+  if (sb === "collapsed" || (sb !== "expanded" && window.innerWidth < 1200)) r.dataset.sb = "collapsed";
 })();
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -36,6 +41,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Graduate&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
 <link rel="icon" type="image/svg+xml" href="{{ _static }}/favicon.svg">
 <link rel="stylesheet" href="{{ _static }}/app.css">
+<link rel="stylesheet" href="{{ _static }}/sidebar.css">
 <link rel="stylesheet" href="{{ _static }}/minutes.css">
 <link rel="stylesheet" href="{{ _static }}/settle.css">
 <link rel="stylesheet" href="{{ _static }}/proactive.css">
@@ -43,9 +49,11 @@
 <link rel="stylesheet" href="{{ _static }}/player.css">
 <link rel="stylesheet" href="{{ _static }}/photo.css">
 <noscript><style>
-/* Without JavaScript the menu cannot open: show the clock row in the bar (the +30 d form posts on its own). */
-.mbtn,.hm-clock,.hm-line,#latestBtn{display:none}
-.hmenu{visibility:visible;position:static;width:auto;padding:0;border:0;background:none;box-shadow:none}
+/* Without JavaScript the menu cannot open: show the clock row in the sidebar (the +30 d form posts on its own),
+   and the sidebar stays expanded (the collapse button needs JavaScript). The club card's Edit and Switch links
+   go to Queue's own club profile form. */
+.mbtn,.hm-clock,.hm-line,#latestBtn,.sb-col{display:none}
+.sb .hmenu{visibility:visible;position:static;width:auto;padding:0;border:0;background:none;box-shadow:none}
 .hmenu-at{position:static}
 /* ...and the working panels stay open, since their buttons need JavaScript. */
 .work-btn{display:none}
@@ -71,28 +79,56 @@
   <symbol id="i-r" viewBox="0 0 14 14"><path d="M5.2 2.8L9.4 7l-4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 16 16"><path d="M2.5 8h10.5M9 3.8L13.2 8 9 12.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-warn" viewBox="0 0 18 18"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M9 2.2l7.2 12.6H1.8z"/><path d="M9 7.2v3.6" stroke-linecap="round"/></g><circle cx="9" cy="12.9" r=".95" fill="currentColor"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4 19.6l1.3-4.7A7.5 7.5 0 1 1 20 11.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3.5 13.5l2.6-7.2a1.5 1.5 0 0 1 1.4-1h9a1.5 1.5 0 0 1 1.4 1l2.6 7.2v4.7a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M3.5 13.5h4.8l1.2 2.4h5l1.2-2.4h4.8"/></g></symbol>
+  <symbol id="i-backtest" viewBox="0 0 24 24"><path d="M4 20h16M7.5 16.5v-5M12 16.5V6M16.5 16.5v-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-replay" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 12a7.4 7.4 0 1 0 2.2-5.3"/><path d="M4.6 4.4v3.8h3.8"/><path d="M10.4 9.2v5.6l4.4-2.8z"/></g></symbol>
+  <symbol id="i-runs" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9.5 7h10M9.5 12h10M9.5 17h10"/><path d="M5 7h.01M5 12h.01M5 17h.01" stroke-width="2.6"/></g></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/><path class="pc-in" d="M15.5 10L13 12l2.5 2"/><path class="pc-out" d="M13 10l2.5 2-2.5 2"/></g></symbol>
   <symbol id="i-doc" viewBox="0 0 12 12"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></symbol>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top">
-  <div class="wrap hbar">
-    <a class="brand" href="/" aria-label="Transfer Decision Agent, Ask"><svg viewBox="0 0 200 216" aria-hidden="true"><path d="M72 8Q100 26 128 8L172 24L198 76L162 92L154 72L154 210L46 210L46 72L38 92L2 76L28 24Z" fill="currentColor"/></svg><span class="bn">Transfer Decision Agent</span></a>
-    <nav class="tabs" aria-label="Pages">
-      <span class="tab-ink" aria-hidden="true"></span>
-      <a href="/" {% if page == "ask" %}aria-current="page"{% endif %}>Ask</a>
-      <a href="/queue" {% if page == "queue" %}aria-current="page"{% endif %}>Queue {% include "partials/badge.html" %}</a>
-      <a href="/backtest" {% if page == "backtest" %}aria-current="page"{% endif %}>Backtest</a>
-      <a href="/replay" {% if page == "replay" %}aria-current="page"{% endif %}>Replay</a>
-      <a href="/runs" {% if page in ("runs", "run") %}aria-current="page"{% endif %}>Runs</a>
-    </nav>
+<div class="shell">
+{#- The sidebar (frontend/DESIGN.md, Layout: Sidebar): the wordmark and the collapse button, the pages in two
+    groups, then the club card and the clock and view menu. Collapsed (html[data-sb="collapsed"], set before paint
+    from localStorage tda-sidebar) it is an icon rail; at 900px and below it is a top bar with the pages as one
+    scrolling row. One DOM for every state: the ids below are the ones app.js and the tests look for. -#}
+{%- macro navlink(href, icon, label, current) -%}
+<a class="sb-link" href="{{ href }}"{% if current %} aria-current="page"{% endif %}><svg class="sb-ic" aria-hidden="true"><use href="#i-{{ icon }}"/></svg><span class="sb-lbl">{{ label }}</span>{{ caller() if caller is defined else "" }}<span class="sb-tip" aria-hidden="true">{{ label }}</span></a>
+{%- endmacro %}
+<header class="sb" id="sidebar">
+  <div class="sb-top">
+    <a class="sb-logo" href="/" aria-label="Transfer Desk, Ask"><span class="sb-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="m-out" d="M5 8.5h13.5L15 5"/><path class="m-in" d="M19 15.5H5.5L9 19"/></svg></span><span class="sb-wm" aria-hidden="true">Transfer<b>Desk</b></span></a>
+    <button type="button" class="sb-col" id="sbCol" aria-expanded="true" aria-controls="sidebar" aria-label="Collapse sidebar" title="Collapse sidebar ([)"><svg aria-hidden="true"><use href="#i-panel"/></svg></button>
+  </div>
+  <nav class="sb-nav" aria-label="Pages">
+    <div class="sb-grp" role="group" aria-labelledby="sbg-decide">
+      <p class="sb-gh" id="sbg-decide">Decide</p>
+      {{ navlink("/", "ask", "Ask", page == "ask") }}
+      {% call navlink("/queue", "queue", "Queue", page == "queue") %}{% include "partials/badge.html" %}{% endcall %}
+    </div>
+    <div class="sb-grp" role="group" aria-labelledby="sbg-review">
+      <p class="sb-gh" id="sbg-review">Review</p>
+      {{ navlink("/backtest", "backtest", "Backtest", page == "backtest") }}
+      {{ navlink("/replay", "replay", "Replay", page == "replay") }}
+      {{ navlink("/runs", "runs", "Runs", page in ("runs", "run")) }}
+    </div>
+  </nav>
+  <div class="sb-foot">
+    {%- if club_card is defined and club_card is not none %}
+    {% include "partials/club_card.html" %}
+    {%- endif %}
     <div class="hmenu-at">
-      {#- One menu for the clock and the theme. The red dot shows on the same rule as the strip under the bar
-          (the decision date is not today, or a date is missing). -#}
+      {#- One menu for the clock and the theme, at the foot of the sidebar; it opens to the right of the sidebar,
+          bottom-aligned. The red dot shows on the same rule as the strip at the top of the page (the decision date
+          is not today, or a date is missing). -#}
       <button type="button" class="mbtn" id="menuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="hmenu">
-        {%- if _off %}<span class="mb-dot" aria-hidden="true"></span><span class="sr">Simulated clock, </span>{% endif -%}
+        <span class="mb-ic">{{ m.icon("cal") }}{%- if _off %}<span class="mb-dot" aria-hidden="true"></span>{% endif %}</span>
+        {%- if _off %}<span class="sr">Simulated clock, </span>{% endif -%}
         <span class="sr">Clock and view: </span>
         <span class="mb-txt"><span class="mb-date">{%- if _dd is not none and m.date(_dd) != "n/a" %}{% set _s = m.date(_dd) %}{{ _s[8:10]|int }} {{ _months[_s[5:7]|int - 1] }} <span class="mb-cc">{{ _s[:2] }}</span>{{ _s[2:4] }}{% else %}Set date{% endif -%}</span></span>
-        <svg class="mb-chev" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5.2l4 4 4-4"/></svg>
+        <svg class="mb-chev" viewBox="0 0 14 14" aria-hidden="true"><path d="M5.2 3l4 4-4 4"/></svg>
+        <span class="sb-tip" aria-hidden="true">{{ ("Simulated clock: " if _off else "Clock: ") ~ (dlabel(_dd) if _dd is not none else "not set") }}</span>
       </button>
       <div class="hmenu" id="hmenu" role="menu" aria-label="Clock and view">
         {%- if _off %}
@@ -127,6 +163,7 @@
     </div>
   </div>
 </header>
+<div class="col">
 {% include "partials/banner.html" %}
 <div class="clock-busy" id="clockBusy" role="status"><div class="wrap">Working. A replay into a new month trains its models first and can take minutes.</div></div>
 <div id="flash" class="flash" role="alert" hidden>
@@ -142,6 +179,21 @@
 <footer class="wrap foot small muted">
   <p>Prices are proxied: the as-of market value times the fee to value ratio fitted on earlier paid transfers. Chances are calibrated on outcomes that came before the decision date. Data: <a href="https://github.com/dcaribou/transfermarkt-datasets">transfermarkt-datasets</a> (CC0){% if data_version is defined and data_version %}, snapshot {{ data_version }}{% endif %}.</p>
 </footer>
+</div>
+</div>
+{#- The club profile drawer: opened from the sidebar's club card (Edit, Switch club, the rail's crest), filled
+    from GET /club/panel each time it opens (partials/club_panel.html). A modal dialog: the scrim covers the page,
+    the page behind is inert, focus stays inside, Esc closes it and focus goes back to the button that opened it.
+    While it is open the help leaf (#pop) moves inside it, so a "?" in the form opens a leaf within the dialog. -#}
+<div class="cpd-scrim" id="cpScrim" hidden></div>
+<div class="cpd" id="clubDrawer" role="dialog" aria-modal="true" aria-labelledby="cpTitle" hidden>
+  <div class="cpd-h"><h2 id="cpTitle" tabindex="-1">Club profile</h2><button type="button" class="cpd-x" id="cpClose" aria-label="Close the club profile">{{ m.icon("x") }}</button></div>
+  {#- Two message slots that stay while the body is swapped: a failed load or save shows its reason here (the page's
+      own #flash sits under the scrim), and the status region repeats "Saved." or "Removed." for screen readers. -#}
+  <p class="cpd-err small" id="cpErr" role="alert"></p>
+  <p class="sr" id="cpStatus" role="status"></p>
+  <div class="cpd-b" id="cpBody"></div>
+</div>
 {#- The help leaf, filled from the "?" button that opens it (macros.q). With Expert text the tabs show and the
     leaf opens on Simple; without, app.js hides the tabs and drops the tab roles. -#}
 <div class="pop" id="pop" role="dialog" aria-modal="false" aria-labelledby="popH">

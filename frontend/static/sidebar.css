@@ -1,0 +1,167 @@
+/* The sidebar (frontend/DESIGN.md, Layout: Sidebar): the wordmark, the pages in two groups with an accent bar on
+   the current one, the club card and the clock and view menu. 248px wide, an icon rail of 76px when collapsed
+   (html[data-sb="collapsed"], set before paint), a top bar with one scrolling row of pages at 900px and below.
+   Colours come only from the --sb-* tokens (app.css, all three theme blocks) and the shared ones; red trim stays on
+   the Queue badge and the clock dot. */
+.shell{display:grid;grid-template-columns:var(--sb-w,248px) minmax(0,1fr);min-height:100vh;transition:grid-template-columns var(--sb-dur,0s) cubic-bezier(.2,.8,.2,1)}
+/* A block, not a flex column: .wrap's auto margins would turn off stretch there, and a wide table would then size
+   main past the column instead of scrolling inside its .table-wrap. */
+.col{min-width:0}
+
+.sb{position:sticky;top:0;z-index:40;height:100vh;display:flex;flex-direction:column;gap:2px;padding:18px 12px 14px;background:var(--sb-bg);color:var(--sb-ink);border-right:1px solid var(--sb-line);min-width:0}
+
+/* wordmark and collapse button */
+.sb-top{display:flex;align-items:center;gap:8px;padding:0 0 18px 8px}
+.sb-logo{display:flex;align-items:center;gap:10px;min-width:0;flex:1;text-decoration:none;color:var(--sb-ink);border-radius:8px}
+.sb-mark{flex:none;width:30px;height:30px;border-radius:8px;background:var(--kit);display:grid;place-items:center}
+.sb-mark svg{width:18px;height:18px;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.sb-mark .m-out{stroke:var(--kit-trim)}
+.sb-mark .m-in{stroke:var(--cream-2)}
+.sb-wm{font-weight:700;font-size:18px;letter-spacing:-.02em;white-space:nowrap;overflow:hidden}
+.sb-wm b{font-weight:800;color:var(--sb-accent)}
+.sb-col{flex:none;width:32px;height:32px;padding:0;display:grid;place-items:center;border:0;border-radius:8px;background:transparent;color:var(--sb-muted);transition:background .15s,color .15s}
+.sb-col:hover{background:var(--sb-hover);color:var(--sb-ink)}
+.sb-col svg{width:20px;height:20px}
+.sb-col .pc-out{display:none}
+:root[data-sb="collapsed"] .sb-col .pc-in{display:none}
+:root[data-sb="collapsed"] .sb-col .pc-out{display:inline}
+
+/* pages */
+.sb-nav{display:flex;flex-direction:column;gap:2px}
+.sb-grp{display:flex;flex-direction:column;gap:2px}
+.sb-gh{font-size:11.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--sb-muted);padding:14px 12px 4px;white-space:nowrap;overflow:hidden}
+.sb-grp:first-child .sb-gh{padding-top:0}
+.sb-link{position:relative;display:flex;align-items:center;gap:12px;min-height:42px;padding:0 12px;border-radius:9px;color:var(--sb-muted);font-weight:600;font-size:14.5px;text-decoration:none;white-space:nowrap;transition:background .15s,color .15s}
+.sb-link:hover{background:var(--sb-hover);color:var(--sb-ink)}
+.sb-link[aria-current="page"]{background:var(--sb-accent-soft);color:var(--sb-accent);font-weight:700}
+.sb-link[aria-current="page"]::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:4px;border-radius:0 4px 4px 0;background:var(--sb-accent)}
+.sb-ic{flex:none;width:20px;height:20px}
+.sb-lbl{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sb-link .badge{margin-left:auto}
+.sb-link:focus-visible,.sb-logo:focus-visible,.sb-col:focus-visible{outline-offset:-2px}
+
+/* tooltips: only on the rail (collapsed), to the right of what they name; aria-hidden copies of the label */
+.sb-tip{display:none}
+
+/* foot: the club card and the menu */
+.sb-foot{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding-top:12px}
+.sb-card{background:var(--paper);border:1px solid var(--sb-line);border-radius:12px;padding:12px}
+.sb-card-h{display:flex;align-items:center;gap:10px;min-width:0}
+.crest{flex:none;width:36px;height:36px;border-radius:9px;background:var(--panel);border:1px solid var(--sb-line);display:grid;place-items:center;font-size:12px;font-weight:800;letter-spacing:.02em;color:var(--sb-ink)}
+.crest.is-empty{border-style:dashed;background:transparent}
+.sb-card-t{min-width:0}
+.sb-card-n{font-weight:700;font-size:14.5px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-card-s{font-size:12.5px;line-height:1.35;color:var(--sb-muted)}
+.sb-card.is-empty .sb-card-s{white-space:normal}
+.sb-facts{margin:10px 0 0;display:grid;gap:3px;font-size:13px}
+.sb-fact{display:flex;justify-content:space-between;align-items:baseline;gap:8px;cursor:help}
+.sb-fact dt{color:var(--sb-muted);flex:none}
+.sb-fact dd{margin:0;font-weight:700;color:var(--sb-ink);text-align:right;min-width:0}
+.sb-fact dd.off{font-weight:500;color:var(--sb-muted)}
+.sb-card-b{display:flex;gap:8px;margin-top:12px}
+.sb-btn{flex:1;min-height:36px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;border:1px solid var(--sb-line);background:var(--paper);color:var(--sb-ink);font-weight:600;font-size:13.5px;text-decoration:none;white-space:nowrap;transition:background .15s,box-shadow .15s}
+.sb-btn:hover{background:var(--sb-hover)}
+.sb-btn-pri{background:var(--btn);border-color:var(--btn);color:var(--btn-ink)}
+.sb-btn-pri:hover{background:var(--btn);box-shadow:var(--btn-hover-shadow)}
+.sb-crest-btn{display:none;position:relative;text-decoration:none;color:var(--sb-ink);border-radius:10px}
+
+.hmenu-at{position:relative}
+.mbtn{position:relative;width:100%;min-height:44px;padding:0 10px 0 12px;display:flex;align-items:center;gap:10px;border:1px solid var(--sb-line);border-radius:10px;background:transparent;color:var(--sb-ink);font-weight:600;font-size:14px;white-space:nowrap;text-align:left;transition:background .15s}
+.mbtn:hover{background:var(--sb-hover)}
+.mb-ic{position:relative;flex:none;display:grid;place-items:center;width:20px;height:20px;color:var(--sb-muted)}
+.mb-ic svg.ico{width:18px;height:18px}
+.mb-ic .mb-dot{position:absolute;top:-3px;right:-4px;box-shadow:0 0 0 2px var(--sb-bg)}
+.mb-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mb-chev{width:12px;height:12px;flex:none;fill:none;stroke:var(--sb-muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* the menu opens to the right of the sidebar (12px clear of its edge: the 12px padding plus 12px), its bottom
+   level with the button's */
+.sb .hmenu{left:calc(100% + 24px);right:auto;top:auto;bottom:0}
+
+/* the club drawer (base.html #clubDrawer): a modal from the right over a scrim */
+.cpd-scrim{position:fixed;inset:0;z-index:47;background:rgba(11,16,32,.38)}
+.cpd{position:fixed;top:0;right:0;bottom:0;z-index:48;width:min(480px,100vw);display:flex;flex-direction:column;background:var(--panel);color:var(--ink);border-left:1px solid var(--line);box-shadow:var(--shadow)}
+.cpd[hidden],.cpd-scrim[hidden]{display:none}
+.cpd-h{display:flex;align-items:center;gap:12px;padding:16px 16px 14px 22px;border-bottom:1px solid var(--line)}
+.cpd-h h2{flex:1;font-size:20px;line-height:1.25}
+.cpd-h h2:focus{outline:none}
+.cpd-x{flex:none;width:40px;height:40px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--muted);transition:background .15s,color .15s}
+.cpd-x:hover{background:var(--ground);color:var(--ink)}
+.cpd-x svg.ico{width:14px;height:14px}
+.cpd-b{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:18px 22px 28px}
+.cpd-ok{display:flex;align-items:center;gap:8px;margin-bottom:14px;padding:8px 12px;border-radius:9px;background:var(--ok-soft);color:var(--ink)}
+.cpd-ok svg.ico{width:14px;height:14px;color:var(--ok);flex:none}
+/* a failed load or save, under the header (kept in the tree when empty, so the alert is announced when it fills) */
+.cpd-err{margin:0;padding:10px 22px;background:var(--trim-soft);color:var(--trim-deep);border-bottom:1px solid var(--line)}
+.cpd-err:empty{padding:0;border:0}
+.cp-dr > .muted.small:first-child{margin-top:0}
+.cp-dr h3{font-size:1em}  /* sized as Queue's h4: one level down only for the outline */
+:root.cpd-on{overflow:hidden}
+
+/* short screens (1280x800 and similar): tighter rows so the card and the menu stay in view */
+@media (max-height:820px) and (min-width:901px){
+  .sb{padding-top:14px}
+  .sb-top{padding-bottom:10px}
+  .sb-link{min-height:38px}
+  .sb-gh{padding:8px 12px 2px}
+  .sb-card{padding:10px 12px}
+  .sb-facts{margin-top:6px;gap:2px}
+  .sb-card-b{margin-top:8px}
+}
+
+/* short windows, expanded: the pages scroll inside the sidebar, so the club card and the clock menu (the only way
+   to set the decision date) stay in view. Not on the rail, whose tooltips sit outside the nav and would be clipped. */
+@media (min-width:901px){
+  :root:not([data-sb="collapsed"]) .sb-nav{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+}
+
+/* ---------------------------------------------------------------- rail (collapsed), desktop only */
+@media (min-width:901px){
+  :root[data-sb="collapsed"]{--sb-w:76px}
+  :root[data-sb="collapsed"] .sb{padding-left:12px;padding-right:12px}
+  :root[data-sb="collapsed"] .sb-top{flex-direction:column;gap:10px;padding:0 0 14px}
+  :root[data-sb="collapsed"] .sb-logo{flex:none}
+  :root[data-sb="collapsed"] .sb-wm,
+  :root[data-sb="collapsed"] .sb-lbl,
+  :root[data-sb="collapsed"] .mb-txt{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  :root[data-sb="collapsed"] .mb-chev{display:none}
+  :root[data-sb="collapsed"] .sb-gh{font-size:0;line-height:0;padding:8px 0}
+  :root[data-sb="collapsed"] .sb-gh::before{content:"";display:block;height:1px;background:var(--sb-line);margin:0 8px}
+  :root[data-sb="collapsed"] .sb-grp:first-child .sb-gh{display:none}
+  :root[data-sb="collapsed"] .sb-link{justify-content:center;padding:0}
+  :root[data-sb="collapsed"] .sb-link .badge{position:absolute;top:3px;left:calc(50% + 4px);margin:0;box-shadow:0 0 0 2px var(--sb-bg)}
+  :root[data-sb="collapsed"] .sb-card{display:none}
+  :root[data-sb="collapsed"] .sb-crest-btn{display:grid;place-items:center;min-height:44px}
+  :root[data-sb="collapsed"] .sb-crest-btn:hover{background:var(--sb-hover)}
+  :root[data-sb="collapsed"] .mbtn{justify-content:center;padding:0}
+  :root[data-sb="collapsed"] .sb-tip{display:block;position:absolute;left:calc(100% + 12px);top:50%;z-index:60;padding:5px 10px;border-radius:8px;background:var(--sb-tip-bg);color:var(--sb-tip-ink);font-size:13px;font-weight:600;line-height:1.35;white-space:nowrap;pointer-events:none;opacity:0;transform:translate(-4px,-50%);transition:opacity .12s,transform .12s}
+  :root[data-sb="collapsed"] :is(.sb-link,.sb-crest-btn,.mbtn):is(:hover,:focus-visible) > .sb-tip{opacity:1;transform:translate(0,-50%)}
+  :root[data-sb="collapsed"] .mbtn[aria-expanded="true"] > .sb-tip{opacity:0}
+}
+
+/* ---------------------------------------------------------------- phone: a top bar, the pages as one row */
+@media (max-width:900px){
+  .shell{display:block}
+  .sb{position:relative;height:auto;display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"logo crest menu" "nav nav nav";align-items:center;column-gap:8px;row-gap:0;padding:0 16px;border-right:0;border-bottom:1px solid var(--sb-line)}
+  .sb-top,.sb-foot{display:contents}
+  .sb-logo{grid-area:logo;height:56px}
+  .sb-col{display:none}
+  .sb-nav{grid-area:nav;flex-direction:row;gap:4px;margin:0 -16px;padding:0 16px 8px;overflow-x:auto;scrollbar-width:none}
+  .sb-nav::-webkit-scrollbar{display:none}
+  .sb-grp{display:contents}
+  .sb-gh{display:none}
+  .sb-link{flex:1 0 auto;min-height:44px;gap:8px;padding:0 14px;justify-content:center}
+  .sb-link[aria-current="page"]::before{left:10px;right:10px;top:auto;bottom:0;width:auto;height:3px;border-radius:3px 3px 0 0}
+  .sb-club{grid-area:crest}
+  .sb-card{display:none}
+  .sb-crest-btn{display:grid;place-items:center;width:44px;height:44px}
+  .hmenu-at{grid-area:menu;position:static}
+  .mbtn{width:auto;min-height:44px;padding:0 12px 0 10px}
+  .mb-chev{transform:rotate(90deg)}
+  .sb .hmenu{left:0;right:0;top:56px;bottom:auto;width:auto;border-radius:0 0 12px 12px;border-top:0;padding:12px 16px 16px;gap:12px}
+}
+@media (max-width:440px){
+  .sb{column-gap:6px}
+  .sb-wm{font-size:16px}
+  .mbtn{padding:0 10px 0 9px;gap:7px}
+  .mb-cc{display:none}
+}

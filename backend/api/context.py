@@ -2159,6 +2159,47 @@ def club_groups(as_of: date) -> tuple[list[dict], int | None]:
     return groups, got["season"]
 
 
+_CREST_SKIP = {"FC", "CF", "AC", "SC", "BC", "AFC", "CD", "SD", "UD", "RC", "SV", "VFB", "VFL", "TSG", "FK", "SK", "AS",
+               "OGC", "RCD", "CA", "DE", "DEL", "LA", "THE", "AND", "OF"}  # fmt: skip
+
+
+def club_initials(name: str | None) -> str:
+    """Two capital letters for a club's crest stand-in: "Real Betis Balompié" -> "RB", "1.FC Union Berlin" -> "UB",
+    "AC Milan" -> "MI". Club form words (FC, CF, AC...) and numbers are skipped, unless the name has nothing else
+    ("FC" -> "FC"). Two words or more give their first letters; a single word gives its first two letters. No crest
+    images: the snapshot has no club-to-crest key (DESIGN.md, Country flag)."""
+    words = [w for w in re.split(r"[^\w]+", name or "") if w and not w.isdigit()]
+    use = [w for w in words if w.upper() not in _CREST_SKIP and not w[0].isdigit()] or words
+    letters = "".join(w[0] for w in use[:2]) if len(use) > 1 else (use[0][:2] if use else "")
+    return letters.upper() or (name or "?")[:2].upper()
+
+
+def club_card(con) -> dict:
+    """The sidebar's club card (base.html, every page), read from the stored preferences only (one SQLite query,
+    no DuckDB): `set` (a profile exists), `name` (the club, a typed club's name, or None for a league alone),
+    `typed`, `club_id`, `league_id`, `league_name`, `initials`, and the defaults as stored: `non_eu`,
+    `squad_places` (None when not set), `budget_eur` and `budget_m` ("" when not set)."""
+    prefs = repo.list_preferences(con)
+    vals = {p.kind: p.value for p in prefs if p.kind in repo.PROFILE_DEFAULTS}
+    profile = next((p.value for p in reversed(prefs) if p.kind == repo.CLUB_PROFILE and isinstance(p.value, dict)), None)
+    prof = profile or {}
+    name = prof.get("club_name") or prof.get("own_club_name")
+    budget = vals.get(repo.PROFILE_BUDGET)
+    return {
+        "set": profile is not None,
+        "name": name,
+        "typed": bool(prof.get("own_club_name")) and prof.get("club_id") is None,
+        "club_id": prof.get("club_id"),
+        "league_id": prof.get("league_id"),
+        "league_name": prof.get("league_name") or prof.get("league_id"),
+        "initials": club_initials(name or prof.get("league_name")),
+        "non_eu": vals.get(repo.PROFILE_NON_EU),
+        "squad_places": vals.get(repo.PROFILE_SQUAD_PLACES),
+        "budget_eur": budget if isinstance(budget, int) else None,
+        "budget_m": budget_millions(budget if isinstance(budget, int) else None),
+    }
+
+
 def club_view(con, as_of: date | None = None, errors: dict | None = None, draft: dict | None = None) -> dict:
     """Club profile panel. With `as_of` (the decision date), also the clubs to choose from: `club_groups`,
     `club_season` (e.g. "2023/24"), and `club_listed` (the saved club is one of the options).

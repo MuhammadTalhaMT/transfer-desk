@@ -1,0 +1,50 @@
+{#- The sidebar's club card (base.html; frontend/DESIGN.md, Layout: Sidebar). Context `club_card` from
+    backend/api/context.py club_card: what the club profile stores, nothing more (no invented defaults). The rail
+    and the phone bar show only the crest button. Edit, Switch club and the crest open the club drawer
+    (app.js); without JavaScript they are links to Queue's own club profile form. POST /preferences from the drawer
+    sends this block again out of band (`card_oob`), so the card follows each save.
+    The crest is the club's initials (a dashed empty tile with no club): the snapshot has no key from a club to a
+    crest image. -#}
+{%- set c = club_card -%}
+{%- set _where = "From your club profile (preference " -%}
+<div class="sb-club" id="sbClub"{% if card_oob is defined and card_oob %} hx-swap-oob="true"{% endif %}>
+  {%- if c.set %}
+  {%- set _nm = c.name or c.league_name %}
+  <section class="sb-card" aria-labelledby="sbClubN">
+    <div class="sb-card-h">
+      <span class="crest" aria-hidden="true">{{ c.initials }}</span>
+      <div class="sb-card-t">
+        <p class="sb-card-n" id="sbClubN">{{ _nm }}</p>
+        <p class="sb-card-s">{% if c.name %}{{ c.league_name }}{% else %}League only, no club{% endif %}</p>
+      </div>
+    </div>
+    <dl class="sb-facts">
+      <div class="sb-fact" title="{{ _where }}profile_non_eu)"><dt>Non-EU places</dt>
+        <dd{% if c.non_eu is none %} class="off"{% endif %}>{% if c.non_eu is none %}no limit{% else %}{{ c.non_eu }} free{% endif %}</dd></div>
+      <div class="sb-fact" title="{{ _where }}profile_squad_places)"><dt>Squad places</dt>
+        <dd{% if c.club_id is none or c.squad_places is none %} class="off"{% endif %}>{% if c.club_id is none %}needs a club from the list{% elif c.squad_places is none %}rule off{% else %}{{ c.squad_places }} free{% endif %}</dd></div>
+      <div class="sb-fact" title="{{ _where }}profile_budget)"><dt>Default budget</dt>
+        <dd{% if not c.budget_m %} class="off"{% endif %}>{% if c.budget_m %}EUR {{ c.budget_m }}M{% else %}not set{% endif %}</dd></div>
+    </dl>
+    <div class="sb-card-b">
+      <a class="sb-btn sb-btn-pri" href="/queue#club-h" data-club-open="edit" aria-label="Edit the club profile">Edit</a>
+      <a class="sb-btn" href="/queue#club-h" data-club-open="switch">Switch club</a>
+    </div>
+  </section>
+  {%- else %}
+  {%- set _nm = "No club set" %}
+  <section class="sb-card is-empty" aria-labelledby="sbClubN">
+    <div class="sb-card-h">
+      <span class="crest is-empty" aria-hidden="true"></span>
+      <div class="sb-card-t">
+        <p class="sb-card-n" id="sbClubN">No club set</p>
+        <p class="sb-card-s">Questions that name no league are solved without a target league.</p>
+      </div>
+    </div>
+    <div class="sb-card-b">
+      <a class="sb-btn sb-btn-pri" href="/queue#club-h" data-club-open="switch">Set your club</a>
+    </div>
+  </section>
+  {%- endif %}
+  <a class="sb-crest-btn" href="/queue#club-h" data-club-open="edit" aria-label="Club profile: {{ _nm }}. Edit"><span class="crest{{ '' if c.set else ' is-empty' }}" aria-hidden="true">{% if c.set %}{{ c.initials }}{% endif %}</span><span class="sb-tip" aria-hidden="true">{{ _nm }}</span></a>
+</div><!-- /sbClub -->

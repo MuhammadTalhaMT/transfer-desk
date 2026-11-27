@@ -20,7 +20,7 @@ Every template accepts dicts and objects, because Jinja attribute access covers 
 
 ## Base keys: every page, every route
 
-`base.html` reads these on every page. The header menu (with the clock form inside it) and the banner render from them on every page, including Runs and Run detail.
+`base.html` reads these on every page. The sidebar's clock menu (with the clock form inside it), its club card and the banner render from them on every page, including Runs and Run detail.
 
 | Key | Type | Required | Meaning |
 |---|---|---|---|
@@ -30,28 +30,32 @@ Every template accepts dicts and objects, because Jinja attribute access covers 
 | `simulated` | bool | no | True when the clock is set. |
 | `data_version` | str | yes | Pinned snapshot id: named in the strip's cite pop (and the footer). |
 | `page` | str | no | Nav highlight: `ask`, `queue`, `runs`, `run`, `backtest` (`player` highlights none). Each page template sets its own; routes may omit it. |
-| `pending_count` | int | no | Badge on the Queue tab. |
+| `pending_count` | int | no | Badge on the sidebar's Queue link. |
+| `club_card` | dict or None | no | The sidebar's club card (`partials/club_card.html`), from `context.club_card` (one SQLite read of the stored preferences): `set`, `name`, `typed`, `club_id`, `league_id`, `league_name`, `initials`, `non_eu`, `squad_places`, `budget_eur`, `budget_m`. Omitted, the card is not drawn. |
 | `static_url` | str | no | Default `/static`. |
 | `preview_note` | str | no | Preview renders only. Routes pass `None` or omit it. |
 
 The SIMULATED CLOCK banner shows when the date asks are decided as of differs from `today`: `sim_clock` when the clock is set, else `decision_date` (with `simulated` false the banner says the clock is not set and the data ends on that date).
 - It fails closed: when either key is missing, it shows "CLOCK UNKNOWN".
 - Recommended wiring: inject `sim_clock`, `today` and `data_version` as Jinja globals, or through one dependency that every route merges in. Then no route can forget them.
-- The header menu button shows a red dot on exactly the same rule (`base.html` computes `_off` from the same keys), and the menu shows "Use latest data" only when `simulated` is true. On phones the menu sheet repeats the strip's label as a red heading (`.hm-clock`) on the same rule.
+- The clock menu button shows a red dot on exactly the same rule (`base.html` computes `_off` from the same keys), and the menu shows "Use latest data" only when `simulated` is true. On phones the menu sheet repeats the strip's label as a red heading (`.hm-clock`) on the same rule.
 
-Header hooks (navbar E). No new context keys; these ids are what app.js, the OOB badge swap and `tests/api/test_routes.py` rely on:
+Sidebar hooks (`header.sb#sidebar`, frontend/DESIGN.md, Layout: Sidebar). These ids are what app.js, the OOB badge and card swaps, `tests/api/test_routes.py` and `tests/api/test_sidebar.py` rely on:
 
 | Hook | Where | Used by |
 |---|---|---|
-| `#menuBtn` (`aria-haspopup="menu"`, `aria-expanded`, `aria-controls="hmenu"`) | header, right | app.js opens and closes the menu |
-| `#hmenu` (`role="menu"`) | under the button; a full-width sheet at 900px and below | app.js; Esc, outside click and focus leaving close it |
+| `#menuBtn` (`aria-haspopup="menu"`, `aria-expanded`, `aria-controls="hmenu"`) | sidebar foot, under the club card | app.js opens and closes the menu |
+| `#hmenu` (`role="menu"`) | to the right of the sidebar, bottom-aligned with the button; a full-width sheet at 900px and below | app.js; Esc, outside click and focus leaving close it |
 | `#clockForm`, `#clockDate`, `#dateBtn` (`data-cur`, `data-end`, `data-today`), `#dateLbl`, `#plus30` | first group in the menu | the date picker posts the form; `hx-disabled-elt="#clockForm button"` and `hx-indicator="#clockBusy"` are unchanged |
 | `.clock-grp` (`role="group"`, "Clock") | inside `#clockForm` (the form itself has no role) | groups the date row and "Use latest data" for assistive tech |
 | `#latestBtn` (`data-today`) | menu, only while the clock is set | app.js sets `#clockDate` to today's date and submits the form directly (not through the picker), which clears the clock; `#dateLbl` is left alone |
 | `.hm-clock` | top of `#hmenu` while the strip shows | phone-only heading (CSS hides it above 900px), `aria-hidden` |
 | `.clock-cite` | end of the strip's line | the strip's source: replay clock or data end, plus `data_version` |
 | `#themeSeg` (`menuitemradio` buttons with `data-theme-set`) | menu, "Theme" | Light / Dark; replaces the old `#themeBtn` |
-| `nav.tabs`, `.tab-ink`, `#qbadge` | header, centre | the cream page segment; the Queue badge swapped out of band |
+| `nav.sb-nav`, `a.sb-link` (`aria-current="page"`), `#qbadge` | sidebar, the pages in two groups | app.js moves `aria-current` on click and on a back/forward cache restore; the Queue badge is swapped out of band |
+| `#sbCol` (`aria-expanded`, `aria-controls="sidebar"`) | beside the wordmark | collapses the sidebar to the icon rail (also the `[` key); state in `localStorage` `tda-sidebar`, applied before paint as `html[data-sb]` |
+| `#sbClub` (`[data-club-open]` links: `edit`, `switch`) | sidebar foot | opens the club drawer; redrawn out of band after a drawer save or forget, after a profile chip is removed under an answer, and from `GET /club/card` after Back restores an htmx snapshot |
+| `#clubDrawer`, `#cpBody`, `#cpErr`, `#cpStatus` | body level, after the page | the club drawer: its body comes from `GET /club/panel`; a failed load or save shows in `#cpErr`; `#cpStatus` announces "Saved." or "Removed." |
 | `#clockTxt` | the strip | eased in after a clock change |
 
 There is no detail switch (`#modeSeg`, `html.is-expert` and the `tda-mode` key are gone). Both readings live in each "?" and the working panels have their own buttons:
@@ -277,7 +281,7 @@ Kinds `shortlist_to_club` and `send_shortlist` are written to the outbox when ap
 
 `POST /proposals/{id}/{action}` also passes `outbox_error` (str or None): set when an approve was recorded but its outbox file could not be written (`Decision.outbox_error`), or when Send's write failed (an `OSError`, `ValueError` such as an encoding error, `TypeError` or `sqlite3.Error` from `approvals.send`, the failures `approvals._finish_send` counts). The row then stays `approved`, says in plain words that nothing was sent, names the reason, and keeps its "Send to the club" button, which retries the write.
 
-`POST /proposals/{id}/{action}` also passes `acted` (the action that just landed: app.js plays its motion) and `oob_badge: True`, which renders the header badge and the Queue heading out of band.
+`POST /proposals/{id}/{action}` also passes `acted` (the action that just landed: app.js plays its motion) and `oob_badge: True`, which renders the sidebar's Queue badge and the Queue heading out of band.
 
 Queue also reads `club` (`club_view(con, as_of=decision date)`: `{line, league_id, leagues, club_id, club_name, club_groups, club_season, club_listed, own_club_name, budget_eur, budget_m, positions, position_options, non_eu, squad_places, errors, draft, preferences}`) for the club profile and preferences forms. `club_groups` is `[{league_id, label, name, season, season_label, clubs: [(club_id, name)]}]`, one per league with player minutes, sorted by name, for the season of the decision date, or the league's latest season when its games stop earlier, and then the optgroup label adds that season (`backend/api/clubs.py`); `club_season` reads like "2023/24"; `club_listed` is false when the saved club is not in that season's list, and the template then keeps it as the selected first option. The "Your club" form posts `kind=club, value=<club_id>`; the route saves the league the club was listed under. The league form (`kind=club_league`) drops the club.
 
@@ -455,15 +459,17 @@ Every run id, in a path, a query (`?run_id=`) or a form field (`/watches`), must
 | GET | `/runs/{id}/followup` | none | `partials/followup.html` with every follow-up on the run (see Follow-up). 404 for an unknown run. |
 | POST | `/runs/{id}/followup` | `question` | `partials/followup.html`, the new follow-up last. Blocks while Claude picks tools (up to 240 s). Always 200 for a known run: a refused question comes back as `followup_issue` with nothing stored, a failed follow-up as its `issue`. 404 for an unknown run. |
 | POST | `/watches` | `run_id` | A short HTML note linking to Queue (HTMX), else a redirect to `/queue`. |
-| POST | `/preferences` | `kind`, `value` | `HX-Refresh: true`. 400 when the value is refused. |
-| POST | `/preferences/{id}/remove` | none | An empty 200 body. |
+| POST | `/preferences` | `kind`, `value` | `HX-Refresh: true`. 400 when the value is refused. From the club drawer (HTMX with `HX-Target: cpBody`) always a 200 `partials/club_panel.html`: a refused save with the reason under its field; a saved one with "Saved." and `#sbClub` out of band, plus Queue's `#clubSection` out of band when the `X-Page` header is `queue` (without the header, when `HX-Current-URL` is `/queue`). |
+| POST | `/preferences/{id}/remove` | none | An empty 200 body. From the club drawer: `partials/club_panel.html`, with "Removed." and the card (and Queue's section) out of band when the id was active; a stale id gets the plain form back. |
+| GET | `/club/panel` | none | `partials/club_panel.html`: the club profile form for the drawer (key `club`, as on Queue; ids prefixed `dr-`). |
+| GET | `/club/card` | none | `partials/club_card.html` alone (key `club_card`), for app.js to redraw `#sbClub` after Back restores an older snapshot. |
 | GET | `/queue` | none | `queue.html` |
 | POST | `/proposals/{id}/approve` | `note` (optional) | `partials/proposal_row.html` with `p` and `data_version` |
 | POST | `/proposals/{id}/edit` | `note` | `partials/proposal_row.html` |
 | POST | `/proposals/{id}/reject` | `reason` | `partials/proposal_row.html` |
 | POST | `/proposals/{id}/send` | none | `partials/proposal_row.html`. 400 or 409 when stale. |
 | POST | `/clock` | `date` with `action=set`, or `advance_days` | Either the header `HX-Refresh: true` with an empty body, or the full current page. The form swaps `body`. One clock change at a time: 409 while another runs. `advance_days`: 400 when the clock is not set, when it is already at the data end, or outside 1 to 366; 500 with a sentence naming where the clock now is when the replay fails part-way. |
-| POST | `/preferences/remove` | `note`: the exact `applied_from_memory` string | An empty 200 body. HTMX replaces the note's `<li>`. |
+| POST | `/preferences/remove` | `note`: the exact `applied_from_memory` string | An empty 200 body, or, when the line was part of the club profile, `#sbClub` out of band and nothing else. HTMX replaces the note's chip with the empty main content. |
 | GET | `/runs` | none | `runs.html` |
 | GET | `/runs/{id}` | none | `run_detail.html` |
 | GET | `/backtest` | none | `backtest.html`. It reads `reports/backtest.json`. When the file is missing, `available=False`. |
@@ -477,5 +483,7 @@ Every run id, in a path, a query (`?run_id=`) or a form field (`/watches`), must
 HTMX does not swap 4xx or 5xx responses. `base.html` listens for `htmx:responseError` and shows the reason in the `#flash` alert under the band:
 - from FastAPI's `{"detail": "..."}` JSON;
 - or from a plain-text or HTML body.
+
+A request from the club drawer (target `#cpBody`, or a form inside `#clubDrawer`) shows its reason in the drawer's `#cpErr` line instead, since the flash sits under the drawer's scrim.
 
 Return a short, human `detail`. Example: `"Reveal needs the clock in the past; it is 2026-11-24."`.

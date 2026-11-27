@@ -1,7 +1,7 @@
 /* Transfer Decision Agent control panel: motion and small interactions only.
    Every word and number on screen is rendered by the server (Jinja). This file positions, animates and
-   toggles: help popovers (with their Simple / Expert tabs), the header menu (clock, theme), the "Show the working"
-   panels, the date picker that posts the clock form,
+   toggles: help popovers (with their Simple / Expert tabs), the sidebar (collapse to an icon rail, the club drawer)
+   and its menu (clock, theme), the "Show the working" panels, the date picker that posts the clock form,
    the shirt re-hang (GSAP Flip) when #result changes, the Queue confirms and the Send motion, and the error
    flash. All durations, staggers, delays and offsets go through T(), which returns 0 under reduced motion. */
 (function () {
@@ -176,18 +176,6 @@
     if (animate && G) G.to(th, Object.assign(v, { duration: T(0.45), ease: "expo.out" }));
     else set(th, v);
   }
-  /* The tab ink is the cream segment behind the current page. CSS paints the current tab cream until the ink
-     is placed (nav.inked), so the bar is right before boot and without GSAP. */
-  function placeInk(animate, target) {
-    var ink = $(".tab-ink"), b = target || $('nav.tabs a[aria-current="page"]');
-    if (!ink) return;
-    if (!b) { set(ink, { width: 0 }); return; }
-    var v = { x: b.offsetLeft, width: b.offsetWidth };
-    if (animate && G) G.to(ink, Object.assign(v, { duration: T(0.5), ease: "expo.out" }));
-    else set(ink, v);
-    if (G) ink.parentNode.classList.add("inked");
-  }
-
   /* ------------------------------------------------------------ the working (Ask) and the checks (Backtest) */
   /* Each page has its own "Show the working" button (.work-btn, aria-controls names the panel). The panel is
      height 0 and inert while closed, so its "?" buttons are not tab stops. Open panels stay open across an
@@ -309,10 +297,12 @@
     renderDp();
     var r = btn.getBoundingClientRect();
     dp.style.left = Math.max(16, Math.min(r.left, window.innerWidth - 308)) + "px";
-    dp.style.top = (r.bottom + 10) + "px";
+    /* The menu sits at the foot of the sidebar: open above the date button when the space below is short. */
+    var h = dp.offsetHeight, up = r.bottom + 10 + h > window.innerHeight - 8 && r.top - 10 - h >= 8;
+    dp.style.top = (up ? r.top - 10 - h : r.bottom + 10) + "px";
     dpOpen = true; btn.setAttribute("aria-expanded", "true");
     /* Visible at once (only opacity eases), so focus can land on a day in this same tick. */
-    if (G) { G.killTweensOf(dp); G.set(dp, { visibility: "visible" }); G.fromTo(dp, { opacity: 0, y: T(-8), scale: RM.matches ? 1 : 0.98, transformOrigin: "20% 0" }, { opacity: 1, y: 0, scale: 1, duration: T(0.35), ease: "expo.out" }); }
+    if (G) { G.killTweensOf(dp); G.set(dp, { visibility: "visible" }); G.fromTo(dp, { opacity: 0, y: T(up ? 8 : -8), scale: RM.matches ? 1 : 0.98, transformOrigin: up ? "20% 100%" : "20% 0" }, { opacity: 1, y: 0, scale: 1, duration: T(0.35), ease: "expo.out" }); }
     else dp.style.visibility = "visible";
     var f = $(".dp-g .sel", dp) || $(".dp-g button:not(:disabled)", dp); if (f) f.focus();
   }
@@ -335,8 +325,9 @@
   }
   var clockChanged = false;
 
-  /* ------------------------------------------------------------ header menu (clock and view) */
-  /* One menu button opens a card (a full-width sheet on phones) holding the clock row, Detail and Theme.
+  /* ------------------------------------------------------------ sidebar menu (clock and view) */
+  /* One menu button at the foot of the sidebar opens a card to the right of the sidebar, bottom-aligned with the
+     button (a full-width sheet under the bar on phones), holding the clock row and Theme.
      Esc and an outside click close it; focus goes to its first item on open and back to the button on a
      keyboard close. Arrow keys, Home and End move through the items; Tab walks them in order and closes the
      menu when focus leaves it. The date picker opens from inside and counts as inside. */
@@ -354,9 +345,9 @@
       /* Visible at once (only opacity eases), so focus can move into the menu in this same tick. */
       G.killTweensOf(mn); /* a close still easing out must not hide the menu again */
       G.set(mn, { visibility: "visible" });
-      G.fromTo(mn, { opacity: 0, y: T(-6), scale: RM.matches || sheet ? 1 : 0.98, transformOrigin: sheet ? "50% 0" : "100% 0" },
-        { opacity: 1, y: 0, scale: 1, duration: T(0.3), ease: "expo.out" });
-      G.to($(".mb-chev", btn), { rotation: 180, duration: T(0.3), ease: "expo.out", overwrite: true });
+      G.fromTo(mn, { opacity: 0, x: sheet ? 0 : T(-6), y: sheet ? T(-6) : 0, scale: RM.matches || sheet ? 1 : 0.98, transformOrigin: sheet ? "50% 0" : "0 100%" },
+        { opacity: 1, x: 0, y: 0, scale: 1, duration: T(0.3), ease: "expo.out" });
+      G.fromTo($(".mb-chev", btn), { rotation: sheet ? 90 : 0 }, { rotation: sheet ? 270 : 180, duration: T(0.3), ease: "expo.out", overwrite: true });
     } else mn.style.visibility = "visible";
     var first = menuItems()[0]; if (first) first.focus();
   }
@@ -367,8 +358,10 @@
     if (btn) btn.setAttribute("aria-expanded", "false");
     if (G) {
       G.killTweensOf(mn);
-      G.to(mn, { autoAlpha: 0, y: T(-4), duration: instant ? 0 : T(0.16), ease: "power2.in" });
-      if (btn) G.to($(".mb-chev", btn), { rotation: 0, duration: instant ? 0 : T(0.25), ease: "power2.out", overwrite: true });
+      G.to(mn, { autoAlpha: 0, x: window.innerWidth <= 900 ? 0 : T(-4), y: window.innerWidth <= 900 ? T(-4) : 0, duration: instant ? 0 : T(0.16), ease: "power2.in" });
+      /* the chevron points right beside the sidebar, down on phones (sidebar.css); the inline rotation is cleared
+         once it lands, so a later resize across 900px gets the CSS one, not the one picked at this width */
+      if (btn) G.to($(".mb-chev", btn), { rotation: window.innerWidth <= 900 ? 90 : 0, duration: instant ? 0 : T(0.25), ease: "power2.out", overwrite: true, clearProps: "transform" });
     } else if (mn) mn.style.visibility = "hidden";
     if (refocus && btn) btn.focus();
   }
@@ -584,7 +577,9 @@
   }
 
   function onFail(e, msg) {
-    var elt = e.detail && e.detail.elt;
+    var elt = e.detail && e.detail.elt, tgt = e.detail && e.detail.target;
+    /* The club drawer: the flash sits under its scrim and outside the dialog, so the reason goes in the drawer. */
+    if (cpOpen && ((tgt && tgt.id === "cpBody") || (elt && elt.closest && elt.closest("#clubDrawer")))) { cpFail(msg); return; }
     if (elt && elt.id === "result" && elt.classList.contains("progress")) { progressFail(elt, msg); return; }
     var sec = elt && elt.closest ? elt.closest(".explain-pending") : null;
     if (sec && explainFailed(sec, msg)) return;
@@ -624,10 +619,140 @@
     if (G && tb.length) G.from(tb, { scaleX: 0, transformOrigin: "0 50%", duration: T(0.7), ease: "expo.out", stagger: T(0.05) });
   }
 
+  /* ------------------------------------------------------------ sidebar: collapse to an icon rail */
+  /* html[data-sb="collapsed"] is set before first paint from localStorage tda-sidebar (base.html), so the state
+     survives a reload and the clock form's body swap. The width eases over --sb-dur (sidebar.css), set here
+     through T() so reduced motion makes it instant. Desktop only: at 900px and below the sidebar is a top bar. */
+  function sbCollapsed() { return document.documentElement.getAttribute("data-sb") === "collapsed"; }
+  function syncSb() {
+    var b = $("#sbCol"); if (!b) return;
+    var c = sbCollapsed();
+    b.setAttribute("aria-expanded", String(!c));
+    b.setAttribute("aria-label", c ? "Expand sidebar" : "Collapse sidebar");
+    b.setAttribute("title", (c ? "Expand sidebar" : "Collapse sidebar") + " ([)");
+  }
+  function toggleSb() {
+    var r = document.documentElement, c = !sbCollapsed();
+    closeMenu(false, true); closePop(true); closeDp();
+    r.style.setProperty("--sb-dur", T(0.22) + "s");
+    if (c) r.setAttribute("data-sb", "collapsed"); else r.removeAttribute("data-sb");
+    store.set("tda-sidebar", c ? "collapsed" : "expanded");
+    syncSb();
+    window.setTimeout(function () { r.style.removeProperty("--sb-dur"); }, T(0.22) * 1000 + 50);
+  }
+
+  /* ------------------------------------------------------------ club drawer (the club profile form) */
+  /* Edit, Switch club and the rail's crest open a modal drawer from the right, filled from GET /club/panel (the
+     same form as Queue's). Its forms post into its body (HX-Target cpBody); a save also swaps the sidebar card
+     out of band. Focus stays inside (the help leaf counts as inside), Esc closes it (an open help leaf first),
+     and focus goes back to the button that opened it, or to that button's copy if a save redrew the card. */
+  var cpOpen = false, cpBack = null;
+  function cpEls() { return { d: $("#clubDrawer"), s: $("#cpScrim"), b: $("#cpBody") }; }
+  /* The help leaf (#pop) is not part of the drawer's Tab cycle: it keeps its own keys (popKey). */
+  function cpFocusables() {
+    var d = $("#clubDrawer"); if (!d) return [];
+    return $$('a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]', d)
+      .filter(function (x) { return x.offsetParent !== null && !x.closest("#pop"); });
+  }
+  /* Modal for every reader: the page behind is inert while the drawer is open, and the one help leaf moves inside
+     the dialog so a "?" in the form opens it within the dialog's tree. Both are put back on close. */
+  function cpModal(on) {
+    $$("body > .shell, body > .skip").forEach(function (el) { el.inert = on; });
+    var pop = $("#pop"), d = $("#clubDrawer"), tip = $("#tip");
+    if (!pop || !d) return;
+    if (on && pop.parentNode !== d) d.appendChild(pop);
+    else if (!on && pop.parentNode === d) document.body.insertBefore(pop, tip && tip.parentNode === document.body ? tip : null);
+  }
+  /* The openers are links (Queue's own form without JavaScript); with it they open a dialog, and say so. */
+  function cpOpeners() {
+    $$("[data-club-open]").forEach(function (a) {
+      a.setAttribute("role", "button");
+      a.setAttribute("aria-haspopup", "dialog");
+      a.setAttribute("aria-controls", "clubDrawer");
+      a.setAttribute("aria-expanded", String(cpOpen));
+    });
+  }
+  function cpSay(msg) {
+    var st = $("#cpStatus"); if (!st) return;
+    st.textContent = "";
+    if (msg) window.setTimeout(function () { st.textContent = msg; }, 60);
+  }
+  /* A failed load or save: the reason under the drawer's header, and no loading line left behind. */
+  function cpFail(msg) {
+    var er = $("#cpErr"), ld = $("#cpBody .cpd-load");
+    if (ld) ld.remove();
+    if (er) er.textContent = (ld ? "The club profile did not load. " : "") + msg;
+  }
+  function cpReset() {
+    cpOpen = false; cpBack = null;
+    var c = cpEls(); if (c.d) c.d.hidden = true; if (c.s) c.s.hidden = true; if (c.b) c.b.innerHTML = "";
+    document.documentElement.classList.remove("cpd-on");
+    cpModal(false);
+    var er = $("#cpErr"); if (er) er.textContent = "";
+    cpSay("");
+    cpOpeners();
+  }
+  function openDrawer(opener) {
+    var c = cpEls(); if (!c.d || !c.b || !window.htmx) return false;
+    var mode = opener.getAttribute("data-club-open");
+    closeMenu(false, true); closePop(true); closeDp();
+    cpBack = opener.classList.contains("sb-crest-btn") ? "#sbClub .sb-crest-btn" : '#sbClub .sb-btn[data-club-open="' + mode + '"]';
+    cpOpen = true;
+    c.b.innerHTML = '<p class="muted small cpd-load">Loading the club profile.</p>';
+    var er = $("#cpErr"); if (er) er.textContent = "";
+    cpSay("");
+    c.d.hidden = false; c.s.hidden = false;
+    document.documentElement.classList.add("cpd-on");
+    cpModal(true);
+    cpOpeners();
+    if (G) {
+      G.killTweensOf([c.d, c.s]);
+      G.fromTo(c.s, { autoAlpha: 0 }, { autoAlpha: 1, duration: T(0.2), ease: "power1.out" });
+      /* transform cleared when it lands: a transformed drawer would be the containing block of the fixed help leaf */
+      G.fromTo(c.d, { autoAlpha: 0, x: T(32) }, { autoAlpha: 1, x: 0, duration: T(0.32), ease: "expo.out", clearProps: "transform" });
+    }
+    var h = $("#cpTitle"); if (h) h.focus();
+    window.htmx.ajax("GET", "/club/panel", { target: "#cpBody", swap: "innerHTML" }).then(function () {
+      if (!cpOpen) return;
+      /* Switch club goes straight to the club picker (the typed club's name when the snapshot lists no clubs). */
+      var f = mode === "switch" ? ($("#dr-club-id") || $("#dr-own-name")) : null;
+      if (f) f.focus();
+    }, function () { /* no answer: htmx:sendError has already put the reason in the drawer (onFail) */ });
+    return true;
+  }
+  function closeDrawer(refocus, instant) {
+    if (!cpOpen) return; cpOpen = false;
+    closePop(true);
+    var c = cpEls(), back = cpBack;
+    document.documentElement.classList.remove("cpd-on");
+    cpModal(false);
+    cpOpeners();
+    /* Emptied once hidden, so the page never holds a second, stale copy of the form. */
+    var hide = function () {
+      if (cpOpen) return;
+      c.d.hidden = true; c.s.hidden = true; c.b.innerHTML = "";
+      var er = $("#cpErr"); if (er) er.textContent = "";
+      cpSay("");
+    };
+    if (G && !instant) {
+      G.killTweensOf([c.d, c.s]);
+      G.to(c.s, { autoAlpha: 0, duration: T(0.16), ease: "power1.in" });
+      G.to(c.d, { autoAlpha: 0, x: T(24), duration: T(0.18), ease: "power2.in", onComplete: hide });
+    } else hide();
+    if (refocus) {
+      /* the opener, or its copy in a redrawn card; a forgotten club leaves only "Set your club" (or the rail's crest) */
+      var vis = function (x) { return x && x.offsetParent !== null; };
+      var b = back && $(back);
+      if (!vis(b)) b = $$("#sbClub [data-club-open]").filter(vis)[0];
+      if (vis(b)) b.focus();
+    }
+  }
+
   function boot() {
     menuOpen = false;
     paintTheme(false);
-    placeInk(false);
+    syncSb();
+    cpReset();
     syncWork(document);
     $$(".mseg, .mini-seg").forEach(function (s) { placeThumb(s, false); });
     fitQ($("#qInput"));
@@ -844,6 +969,10 @@
   document.addEventListener("click", function (e) {
     var t = e.target;
     if (t.closest("#menuBtn")) { if (menuOpen) closeMenu(false); else openMenu(); return; }
+    if (t.closest("#sbCol")) { toggleSb(); return; }
+    var co = t.closest("[data-club-open]");
+    if (co && !e.metaKey && !e.ctrlKey && !e.shiftKey && openDrawer(co)) { e.preventDefault(); return; }
+    if (cpOpen && (t.closest("#cpClose") || t.closest("#cpScrim"))) { closeDrawer(true); return; }
     if (chartClick(e)) return;
     if (menuOpen && !t.closest("#hmenu") && !t.closest("#dp")) closeMenu(false);
     var q = t.closest(".q");
@@ -918,13 +1047,10 @@
     var cancel = t.closest("[data-cancel]");
     if (cancel) { closeConfirm(cancel.closest(".confirm")); return; }
 
-    var tab = t.closest("nav.tabs a");
+    /* A page link marks itself current at once, so the accent bar moves before the next page paints. */
+    var tab = t.closest(".sb-nav a.sb-link");
     if (tab && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
-      /* Swap the label colours once the cream segment has mostly arrived (expo.out is about 88% there at
-         .15 of .5s), so the clicked label never turns navy on the navy well. */
-      var mark = function () { $$("nav.tabs a").forEach(function (a) { if (a === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }); };
-      placeInk(true, tab);
-      if (G && T(1)) G.delayedCall(T(0.15), mark); else mark();
+      $$(".sb-nav a.sb-link").forEach(function (a) { if (a === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
     }
 
     var row = t.closest("tr[data-href]");
@@ -945,11 +1071,32 @@
       /* One layer per press: the date picker first, then the menu, each handing focus back to its opener. */
       if (dpOpen) { closeDp(true); return; }
       if (menuOpen) { closeMenu(true); return; }
+      if (cpOpen) {
+        if (popFor) { var pq = popFor; closePop(); if (pq.offsetParent !== null) pq.focus(); return; }
+        closeDrawer(true); return;
+      }
       if (ctip && ctip.style.visibility === "visible") { hideTip(); return; }
       if (selPid) { setSel(null); return; }
       closePop(); closeCites(); return;
     }
     if (chartKey(e)) return;
+    /* The club card's openers carry role="button" (cpOpeners), so Space opens the drawer as Enter does. */
+    if (e.key === " " && e.target && e.target.matches && e.target.matches('a[data-club-open][role="button"]')) { e.preventDefault(); openDrawer(e.target); return; }
+    /* [ collapses or expands the sidebar, except while typing, with a modifier, or with a dialog or menu open. */
+    if (e.key === "[" && !e.metaKey && !e.ctrlKey && !e.altKey && !cpOpen && !dpOpen && !menuOpen && !popFor) {
+      var ty = e.target && e.target.closest && e.target.closest("input, textarea, select, [contenteditable], .confirm");
+      var sc = $("#sbCol");
+      if (!ty && sc && sc.offsetParent !== null) { e.preventDefault(); toggleSb(); return; }
+    }
+    /* The club drawer is modal: Tab cycles through it (the help leaf keeps its own keys). */
+    if (cpOpen && e.key === "Tab" && !(e.target && e.target.closest && e.target.closest("#pop"))) {
+      var cf = cpFocusables();
+      if (cf.length) {
+        var ci = cf.indexOf(document.activeElement), cn = cf.length;
+        e.preventDefault();
+        cf[e.shiftKey ? (ci <= 0 ? cn - 1 : ci - 1) : (ci < 0 || ci >= cn - 1 ? 0 : ci + 1)].focus();
+      }
+    }
     if (menuOpen && e.target && e.target.closest && e.target.closest("#hmenu")) menuKey(e);
     if (popFor && e.target && e.target.closest && e.target.closest("#pop")) popKey(e);
     /* The picker sits at the end of <body>: keep Tab inside it while it is open, so Shift+Tab never jumps
@@ -998,8 +1145,10 @@
   });
 
   window.addEventListener("scroll", function () { closePop(true); }, { passive: true });
+  /* The drawer's body scrolls on its own: a leaf left open would float away from its "?". */
+  document.addEventListener("scroll", function (e) { if (e.target && e.target.id === "cpBody") closePop(true); }, { capture: true, passive: true });
   window.addEventListener("resize", function () {
-    placeInk(false); $$(".mseg, .mini-seg").forEach(function (s) { placeThumb(s, false); }); closePop(true); closeDp(); fitQ($("#qInput"));
+    $$(".mseg, .mini-seg").forEach(function (s) { placeThumb(s, false); }); closePop(true); closeDp(); fitQ($("#qInput"));
   });
 
   /* HTMX: lift the shirts while a question solves, keep the Flip state before #result is replaced, then
@@ -1039,6 +1188,10 @@
   document.addEventListener("htmx:beforeSwap", function (e) {
     var tg = e.detail.target;
     if (!e.detail.shouldSwap || !tg) return;
+    /* The drawer's form, asked for when it opened, lands after a quick close: leave the hidden drawer empty. A save
+       that lands late still swaps, so its out-of-band card does too. */
+    var rc = e.detail.requestConfig;
+    if (tg.id === "cpBody" && !cpOpen && rc && String(rc.verb).toLowerCase() === "get") { e.detail.shouldSwap = false; return; }
     if (tg.id === "result" && tg.classList.contains("progress") && /^\s*<div id="result" class="result progress"/.test(e.detail.serverResponse || "")) {
       e.detail.shouldSwap = false; progressMorph(tg, e.detail.serverResponse); return;
     }
@@ -1055,16 +1208,24 @@
     }
     if (el.classList && el.classList.contains("prop")) { propActed(el); return; }
     if (el.id === "explain") { fromTo(el, { autoAlpha: 0, y: T(8) }, { autoAlpha: 1, y: 0, duration: T(0.4), ease: "expo.out" }); return; }
-    if (el.id === "qTitle") { fromTo(el, { autoAlpha: 0, y: T(6) }, { autoAlpha: 1, y: 0, duration: T(0.35), ease: "expo.out" }); placeInk(true); return; }
+    if (el.id === "qTitle") { fromTo(el, { autoAlpha: 0, y: T(6) }, { autoAlpha: 1, y: 0, duration: T(0.35), ease: "expo.out" }); return; }
     if (el.id === "qbadge") {
       if (!el.hidden) fromTo(el, { scale: 0 }, { scale: 1, duration: T(0.4), ease: "back.out(2)" });
-      window.requestAnimationFrame(function () { placeInk(true); });
     }
   });
   /* A clock change swaps the whole body (htmx swaps body contents in place): run the page intro again, so
      the shirts re-hang on the new date's answer. */
   document.addEventListener("htmx:afterSettle", function (e) {
     if (booted && e.detail && e.detail.target === document.body) boot();
+    cpOpeners(); /* a save, or a chip removed under an answer, may have redrawn the sidebar card out of band */
+    if (cpOpen && e.detail && e.detail.target && e.detail.target.id === "cpBody") {
+      var er = $("#cpErr"); if (er) er.textContent = "";
+      var ok = $("#cpBody .cpd-ok"); cpSay(ok ? ok.textContent.trim() : "");
+      /* a refused save: its field, or the reason itself when it names no field (positions, squad places) */
+      var d = $("#clubDrawer"), bad = $('#cpBody [aria-invalid="true"]') || $("#cpBody .cp-err");
+      if (bad) { if (!bad.matches("input, select, textarea, button")) bad.tabIndex = -1; bad.focus(); }
+      else if (d && !d.contains(document.activeElement)) { var ht = $("#cpTitle"); if (ht) ht.focus(); }
+    }
     /* Runs: an outerHTML swap settles on the new #runDetail itself, not on the row link that asked for it. */
     var el = e.detail && e.detail.elt;
     if (el && el.id === "runDetail") {
@@ -1116,8 +1277,17 @@
   /* Back and Forward restore the page as htmx saved it, which is mid-request: on Runs the clicked row still
      loading and marked over the old trace; on Ask the shirts lifted and dimmed and #why faded by the next ask.
      Put both back to rest. */
+  /* The drawer's requests name the page they come from, so a save on Queue also redraws Queue's own form. */
+  document.addEventListener("htmx:configRequest", function (e) {
+    var tg = e.detail && e.detail.target;
+    if (tg && tg.id === "cpBody") e.detail.headers["X-Page"] = document.body.getAttribute("data-page") || "";
+  });
   document.addEventListener("htmx:historyRestore", function () {
     if ($("#result.progress")) { window.location.reload(); return; } /* a snapshot taken mid-ask would poll again */
+    /* The snapshot holds the sidebar as it was: the collapse button follows html[data-sb] again, and the club card
+       is fetched afresh, since a save made after the snapshot is not in it. */
+    syncSb(); cpReset();
+    if (window.htmx && $("#sbClub")) window.htmx.ajax("GET", "/club/card", { target: "#sbClub", swap: "outerHTML" }).then(cpOpeners, function () {});
     runsSync();
     var lifted = $$("#result .hanger, #why");
     if (!lifted.length) return;
@@ -1128,14 +1298,14 @@
   document.addEventListener("htmx:sendError", function (e) { onFail(e, errText(null)); });
   document.addEventListener("htmx:timeout", function (e) { onFail(e, "The request timed out. Nothing changed; try again."); });
 
-  /* A tab click moves aria-current before the page leaves; a Back from the back/forward cache restores that
-     DOM, so put the current tab back from body[data-page] and close the menu. */
+  /* A page link click moves aria-current before the page leaves; a Back from the back/forward cache restores that
+     DOM, so put the current link back from body[data-page] and close the menu and the club drawer. */
   window.addEventListener("pageshow", function (e) {
     if (!e.persisted) return;
     var pg = document.body.getAttribute("data-page"), href = { ask: "/", queue: "/queue", backtest: "/backtest", replay: "/replay", runs: "/runs", run: "/runs" }[pg];
-    $$("nav.tabs a").forEach(function (a) { if (a.getAttribute("href") === href) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+    $$(".sb-nav a.sb-link").forEach(function (a) { if (a.getAttribute("href") === href) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
     closeMenu(false, true);
-    placeInk(false);
+    closeDrawer(false, true);
   });
 
   var booted = false;

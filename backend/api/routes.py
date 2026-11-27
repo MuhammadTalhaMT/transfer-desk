@@ -79,7 +79,7 @@ def _data_end() -> date | None:
 
 def base_ctx(con, page: str | None = None) -> dict:
     """Base keys for every page: page, today, sim_clock, decision_date, simulated, data_version, data_end,
-    pending_count, static_url, preview_note."""
+    pending_count, club_card (the sidebar's club card, from the stored preferences only), static_url, preview_note."""
     from backend.scheduler import clock
 
     today = date.today()
@@ -92,6 +92,7 @@ def base_ctx(con, page: str | None = None) -> dict:
         "simulated": clock.is_simulated(db=con),
         "data_version": _current_dv(con) or "unknown",
         "pending_count": len(repo.list_proposals(con, "pending")),
+        "club_card": cx.club_card(con),
         "static_url": "/static",
         "preview_note": None,
     }
@@ -482,7 +483,10 @@ def add_preference(
     checkboxes; the other profile defaults take `value`, and an empty one clears that default.
     A refused save stores nothing: HTMX (or a kind with no field in the club block) gets a 400 with the reason, a
     plain form post gets the Queue page back (status 400) with the reason next to the field and the refused input
-    kept in the field."""
+    kept in the field.
+    From the sidebar's club drawer (HTMX with HX-Target cpBody) every outcome is a 200 drawer body
+    (partials/club_panel.html): a refused save with the reason next to the field, a saved one with the sidebar
+    card out of band (and, on Queue, the page's own club profile section)."""
     from backend.agent import memory
     from backend.api import clubs
 
@@ -498,13 +502,59 @@ def add_preference(
     except (ValueError, KeyError, TypeError) as exc:
         msg = f"Not saved: {exc}."
         field_kinds = (memory.CLUB, memory.OWN_CLUB, memory.CLUB_LEAGUE, *repo.PROFILE_DEFAULTS)
+        draft = {"name": name, "league": league} if kind == memory.OWN_CLUB else positions if kind == repo.PROFILE_POSITIONS else value
+        if _from_drawer(request) and kind in field_kinds:
+            return _club_panel(request, con, errors={kind: msg}, draft={kind: draft})
         if _is_htmx(request) or kind not in field_kinds:  # no field on Queue to show it next to
             raise HTTPException(400, msg) from None
-        draft = {"name": name, "league": league} if kind == memory.OWN_CLUB else positions if kind == repo.PROFILE_POSITIONS else value
         return _queue_page(request, con, errors={kind: msg}, draft={kind: draft}, status_code=400)
+    if _from_drawer(request):
+        return _club_panel(request, con, saved=True)
     if _is_htmx(request):
         return Response(status_code=200, headers={"HX-Refresh": "true"})
     return RedirectResponse(request.headers.get("referer") or "/queue", status_code=303)
+
+
+def _club(con, errors: dict | None = None, draft: dict | None = None) -> dict:
+    """The `club` key of Queue and of the club drawer: one builder, so both show the same form."""
+    return cx.club_view(con, as_of=_decision_date_or_none(con), errors=errors, draft=draft)
+
+
+def _from_drawer(request: Request) -> bool:
+    """An HTMX request from the sidebar's club drawer, whose forms target its body (#cpBody)."""
+    return _is_htmx(request) and request.headers.get("HX-Target", "") == "cpBody"
+
+
+def _club_panel(request: Request, con, errors: dict | None = None, draft: dict | None = None,
+                saved: bool = False, removed: bool = False) -> HTMLResponse:  # fmt: skip
+    """The club drawer's body (partials/club_panel.html). After a save or a removal it also carries the sidebar card
+    out of band, and on Queue the page's own club profile section, so neither shows the old profile. The page is the
+    one app.js names in the X-Page header (body[data-page]); without it, the path of HX-Current-URL decides."""
+    from urllib.parse import urlsplit
+
+    page = request.headers.get("X-Page")
+    if page is None:
+        page = "queue" if urlsplit(request.headers.get("HX-Current-URL", "")).path == "/queue" else ""
+    on_queue = page == "queue"
+    changed = saved or removed
+    return _render(request, "partials/club_panel.html", {
+        "club": _club(con, errors=errors, draft=draft), "saved": saved, "removed": removed, "static_url": "/static",
+        "club_card": cx.club_card(con) if changed else None, "queue_club": _club(con) if changed and on_queue else None,
+    })  # fmt: skip
+
+
+@router.get("/club/card", response_class=HTMLResponse)
+def club_card_partial(request: Request, con=Depends(get_db)):
+    """The sidebar's club card alone (partials/club_card.html), for app.js to redraw it after Back restores an older
+    copy of the page from htmx's history."""
+    return _render(request, "partials/club_card.html", {"club_card": cx.club_card(con)})
+
+
+@router.get("/club/panel", response_class=HTMLResponse)
+def club_panel(request: Request, con=Depends(get_db)):
+    """The club profile form for the sidebar's drawer, loaded when the drawer opens (partials/club_panel.html,
+    context `club` as on Queue). The same partial Queue includes, with ids prefixed "dr-"."""
+    return _club_panel(request, con)
 
 
 def _queue_page(request: Request, con, errors: dict, draft: dict, status_code: int) -> HTMLResponse:
@@ -513,20 +563,26 @@ def _queue_page(request: Request, con, errors: dict, draft: dict, status_code: i
 
     return _render(request, "queue.html", base_ctx(con, "queue") | {
         "proposals": proactive.proposal_views(con), "watches": cx.watch_views(con),
-        "club": cx.club_view(con, as_of=_decision_date_or_none(con), errors=errors, draft=draft),
+        "club": _club(con, errors=errors, draft=draft),
         "checks": proactive.watch_checks(con),
     }, status_code=status_code)  # fmt: skip
 
 
 @router.post("/preferences/remove")
-def remove_preference_by_note(note: str = Form(...), con=Depends(get_db)):
+def remove_preference_by_note(request: Request, note: str = Form(...), con=Depends(get_db)):
+    """The "from memory" chip under an answer (partials/result.html). Its own swap removes the chip; when the line
+    was part of the club profile, the sidebar card comes back out of band so it stops showing the removed value."""
     from backend.agent import memory
 
     ids = cx.match_memory_note(con, note)
     if not ids:
         raise HTTPException(404, "That preference is no longer active.")
+    before = cx.club_card(con)
     for pid in ids:
         memory.remove_preference(pid, db=con)
+    after = cx.club_card(con)
+    if after != before:
+        return _render(request, "partials/club_card.html", {"club_card": after, "card_oob": True})
     return HTMLResponse("")
 
 
@@ -534,7 +590,10 @@ def remove_preference_by_note(note: str = Form(...), con=Depends(get_db)):
 def remove_preference(request: Request, pref_id: int = FPath(ge=1, le=_ID_MAX), con=Depends(get_db)):
     from backend.agent import memory
 
+    was_active = any(p.id == pref_id for p in repo.list_preferences(con))
     memory.remove_preference(pref_id, db=con)
+    if _from_drawer(request):  # the drawer's "Remembered" list: its body again, with the card out of band
+        return _club_panel(request, con, removed=was_active)
     if _is_htmx(request):
         return HTMLResponse("")
     return RedirectResponse(request.headers.get("referer") or "/queue", status_code=303)
@@ -549,7 +608,7 @@ def queue(request: Request, con=Depends(get_db)):
 
     proposals = proactive.proposal_views(con)
     return _render(request, "queue.html", base_ctx(con, "queue") | {
-        "proposals": proposals, "watches": cx.watch_views(con), "club": cx.club_view(con, as_of=_decision_date_or_none(con)),
+        "proposals": proposals, "watches": cx.watch_views(con), "club": _club(con),
         "checks": proactive.watch_checks(con),
     })  # fmt: skip
 

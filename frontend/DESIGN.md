@@ -166,11 +166,11 @@ components:
   button-danger-dark:
     textColor: "{colors.trim-text-dark}"
   menu-button:
-    backgroundColor: "{colors.navy-2}"
-    textColor: "{colors.cream}"
-    rounded: "{rounded.md}"
-    padding: "0 12px 0 10px"
-    height: "36px"
+    backgroundColor: "transparent"
+    textColor: "{colors.ink}"
+    rounded: "10px"
+    padding: "0 10px 0 12px"
+    height: "44px"
   menu-card:
     backgroundColor: "{colors.paper}"
     textColor: "{colors.ink}"
@@ -182,17 +182,21 @@ components:
     textColor: "{colors.ink}"
     rounded: "{rounded.md}"
     height: "38px"
-  segmented-tabs:
-    backgroundColor: "{colors.navy-2}"
-    textColor: "{colors.cream-2}"
+  sidebar:
+    backgroundColor: "{colors.panel}"
+    textColor: "{colors.ink}"
+    width: "248px"
+  sidebar-link:
+    backgroundColor: "transparent"
+    textColor: "{colors.muted}"
     rounded: "9px"
-    padding: "3px"
-    height: "40px"
-  segmented-tab-current:
-    backgroundColor: "{colors.cream}"
-    textColor: "{colors.navy-2}"
-    rounded: "{rounded.sm}"
-    height: "32px"
+    padding: "0 12px"
+    height: "42px"
+  sidebar-link-current:
+    backgroundColor: "rgba(21,41,94,.08)"
+    textColor: "{colors.kit}"
+    rounded: "9px"
+    height: "42px"
   menu-seg:
     backgroundColor: "{colors.ground}"
     textColor: "{colors.muted}"
@@ -356,19 +360,19 @@ A warm neutral room, one navy kit, cream lettering, and a rationed red trim. Tok
 | `--ink` | #151A2B | #ECE8DE | text, runner-up, budget cap, toast fill |
 | `--muted` | #585D6C | #A3A9BA | secondary text |
 | `--faint` | #8A8E99 | #767E93 | idle "?" glyph, diagonals |
-| `--navy` | #15295E | #0F1730 | header bar |
+| `--navy` | #15295E | #0F1730 | no rule since the sidebar replaced the navy header; kept as a palette entry |
 | `--navy-2` | #0E1D45 | #0A1024 | segmented well, peg heads |
-| `--navy-3` | #3E5187 | #2C3A63 | the page tabs' border, the menu button's hover |
+| `--navy-3` | #3E5187 | #2C3A63 | no rule since the sidebar replaced the navy header; kept as a palette entry |
 | `--kit` | #15295E | #1B3170 | shirts and navy fills carrying cream text; light-mode data marks |
 | `--kit-trim` | #F5EFDD | #F5EFDD | shirt lettering, collar and cuffs |
-| `--cream` | #F5EFDD | #F5EFDD | header text, thumbs, tab ink; dark-mode data marks |
-| `--cream-2` | #C9CFE0 | #C9CFE0 | inactive tabs, header icons |
+| `--cream` | #F5EFDD | #F5EFDD | text on navy fills, thumbs; dark-mode data marks |
+| `--cream-2` | #C9CFE0 | #C9CFE0 | the wordmark's second arrow, small text on navy cells, 3D pitch zone labels |
 | `--club` | #8C7F66 | #B4A88F | "Clubs' real signings" series |
 | `--rail` | #8F8A80 | #4B536A | peg rail, baselines, benched shirts |
 | `--trim` | #B3162D | #A81E33 | clock strip and badge fill |
 | `--trim-text` | #B3162D | #F06A7E | red text and strokes (danger button, bench tag, data-end ring) |
 | `--trim-ink` | #FFFFFF | #FFFFFF | text on the clock strip |
-| `--trim-dot` | #F06A7E | #F06A7E | the red dot on the header menu button (light `--trim` is too dark on navy) |
+| `--trim-dot` | #F06A7E | #F06A7E | the red dot on the sidebar's clock menu button |
 | `--trim-soft` | #FBE3E6 | #F7D7DC | red wash (danger hover, Rejected pill, failed check) |
 | `--ok` / `--ok-soft` | #2F7D4F / #E3EFE6 | #5DBB83 / #163223 | passed, Approved |
 | `--warn` / `--warn-soft` | #9A5B0B / #F6EAD3 | #E3A84B / #33270F | Waiting, Sweep next, note icon |
@@ -376,15 +380,21 @@ A warm neutral room, one navy kit, cream lettering, and a rationed red trim. Tok
 | `--focus` | #15295E | #F5EFDD | focus outline |
 | `--hatch` | rgba(21,41,94,.10) | rgba(245,239,221,.07) | practice-year shading, not-run sweep cells |
 | `--shadow` | see Elevation | see Elevation | floating layers |
+| `--sb-bg` | #F7F5F0 | #121A30 | sidebar ground (`panel`) |
+| `--sb-ink` / `--sb-muted` | #151A2B / #585D6C | #ECE8DE / #A3A9BA | sidebar text: current and hovered links, card values / idle links, group headings, fact labels |
+| `--sb-line` | #CFCAC0 | #28324F | sidebar edge, card and menu button borders, rail dividers |
+| `--sb-hover` | #ECE9E2 | #18213B | link and button hover fill |
+| `--sb-accent` / `--sb-accent-soft` | #15295E / rgba(21,41,94,.08) | #F5EFDD / rgba(245,239,221,.08) | the current page's 4px bar and text / its tint; "Desk" in the wordmark |
+| `--sb-tip-bg` / `--sb-tip-ink` | #151A2B / #F7F5F0 | #ECE8DE / #0B1020 | the rail's tooltips |
 
 ### Primary
-- **Kit Navy** (`navy` / `kit`): the header bar, shirt fabric, primary buttons, the pick's data marks in light mode (price meter, range tick, budget used, dot array "on", agent bar, pick dot, calibration line, LLM bars in the run trace), the selected date and the mini-seg thumb. In dark, `navy` deepens for the header (`navy-dark`) and `kit` lifts to `kit-dark`, which stays on navy fills that carry cream text (shirts, the pitch token and zone, the selected date, the pick cell in the sensitivity grid).
+- **Kit Navy** (`navy` / `kit`): the wordmark's square, shirt fabric, primary buttons, the pick's data marks in light mode (price meter, range tick, budget used, dot array "on", agent bar, pick dot, calibration line, LLM bars in the run trace), the selected date and the mini-seg thumb. In dark, `navy` deepens (`navy-dark`) and `kit` lifts to `kit-dark`, which stays on navy fills that carry cream text (shirts, the pitch token and zone, the selected date, the pick cell in the sensitivity grid).
 - **Dressing Room Navy Deep** (`navy-2`): segmented control well, peg heads, empty-state pegs, text on cream thumbs.
-- **Header Line Navy** (`navy-3`): the 1px border of the segmented page tabs; the menu button's hover fill.
+- **Line Navy** (`navy-3`): kept in the palette; no rule uses it since the header became the sidebar.
 
 ### Secondary
-- **Kit Cream** (`cream`): shirt names, numbers, collar and cuff trim; header text; the current page's segment in the tabs and the menu button's border; text on navy buttons. In dark mode cream also becomes the data colour: meters, budget used, dots, agent bar, pick dot, calibration line, LLM trace bars, big figures, the mini-seg thumb and the primary button fill all flip to cream, because thin navy marks vanish on a navy-black ground.
-- **Cream Muted** (`cream-2`): inactive tabs and header icons.
+- **Kit Cream** (`cream`): shirt names, numbers, collar and cuff trim; the wordmark's first arrow; text on navy buttons; in dark, the sidebar's accent (current page bar and text, "Desk"). In dark mode cream also becomes the data colour: meters, budget used, dots, agent bar, pick dot, calibration line, LLM trace bars, big figures, the mini-seg thumb and the primary button fill all flip to cream, because thin navy marks vanish on a navy-black ground.
+- **Cream Muted** (`cream-2`): the wordmark's second arrow; small text on navy cells.
 
 ### Tertiary
 - **Red Trim** (`trim`, dark fill `trim-dark`, dark text and strokes `trim-text-dark`, wash `trim-soft`): the SIMULATED CLOCK strip and alerts only. Text on the strip is `trim-ink`.
@@ -401,7 +411,7 @@ A warm neutral room, one navy kit, cream lettering, and a rationed red trim. Tok
 - **Status**: `ok` / `ok-soft` for passed rules and Approved; `warn` / `warn-soft` for Waiting, "Sweep next" and the honest-read note icon.
 
 ### Named Rules
-**The Red Trim Rule.** Red (`trim`, `trim-dark`, `trim-text-dark`, `trim-dot`) appears only on the SIMULATED CLOCK strip and on alerts: the red dot on the header menu button (shown exactly when the strip is), the Queue badge, the "Needs a non-EU place" bench tag, the destructive Reject and Confirm rejection buttons, the Rejected pill, a failed-rule check, and the data-end ring in the date picker. It is never a chart series, a brand accent or a decoration.
+**The Red Trim Rule.** Red (`trim`, `trim-dark`, `trim-text-dark`, `trim-dot`) appears only on the SIMULATED CLOCK strip and on alerts: the red dot on the sidebar's clock menu button (shown exactly when the strip is), the Queue badge, the "Needs a non-EU place" bench tag, the destructive Reject and Confirm rejection buttons, the Rejected pill, a failed-rule check, and the data-end ring in the date picker. It is never a chart series, a brand accent or a decoration.
 
 **The Club Series Rule.** Comparison series are never red. "Clubs' real signings" uses `club` (warm neutral); the runner-up uses `ink` (an outlined mark); baselines use `rail`. Only the agent or pick series uses `kit` (cream in dark).
 
@@ -437,19 +447,23 @@ A warm neutral room, one navy kit, cream lettering, and a rationed red trim. Tok
 ## Layout
 
 - **Container:** max 1360px, centred, 40px side padding (16px at 760px and below). Main has 28px top and 72px bottom padding.
-- **Header (navbar E, "slim bar, segmented tabs"):** a navy bar 52px tall on a three-column grid (`1fr auto 1fr`), aligned to the page container.
-  - Left: the brand (shirt mark 20 by 22px plus "Transfer Decision Agent", 15px 700, cream). The name ellipsises before it ever collides.
-  - Centre: the pages as one segmented control (`nav.tabs`): a `navy-2` well with a 1px `navy-3` border, 9px radius and 3px padding; tabs Ask, Queue (with its count badge), Backtest, Runs are 32px tall, 0 18px, 14.5px 600 in `cream-2`. The current page is a cream segment (6px radius) with `navy-2` 700 text. The segment is `.tab-ink`, which GSAP slides to the clicked tab; until app.js places it (`nav.tabs.inked`), CSS paints the current tab cream itself, so the bar is right before boot and without GSAP.
-  - Right: one menu button (`#menuBtn`, 36px, 8px radius, 1px `cream` border, `navy-2` fill, 14px 600): a red dot (`trim-dot`, 8px) whenever the strip shows, the decision date ("12 Jun 2022"), and a chevron that turns half a turn while the menu is open.
-  - The menu (`#hmenu`, `role="menu"`, "Clock and view") is a 280px `paper` card (12px radius, 1px `line`, floating shadow, 12px padding, 10px gaps) 14px under the button, right-aligned: the date button and "+30 d" on one row (38px `panel` items, 8px radius), then "Use latest data" (only while the clock is set; it posts today's date straight through the form, which clears the clock, so asks are decided as of the data end; the date label is not rewritten while the request runs), then "Theme: Light / Dark", a `ground` well with a `kit` thumb and cream text (cream thumb, deep navy text in dark).
-  - **Strip:** the red SIMULATED CLOCK strip sits directly under the bar: min 24px, centred, 12px text, "SIMULATED CLOCK: yyyy-mm-dd" in 700 with 0.1em tracking plus one short line ("Outcomes after this date stay hidden."; unset clock: "The clock is not set and the data ends here."). It shows whenever the date asks are decided as of is not today. A cite button ends the line (cream mark on red, a 20px mark with a 44px hit area): its pop says where the date comes from (the replay clock, or the data end of the pinned snapshot) and names the data version, so the source is reachable by keyboard and touch, not only by hover.
+- **Sidebar** (`header.sb#sidebar`, styles in `sidebar.css`): a sticky full-height column, 248px wide, `--sb-bg` ground with a 1px `--sb-line` right edge, 18px by 12px padding; the main column (strip, busy note, flash, page, footer) takes the rest of the width. Colours come only from the `--sb-*` tokens and the shared ones.
+  - Top: the wordmark (`.sb-logo`, a link to Ask named "Transfer Desk, Ask"): a 30px `kit` square, 8px radius, with two arrows passing each other (cream and `cream-2`, 2.4px strokes), then "Transfer" in 700 and "Desk" in 800 `--sb-accent`, 18px, -0.02em tracking. The wordmark belongs to the sidebar only; page titles and the README keep "Transfer Decision Agent". Beside it the collapse button (`#sbCol`, 32px, a panel icon whose chevron points the way it will move, `aria-expanded`, `aria-controls="sidebar"`, "Collapse sidebar" or "Expand sidebar", title naming the `[` key).
+  - Pages (`nav.sb-nav`, "Pages") in two groups, each a `role="group"` named by its heading (11.5px 700 uppercase, 0.07em tracking, `--sb-muted`): Decide (Ask, Queue with its count badge) and Review (Backtest, Replay, Runs; Runs is current on a single run too). A link (`.sb-link`, position relative) is 42px, 0 12px, 9px radius, a 20px stroke icon and 14.5px 600 `--sb-muted`; hover `--sb-hover`. The current page (`aria-current="page"`) gets a 4px `--sb-accent` bar inside the link at its left edge (8px from top and bottom), a `--sb-accent-soft` tint and 700 `--sb-accent` text.
+  - On a short window (expanded, above 900px) the pages scroll inside the sidebar (`.sb-nav` takes the free height, `overflow-y: auto`), so the card and the clock menu button stay in view down to a 500px tall window. The rail does not scroll: its tooltips sit outside it and fit at that height.
+  - Foot: the club card, then the clock menu button. The card (`#sbClub`, a 12px radius `paper` card with a 1px `--sb-line` border, 12px padding) shows the club's initials in a 36px tile (two letters: the first letters of its first two words, skipping club-form words such as FC or CF, or the first two letters of a one-word name; no crest images: the snapshot has no key from a club to a crest, and crests are copyrighted), the club name (14.5px 700) and league (12.5px `--sb-muted`), then three facts read from the club profile as stored, nothing invented: "Non-EU places" (N free, or "no limit"), "Squad places" (N free, "rule off", or "needs a club from the list" for a typed club), "Default budget" (EUR xM, like the rest of the app, or "not set"); each fact's title names the preference it comes from. Then "Edit" (primary) and "Switch club" (36px). With no profile it reads "No club set" with a dashed tile and one "Set your club" button. The data is `club_card` in every page's base context (one SQLite read, `context.club_card`).
+  - The clock menu button (`#menuBtn`, see Buttons) sits under the card. The menu (`#hmenu`, `role="menu"`, "Clock and view") is a 280px `paper` card (12px radius, 1px `line`, floating shadow, 12px padding, 10px gaps) that opens to the right of the sidebar, 12px clear of its edge, its bottom level with the button's: the date button and "+30 d" on one row (38px `panel` items, 8px radius), then "Use latest data" (only while the clock is set; it posts today's date straight through the form, which clears the clock, so asks are decided as of the data end; the date label is not rewritten while the request runs), then "Theme: Light / Dark", a `ground` well with a `kit` thumb and cream text (cream thumb, deep navy text in dark).
+  - **Rail** (collapsed, `html[data-sb="collapsed"]`, 76px): the wordmark keeps only its square, with the collapse button under it; links show only their icons, centred; the group headings become 1px `--sb-line` dividers (the first is dropped); the Queue count sits on the icon's top right with a 2px `--sb-bg` ring; the card becomes its 36px initials tile (a link that opens the drawer) and the menu button its calendar icon with the red dot. Hovering or focusing any of these shows its name in a tooltip 12px to the right (`--sb-tip-bg`, `--sb-tip-ink`, 13px 600, 8px radius). The tooltips are `aria-hidden` copies; each control keeps its own accessible name (labels are visually hidden, not removed). The state is saved in `localStorage` (`tda-sidebar`, "collapsed" or "expanded") and applied in the pre-paint script, so a reload never flashes. With nothing saved, a window narrower than 1200px starts as the rail, so the main column keeps more of its width. The `[` key toggles it, except while typing in a field, with Ctrl or Cmd, or with the drawer, the date picker, the menu or a help leaf open.
+  - **Club drawer** (`#clubDrawer`, a modal dialog named "Club profile"): Edit, Switch club and the rail's tile open a 480px `panel` drawer from the right over a scrim (ink at 38%), with the page scroll locked. Its body is loaded each time from `GET /club/panel`: the same club profile form as Queue (`partials/club_profile.html`, ids prefixed `dr-`), posting to `/preferences` into the drawer. A save shows "Saved." (a forget, "Removed.") in an `ok-soft` line, repeated in a visually hidden status region that stays while the body is swapped, and redraws the sidebar card out of band (and, on Queue, the page's own club profile section; the drawer names its page in an `X-Page` header). A refused save keeps the drawer open with the reason under the field and focuses that field, or the reason itself when it names no single field. A load or save that fails (a 500, no answer, a timeout) shows its reason in a `trim-soft` alert line under the drawer's header, never in the page's flash under the scrim. While the drawer is open the page behind is `inert` and the help leaf moves inside the dialog, so a "?" in the form opens a leaf within it; scrolling the drawer's body closes an open leaf. A form's buttons are disabled while it posts. The openers are links with `role="button"`, `aria-haspopup="dialog"` and `aria-expanded`, and Space opens them as Enter does. Focus starts on the drawer title (Switch club: on the club picker), Tab cycles inside the drawer, Esc closes an open help leaf first and then the drawer, and focus goes back to the button that opened it. The close button is 40px with a centred 14px cross. Without JavaScript, Edit and Switch club are links to Queue's form.
+  - **Strip:** the red SIMULATED CLOCK strip sits at the top of the main column: min 24px, centred, 12px text, "SIMULATED CLOCK: yyyy-mm-dd" in 700 with 0.1em tracking plus one short line ("Outcomes after this date stay hidden."; unset clock: "The clock is not set and the data ends here."). It shows whenever the date asks are decided as of is not today. A cite button ends the line (cream mark on red, a 20px mark with a 44px hit area): its pop says where the date comes from (the replay clock, or the data end of the pinned snapshot) and names the data version, so the source is reachable by keyboard and touch, not only by hover.
 - **Ask:** question row (field plus 52px Solve, 10px gap), "Understood as" chips (6px gap). Then the peg rail: a grid of `minmax(460px, 2.7fr)` for the pick plus four `minmax(0, 1fr)` columns, 10px column gap. Each hanger spans six subgrid rows (peg and shirt, name, figure, price, value, plays) so facts align across all five shirts. The rail bar runs 14px past both edges. Below: actions row (primary, ghost, then the verdict line taking the rest), then the why band (three columns at 1.15fr / 1fr / 1.1fr divided by hairlines), then the record line and "Show the working". The working is a two-column grid with 18px gaps.
 - **Queue:** proposal panel as a three-column grid (mini rail, text, actions), 28px gaps, 24px by 26px padding; confirm panel spans the full width below.
 - **Backtest:** hero figure panel and bars panel at `minmax(280px, .9fr)` / 1.6fr with 22px gap; full-width summer strip and "Why these numbers" panels below.
 - **Runs:** full-width table panel, then the run trace (Gantt of 150px name, track, 70px duration).
-- **Breakpoint 1100px:** pick column narrows to `minmax(340px, 2fr)`, shirts 96px and pick shirt 160px, why band becomes two columns with the third spanning, the working and Backtest grids go to one column.
-- **Breakpoint 900px (header only):** the bar becomes two rows: brand and the menu button (44px) on a 56px row, then the segmented tabs full width (44px tabs, each growing to fill, scrolling sideways if they ever overflow), then the strip, which wraps to two lines on a phone. The menu becomes a full-width sheet under the first row (square top, 12px bottom radius) with 44px items and 44px segment buttons. The sheet covers the strip, so while the strip shows the sheet opens with the same label as a one-line red heading ("SIMULATED CLOCK: yyyy-mm-dd", 12px 700, 0.1em tracking, `trim` ground, min 24px); it is `aria-hidden` because the strip and the button already say it. Tab focus rings sit inside the tabs (`outline-offset: -2px`) so the scrolling row never clips them. At 440px and below the brand drops to 14px and the button shows a two-digit year ("12 Jun 22"); the strip right under it carries the full date.
-- **Breakpoint 760px:** question row stacks with a full-width Solve, the rail bar hides and the rail becomes a horizontal scroller (`scroll-snap-type: x mandatory`) of 168px hanger cards with the pick at `calc(100vw - 48px)`, plus the "Swipe for 2 to 5" hint. Why band, proposal and bar rows go single column; action buttons flex to fill; tables reflow into two-column grid rows.
+- **Breakpoint 1100px:** why band becomes two columns with the third spanning, the working and Backtest grids go to one column.
+- **The Ask rail answers to the result's own width** (a container query on `.result`, not the window, since the sidebar takes 248px or 76px of it). Five columns need the pick's 460px plus about 138px for each of the other four, measured on the demo runs, so below a result width of 1056px the rail becomes the swipeable row described under 760px: 168px hanger cards, shirts 96px and the pick shirt 160px, the pick at `min(100cqw - 16px, 560px)`, and at the full `100cqw - 16px` in a phone-sized result of 728px or less (one shirt alone takes the full width), the rail bar hidden, the "Swipe for 2 to 5" hint shown, and the close-call chip allowed to wrap. With the sidebar expanded that is below a 1384px window; as the rail, below 1212px.
+- **Breakpoint 900px (sidebar):** no rail and no collapse button. The sidebar becomes a top bar: the wordmark, the club's initials tile (44px, opens the drawer) and the clock menu button (44px, its chevron pointing down) on a 56px row, then the pages as one row (44px links, each growing to fill, scrolling sideways if they overflow; the group headings hide and the current page's bar lies along the bottom edge), then the strip, which wraps to two lines on a phone. The menu becomes a full-width sheet under the first row (square top, 12px bottom radius) with 44px items and 44px segment buttons. The sheet covers the strip, so while the strip shows the sheet opens with the same label as a one-line red heading ("SIMULATED CLOCK: yyyy-mm-dd", 12px 700, 0.1em tracking, `trim` ground, min 24px); it is `aria-hidden` because the strip and the button already say it. Link focus rings sit inside the links (`outline-offset: -2px`) so the scrolling row never clips them. The drawer fills the width. At 440px and below the wordmark drops to 16px and the button shows a two-digit year ("12 Jun 22"); the strip right under it carries the full date.
+- **Breakpoint 760px:** 16px side padding; question row stacks with a full-width Solve (the rail is already the swipeable row, by its own width: `scroll-snap-type: x mandatory`). Why band, proposal and bar rows go single column; action buttons flex to fill; tables reflow into two-column grid rows.
 - **Rhythm:** 6 / 10 / 14 / 18 / 22 / 28px steps; panels pad 20 to 26px.
 
 ## Elevation & Depth
@@ -477,13 +491,13 @@ Soft, practical corners: 12px for panels, the pick hanger and the date picker; 1
 - **Ghost:** transparent with a 1px `ink` border; hover fills `panel`.
 - **Danger (Reject, Confirm rejection):** transparent, 1px border and text in red trim (`trim-text-dark` in dark); hover fills `trim-soft`.
 - **Quiet (Cancel):** 40px, muted text, hover ink.
-- **Header menu button:** 36px (44px at 900px and below), 8px radius, 1px `cream` border, `navy-2` fill, cream text, hover `navy-3`. `aria-haspopup="menu"`, `aria-expanded`, `aria-controls="hmenu"`.
+- **Clock menu button** (`#menuBtn`, foot of the sidebar): full width, 44px, 10px radius, 1px `--sb-line` border, transparent, `--sb-ink` 14px 600, hover `--sb-hover`: an 18px calendar icon carrying the red dot (`trim-dot`, 8px, ringed in `--sb-bg`) whenever the strip shows, the decision date ("12 Jun 2022"), and a chevron pointing toward the menu that turns half a turn while it is open. `aria-haspopup="menu"`, `aria-expanded`, `aria-controls="hmenu"`.
 - **Menu items:** 38px (44px at 900px and below), 8px radius, 1px `line` border, `panel` fill, ink 14px 600, hover `ground`; disabled at 45% opacity with a title explaining why (for example "The data ends on 12 Jun 2026, so there is nothing after it to replay.").
 - **Focus:** 2px outline in `navy` (cream in dark), 2px offset, 4px radius, on every interactive element.
 
-### Segmented controls (page tabs, Theme, help leaf tabs)
-- **Page tabs:** see Layout, Header. Links with `aria-current="page"`; the cream segment slides with GSAP, and the labels swap colour .15s into the .5s slide, once the segment is mostly under the new tab, so the clicked label never turns navy on the navy well.
-- **Without JavaScript:** a `<noscript>` style hides the menu button and shows the menu inline in the bar with only the clock row (the date label and "+30 d", which posts on its own); Theme and "Use latest data" need JavaScript and stay hidden. The working panels show open and their buttons hide.
+### Segmented controls (Theme, help leaf tabs) and the page links
+- **Page links:** see Layout, Sidebar. Links with `aria-current="page"`; a click moves `aria-current` (and so the accent bar) at once, and a Back from the browser cache puts it back from the page's `data-page`.
+- **Without JavaScript:** a `<noscript>` style hides the menu button and the collapse button, keeps the sidebar expanded and shows the menu inline in the sidebar's foot with only the clock row (the date label and "+30 d", which posts on its own); Theme and "Use latest data" need JavaScript and stay hidden. The working panels show open and their buttons hide.
 - **Theme (in the menu):** `ground` well, 3px padding, 8px radius; 28px buttons (44px on phones), 13.5px 600 `muted`. A `kit` thumb (cream in dark, 6px radius) slides behind the checked option with GSAP and its label turns `mark-ink`. Inside the menu these are `role="menuitemradio"` with `aria-checked` in a `role="group"` (`#themeSeg`), not `aria-pressed` toggles. The old Detail group (`#modeSeg`, `html.is-expert`, the `tda-mode` key) is gone; a saved `tda-mode` value is deleted at boot.
 - **Menu keyboard:** Enter or Space on the button opens the menu and focuses its first item; arrow keys, Home and End move through the items; Tab walks them and closes the menu when focus leaves it; Esc closes the date picker first (focus back to the date button), then the menu (focus back to the menu button). An outside click closes it. The date picker counts as inside the menu; while it is open Tab and Shift+Tab cycle through its buttons, so focus never falls out to the footer. When a clock change posts, the menu closes and focus goes to the menu button, not the page body.
 - **Mini segmented control** (non-EU places: No cap, 0, 1, 2, 3): panel well with a 1px `line` border, 2px padding; `kit` thumb with cream text (cream thumb with deep navy text in dark). Changing it re-solves and, if the pick changes, re-hangs the shirts.
@@ -517,7 +531,7 @@ Soft, practical corners: 12px for panels, the pick hanger and the date picker; 1
 - "Understood as" chips: `panel`, 1px `line` border, 14px radius, 3px by 11px, 13.5px 500. An editable or memory-applied chip uses a dashed border.
 
 ### Date picker
-- Menu item with a calendar icon and "12 Jun 2026", first in the header menu. Opens a 292px `paper` dialog (it overlays the menu, left-aligned to the date button and kept 16px inside the viewport; focus lands on the selected day) (12px radius, floating shadow, 14px padding): month header with 32px prev/next buttons, Monday-first 7-column grid of 36px day buttons (8px radius, hover `ground`), the selected day in `kit` with cream text, the data-end day ringed in red trim, days after the data end disabled. Footer: "Data ends ..." and a "Latest data" button. Picking a date swaps the clock text and shows a toast. "+30 d" is disabled when it would pass the data end.
+- Menu item with a calendar icon and "12 Jun 2026", first in the clock menu. Opens a 292px `paper` dialog (it overlays the menu, left-aligned to the date button and kept 16px inside the viewport, above the button when the space below is short, as it is at the foot of the sidebar; focus lands on the selected day) (12px radius, floating shadow, 14px padding): month header with 32px prev/next buttons, Monday-first 7-column grid of 36px day buttons (8px radius, hover `ground`), the selected day in `kit` with cream text, the data-end day ringed in red trim, days after the data end disabled. Footer: "Data ends ..." and a "Latest data" button. Picking a date swaps the clock text and shows a toast. "+30 d" is disabled when it would pass the data end.
 
 ### Budget bar
 - 30px tall: a 10px `line-2` track, a `kit` (cream in dark) used segment, a 2px by 24px `ink` cap line at the budget, and a dashed 10px ghost marking the best player the budget excluded, with 11.5px muted labels ("limit 15M", the excluded player's name) and a muted sentence under it.
@@ -576,8 +590,10 @@ GSAP 3.12.5 with the Flip plugin. Every duration passes through `const T = s => 
 | First load | shirts swing from -8, 6, -5, 7, -6deg, 1.8s `elastic.out(1, 0.3)`, stagger .08, delay .15; pick figure counts up |
 | Why band redraw | pitch token scales in .7s `back.out(2)`; dots scale in .4s `power2.out`, stagger .004; budget used grows from the left, .9s `expo.out` |
 | Show the working | working block height 0 to auto, .7s `expo.out`; cards fade up 16px, .6s `expo.out`, stagger .06; collapse .45s `power3.inOut`; the button label eases between "Show the working" and "Hide the working"; the block stays open across a re-solve, reveal or clock change |
-| Tabs / views | cream tab segment slides .5s `expo.out`; old view out 6px up, .16s `power2.in`; new view in from 10px, .45s `expo.out` |
-| Header menu | in from 6px with scale .98 (no scale for the phone sheet), .3s `expo.out`; out 4px, .16s `power2.in`; chevron turns 180deg, .3s `expo.out`, back .25s `power2.out` |
+| Views | old view out 6px up, .16s `power2.in`; new view in from 10px, .45s `expo.out` |
+| Sidebar collapse | width 248px to 76px and back, .22s `cubic-bezier(.2,.8,.2,1)` (the duration is set through `T(s)`, so 0 under reduced motion); rail tooltips fade in from 4px, .12s |
+| Clock menu | in from 6px left of its place with scale .98 (from 6px above, no scale, for the phone sheet), .3s `expo.out`, origin bottom left; out 4px, .16s `power2.in`; chevron turns 180deg, .3s `expo.out`, back .25s `power2.out` |
+| Club drawer | scrim fades in .2s `power1.out`; drawer in from 32px right, .32s `expo.out`; out 24px, .18s `power2.in` |
 | Segmented thumbs | slide .45s `expo.out` |
 | Help leaf | in from 6px with scale .97, .32s `expo.out`; out .18s `power2.in`; tab switch: thumb slides .45s `expo.out`, leaf height eases to the new panel .4s `expo.out` while it re-places beside its button, panel fades up 4px, .3s `expo.out` |
 | Date picker | in from 8px with scale .98, .35s `expo.out`; out .16s `power2.in`; month slide 16px, .12s out, .3s `expo.out` in; clock text swaps .15s out, .35s `expo.out` in |
@@ -625,4 +641,4 @@ GSAP 3.12.5 with the Flip plugin. Every duration passes through `const T = s => 
 - **Don't** show approval with rubber stamps or seals.
 - **Don't** hide a technical term without its "?" leaf, or write help text without a source.
 - **Don't** use em dashes in any copy.
-- **Don't** invent a logo; the shirt silhouette in the header is the only mark.
+- **Don't** invent another logo. The sidebar carries the Transfer Desk wordmark (two arrows passing on a `kit` square); the shirt silhouette stays the product's figure in the content.

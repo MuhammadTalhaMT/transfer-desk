@@ -1,0 +1,21 @@
+{%- import "partials/macros.html" as m -%}
+{#- The sidebar's club drawer body (base.html #cpBody), from GET /club/panel and from each save or forget made in
+    the drawer (POST /preferences or /preferences/{id}/remove with HX-Target cpBody). Context: `club` (as on Queue),
+    `saved` or `removed` (a save or a removal went through: a line says so; app.js repeats it in the drawer's
+    persistent status region, #cpStatus, so screen readers announce it), `club_card` (set after either: the sidebar
+    card, sent out of band so it shows the new profile) and `queue_club` (set when the drawer is open on Queue: that
+    page's own club profile section, out of band, so the page and the drawer never disagree). -#}
+{%- if saved %}
+<p class="cpd-ok small">{{ m.icon("check") }}Saved. Every question from now on is read with this profile.</p>
+{%- elif removed %}
+<p class="cpd-ok small">{{ m.icon("check") }}Removed. Questions from now on are read without it.</p>
+{%- endif %}
+{%- with in_drawer = true %}{% include "partials/club_profile.html" %}{% endwith %}
+{%- if club_card %}
+{%- with card_oob = true %}{% include "partials/club_card.html" %}{% endwith %}
+{%- endif %}
+{%- if queue_club %}
+{%- with club = queue_club, in_drawer = false %}
+<div id="clubSection" hx-swap-oob="true">{% include "partials/club_profile.html" %}</div><!-- /clubSection -->
+{%- endwith %}
+{%- endif %}

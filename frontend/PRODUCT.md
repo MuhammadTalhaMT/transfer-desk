@@ -31,6 +31,7 @@ A decision process, not a chatbot. The LLM only parses, clarifies and explains; 
 - Used at a desk on a laptop or external monitor during a transfer window, often alongside Transfermarkt, a video platform and a spreadsheet. Phone use is checking the approval queue between meetings. **(inferred)**
 - Demo ritual: the clock is set to summer 2022, the left-back query is asked, the formal problem, shortlist, confidence and citations are shown, then 2024 is revealed against the club's actual signing. A "SIMULATED CLOCK" banner must be visible whenever the clock is not today.
 - Three pages: Ask (query, Spec, LP, shortlist, rigor block, reveal), Queue (proposals and watches), Runs (log, cost, trace).
+- Navigation is a left sidebar (no top header): the wordmark, the pages in two groups (Decide: Ask, Queue; Review: Backtest, Replay, Runs), then a club card showing the stored club profile (club, league, non-EU places, squad places, default budget) with Edit and Switch club, which open the club profile form in a drawer, and the clock and theme menu. It collapses to an icon rail (`[`), and on a phone it is a top bar with the pages as one scrolling row.
 
 ## Capabilities and Constraints
 
@@ -45,7 +46,7 @@ A decision process, not a chatbot. The LLM only parses, clarifies and explains; 
 
 ## Brand Commitments
 
-- Name: Transfer Decision Agent. No logo exists; do not invent one.
+- Name: Transfer Decision Agent (page titles, README). The sidebar carries the Transfer Desk wordmark (two arrows passing on a navy square, frontend/DESIGN.md, Layout: Sidebar); do not invent another logo.
 - Voice: practitioner, precise, plain. No hype words. No em dashes anywhere.
 - Never claim to replicate any vendor's own model.
 

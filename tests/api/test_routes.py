@@ -1143,21 +1143,23 @@ def test_clock_form_disables_itself_while_a_request_runs(env):
     assert 'class="clock-busy" id="clockBusy"' in html
 
 
-# ---------------------------------------------------------------- header (navbar E)
+# ---------------------------------------------------------------- sidebar (pages, club card, clock menu)
 
 
 def _menu(html):
-    assert 'id="hmenu"' in html, "the header menu is missing"
+    assert 'id="hmenu"' in html, "the sidebar menu is missing"
     return '<div class="hmenu" id="hmenu"' + html.split('<div class="hmenu" id="hmenu"', 1)[1].split("</header>", 1)[0]
 
 
-def test_header_is_a_slim_bar_with_segmented_tabs_and_one_menu(env):
+def test_sidebar_holds_the_pages_the_badge_and_one_menu(env):
+    """The sidebar holds the pages (one current), the Queue badge and the one menu for the clock and the view."""
     html = env["client"].get("/queue").text
-    header = html.split('<header class="top">', 1)[1].split("</header>", 1)[0]
-    nav = re.search(r'<nav class="tabs" aria-label="Pages">(.*?)</nav>', header, re.S).group(1)
-    assert [t for t in re.findall(r"<a href=\"([^\"]+)\"", nav)] == ["/", "/queue", "/backtest", "/replay", "/runs"]
-    assert re.search(r'<a href="/queue" aria-current="page">Queue <span class="badge" id="qbadge"', nav)
-    assert nav.count('aria-current="page"') == 1 and 'class="tab-ink"' in nav
+    header = html.split('<header class="sb" id="sidebar">', 1)[1].split("</header>", 1)[0]
+    nav = re.search(r'<nav class="sb-nav" aria-label="Pages">(.*?)</nav>', header, re.S).group(1)
+    assert [t for t in re.findall(r"<a class=\"sb-link\" href=\"([^\"]+)\"", nav)] == ["/", "/queue", "/backtest", "/replay", "/runs"]
+    queue_link = re.search(r'<a class="sb-link" href="/queue" aria-current="page">(.*?)</a>', nav, re.S).group(1)
+    assert '<span class="sb-lbl">Queue</span><span class="badge" id="qbadge"' in queue_link
+    assert nav.count('aria-current="page"') == 1
     btn = re.search(r'<button type="button" class="mbtn" id="menuBtn"[^>]*>', header).group(0)
     assert 'aria-haspopup="menu"' in btn and 'aria-expanded="false"' in btn and 'aria-controls="hmenu"' in btn
     label = header.split(btn, 1)[1].split("</button>", 1)[0]
@@ -1171,7 +1173,7 @@ def test_header_is_a_slim_bar_with_segmented_tabs_and_one_menu(env):
     assert "visibility:hidden" in hmenu_rule
     assert re.search(r'role="menuitemradio" aria-checked="true" data-theme-set="light"', html)
     # the old header controls are gone, not stacked under the new ones
-    for gone in ('id="themeBtn"', 'class="hctl"', 'class="hbtn'):
+    for gone in ('id="themeBtn"', 'class="hctl"', 'class="hbtn', '<header class="top">', '<nav class="tabs"'):
         assert gone not in html, gone
 
 
@@ -1998,7 +2000,7 @@ def test_run_url_reopens_every_status(status_env):
     restore = HX | {"HX-History-Restore-Request": "true"}
     for url in (f"/?run_id={ids['A']}", f"/runs?run_id={ids['A']}"):
         page = client.get(url, headers=restore).text
-        assert "<html" in page and '<nav class="tabs"' in page, url
+        assert "<html" in page and '<nav class="sb-nav"' in page, url
 
 
 def test_runs_rows_swap_the_trace_in_place(env):

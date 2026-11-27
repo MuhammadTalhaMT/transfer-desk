@@ -1,0 +1,170 @@
+{%- import "partials/macros.html" as m -%}
+{#- Club profile and remembered preferences: the one form, on Queue (queue.html) and in the sidebar's club drawer
+    (partials/club_panel.html). Key `club`: {line, league_id, leagues: [(id, label)],
+    club_id, club_name, club_groups: [{league_id, label, season, season_label, clubs: [(id, name)]}], club_season, club_listed,
+    own_club_name, budget_m, positions, position_options, non_eu, squad_places, errors, draft,
+    preferences: [{id, kind, text}]} (frontend/CONTEXT.md). The parser reads the club line with every question.
+    Optional `in_drawer`: ids get the prefix "dr-" (Queue keeps its own ids, so both can be on one page) and each
+    form also posts over HTMX into the drawer's body (#cpBody); every form still posts plainly without JavaScript. -#}
+{%- set in_drawer = in_drawer is defined and in_drawer %}
+{%- set P = "dr-" if in_drawer else "" %}
+{%- set hN = "h3" if in_drawer else "h4" %}{#- under the drawer's h2, or Queue's h3 -#}
+{#- In the drawer a form's buttons are off while its request runs, so a double click sends one write. -#}
+{%- set hx = (' hx-post="/preferences" hx-target="#cpBody" hx-swap="innerHTML" hx-disabled-elt="find button"' if in_drawer else "")|safe %}
+{%- macro hx_rm(pid) %}{% if in_drawer %} hx-post="/preferences/{{ pid }}/remove" hx-target="#cpBody" hx-swap="innerHTML" hx-disabled-elt="find button"{% endif %}{% endmacro %}
+{%- if club is defined and club %}
+{%- set er = club.errors if club.errors is defined and club.errors else {} %}
+{%- set dr = club.draft if club.draft is defined and club.draft else {} %}
+{%- if in_drawer %}
+<section class="cp-dr" aria-labelledby="cpTitle">
+{%- else %}
+<section class="panel side" aria-labelledby="club-h">
+  <h3 id="club-h">Club profile</h3>
+{%- endif %}
+  <p class="muted small">{% if club.line %}Every question is read with: "{{ club.line }}".{% else %}Not set. Questions that name no league are solved without a target league.{% endif %}</p>
+  {%- if club.club_groups %}
+  <form class="club-form" action="/preferences" method="post"{{ hx }} style="margin-top:12px">
+    <input type="hidden" name="kind" value="club">
+    <label class="field-label" for="{{ P }}club-id">Your club</label>
+    <div class="row">
+      <select class="input" id="{{ P }}club-id" name="value" required aria-describedby="{{ P }}club-id-note{{ (' ' ~ P ~ 'club-id-err') if er.get('club') }}" style="flex:1;min-width:0"{% if er.get('club') %} aria-invalid="true"{% endif %}>
+        {%- if not club.club_id %}
+        <option value="" selected disabled>Not set: choose a club</option>
+        {%- elif not club.club_listed %}
+        <option value="{{ club.club_id }}" selected>{{ club.club_name }}</option>
+        {%- endif %}
+        {%- for g in club.club_groups %}
+        <optgroup label="{{ g.label }}{% if g.season_label != club.club_season %}, {{ g.season_label }}{% endif %}">
+          {%- for cid, cname in g.clubs %}
+          <option value="{{ cid }}" {% if cid == club.club_id %}selected{% endif %}>{{ cname }}</option>
+          {%- endfor %}
+        </optgroup>
+        {%- endfor %}
+      </select>
+      <button type="submit" class="btn btn-ghost btn-sm" aria-label="Save club">Save</button>
+    </div>
+    {%- if er.get('club') %}<p class="small err-msg cp-err" id="{{ P }}club-id-err" role="alert">{{ er.get('club') }}</p>{% endif %}
+    <p class="muted small" id="{{ P }}club-id-note" style="margin-top:6px">Clubs in the {{ club.club_groups|length }} leagues with player minutes, {{ club.club_season }} season. Saving a club also sets its league, and lets runs check your squad's free places.</p>
+  </form>
+  {%- elif er.get('club') %}
+  <p class="small err-msg cp-err" role="alert">{{ er.get('club') }}</p>
+  {%- endif %}
+  {%- set od = dr.own_club if dr.own_club is defined and dr.own_club else {} %}
+  {#- A refused own-club save marks the field it is about: the league select for a league error, else the name. -#}
+  {%- set own_err = er.get('own_club') or '' %}
+  {%- set own_bad_league = own_err and 'league' in own_err %}
+  {%- set own_bad_name = own_err and not own_bad_league %}
+  <form class="club-form" action="/preferences" method="post"{{ hx }} style="margin-top:12px">
+    <input type="hidden" name="kind" value="own_club">
+    <label class="field-label" for="{{ P }}own-name">{% if club.club_groups %}Or your own club{% else %}Your club{% endif %}</label>
+    <input class="input" id="{{ P }}own-name" name="name" type="text" required maxlength="60" autocomplete="organization"
+           value="{{ od.name if od else (club.own_club_name or '') }}" aria-describedby="{{ P }}own-note{{ (' ' ~ P ~ 'own-err') if own_bad_name }}"{% if own_bad_name %} aria-invalid="true"{% endif %}>
+    <label class="field-label cp-gap" for="{{ P }}own-league">League it plays in</label>
+    <div class="row">
+      {%- set own_league = od.league if od else (club.league_id if club.own_club_name else '') %}
+      <select class="input" id="{{ P }}own-league" name="league" required style="flex:1;min-width:0"{% if own_bad_league %} aria-invalid="true" aria-describedby="{{ P }}own-err"{% endif %}>
+        {%- if not own_league %}
+        <option value="" selected disabled>Choose a league</option>
+        {%- endif %}
+        {%- for lid, label in club.leagues %}
+        <option value="{{ lid }}" {% if lid == own_league %}selected{% endif %}>{{ label }}</option>
+        {%- endfor %}
+      </select>
+      <button type="submit" class="btn btn-ghost btn-sm" aria-label="Save your own club">Save</button>
+    </div>
+    {%- if er.get('own_club') %}<p class="small err-msg cp-err" id="{{ P }}own-err" role="alert">{{ er.get('own_club') }}</p>{% endif %}
+    <p class="muted small" id="{{ P }}own-note" style="margin-top:6px">A typed club is not in the data, so the squad places rule stays off for it.</p>
+  </form>
+  <form class="club-form" action="/preferences" method="post"{{ hx }} style="margin-top:12px">
+    <input type="hidden" name="kind" value="club_league">
+    <label class="field-label" for="{{ P }}club-league">{% if club.club_groups %}Or only the league{% if club.club_id or club.own_club_name %} (clears the club){% endif %}{% else %}League your club plays in{% endif %}</label>
+    <div class="row">
+      <select class="input" id="{{ P }}club-league" name="value" required style="flex:1;min-width:0"{% if er.get('club_league') %} aria-invalid="true" aria-describedby="{{ P }}club-league-err"{% endif %}>
+        {%- if not club.league_id %}
+        <option value="" selected disabled>Not set: choose a league</option>
+        {%- endif %}
+        {%- for lid, label in club.leagues %}
+        <option value="{{ lid }}" {% if lid == club.league_id %}selected{% endif %}>{{ label }}</option>
+        {%- endfor %}
+      </select>
+      <button type="submit" class="btn btn-ghost btn-sm" aria-label="Save league">Save</button>
+    </div>
+    {%- if er.get('club_league') %}<p class="small err-msg cp-err" id="{{ P }}club-league-err" role="alert">{{ er.get('club_league') }}</p>{% endif %}
+  </form>
+
+  <{{ hN }} style="margin-top:18px">Defaults for every question</{{ hN }}>
+  <p class="muted small" style="margin-top:4px">Used only when a question does not say otherwise. Each one shows under the answer as "from your club profile", where you can remove it. Leave a field empty and save to clear it.</p>
+  <form class="club-form" action="/preferences" method="post"{{ hx }} style="margin-top:12px">
+    <input type="hidden" name="kind" value="profile_budget">
+    <label class="field-label" for="{{ P }}pf-budget">Default budget, EUR millions</label>
+    <div class="row">
+      <input class="input" id="{{ P }}pf-budget" name="value" type="number" inputmode="decimal" min="0.1" max="500" step="0.01"
+             value="{{ dr.profile_budget if 'profile_budget' in dr else club.budget_m }}" placeholder="e.g. 3 or 2.5" style="flex:1;min-width:0"
+             aria-describedby="{{ P }}pf-budget-note{{ (' ' ~ P ~ 'pf-budget-err') if er.get('profile_budget') }}"{% if er.get('profile_budget') %} aria-invalid="true"{% endif %}>
+      <button type="submit" class="btn btn-ghost btn-sm" aria-label="Save default budget">Save</button>
+    </div>
+    {%- if er.get('profile_budget') %}<p class="small err-msg cp-err" id="{{ P }}pf-budget-err" role="alert">{{ er.get('profile_budget') }}</p>{% endif %}
+    <p class="muted small" id="{{ P }}pf-budget-note" style="margin-top:6px">0.1 to 500, up to 2 decimals. Used when a question names no budget.</p>
+  </form>
+  {%- set pos_on = dr.profile_positions if 'profile_positions' in dr else club.positions %}
+  <form class="club-form" action="/preferences" method="post"{{ hx }} style="margin-top:12px">
+    <input type="hidden" name="kind" value="profile_positions">
+    <fieldset class="cp-set" aria-describedby="{{ P }}cp-pos-note{{ (' ' ~ P ~ 'cp-pos-err') if er.get('profile_positions') }}">
+      <legend class="field-label">Positions needed</legend>
+      <div class="cp-pos">
+        {%- for pos in club.position_options %}
+        <label class="cp-check small"><input type="checkbox" name="positions" value="{{ pos }}" {% if pos in pos_on %}checked{% endif %}> {{ pos }}</label>
+        {%- endfor %}
+      </div>
+    </fieldset>
+    <div class="row" style="margin-top:6px"><button type="submit" class="btn btn-ghost btn-sm" aria-label="Save positions needed">Save</button></div>
+    {%- if er.get('profile_positions') %}<p class="small err-msg cp-err" id="{{ P }}cp-pos-err" role="alert">{{ er.get('profile_positions') }}</p>{% endif %}
+    <p class="muted small" id="{{ P }}cp-pos-note" style="margin-top:6px">Used when a question names no position: one position for a single signing, two or more for a squad fill. Otherwise the agent still asks which one.</p>
+  </form>
+  <form class="club-form" action="/preferences" method="post"{{ hx }} style="margin-top:12px">
+    <input type="hidden" name="kind" value="profile_non_eu">
+    <div class="cp-lab"><label class="field-label" for="{{ P }}pf-noneu">Non-EU places left</label>{{ m.q("Non-EU places left", "How many more signings who count as non-EU your league still lets you register. A player counts as EU when a recorded citizenship is EU, EEA or Swiss (in LaLiga also a Cotonou state's); unknown counts as non-EU. A question that sets its own cap wins.", "Constraints.max_non_eu (backend/agent/spec.py), filled by backend/agent/memory.py apply", none,
+      expert=["Stored as preference profile_non_eu, a whole number 0 to 10, and read as Constraints.max_non_eu only when the parse left it None and the ask is for the profile's league.",
+              "The solver row caps the signings with no EU, EEA or Swiss citizenship on record (in LaLiga also a Cotonou state's) at this number; unknown citizenship counts as non-EU.",
+              "A re-solve's own non-EU switch (its note reads Non-EU cap set to) beats it."]) }}</div>
+    <div class="row">
+      <input class="input" id="{{ P }}pf-noneu" name="value" type="number" inputmode="numeric" min="0" max="10" step="1"
+             value="{{ dr.profile_non_eu if 'profile_non_eu' in dr else ('' if club.non_eu is none else club.non_eu) }}" placeholder="0 to 10" style="flex:1;min-width:0"
+             {% if er.get('profile_non_eu') %}aria-invalid="true" aria-describedby="{{ P }}pf-noneu-err"{% endif %}>
+      <button type="submit" class="btn btn-ghost btn-sm" aria-label="Save non-EU places left">Save</button>
+    </div>
+    {%- if er.get('profile_non_eu') %}<p class="small err-msg cp-err" id="{{ P }}pf-noneu-err" role="alert">{{ er.get('profile_non_eu') }}</p>{% endif %}
+  </form>
+  {%- if club.club_id %}
+  <form class="club-form" action="/preferences" method="post"{{ hx }} style="margin-top:12px">
+    <input type="hidden" name="kind" value="profile_squad_places">
+    <div class="cp-lab"><label class="field-label" for="{{ P }}pf-squad">Free squad places</label>{{ m.q("Free squad places", "Registration places free in your first-team list for these signings (LaLiga and the Premier League register 25). With it set, a signing beyond these makes the solver choose who leaves, by sale or loan. A question that states its own number wins.", "Constraints.squad_places_free (backend/agent/spec.py); the squad is " ~ club.club_name ~ "'s in the data snapshot", none,
+      expert=["Stored as preference profile_squad_places, a whole number 0 to 25, and read as Constraints.squad_places_free only when the parse left it None and the profile's club_id is on the Spec (a club from the list, same league as the ask).",
+              "With it set, each signing beyond the free places needs a departure from the club's squad at as_of, chosen by the solver (sale or loan).",
+              "A typed club has no club_id, so this rule never turns on for it. A re-solve's own squad switch (its note reads Squad places set to) beats it."]) }}</div>
+    <div class="row">
+      <input class="input" id="{{ P }}pf-squad" name="value" type="number" inputmode="numeric" min="0" max="25" step="1"
+             value="{{ dr.profile_squad_places if 'profile_squad_places' in dr else ('' if club.squad_places is none else club.squad_places) }}" placeholder="0 to 25" style="flex:1;min-width:0"
+             {% if er.get('profile_squad_places') %}aria-invalid="true" aria-describedby="{{ P }}pf-squad-err"{% endif %}>
+      <button type="submit" class="btn btn-ghost btn-sm" aria-label="Save free squad places">Save</button>
+    </div>
+    {%- if er.get('profile_squad_places') %}<p class="small err-msg cp-err" id="{{ P }}pf-squad-err" role="alert">{{ er.get('profile_squad_places') }}</p>{% endif %}
+  </form>
+  {%- elif er.get('profile_squad_places') %}
+  <p class="small err-msg cp-err" role="alert">{{ er.get('profile_squad_places') }}</p>
+  {%- endif %}
+  {%- if club.preferences %}
+  <{{ hN }} style="margin-top:16px">Remembered</{{ hN }}>
+  <ul class="memlist">
+    {%- for pr in club.preferences %}
+    <li>
+      <span>{{ pr.text }}</span>
+      <form action="/preferences/{{ pr.id }}/remove" method="post"{{ hx_rm(pr.id) }}>
+        <button type="submit" class="btn-x" aria-label="Forget: {{ pr.text }}">{{ m.icon("x") }}</button>
+      </form>
+    </li>
+    {%- endfor %}
+  </ul>
+  {%- endif %}
+</section>
+{%- endif %}
