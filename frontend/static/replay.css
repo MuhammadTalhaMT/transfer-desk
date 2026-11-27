@@ -211,6 +211,11 @@
   .rp-o-v.rp-big{font-size:23px}
   .rp-form{grid-template-columns:1fr 1fr}
   .rp-form label:nth-child(-n+2){grid-column:1/-1}
+}
+/* The results table stacks into labelled rows when its own column is narrow, not the window: with the sidebar
+   expanded, a 901px window leaves the table about 560px, too little for six columns without splitting names. */
+.rp-results{container-type:inline-size}
+@container (max-width:680px){
   .rp-tbl thead{display:none}
   .rp-tbl,.rp-tbl tbody{display:block}
   .rp-tbl tr{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--line-2)}
