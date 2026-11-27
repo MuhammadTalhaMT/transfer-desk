@@ -18,7 +18,8 @@ from backend.api import context as cx
 from backend.api import progress
 from backend.api.app import create_app
 from backend.data import api_football, photos
-from backend.data.photos import Photo, taken_on
+from backend.data.photos import Photo, api_football_ids, taken_on
+from backend.data.photos.api_football_ids import ApiImage
 from backend.store import repo
 from backend.store.db import connect
 
@@ -40,6 +41,12 @@ def photo(pid: int, *, author: str = "Kirill Venediktov", taken: str = "2017-11-
     return replace(base, **kw)
 
 
+def use_api(monkeypatch, *rows: ApiImage) -> None:
+    """Replace the API-Football id map with these rows (none: no API-Football image for anyone)."""
+    table = {(r.kind, r.tm_id): r for r in rows}
+    monkeypatch.setattr(api_football_ids, "_pinned", lambda: table)
+
+
 def use_photos(monkeypatch, *rows: Photo) -> None:
     table: dict[int, list[Photo]] = {}
     for r in rows:
@@ -58,6 +65,8 @@ def no_keys(monkeypatch, tmp_path):
 
     monkeypatch.setattr(api_football, "_http_get", refuse)
     monkeypatch.setattr(api_football, "CACHE_DIR", tmp_path / "api_football")
+    # the Wikimedia cases below run with no API-Football headshot; the resolver-order tests add one
+    use_api(monkeypatch)
 
 
 # ---- the profile head
@@ -253,3 +262,65 @@ def test_rail_credit_for_an_upload_only_date(env, monkeypatch, kw, suffix):
     line = html.split('<p class="ph-credits">', 1)[1].split("</p>", 1)[0]
     assert "(taken after this date)" not in line
     assert f"CC BY-SA 3.0</a>{suffix};" in line or f"CC BY-SA 3.0</a>{suffix}." in line
+
+
+# ---- API-Football headshots and crests (backend/data/photos/api_football_ids)
+
+API_URL = "https://media.api-sports.io/football/players/128.png"
+
+
+def test_resolver_prefers_the_api_headshot_then_wikimedia_then_initials(monkeypatch):
+    use_photos(monkeypatch, photo(ALBA))
+    use_api(monkeypatch, ApiImage("player", ALBA, 128, "name"))
+    v = cx.photo_view(ALBA, "Jordi Alba", AS_OF)
+    assert v["shown"] and v["source"] == "api_football" and v["src"] == API_URL == v["src_small"]
+    assert v["credit"] == "Photo: API-Football" and v["initials"] == "JA" and v["alt"] == "Photo of Jordi Alba"
+    # an API image has no date, author or licence: the Wikimedia keys are there, as None
+    assert all(v[k] is None for k in cx._WIKIMEDIA_KEYS)
+
+    use_api(monkeypatch)
+    v = cx.photo_view(ALBA, "Jordi Alba", AS_OF)
+    assert v["shown"] and v["source"] == "wikimedia" and v["src"].startswith(THUMB)
+    assert v["credit"] == "Photo: Kirill Venediktov, CC BY-SA 3.0, Wikimedia Commons"
+    assert v["when_text"] == "Taken Nov 2017, 4 years before 1 Jul 2022" and v["commons_url"] == COMMONS
+
+    use_photos(monkeypatch)
+    v = cx.photo_view(ALBA, "Jordi Alba", AS_OF)
+    assert not v["shown"] and v["source"] is None and v["initials"] == "JA" and v["reason"] == "none"
+    assert cx.photo_view(None, "Jordi Alba", AS_OF)["source"] is None
+
+
+def test_profile_shows_the_api_headshot(client, monkeypatch):
+    """The page renders with an API headshot (the caption wording is the template's, frontend/)."""
+    use_photos(monkeypatch, photo(ALBA))
+    use_api(monkeypatch, ApiImage("player", ALBA, 128, "name"))
+    assert f'src="{API_URL}"' in head(client.get(f"/players/{ALBA}").text)
+
+
+def test_rail_keeps_wikimedia_credits_apart_from_api_ones():
+    hangers = [{"player_id": 1, "name": "Ann Api", "surname": "Api"}, {"player_id": 2, "name": "Will Wiki"},
+               {"player_id": 3, "name": "Nora None"}]  # fmt: skip
+    with pytest.MonkeyPatch.context() as mp:
+        use_api(mp, ApiImage("player", 1, 555, "name"))
+        use_photos(mp, photo(1), photo(2))
+        r = cx.rail_photos(hangers, AS_OF)
+    assert [c["who"] for c in r["photo_credits_api"]] == ["Api"]
+    assert r["photo_credits_api"][0]["credit"] == "Photo: API-Football"
+    assert [c["who"] for c in r["photo_credits"]] == ["Wiki"] and r["photo_credits"][0]["source"] == "wikimedia"
+    assert [c["who"] for c in r["photo_missing"]] == ["None"]
+    assert r["photos"]["1"]["src"] == "https://media.api-sports.io/football/players/555.png"
+
+
+def test_club_card_carries_the_crest(tmp_path, monkeypatch):
+    con = connect(tmp_path / "app.db")
+    try:
+        use_api(monkeypatch, ApiImage("team", 418, 541, "players"))
+        assert cx.club_card(con)["crest"] is None  # no club chosen
+        repo.add_preference(con, repo.CLUB_PROFILE, {"club_id": 418, "club_name": "Real Madrid", "league_id": "ES1"})
+        card = cx.club_card(con)
+        assert card["crest"] == {"url": "https://media.api-sports.io/football/teams/541.png", "credit": "Crest: API-Football"}
+        assert card["name"] == "Real Madrid" and card["club_id"] == 418  # existing keys unchanged
+        use_api(monkeypatch)
+        assert cx.club_card(con)["crest"] is None  # a club the map does not hold
+    finally:
+        con.close()

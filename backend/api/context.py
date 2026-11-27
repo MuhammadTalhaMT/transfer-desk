@@ -672,24 +672,46 @@ def photo_when(ph: Any, as_of: date) -> str:
     return f"{head}, {tail}" + (" (date taken not recorded)" if ph.uploaded_only else "")
 
 
+_WIKIMEDIA_KEYS = ("author", "author_full", "licence", "licence_url", "commons_url", "file", "when", "uploaded_only",
+                   "when_text", "when_text_lc")  # fmt: skip
+
+
 def photo_view(player_id: Any, name: str, as_of: date) -> dict:
-    """A player's photo (backend/data/photos), with its date stated against `as_of`, or why there is none. A photo
-    is display only, so its date never hides it. Always carries the initials badge, drawn under the image so a
-    failed load shows the initials, never a broken image."""
+    """A player's photo, or why there is none. Display only, so a date never hides it. Always carries the initials
+    badge, drawn under the image so a failed load shows the initials, never a broken image.
+
+    Order: the API-Football headshot when the pinned id map holds the player (backend/data/photos/api_football_ids),
+    else the Wikimedia Commons photo (backend/data/photos) with its date stated against `as_of`, else initials.
+    `source` says which ("api_football", "wikimedia", or None when none is shown) and `credit` is the plain credit
+    line. An API-Football headshot is the provider's current image, with no date, author or licence: it sets
+    `src`, `src_small`, `source` and `credit`, and the Wikimedia keys (`_WIKIMEDIA_KEYS`: `author`, `licence`,
+    `commons_url`, `when` and the rest) are None. They keep their meaning for a Wikimedia photo; a template branches
+    on `source` before reading them."""
     from backend.data import photos
+    from backend.data.photos import api_football_ids
 
     out = {"initials": initials(name), "name": name, "as_of_label": day_label(as_of), "alt": f"Photo of {name}"}
     try:
         pid = int(player_id)
     except (TypeError, ValueError):
-        return out | {"shown": False, "reason": "none", "reason_text": _PHOTO_NONE["none"]}
+        return out | {"shown": False, "source": None, "reason": "none", "reason_text": _PHOTO_NONE["none"]}
+    head = api_football_ids.headshot_for(pid)
+    if head is not None:
+        # the Wikimedia keys stay present as None, so a template that reads them unguarded does not fail
+        return out | dict.fromkeys(_WIKIMEDIA_KEYS) | {
+            "shown": True, "source": "api_football", "src": head.url, "src_small": head.url,
+            "credit": api_football_ids.PHOTO_CREDIT,
+        }
     ph = photos.photo_for(pid, as_of)
     if ph is None:
         why = photos.why_none(pid)
-        return out | {"shown": False, "reason": why, "reason_text": _PHOTO_NONE.get(why, _PHOTO_NONE["none"])}
+        return out | {"shown": False, "source": None, "reason": why,
+                      "reason_text": _PHOTO_NONE.get(why, _PHOTO_NONE["none"])}  # fmt: skip
     when_text = photo_when(ph, as_of)
     return out | {
         "shown": True,
+        "source": "wikimedia",
+        "credit": f"Photo: {_short(ph.author)}, {ph.licence}, Wikimedia Commons",
         "src": ph.thumb_url,
         "src_small": ph.thumb_url_small,
         "author": _short(ph.author),
@@ -707,15 +729,21 @@ def photo_view(player_id: Any, name: str, as_of: date) -> dict:
 
 
 def rail_photos(hangers: list[dict], as_of: date) -> dict:
-    """Photos for one rail, by player id, and the rail's credits: every shown photo's author, licence and date,
-    then the players without one and why."""
+    """Photos for one rail, by player id, and the rail's credits: every shown Wikimedia photo's author, licence and
+    date (`photo_credits`, Wikimedia only, as before), the players shown with an API-Football headshot
+    (`photo_credits_api`, each credited "Photo: API-Football"), then the players without one and why."""
     by_id = {str(h["player_id"]): photo_view(h["player_id"], h.get("name") or "", as_of) for h in hangers}
     shown = [(h, by_id[str(h["player_id"])]) for h in hangers if by_id[str(h["player_id"])]["shown"]]
     missing = [(h, by_id[str(h["player_id"])]) for h in hangers if not by_id[str(h["player_id"])]["shown"]]
+
+    def who(h: dict) -> str:
+        return h.get("surname") or surname(h.get("name") or "")
+
     return {
         "photos": by_id,
-        "photo_credits": [{"who": h.get("surname") or surname(h.get("name") or ""), **ph} for h, ph in shown],
-        "photo_missing": [{"who": h.get("surname") or surname(h.get("name") or ""), **ph} for h, ph in missing],
+        "photo_credits": [{"who": who(h), **ph} for h, ph in shown if ph["source"] == "wikimedia"],
+        "photo_credits_api": [{"who": who(h), **ph} for h, ph in shown if ph["source"] == "api_football"],
+        "photo_missing": [{"who": who(h), **ph} for h, ph in missing],
     }
 
 
@@ -2177,15 +2205,21 @@ def club_initials(name: str | None) -> str:
 def club_card(con) -> dict:
     """The sidebar's club card (base.html, every page), read from the stored preferences only (one SQLite query,
     no DuckDB): `set` (a profile exists), `name` (the club, a typed club's name, or None for a league alone),
-    `typed`, `club_id`, `league_id`, `league_name`, `initials`, and the defaults as stored: `non_eu`,
-    `squad_places` (None when not set), `budget_eur` and `budget_m` ("" when not set)."""
+    `typed`, `club_id`, `league_id`, `league_name`, `initials`, the defaults as stored: `non_eu`,
+    `squad_places` (None when not set), `budget_eur` and `budget_m` ("" when not set); and `crest`, the club's
+    API-Football crest `{"url", "credit"}` from the pinned id map (an in-memory read, no DuckDB), or None (no club
+    chosen, a typed club, or a club the map does not hold)."""
+    from backend.data.photos import api_football_ids
+
     prefs = repo.list_preferences(con)
     vals = {p.kind: p.value for p in prefs if p.kind in repo.PROFILE_DEFAULTS}
     profile = next((p.value for p in reversed(prefs) if p.kind == repo.CLUB_PROFILE and isinstance(p.value, dict)), None)
     prof = profile or {}
     name = prof.get("club_name") or prof.get("own_club_name")
     budget = vals.get(repo.PROFILE_BUDGET)
+    crest = api_football_ids.crest_for(prof.get("club_id")) if prof.get("club_id") is not None else None
     return {
+        "crest": {"url": crest.url, "credit": api_football_ids.CREST_CREDIT} if crest else None,
         "set": profile is not None,
         "name": name,
         "typed": bool(prof.get("own_club_name")) and prof.get("club_id") is None,

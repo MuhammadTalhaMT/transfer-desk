@@ -92,6 +92,14 @@ def test_no_snapshot_columns():
     assert hits == []
 
 
+def test_api_football_images_are_display_only():
+    """`data/pinned/api_football_images.csv.gz` (API-Football headshot and crest ids) is display only: within the
+    guarded dirs only the photos package may name the file or its module."""
+    hits = [rel for rel, text in _sources()
+            if not rel.startswith("backend/data/photos/") and re.search(r"\bapi_football_(images|ids)\b", text)]  # fmt: skip
+    assert hits == []
+
+
 def test_citizenship_is_never_a_model_feature():
     """Citizenship and is_eu ride through the pool for the non-EU cap; no model may train or score on them."""
     from backend.models import value
