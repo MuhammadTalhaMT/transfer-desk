@@ -101,6 +101,7 @@ External files pinned 26 Nov 2026. Rejected sources and why: [Data sources](docs
 
 ## Assumptions and limits
 
+- **Pool** is players with 900+ league minutes in the year before the decision, about 10 full games; public analyses use cutoffs from about 500 to 1,000 minutes ([Sportmonks](https://www.sportmonks.com/glossary/goals-per-90-minutes/), [DataMB](https://datamb.football/glossary), checked 2026-11-28). The sweep tried 450 to 1,800 and the beat rate moved by under 2 points ([sweep.md](reports/sweep.md)). Breaks for academy players and signings from leagues the data does not cover, which is where the agent loses to real signings (45.6% against 56.6% inside the pool; [backtest.md](reports/backtest.md), Subsets).
 - **Price** is market value times a fitted fee/value ratio. Breaks with release clauses, contracts near expiry or bidding wars.
 - **Value** is the median forecast of Transfermarkt value 24 months on, minus price. Breaks if the club cares more about sporting output than resale, or holds for a different horizon.
 - **Fit** is P(900+ league minutes next season). Breaks if the club's depth chart differs from a typical club in that league.

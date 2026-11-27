@@ -101,6 +101,7 @@ Archivos externos fijados el 26 de noviembre de 2026. Fuentes descartadas y por 
 
 ## Supuestos y límites
 
+- **Grupo de candidatos**: jugadores con 900+ minutos de liga en el año anterior a la decisión, unos 10 partidos completos; los análisis públicos usan cortes de unos 500 a 1000 minutos ([Sportmonks](https://www.sportmonks.com/glossary/goals-per-90-minutes/), [DataMB](https://datamb.football/glossary), consultado el 2026-11-28). El barrido probó de 450 a 1800 y la tasa de acierto se movió menos de 2 puntos ([sweep.md](reports/sweep.md)). Falla con canteranos y fichajes de ligas que los datos no cubren, que es donde el agente pierde frente a los fichajes reales (45.6% frente a 56.6% dentro del grupo; [backtest.md](reports/backtest.md), Subsets).
 - **Precio**: valor de mercado por un ratio traspaso/valor ajustado. Falla con cláusulas de rescisión, contratos a punto de vencer o pujas.
 - **Valor**: la mediana prevista del valor en Transfermarkt a 24 meses, menos el precio. Falla si al club le importa más el rendimiento deportivo que la reventa, o si mantiene al jugador otro plazo.
 - **Encaje**: P(900+ minutos de liga la temporada siguiente). Falla si la profundidad de plantilla del club difiere de la de un club típico de esa liga.
