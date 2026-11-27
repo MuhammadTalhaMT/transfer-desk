@@ -1,0 +1,118 @@
+[English](README.md) · **Español**
+
+# Transfer Decision Agent
+
+Un club describe una necesidad de fichaje con sus propias palabras ("necesitamos un lateral izquierdo por menos de 3M EUR que encaje en LaLiga"); el agente la convierte en una optimización formal, la resuelve con un modelo de valor entrenado y un MILP sobre los datos disponibles a la fecha de la decisión, y explica la elección con una confianza calibrada y una fuente para cada cifra.
+
+**Resultado principal.** Sobre 6511 fichajes reales de verano de 2020 a 2023, los jugadores elegidos por el agente subieron una mediana de +53.8% en valor de mercado en dos años, frente a +33.3% de los jugadores que los clubes ficharon de verdad (crecimiento neto de la mediana de la temporada, sin contar los elegidos que salieron de las ligas cubiertas; [reports/backtest.md](reports/backtest.md), snapshot 2026-06-12, generado 2026-11-26). Esa ventaja es estrecha: en [Resultados](#resultados-sin-adornos) se ve dónde se mantiene y dónde es un empate.
+
+Entrega para el reto "AI Engineer, Agents" de SoccerSolver, opción 4.
+
+## Qué pedía el reto y dónde está
+
+| Petición | Cómo se cumple | Dónde |
+|---|---|---|
+| Formalizar | Claude convierte la petición en una Spec tipada (objetivo, restricciones, variables). Un validador determinista comprueba cada campo contra los datos y pregunta cuando la petición es vaga. | [spec.py](backend/agent/spec.py), [validator.py](backend/agent/validator.py) |
+| Resolver | Modelo de valor por cuantiles más un MILP con PuLP/HiGHS. El LLM nunca elige jugadores ni produce cifras; cualquier cifra de su explicación que no esté en la salida del solver se rechaza. | [value.py](backend/models/value.py), [milp.py](backend/solver/milp.py), [llm.py](backend/agent/llm.py) (`ungrounded_numbers`) |
+| Backtest | Walk-forward, ventanas a 1 de julio de 2018 a 2023, modelos reentrenados en cada ventana con filas fechadas antes de ella. Las columnas del presente quedan fuera de la base de datos; los tests lo comprueban. | [backend/backtest/](backend/backtest/), [test_leaks.py](tests/data/test_leaks.py), [backtest.md](reports/backtest.md) |
+| Confianza calibrada | P(supera al grupo de su posición) calibrada con regresión isotónica y un intervalo conformal del 80% sobre el crecimiento, con tablas de fiabilidad. | [beat.py](backend/models/beat.py), [Calibration](reports/backtest.md#calibration) |
+| Diagrama de arquitectura | Más abajo, con un párrafo por componente en el documento de arquitectura. | [docs/architecture.md](docs/architecture.md) |
+| Proactividad | Una tarea cada 6 horas revisa el dataset de origen y vuelve a resolver los problemas vigilados; el reloj de repetición (+30 d) reproduce filas reales fechadas. Solo se encola una propuesta cuando cambia la elección. | [backend/scheduler/](backend/scheduler/) |
+| Persona en el bucle | Aprobar, editar o rechazar solo en la página Queue. "Send" escribe `outbox/<id>.md`; no sale nada. El servidor MCP no tiene herramienta de aprobación. | [approvals.py](backend/approvals/approvals.py), [server.py](backend/mcp_server/server.py) |
+| Observabilidad, coste por ejecución | Cada ejecución guarda el disparador, los tokens, el coste, la latencia y la traza completa de llamadas a herramientas; la página Runs los muestra. | [schema.sql](backend/store/schema.sql), [runs.html](frontend/templates/runs.html) |
+| Evaluación | Evaluación del parseo en tres conjuntos de peticiones, una evaluación de preguntas de seguimiento, una del lector sin conexión y el backtest. | [evals/](evals/), [reports/](reports/) |
+| Datos públicos citados | Snapshot fijado y comprobado con sha256. Cada cifra lleva tabla, clave de fila, fecha de referencia y versión de datos. | [citation.py](backend/data/citation.py), [manifest.json](data/manifest.json) |
+
+## Inicio rápido
+
+Necesitas [uv](https://docs.astral.sh/uv/) y conexión a internet. uv instala Python 3.12 si falta.
+
+```sh
+git clone <repo-url> transfer-decision-agent && cd transfer-decision-agent
+uv sync                              # pinned dependencies
+uv run tda fetch                     # pinned data, sha256-checked, builds the DuckDB
+export ANTHROPIC_API_KEY="<your key>"  # optional, see below
+uv run tda serve                     # panel at http://localhost:8000
+```
+
+- **Sin clave**, sáltate el `export`. Todo el panel funciona: el lector sin conexión interpreta la petición con patrones y la explicación pasa a ser un resumen hecho con las cifras. Revisa sus etiquetas "Understood as", porque acierta menos (ver Resultados).
+- `uv run tda serve --demo` (después de `tda fetch`) abre una copia desechable de tres ejecuciones reales guardadas, con sus explicaciones, sin clave. Tu propio estado no se toca.
+- La clave se lee solo del shell; la app nunca carga un archivo `.env`. `uv run pytest -q` ejecuta los tests sin llamadas a la API.
+- **Tiempo.** El objetivo son 10 minutos. La única medición desde un clon limpio (2026-11-24) fue de unos 13.8 minutos, sobre todo `uv sync` con 7 min 10 s ([detalles](docs/details.md#quickstart-10-minute-target)).
+
+Después, en el panel (páginas en la barra lateral izquierda: Ask, Queue, Backtest, Replay, Runs):
+
+1. Abre el menú del reloj al pie de la barra lateral y pon la fecha `2022-07-01`. Aparece la franja SIMULATED CLOCK y se entrenan los modelos de ese mes (de 40 a 100 s, `backend/api/warm.py`).
+2. En **Ask**, escribe `we need a left back under 3M EUR who fits LaLiga`. Obtienes la Spec interpretada, el problema formal, la elección y la alternativa, la confianza y las fuentes. Usa **Ask a follow-up** para "¿y si el presupuesto es 5M?" o "¿por qué no X?".
+3. Pulsa **Reveal what happened by 2024-07-01** para ver el valor real del elegido 24 meses después.
+4. Pulsa **Watch this problem** y luego **+30 d** en el menú del reloj. Cuando cambia la elección, llega un borrador a **Queue** para aprobarlo, editarlo o rechazarlo. **Runs** muestra los tokens, el coste y la traza.
+
+## Resultados, sin adornos
+
+Fuente de esta sección, salvo que una línea diga otra cosa: [reports/backtest.md](reports/backtest.md), secciones "Headline" y "What the agent is and is not better at", snapshot `2026-06-12-c629edba`, ventanas a 1 de julio de 2020 a 2023, resultados 24 meses después, generado 2026-11-26. Los precios de ambos lados salen del mismo modelo de traspasos; el presupuesto del agente es el precio del fichaje real. El crecimiento es neto de la mediana de la temporada; los elegidos que salieron de las ligas cubiertas no cuentan en el crecimiento y figuran en la última columna.
+
+| Estrategia (6511 preguntas) | Crecimiento mediano a 2 años | Cuota de minutos | Salió de las ligas cubiertas |
+|---|---:|---:|---:|
+| Agente | +53.8% | 39.3% | 11.3% |
+| Fichaje real del club | +33.3% | 38.7% | 8.6% |
+| Jugador asequible más joven | +87.5% | 31.3% | 15.6% |
+| Jugador asequible al azar | +1.0% | 31.5% | 29.9% |
+
+- **La ventaja sobre los clubes es estrecha.** Pregunta a pregunta, el elegido por el agente creció más que el fichaje real en el 50.8% de los casos (48.4 a 53.1): lo mismo que lanzar una moneda. Si los elegidos que salieron cuentan como pérdidas, el crecimiento mediano es un empate (+8.3 pp, intervalo del 95% +0.0 a +25.0). Solo con fichajes con traspaso pagado (3365 preguntas) también es un empate (-3.0 pp, -16.7 a +19.5; sección "Fee-paid questions only"), así que la ventaja viene de los movimientos sin traspaso registrado: llegadas libres, cesiones y traspasos no revelados.
+- **Una regla de una línea gana en crecimiento porcentual.** "Ficha al jugador asequible más joven" supera al agente en crecimiento mediano (el agente queda 33.7 pp por detrás, -73.4 a -8.4). El agente gana en euros creados por euro de presupuesto (0.384 frente a 0.082; sección "Value per budget euro") y en cuota de minutos (+8.0 pp, +3.4 a +12.0).
+- **Sus elegidos salen de las ligas cubiertas más a menudo** que los fichajes reales: 11.3% frente a 8.6% (+2.7 pp, +0.5 a +5.2). Parte de esa diferencia se debe a cómo se eligieron las preguntas (sección "Caveats").
+- **Cubrir varias plazas con un solo presupuesto (squad_fill) es un empate** con las plantillas reales de los clubes (+34.3 pp, -19.4 a +88.9, 771 club-ventanas), y las plantillas del agente pierden más jugadores (16.1% frente a 2.7%).
+- **Mide valor de mercado, no calidad sobre el campo.** El objetivo es la estimación colectiva de Transfermarkt; la cuota de minutos es la única comprobación de juego, y no hay datos de eventos, así que "encaja en LaLiga" significa "probablemente jugará 900+ minutos de liga", no estilo de juego.
+
+**Calibración.** Los intervalos del 80% sobre el crecimiento cubren el 80.3% del grupo y el 78.7% de los elegidos por el agente (sección "Coverage", mismas ventanas). **Parseo.** En un conjunto ciego de 30 peticiones, Claude leyó bien 224/224 campos y el lector sin conexión, sin clave, 185/224 (82.6%) ([eval_blind_v2.md](reports/eval_blind_v2.md), [eval_offline.md](reports/eval_offline.md), ejecución 2026-11-26, fecha de decisión 2022-07-01).
+
+Tablas completas, intervalos y lo que falló: [docs/details.md, Results](docs/details.md#results) y [What failed](docs/details.md#what-failed).
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+    ui["Panel de control<br/>backend/api"] --> orch["Orquestador<br/>backend/agent/orchestrator.py"]
+    mcp["Servidor MCP<br/>backend/mcp_server"] --> tools
+    orch --> llm["LLM: interpretar y explicar<br/>backend/agent/llm.py"]
+    orch --> tools["Registro de herramientas<br/>backend/tools/registry.py"]
+    tools --> models["Modelos<br/>backend/models"]
+    tools --> solver["MILP<br/>backend/solver"]
+    tools --> duck[("DuckDB, snapshot fijado<br/>backend/data")]
+    orch --> db[("SQLite: estado y memoria<br/>backend/store")]
+    sched["Planificador, reloj de repetición<br/>backend/scheduler"] --> orch
+    orch --> queue["Cola de aprobación<br/>backend/approvals"] --> outbox["outbox/"]
+```
+
+## Coste por ejecución
+
+Una petición real (interpretación más explicación) costó de $0.0450 a $0.0697 en las tres ejecuciones guardadas en `demo/demo_state.db` (registradas el 2026-11-26, `runs.cost_usd`), a precios de lista de `backend/config.py` (USD por millón de tokens: entrada 4.00, salida 20.00, lectura de caché 0.20, escritura de caché 5.00; precios de Anthropic, noviembre de 2026). Interpretar una petición cuesta unos $0.009 a $0.010 (derivado de [eval.md](reports/eval.md) y los dos informes reservados, ejecución 2026-11-26). El backtest, el Reveal, las llamadas MCP y el modo sin clave cuestan $0. Detalles: [Cost per run](docs/details.md#cost-per-run).
+
+## Fuentes de datos
+
+- Transfermarkt vía [dcaribou/transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets), CC0-1.0. Snapshot `2026-06-12-c629edba`, nueve tablas fijadas por sha256 en `data/manifest.json`.
+- Valoraciones de EA FC (FIFA 15 a 23) de [jsulz/FIFA23](https://huggingface.co/datasets/jsulz/FIFA23): MIT solo sobre la recopilación, las valoraciones son de EA. Solo para el filtro "plays like" y la ficha del jugador.
+- Historial de lesiones de [salimt/football-datasets](https://github.com/salimt/football-datasets): sin licencia declarada. Solo en la ficha, nunca como entrada de un modelo (sesgo de supervivencia).
+- Nacionalidad de [Wikidata](https://www.wikidata.org/wiki/Property:P2446), CC0. Solo para el cupo de extracomunitarios.
+- Cuotas de [football-data.co.uk](https://www.football-data.co.uk/data.php): solo uso privado. Probadas como variable, no adoptadas.
+- Opcional: [API-Football](https://www.api-football.com/documentation-v3), con tu propia clave y sus condiciones. Solo para mostrar.
+
+Archivos externos fijados el 26 de noviembre de 2026. Fuentes descartadas y por qué: [Data sources](docs/details.md#data-sources).
+
+## Supuestos y límites
+
+- **Precio**: valor de mercado por un ratio traspaso/valor ajustado. Falla con cláusulas de rescisión, contratos a punto de vencer o pujas.
+- **Valor**: la mediana prevista del valor en Transfermarkt a 24 meses, menos el precio. Falla si al club le importa más el rendimiento deportivo que la reventa, o si mantiene al jugador otro plazo.
+- **Encaje**: P(900+ minutos de liga la temporada siguiente). Falla si la profundidad de plantilla del club difiere de la de un club típico de esa liga.
+- **Sin valoración a los 24 meses** se interpreta como salida de las ligas cubiertas. Falla si la fuente simplemente actualizó valores con menos frecuencia; esta proporción subió al 24.1% del grupo de 2023, causa no verificada (reports/backtest.md, Caveats).
+- **Salarios, comisiones de agentes, duración del contrato y lesiones** no se modelan. Falla siempre que uno de ellos decida el fichaje.
+
+Todos los supuestos y las preguntas abiertas: [detalles](docs/details.md#assumptions-and-what-breaks-them), [preguntas abiertas](docs/details.md#open-questions).
+
+## Enlaces
+
+- Documento técnico completo: [docs/details.md](docs/details.md)
+- Informes: [reports/](reports/)
+- Especificación de diseño: [docs/superpowers/specs/2026-11-24-transfer-decision-agent-design.md](docs/superpowers/specs/2026-11-24-transfer-decision-agent-design.md)
+
+El documento técnico completo (docs/details.md) y los informes están en inglés.
