@@ -102,7 +102,7 @@ def create_app(
     warm: bool | None = None,
     scheduler: bool | None = None,
 ) -> FastAPI:
-    from backend.api import replay, routes
+    from backend.api import chat, desk, replay, review, routes
 
     cfg = Config(
         db_path=Path(db_path or os.environ.get("TDA_STATE_DB") or settings.state_db),
@@ -167,6 +167,9 @@ def create_app(
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts())  # outermost: runs first
     app.mount("/static", StaticFiles(directory=FRONTEND / "static"), name="static")
     app.include_router(routes.router)
+    app.include_router(chat.router)
+    app.include_router(desk.router)
+    app.include_router(review.router)
     app.include_router(replay.router)
     return app
 

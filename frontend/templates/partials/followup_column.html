@@ -1,0 +1,8 @@
+{#- The follow-up slot, a seam for the chat column. Included twice: by partials/result.html under the answer
+    (fu_slot "result") and by ask.html's {% block aside %} (fu_slot "aside", the desktop third column in base.html).
+    Today it renders the follow-up box under the answer only, on the condition result.html used before, so the
+    HTMX answer fragment still carries #followup; the aside gets nothing, so no third column opens. Moving the box
+    to the aside means: render it for "aside" (needs run_id, spec and solution in the page context) and drop it
+    for "result". -#}
+{%- set _slot = fu_slot if fu_slot is defined else "result" -%}
+{%- if _slot == "result" and run_id is defined and run_id is not none and spec and spec.status == "ok" and solution %}{% include "partials/followup.html" %}{% endif -%}

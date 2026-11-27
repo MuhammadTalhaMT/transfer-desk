@@ -2,6 +2,8 @@
 {%- import "partials/macros.html" as m -%}
 {%- set page = "backtest" -%}
 {%- block title %}Backtest · Transfer Decision Agent{% endblock -%}
+{%- block page_css %}<link rel="stylesheet" href="{{ static_url | default('/static') }}/backtest.css">{% endblock -%}
+{%- block page_js %}<script src="{{ static_url | default('/static') }}/js/backtest.js" defer></script>{% endblock -%}
 {#- Context: frontend/CONTEXT.md, Backtest. Every figure comes from reports/backtest.json (backtest_context) or
     reports/sweep.json (sweep); nothing on this page decides a verdict, it prints the report's words. -#}
 {%- block main %}

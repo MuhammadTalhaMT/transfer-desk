@@ -10,12 +10,15 @@ from __future__ import annotations
 import re
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.agent import memory
+from backend.api import context as cx
 from backend.api.app import create_app
+from backend.data.photos import api_football_ids
 from backend.store import repo
 from backend.store.db import connect
 
@@ -151,8 +154,26 @@ def test_card_shows_the_stored_profile(env):
         assert fact(c, "Squad places") == "3 free"
         assert fact(c, "Default budget") == "EUR 2.5M"
         assert ">Edit<" in c and ">Switch club<" in c
-        assert 'class="crest"' in c and ">RB<" in c  # initials, never a crest image
-        assert "<img" not in c
+        assert 'class="crest"' in c and ">RB<" in c  # the initials, alone or under the crest as its fallback
+        crest = cx.club_card(con)["crest"]
+        if crest:
+            assert f'<img src="{crest["url"]}"' in c and "onerror=" in c, url
+        else:
+            assert "<img" not in c, url
+
+
+def test_card_shows_the_crest_image_when_set_and_falls_back_to_initials(env, monkeypatch):
+    """club_card.crest set: an <img> over the initials, whose onerror drops it so the initials show; unset: initials."""
+    client, con = env
+    memory.use_demo_club(db=con)
+    url = "https://media.api-sports.io/football/teams/543.png"
+    monkeypatch.setattr(api_football_ids, "crest_for", lambda club_id: SimpleNamespace(url=url))
+    c = card(client.get("/").text)
+    assert f'<img src="{url}"' in c and "onerror=" in c
+    assert '<span class="crest" data-img title="Crest: API-Football"' in c and '<span class="crest-ini">RB</span>' in c
+    monkeypatch.setattr(api_football_ids, "crest_for", lambda club_id: None)
+    c = card(client.get("/").text)
+    assert "<img" not in c and '<span class="crest" aria-hidden="true">RB</span>' in c
 
 
 def test_card_unset_defaults_say_so(env):
@@ -265,7 +286,7 @@ def test_plain_and_htmx_saves_keep_their_contract(env):
 
 
 def test_a_drawer_save_names_its_page_for_the_queue_section(env):
-    """app.js sends X-Page (body[data-page]): it decides, not the URL, which a refused plain save leaves at
+    """js/shell.js sends X-Page (body[data-page]): it decides, not the URL, which a refused plain save leaves at
     /preferences while the page shown is Queue."""
     client, _ = env
     at_prefs = DRAWER | {"HX-Current-URL": f"{ORIGIN}/preferences"}
@@ -302,7 +323,7 @@ def test_removing_a_profile_line_under_an_answer_redraws_the_card(env):
 
 
 def test_club_card_route_returns_the_card_alone(env):
-    """Back restores an htmx snapshot with an older card; app.js fetches this one in its place."""
+    """Back restores an htmx snapshot with an older card; js/shell.js fetches this one in its place."""
     client, con = env
     memory.use_demo_club(db=con)
     r = client.get("/club/card")

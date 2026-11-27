@@ -1,0 +1,31 @@
+/* Backtest page (backtest.html): rules moved out of app.css unchanged. Tokens only: colours come from
+   app.css. */
+.work-row{display:flex;justify-content:flex-start;margin-top:18px}
+.legend .lg-club{background:var(--club)}
+.legend .lg-hatch{background:var(--hatch);border:1px solid var(--line);border-radius:3px}
+
+/* backtest */
+.bt-top{display:grid;grid-template-columns:minmax(280px,.9fr) 1.6fr;gap:22px}
+.bt-hero{padding:26px}
+.bt-hero .fig{font-size:clamp(72px,7vw,104px);line-height:1;color:var(--mark)}
+.bt-hero p{font-size:17px;font-weight:600;margin-top:10px;max-width:30ch}
+.bt-hero .vs{margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:14px;color:var(--muted);font-weight:400}
+.wstrip{width:100%;height:auto;display:block}
+.wstrip .g{stroke:var(--line-2)}
+.wstrip .t{fill:var(--muted);font-size:12px}
+.wstrip .ag{fill:var(--mark)}
+.wstrip .ac{fill:var(--club)}
+.wstrip .cn{stroke:var(--rail);stroke-width:2}
+.wstrip .shade{fill:var(--hatch)}
+.wstrip.narrow{display:none}
+.cal .diag{stroke:var(--faint);stroke-dasharray:3 4}
+table.nums.ivt td:first-child{white-space:normal}
+table.nums.ivt td:first-child .small{font-weight:400}
+.bt-empty{padding:28px 26px}
+.bt-empty pre{margin-top:10px;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:13px;background:var(--ground);border:1px solid var(--line-2);border-radius:8px;padding:10px 12px;display:inline-block}
+@media (max-width:1100px){
+  .bt-top{grid-template-columns:1fr}
+}
+@media (max-width:760px){
+  .wstrip.wide{display:none}.wstrip.narrow{display:block}
+}

@@ -386,6 +386,8 @@ proposals = [
     {"id": 2, "run_id": 28, "kind": "send_shortlist", "status": "sent", "data_version": DATA_VERSION, "created_at": (t0 - timedelta(days=26)).isoformat(), "decided_at": (t0 - timedelta(days=25)).isoformat(),
      "payload": {"title": "Send the centre-forward long list to the board", "player_name": duarte["name"], "price_eur": duarte["price"], "p_beat_pool": duarte["p"]}},
 ]
+for _p in proposals:
+    _p.setdefault("lead", 0)  # what a watch just noticed leads its status group (backend/api/proactive.py); none here
 watches = [
     {"id": 3, "spec_id": 12, "active": 1, "created_at": "2022-07-01", "last_solved_at": "2022-07-01", "query": "We need a left back under 3M EUR who fits LaLiga", "position": "Left-Back", "budget_eur": 3_000_000, "current_pick": soares["name"]},
     {"id": 2, "spec_id": 9, "active": 1, "created_at": "2022-06-14", "last_solved_at": "2022-06-29", "query": "A striker under 1M who can play in LaLiga", "position": "Centre-Forward", "budget_eur": 1_000_000, "current_pick": schettine["name"]},
@@ -446,6 +448,25 @@ if _REPORT.exists():
     pages["backtest-preview.html"] = ("backtest.html", base_ctx(**backtest_context(_REPORT, DATA_VERSION), preview_note=None, page="backtest"))
 pages["backtest.html"] = ("backtest.html", base_ctx(**backtest_context(HERE / "no-report.json", DATA_VERSION), preview_note=None, page="backtest"))
 
+
+# Player profile and Replay: the routes' own context builders (backend.api.profile, backend.backtest.stories), so the
+# preview renders every page template. Replay is its "cases not built" state; the profile is a real player as of AS_OF.
+from backend.api import profile as _profile  # noqa: E402
+from backend.backtest import stories as _st  # noqa: E402
+from backend.tools import registry as _registry  # noqa: E402
+
+_cur = _registry.duck()
+try:
+    _pctx = _profile.profile_context(_cur, 126796, AS_OF)
+finally:
+    _cur.close()
+pages["player.html"] = ("player.html", base_ctx(**_pctx, came_from=None, preview_note=None, page="player"))
+pages["replay.html"] = ("replay.html", base_ctx(
+    available=False, cases_path=str(HERE / "no-cases.parquet"), headline=_st.headline({}), featured=[], story=None,
+    story_json=None, not_found=False, results=[], total=0,
+    filters={"club": "", "player": "", "window": None, "position": ""}, windows=[], positions=[], part="",
+    league_name=None, pitch=None, search_limit=_st.SEARCH_LIMIT, n_answered=0, story_error=False,
+    preview_note=None, page="replay"))  # fmt: skip
 
 # ---------------------------------------------------------------- render
 

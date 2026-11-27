@@ -2,6 +2,8 @@
 {%- import "partials/macros.html" as m -%}
 {%- set page = "run" -%}
 {%- block title %}{{ m.catno("R", run.id) }} · Runs · Transfer Decision Agent{% endblock -%}
+{%- block page_css %}<link rel="stylesheet" href="{{ static_url | default('/static') }}/runs.css">{% endblock -%}
+{%- block page_js %}<script src="{{ static_url | default('/static') }}/js/runs.js" defer></script>{% endblock -%}
 {#- Context: run (run_view row), tool_calls (tool_call_view rows), trace (trace_view of them). -#}
 {%- block main %}
 <div class="qhead">

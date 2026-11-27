@@ -1,18 +1,23 @@
 {#- The sidebar's club card (base.html; frontend/DESIGN.md, Layout: Sidebar). Context `club_card` from
     backend/api/context.py club_card: what the club profile stores, nothing more (no invented defaults). The rail
     and the phone bar show only the crest button. Edit, Switch club and the crest open the club drawer
-    (app.js); without JavaScript they are links to Queue's own club profile form. POST /preferences from the drawer
+    (js/shell.js); without JavaScript they are links to Queue's own club profile form. POST /preferences from the drawer
     sends this block again out of band (`card_oob`), so the card follows each save.
-    The crest is the club's initials (a dashed empty tile with no club): the snapshot has no key from a club to a
-    crest image. -#}
+    The crest: the club's API-Football crest when `club_card.crest` is set ({"url", "credit"}, from the pinned id
+    map), over its initials; a crest that fails to load removes itself and the initials show. No crest, the
+    initials alone; no club, a dashed empty tile. -#}
 {%- set c = club_card -%}
+{%- set _cr = c.crest if (c.crest is defined and c.crest) else none -%}
+{%- macro crest_tile() -%}
+<span class="crest"{% if _cr %} data-img title="{{ _cr.credit }}"{% endif %} aria-hidden="true">{% if _cr %}<img src="{{ _cr.url }}" alt="" width="28" height="28" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.removeAttribute('data-img');this.remove()"><span class="crest-ini">{{ c.initials }}</span>{% else %}{{ c.initials }}{% endif %}</span>
+{%- endmacro -%}
 {%- set _where = "From your club profile (preference " -%}
 <div class="sb-club" id="sbClub"{% if card_oob is defined and card_oob %} hx-swap-oob="true"{% endif %}>
   {%- if c.set %}
   {%- set _nm = c.name or c.league_name %}
   <section class="sb-card" aria-labelledby="sbClubN">
     <div class="sb-card-h">
-      <span class="crest" aria-hidden="true">{{ c.initials }}</span>
+      {{ crest_tile() }}
       <div class="sb-card-t">
         <p class="sb-card-n" id="sbClubN">{{ _nm }}</p>
         <p class="sb-card-s">{% if c.name %}{{ c.league_name }}{% else %}League only, no club{% endif %}</p>
@@ -46,5 +51,5 @@
     </div>
   </section>
   {%- endif %}
-  <a class="sb-crest-btn" href="/queue#club-h" data-club-open="edit" aria-label="Club profile: {{ _nm }}. Edit"><span class="crest{{ '' if c.set else ' is-empty' }}" aria-hidden="true">{% if c.set %}{{ c.initials }}{% endif %}</span><span class="sb-tip" aria-hidden="true">{{ _nm }}</span></a>
+  <a class="sb-crest-btn" href="/queue#club-h" data-club-open="edit" aria-label="Club profile: {{ _nm }}. Edit">{% if c.set %}{{ crest_tile() }}{% else %}<span class="crest is-empty" aria-hidden="true"></span>{% endif %}<span class="sb-tip" aria-hidden="true">{{ _nm }}</span></a>
 </div><!-- /sbClub -->

@@ -38,9 +38,12 @@
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Graduate&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Graduate&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
 <link rel="icon" type="image/svg+xml" href="{{ _static }}/favicon.svg">
 <link rel="stylesheet" href="{{ _static }}/app.css">
+{#- The page's own sheet (ask.css, queue.css, runs.css, backtest.css), right after the shared one, so the cascade
+    order is the one app.css had when it held every rule. -#}
+{% block page_css %}{% endblock %}
 <link rel="stylesheet" href="{{ _static }}/sidebar.css">
 <link rel="stylesheet" href="{{ _static }}/minutes.css">
 <link rel="stylesheet" href="{{ _static }}/settle.css">
@@ -62,7 +65,10 @@
 <script src="{{ _static }}/vendor/htmx.min.js" defer></script>
 <script src="{{ _static }}/vendor/gsap.min.js" defer></script>
 <script src="{{ _static }}/vendor/Flip.min.js" defer></script>
-<script src="{{ _static }}/js/app.js" defer></script>
+<script src="{{ _static }}/js/shell.js" defer></script>
+{#- The page's own script (js/ask.js, queue.js, runs.js, backtest.js): after shell.js, which it plugs into
+    through window.TDA. -#}
+{% block page_js %}{% endblock %}
 <script src="{{ _static }}/js/settle.js" defer></script>
 <script src="{{ _static }}/js/proactive.js" defer></script>
 <script src="{{ _static }}/js/pitch3d.js" defer></script>
@@ -88,11 +94,15 @@
   <symbol id="i-doc" viewBox="0 0 12 12"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></symbol>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
-<div class="shell">
+{#- The third column (the chat column, desktop only): a page fills {% block aside %} and the grid opens it with
+    .shell.has-aside (sidebar.css). An empty block renders no column, so every page has two until one fills it. -#}
+{%- set _aside = self.aside() | trim %}
+<div class="shell{% if _aside %} has-aside{% endif %}">
 {#- The sidebar (frontend/DESIGN.md, Layout: Sidebar): the wordmark and the collapse button, the pages in two
-    groups, then the club card and the clock and view menu. Collapsed (html[data-sb="collapsed"], set before paint
+    groups (Decide: Ask, Approvals; Review: Track record, Replay, Activity; the URLs stay /, /queue, /backtest,
+    /replay, /runs), then the club card and the decision-date button that opens the clock and view menu. Collapsed (html[data-sb="collapsed"], set before paint
     from localStorage tda-sidebar) it is an icon rail; at 900px and below it is a top bar with the pages as one
-    scrolling row. One DOM for every state: the ids below are the ones app.js and the tests look for. -#}
+    scrolling row. One DOM for every state: the ids below are the ones js/shell.js and the tests look for. -#}
 {%- macro navlink(href, icon, label, current) -%}
 <a class="sb-link" href="{{ href }}"{% if current %} aria-current="page"{% endif %}><svg class="sb-ic" aria-hidden="true"><use href="#i-{{ icon }}"/></svg><span class="sb-lbl">{{ label }}</span>{{ caller() if caller is defined else "" }}<span class="sb-tip" aria-hidden="true">{{ label }}</span></a>
 {%- endmacro %}
@@ -105,13 +115,13 @@
     <div class="sb-grp" role="group" aria-labelledby="sbg-decide">
       <p class="sb-gh" id="sbg-decide">Decide</p>
       {{ navlink("/", "ask", "Ask", page == "ask") }}
-      {% call navlink("/queue", "queue", "Queue", page == "queue") %}{% include "partials/badge.html" %}{% endcall %}
+      {% call navlink("/queue", "queue", "Approvals", page == "queue") %}{% include "partials/badge.html" %}{% endcall %}
     </div>
     <div class="sb-grp" role="group" aria-labelledby="sbg-review">
       <p class="sb-gh" id="sbg-review">Review</p>
-      {{ navlink("/backtest", "backtest", "Backtest", page == "backtest") }}
+      {{ navlink("/backtest", "backtest", "Track record", page == "backtest") }}
       {{ navlink("/replay", "replay", "Replay", page == "replay") }}
-      {{ navlink("/runs", "runs", "Runs", page in ("runs", "run")) }}
+      {{ navlink("/runs", "runs", "Activity", page in ("runs", "run")) }}
     </div>
   </nav>
   <div class="sb-foot">
@@ -126,7 +136,7 @@
         <span class="mb-ic">{{ m.icon("cal") }}{%- if _off %}<span class="mb-dot" aria-hidden="true"></span>{% endif %}</span>
         {%- if _off %}<span class="sr">Simulated clock, </span>{% endif -%}
         <span class="sr">Clock and view: </span>
-        <span class="mb-txt"><span class="mb-date">{%- if _dd is not none and m.date(_dd) != "n/a" %}{% set _s = m.date(_dd) %}{{ _s[8:10]|int }} {{ _months[_s[5:7]|int - 1] }} <span class="mb-cc">{{ _s[:2] }}</span>{{ _s[2:4] }}{% else %}Set date{% endif -%}</span></span>
+        <span class="mb-txt"><span class="mb-k">Decision date</span><span class="mb-date">{%- if _dd is not none and m.date(_dd) != "n/a" %}{% set _s = m.date(_dd) %}{{ _s[8:10]|int }} {{ _months[_s[5:7]|int - 1] }} <span class="mb-cc">{{ _s[:2] }}</span>{{ _s[2:4] }}{% else %}Set date{% endif -%}</span></span>
         <svg class="mb-chev" viewBox="0 0 14 14" aria-hidden="true"><path d="M5.2 3l4 4-4 4"/></svg>
         <span class="sb-tip" aria-hidden="true">{{ ("Simulated clock: " if _off else "Clock: ") ~ (dlabel(_dd) if _dd is not none else "not set") }}</span>
       </button>
@@ -180,6 +190,9 @@
   <p>Prices are proxied: the as-of market value times the fee to value ratio fitted on earlier paid transfers. Chances are calibrated on outcomes that came before the decision date. Data: <a href="https://github.com/dcaribou/transfermarkt-datasets">transfermarkt-datasets</a> (CC0){% if data_version is defined and data_version %}, snapshot {{ data_version }}{% endif %}.</p>
 </footer>
 </div>
+{%- if _aside %}
+<aside class="aside" id="aside" aria-label="Follow-up">{% block aside %}{% endblock %}</aside>
+{%- endif %}
 </div>
 {#- The club profile drawer: opened from the sidebar's club card (Edit, Switch club, the rail's crest), filled
     from GET /club/panel each time it opens (partials/club_panel.html). A modal dialog: the scrim covers the page,
@@ -195,7 +208,7 @@
   <div class="cpd-b" id="cpBody"></div>
 </div>
 {#- The help leaf, filled from the "?" button that opens it (macros.q). With Expert text the tabs show and the
-    leaf opens on Simple; without, app.js hides the tabs and drops the tab roles. -#}
+    leaf opens on Simple; without, js/shell.js hides the tabs and drops the tab roles. -#}
 <div class="pop" id="pop" role="dialog" aria-modal="false" aria-labelledby="popH">
   <div class="mseg pop-tabs" id="popTabs" role="tablist" aria-label="How to read it" hidden><span class="thumb"></span><button type="button" role="tab" id="popTabS" aria-selected="true" aria-controls="popB" tabindex="0">Simple</button><button type="button" role="tab" id="popTabX" aria-selected="false" aria-controls="popX" tabindex="-1">Expert</button></div>
   <h4 id="popH"></h4>

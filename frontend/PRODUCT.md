@@ -10,7 +10,7 @@ web
 
 ## Stack
 
-Server-rendered Jinja templates with HTMX partials, served by FastAPI (`backend/api/`). One hand-written stylesheet (`frontend/static/app.css`). HTMX 2.0.4 is pinned from unpkg with an SRI hash in `base.html` (vendoring it is open, see the task 7 report). No build step, no JS framework. Decided in the design doc, section 6.
+Server-rendered Jinja templates with HTMX partials, served by FastAPI (`backend/api/`). Hand-written CSS: the shared `frontend/static/app.css` and `sidebar.css`, plus one sheet per page (`ask.css`, `queue.css`, `runs.css`, `backtest.css` and the older feature sheets), and plain JS (`js/shell.js` on every page, one script per page). See frontend/DESIGN.md, Shell seams. HTMX 2.0.4 is pinned from unpkg with an SRI hash in `base.html` (vendoring it is open, see the task 7 report). No build step, no JS framework. Decided in the design doc, section 6.
 
 ## Users
 
@@ -30,8 +30,12 @@ A decision process, not a chatbot. The LLM only parses, clarifies and explains; 
 
 - Used at a desk on a laptop or external monitor during a transfer window, often alongside Transfermarkt, a video platform and a spreadsheet. Phone use is checking the approval queue between meetings. **(inferred)**
 - Demo ritual: the clock is set to summer 2022, the left-back query is asked, the formal problem, shortlist, confidence and citations are shown, then 2024 is revealed against the club's actual signing. A "SIMULATED CLOCK" banner must be visible whenever the clock is not today.
-- Three pages: Ask (query, Spec, LP, shortlist, rigor block, reveal), Queue (proposals and watches), Runs (log, cost, trace).
-- Navigation is a left sidebar (no top header): the wordmark, the pages in two groups (Decide: Ask, Queue; Review: Backtest, Replay, Runs), then a club card showing the stored club profile (club, league, non-EU places, squad places, default budget) with Edit and Switch club, which open the club profile form in a drawer, and the clock and theme menu. It collapses to an icon rail (`[`), and on a phone it is a top bar with the pages as one scrolling row.
+- Pages: Ask (query, Spec, LP, shortlist, rigor block, reveal), Approvals (proposals and watches), Activity (log, cost, trace), and in Review: Track record (the backtest) and Replay.
+- Navigation is a left sidebar (no top header): the wordmark, the pages in two groups (Decide: Ask, Approvals; Review: Track record, Replay, Activity), then a club card showing the stored club profile (club, league, non-EU places, squad places, default budget) with Edit and Switch club, which open the club profile form in a drawer, and the clock and theme menu. It collapses to an icon rail (`[`), and on a phone it is a top bar with the pages as one scrolling row.
+
+## Naming
+
+Decided by the owner for the teal shell: the pages are called **Ask**, **Approvals**, **Track record** and **Activity**, with **Replay** in the Review group. Only the visible labels changed. The URLs stay `/`, `/queue`, `/backtest`, `/runs` and `/replay`, so links, tests and the README keep working, and code names (templates, routes, CSS and JS files) keep the old words (`queue`, `backtest`, `runs`). New copy uses the new labels; page titles in the page templates follow in a later pass.
 
 ## Capabilities and Constraints
 

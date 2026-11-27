@@ -347,6 +347,7 @@
         <span>{{ m.pct(h.get("p_fit")) }}{{ m.cite(none, (), "Plays regularly, " ~ h.name, ("model", "Fit classifier: the chance he plays " ~ (m.int(fitm) if fitm else "the threshold") ~ " or more league minutes next season, scored on data before " ~ as_of ~ "."), prov) }}</span>
         <span class="meta">{% if mins is not none %}{{ m.int(mins) }} min in the last 12 months{{ m.cite(none, (), "Minutes of " ~ h.name, ("data", "Minutes in all recorded competitions in the 365 days before " ~ as_of ~ ", summed from appearances dated before it."), prov) }}{% endif %}</span></div>
       {%- if rmap.get(h.player_id|string) %}<span class="sr">Outcome revealed below.</span>{% endif %}
+      {%- if first %}{% include "partials/agent_entry.html" %}{% endif %}
     </article>
   {%- endfor %}
   </div>
@@ -872,7 +873,7 @@
 </div>
 
 {% include "partials/explain.html" %}
-{%- if run_id is not none and spec and spec.status == "ok" and solution %}{% include "partials/followup.html" %}{% endif %}
+{%- with fu_slot = "result" %}{% include "partials/followup_column.html" %}{% endwith %}
 {%- endif %}
 {%- endif %}
 </div>

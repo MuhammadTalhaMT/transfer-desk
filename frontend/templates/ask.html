@@ -1,6 +1,8 @@
 {%- extends "base.html" -%}
 {%- set page = "ask" -%}
 {%- block title %}Ask · Transfer Decision Agent{% endblock -%}
+{%- block page_css %}<link rel="stylesheet" href="{{ static_url | default('/static') }}/ask.css">{% endblock -%}
+{%- block page_js %}<script src="{{ static_url | default('/static') }}/js/ask.js" defer></script>{% endblock -%}
 {%- block main %}
 {%- set _spec = spec if spec is defined else none -%}
 {%- set _q = ((_spec.source_text or "").split("\n\nAnswer to your question:")[0] if _spec else "") -%}
@@ -10,3 +12,4 @@
 </form>
 {% include "partials/result.html" %}
 {%- endblock %}
+{%- block aside %}{% with fu_slot = "aside" %}{% include "partials/followup_column.html" %}{% endwith %}{% endblock %}

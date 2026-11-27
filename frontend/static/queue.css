@@ -1,0 +1,33 @@
+/* Queue page (queue.html, partials/proposal_row.html, qtitle): rules moved out of app.css unchanged. Tokens
+   only: colours come from app.css. */
+.outbox-error{color:var(--warn)}
+.outbox-error .muted{display:block;margin-top:4px;word-break:break-word}
+.props{display:grid;gap:14px}
+.mini-rail{display:flex;gap:6px;position:relative;padding-top:6px;overflow:hidden;padding-bottom:4px;min-width:120px;min-height:70px}
+.sent-tag{position:absolute;left:50%;top:26px;transform:translateX(-50%);font-size:13px;font-weight:700;color:var(--ok);visibility:hidden;white-space:nowrap}
+.prop.is-sent .sent-tag{visibility:visible}
+.prop.is-sent .mshirt{visibility:hidden}
+.prop.is-rejected .mshirt{transform:translateY(10px);opacity:.35}
+.mini-rail::before{content:"";position:absolute;left:-6px;right:-6px;top:4px;height:3px;border-radius:2px;background:var(--rail)}
+.mini-rail svg{width:46px;flex:none}
+.mini-rail svg:first-child{width:64px}
+.prop .meta2{display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--muted);margin-top:8px}
+.prop .acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.prop-picks{margin-top:10px;font-size:13.5px;border-collapse:collapse}
+.prop-picks th,.prop-picks td{padding:4px 14px 4px 0;text-align:left;font-weight:500}
+.prop-picks thead th{color:var(--muted);font-size:12.5px;font-weight:600}
+.prop-picks .r{text-align:right}
+.q-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:22px;margin-top:28px;align-items:start}
+.watch .wq{font-weight:600}
+.watch .wm{font-size:13px;color:var(--muted);margin-top:4px;display:flex;gap:6px 14px;flex-wrap:wrap}
+.prop-facts div{display:flex;gap:4px;align-items:center}
+.prop-facts dt{color:var(--muted)}
+.prop-facts dd{margin:0;color:var(--ink)}
+details.edit[open] .edit-form{position:absolute;right:0;top:calc(100% + 8px);z-index:20;width:min(340px,calc(100vw - 48px));background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:12px;box-shadow:var(--shadow)}
+@media (max-width:1100px){
+  .q-grid{grid-template-columns:1fr}
+}
+@media (max-width:760px){
+  .prop .acts{justify-content:stretch}
+  .prop .acts .btn{flex:1}
+}

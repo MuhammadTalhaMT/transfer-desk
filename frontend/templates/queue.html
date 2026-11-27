@@ -2,6 +2,8 @@
 {%- import "partials/macros.html" as m -%}
 {%- set page = "queue" -%}
 {%- block title %}Queue · Transfer Decision Agent{% endblock -%}
+{%- block page_css %}<link rel="stylesheet" href="{{ static_url | default('/static') }}/queue.css">{% endblock -%}
+{%- block page_js %}<script src="{{ static_url | default('/static') }}/js/queue.js" defer></script>{% endblock -%}
 {%- block main %}
 <div class="qhead">{% include "partials/qtitle.html" %}<span class="muted small">Only people approve. The agent and the MCP server can propose, never approve. Anything that would leave the club is a draft until it is approved and sent here.</span></div>
 <div class="q-grid">

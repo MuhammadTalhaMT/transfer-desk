@@ -2,6 +2,8 @@
 {%- import "partials/macros.html" as m -%}
 {%- set page = "runs" -%}
 {%- block title %}Runs · Transfer Decision Agent{% endblock -%}
+{%- block page_css %}<link rel="stylesheet" href="{{ static_url | default('/static') }}/runs.css">{% endblock -%}
+{%- block page_js %}<script src="{{ static_url | default('/static') }}/js/runs.js" defer></script>{% endblock -%}
 {#- Context: runs (run_view rows, newest first, with `question`), selected (the row whose trace shows), trace
     (trace_view of its tool calls). Source for every figure: the runs and tool_calls tables in app state. -#}
 {%- block main %}

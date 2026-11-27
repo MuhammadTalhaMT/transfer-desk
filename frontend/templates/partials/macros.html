@@ -136,7 +136,7 @@
     server-rendered from context, so the numbers in help match the page.
     expert: the same term for an analyst, as a list of lines. A line is a string (a sentence) or {"f": "..."}
     (a formula, shown as code). Given, the leaf opens on a Simple tab with an Expert tab beside it; none
-    keeps the single plain leaf. The list goes out as JSON in data-x and app.js builds it with textContent,
+    keeps the single plain leaf. The list goes out as JSON in data-x and js/shell.js builds it with textContent,
     so no line is ever parsed as HTML. -#}
 {%- macro q(title, body, source, label=none, expert=none) -%}
 {%- set _x = ([expert] if expert is string else expert) if expert else none -%}

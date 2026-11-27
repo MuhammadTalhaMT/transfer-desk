@@ -1,40 +1,49 @@
 /* The sidebar (frontend/DESIGN.md, Layout: Sidebar): the wordmark, the pages in two groups with an accent bar on
    the current one, the club card and the clock and view menu. 248px wide, an icon rail of 76px when collapsed
    (html[data-sb="collapsed"], set before paint), a top bar with one scrolling row of pages at 900px and below.
-   Colours come only from the --sb-* tokens (app.css, all three theme blocks) and the shared ones; red trim stays on
-   the Queue badge and the clock dot. */
+   Colours come only from the --sb-* tokens (app.css, all three theme blocks) and the shared ones: teal for the
+   current page, amber for the Approvals count, red for the clock dot. The look is the approved teal mockup's `.side`.
+   A page that fills {% block aside %} (base.html) gets .shell.has-aside: a third column on wide desktops only. */
 .shell{display:grid;grid-template-columns:var(--sb-w,248px) minmax(0,1fr);min-height:100vh;transition:grid-template-columns var(--sb-dur,0s) cubic-bezier(.2,.8,.2,1)}
 /* A block, not a flex column: .wrap's auto margins would turn off stretch there, and a wide table would then size
    main past the column instead of scrolling inside its .table-wrap. */
 .col{min-width:0}
+/* the third column (the chat column): open only when a page fills it, and only from 1280px; below that the aside
+   is not shown and the page keeps its two columns */
+.aside{display:none}
+@media (min-width:1280px){
+  .shell.has-aside{grid-template-columns:var(--sb-w,248px) minmax(0,1fr) var(--aside-w,360px)}
+  .shell.has-aside>.aside{display:block;position:sticky;top:0;height:100vh;overflow-y:auto;overscroll-behavior:contain;min-width:0;background:var(--surface);border-left:1px solid var(--line)}
+}
 
-.sb{position:sticky;top:0;z-index:40;height:100vh;display:flex;flex-direction:column;gap:2px;padding:18px 12px 14px;background:var(--sb-bg);color:var(--sb-ink);border-right:1px solid var(--sb-line);min-width:0}
+.sb{position:sticky;top:0;z-index:40;height:100vh;display:flex;flex-direction:column;gap:2px;padding:20px 14px 14px;background:var(--sb-bg);color:var(--sb-ink);border-right:1px solid var(--sb-line);min-width:0}
 
 /* wordmark and collapse button */
-.sb-top{display:flex;align-items:center;gap:8px;padding:0 0 18px 8px}
+.sb-top{display:flex;align-items:center;gap:8px;padding:4px 2px 18px 10px}
 .sb-logo{display:flex;align-items:center;gap:10px;min-width:0;flex:1;text-decoration:none;color:var(--sb-ink);border-radius:8px}
-.sb-mark{flex:none;width:30px;height:30px;border-radius:8px;background:var(--kit);display:grid;place-items:center}
+.sb-mark{flex:none;width:30px;height:30px;border-radius:9px;background:var(--navy-2);display:grid;place-items:center}
 .sb-mark svg{width:18px;height:18px;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-.sb-mark .m-out{stroke:var(--kit-trim)}
-.sb-mark .m-in{stroke:var(--cream-2)}
-.sb-wm{font-weight:700;font-size:18px;letter-spacing:-.02em;white-space:nowrap;overflow:hidden}
+.sb-mark .m-out{stroke:#FFFFFF}
+.sb-mark .m-in{stroke:var(--logo-in,#5EEAD4)}
+.sb-wm{font-weight:800;font-size:18px;letter-spacing:-.02em;white-space:nowrap;overflow:hidden}
 .sb-wm b{font-weight:800;color:var(--sb-accent)}
-.sb-col{flex:none;width:32px;height:32px;padding:0;display:grid;place-items:center;border:0;border-radius:8px;background:transparent;color:var(--sb-muted);transition:background .15s,color .15s}
-.sb-col:hover{background:var(--sb-hover);color:var(--sb-ink)}
-.sb-col svg{width:20px;height:20px}
+.sb-col{flex:none;width:36px;height:36px;padding:0;display:grid;place-items:center;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--sb-muted);transition:background .15s,color .15s}
+.sb-col:hover{background:var(--sb-hover);color:var(--sb-ink);border-color:var(--sb-line)}
+.sb-col svg{width:19px;height:19px}
 .sb-col .pc-out{display:none}
 :root[data-sb="collapsed"] .sb-col .pc-in{display:none}
 :root[data-sb="collapsed"] .sb-col .pc-out{display:inline}
 
 /* pages */
-.sb-nav{display:flex;flex-direction:column;gap:2px}
-.sb-grp{display:flex;flex-direction:column;gap:2px}
+.sb-nav{display:flex;flex-direction:column;gap:4px}
+.sb-grp{display:flex;flex-direction:column;gap:4px}
 .sb-gh{font-size:11.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--sb-muted);padding:14px 12px 4px;white-space:nowrap;overflow:hidden}
 .sb-grp:first-child .sb-gh{padding-top:0}
-.sb-link{position:relative;display:flex;align-items:center;gap:12px;min-height:42px;padding:0 12px;border-radius:9px;color:var(--sb-muted);font-weight:600;font-size:14.5px;text-decoration:none;white-space:nowrap;transition:background .15s,color .15s}
+.sb-link{position:relative;display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:10px;color:var(--sb-muted);font-weight:600;font-size:15px;text-decoration:none;white-space:nowrap;transition:background .15s,color .15s}
 .sb-link:hover{background:var(--sb-hover);color:var(--sb-ink)}
-.sb-link[aria-current="page"]{background:var(--sb-accent-soft);color:var(--sb-accent);font-weight:700}
-.sb-link[aria-current="page"]::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:4px;border-radius:0 4px 4px 0;background:var(--sb-accent)}
+.sb-link[aria-current="page"]{background:var(--sb-accent-soft);color:var(--brand-ink);font-weight:700;border-radius:0 10px 10px 0}
+.sb-link[aria-current="page"] .sb-ic{color:var(--sb-accent)}
+.sb-link[aria-current="page"]::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:4px;border-radius:4px;background:var(--sb-accent)}
 .sb-ic{flex:none;width:20px;height:20px}
 .sb-lbl{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .sb-link .badge{margin-left:auto}
@@ -45,9 +54,14 @@
 
 /* foot: the club card and the menu */
 .sb-foot{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding-top:12px}
-.sb-card{background:var(--paper);border:1px solid var(--sb-line);border-radius:12px;padding:12px}
+.sb-card{background:var(--surface);border:1px solid var(--sb-line);border-radius:var(--r);padding:12px;box-shadow:var(--card-shadow)}
 .sb-card-h{display:flex;align-items:center;gap:10px;min-width:0}
-.crest{flex:none;width:36px;height:36px;border-radius:9px;background:var(--panel);border:1px solid var(--sb-line);display:grid;place-items:center;font-size:12px;font-weight:800;letter-spacing:.02em;color:var(--sb-ink)}
+.crest{position:relative;flex:none;width:36px;height:36px;border-radius:10px;background:var(--surface);border:1px solid var(--sb-line);display:grid;place-items:center;overflow:hidden;font-size:12px;font-weight:800;letter-spacing:.02em;color:var(--ink-2)}
+/* a crest image (club_card.crest) sits on white whatever the theme, as crests are drawn for; the initials stay
+   under it in the tree and show if the image fails (the img's onerror drops data-img) */
+.crest[data-img]{background:#FFFFFF}
+.crest img{width:78%;height:78%;object-fit:contain}
+.crest[data-img] .crest-ini{display:none}
 .crest.is-empty{border-style:dashed;background:transparent}
 .sb-card-t{min-width:0}
 .sb-card-n{font-weight:700;font-size:14.5px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -59,36 +73,41 @@
 .sb-fact dd{margin:0;font-weight:700;color:var(--sb-ink);text-align:right;min-width:0}
 .sb-fact dd.off{font-weight:500;color:var(--sb-muted)}
 .sb-card-b{display:flex;gap:8px;margin-top:12px}
-.sb-btn{flex:1;min-height:36px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;border:1px solid var(--sb-line);background:var(--paper);color:var(--sb-ink);font-weight:600;font-size:13.5px;text-decoration:none;white-space:nowrap;transition:background .15s,box-shadow .15s}
+.sb-btn{flex:1;min-height:38px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;border:1px solid var(--sb-line);background:var(--surface);color:var(--sb-ink);font-weight:600;font-size:13.5px;text-decoration:none;white-space:nowrap;transition:background .15s,box-shadow .15s}
 .sb-btn:hover{background:var(--sb-hover)}
 .sb-btn-pri{background:var(--btn);border-color:var(--btn);color:var(--btn-ink)}
-.sb-btn-pri:hover{background:var(--btn);box-shadow:var(--btn-hover-shadow)}
+.sb-btn-pri:hover{background:var(--brand-ink);border-color:var(--brand-ink);box-shadow:var(--btn-hover-shadow)}
+:root[data-theme="dark"] .sb-btn-pri:hover{background:var(--mark);border-color:var(--mark)}
 .sb-crest-btn{display:none;position:relative;text-decoration:none;color:var(--sb-ink);border-radius:10px}
 
 .hmenu-at{position:relative}
-.mbtn{position:relative;width:100%;min-height:44px;padding:0 10px 0 12px;display:flex;align-items:center;gap:10px;border:1px solid var(--sb-line);border-radius:10px;background:transparent;color:var(--sb-ink);font-weight:600;font-size:14px;white-space:nowrap;text-align:left;transition:background .15s}
-.mbtn:hover{background:var(--sb-hover)}
+/* the decision-date button (the mockup's .dbtn): "Decision date" over the date in bold, a chevron; it opens the
+   clock and view menu (the date picker, +30 d, Use latest data, the theme) */
+.mbtn{position:relative;width:100%;min-height:48px;padding:6px 8px 6px 12px;display:flex;align-items:center;gap:10px;border:0;border-radius:10px;background:transparent;color:var(--sb-muted);font-weight:600;font-size:12.5px;white-space:nowrap;text-align:left;transition:background .15s}
+.mbtn:hover,.mbtn[aria-expanded="true"]{background:var(--sb-hover);color:var(--sb-ink)}
 .mb-ic{position:relative;flex:none;display:grid;place-items:center;width:20px;height:20px;color:var(--sb-muted)}
 .mb-ic svg.ico{width:18px;height:18px}
 .mb-ic .mb-dot{position:absolute;top:-3px;right:-4px;box-shadow:0 0 0 2px var(--sb-bg)}
-.mb-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.mb-chev{width:12px;height:12px;flex:none;fill:none;stroke:var(--sb-muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.mb-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;flex-direction:column;line-height:1.25}
+.mb-k{font-size:11.5px;font-weight:600;color:var(--ink-3)}
+.mb-date{font-size:13.5px;font-weight:700;color:var(--sb-ink);overflow:hidden;text-overflow:ellipsis}
+.mb-chev{width:14px;height:14px;flex:none;fill:none;stroke:var(--sb-muted);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 /* the menu opens to the right of the sidebar (12px clear of its edge: the 12px padding plus 12px), its bottom
    level with the button's */
 .sb .hmenu{left:calc(100% + 24px);right:auto;top:auto;bottom:0}
 
 /* the club drawer (base.html #clubDrawer): a modal from the right over a scrim */
-.cpd-scrim{position:fixed;inset:0;z-index:47;background:rgba(11,16,32,.38)}
-.cpd{position:fixed;top:0;right:0;bottom:0;z-index:48;width:min(480px,100vw);display:flex;flex-direction:column;background:var(--panel);color:var(--ink);border-left:1px solid var(--line);box-shadow:var(--shadow)}
+.cpd-scrim{position:fixed;inset:0;z-index:47;background:rgba(15,23,42,.25)}
+.cpd{position:fixed;top:0;right:0;bottom:0;z-index:48;width:min(480px,100vw);display:flex;flex-direction:column;background:var(--surface);color:var(--ink);border-left:1px solid var(--line);box-shadow:0 18px 48px rgba(15,23,42,.18),0 2px 6px rgba(15,23,42,.06)}
 .cpd[hidden],.cpd-scrim[hidden]{display:none}
-.cpd-h{display:flex;align-items:center;gap:12px;padding:16px 16px 14px 22px;border-bottom:1px solid var(--line)}
+.cpd-h{display:flex;align-items:center;gap:12px;padding:20px 22px 12px;border-bottom:1px solid var(--line)}
 .cpd-h h2{flex:1;font-size:20px;line-height:1.25}
 .cpd-h h2:focus{outline:none}
-.cpd-x{flex:none;width:40px;height:40px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--muted);transition:background .15s,color .15s}
-.cpd-x:hover{background:var(--ground);color:var(--ink)}
+.cpd-x{flex:none;width:40px;height:40px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink-2);transition:background .15s,color .15s}
+.cpd-x:hover{background:var(--hover);color:var(--ink)}
 .cpd-x svg.ico{width:14px;height:14px}
 .cpd-b{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:18px 22px 28px}
-.cpd-ok{display:flex;align-items:center;gap:8px;margin-bottom:14px;padding:8px 12px;border-radius:9px;background:var(--ok-soft);color:var(--ink)}
+.cpd-ok{display:flex;align-items:center;gap:8px;margin-bottom:14px;padding:8px 12px;border-radius:10px;background:var(--ok-soft);color:var(--ink)}
 .cpd-ok svg.ico{width:14px;height:14px;color:var(--ok);flex:none}
 /* a failed load or save, under the header (kept in the tree when empty, so the alert is announced when it fills) */
 .cpd-err{margin:0;padding:10px 22px;background:var(--trim-soft);color:var(--trim-deep);border-bottom:1px solid var(--line)}
@@ -164,4 +183,5 @@
   .sb-wm{font-size:16px}
   .mbtn{padding:0 10px 0 9px;gap:7px}
   .mb-cc{display:none}
+  .mb-k{display:none}
 }
