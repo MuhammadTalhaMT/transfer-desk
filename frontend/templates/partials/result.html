@@ -577,7 +577,8 @@
         <p class="pc-name"><a class="nm-a" href="/players/{{ h.player_id }}{{ _run_q }}">{{ h.name }}</a></p>
         <div class="cl tagline">{% if h.get("age") is not none %}Age {{ h.age }} · {% endif %}{{ h.sub_position }} · {{ h.get("club_name") or "Club not on record" }}{% if lg %} · {% if h.get("league_flag") %}<span class="fl-nw">{{ m.flag(h.get("league_flag"), _st) }}{{ lg }}</span>{% else %}{{ lg }}{% endif %}{% endif %}{% if h.get("foot") %} · {{ h.foot|capitalize }} foot{% endif %}{% if not _bd %}{% if cz %} · {{ cz }}{% endif %}{% if "is_eu" in h %}, {{ "counts as EU" if h.is_eu is true else ("non-EU" if h.is_eu is false else "EU status unknown") }}{% endif %}{% endif %}{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Club, age, foot and citizenship of " ~ h.name, ("data", "Club on " ~ as_of ~ ": the latest transfer or appearance dated before it. Age in completed years on that date, from the date of birth. Foot from the player row." ~ cz_from), prov) }}</div>
         <div class="pc-tags">
-          <span class="tag good">{{ m.icon("check") }}Recommended</span>
+          {#- When the pick keeps first place in under half the re-solves, it leads; it is not a firm recommendation. -#}
+          <span class="tag good">{{ m.icon("check") }}{{ "Leading pick" if (_close and verdict.sens_keep * 2 < verdict.sens_total) else "Recommended" }}</span>
           {%- if _close %}<span class="tag warn">Close call with {% if _cns.pm %}<button type="button" class="pm-open tag-who" data-pm="{{ _close.pid }}" aria-label="Open the summary for {{ _close.full }}">{{ _close.name }}</button>{% elif _close.pid is defined and _close.pid is not none %}<a class="tag-who" href="/players/{{ _close.pid }}{{ _run_q }}">{{ _close.name }}</a>{% else %}{{ _close.name }}{% endif %}</span>{% endif %}
           {%- if _bd %}<span class="tag-c"><span class="eu-badge {{ _bd.kind }}">{{ m.flag(_bd.get("flag"), _st) }}{{ _bd.text }}</span>{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Citizenship of " ~ h.name, ("data", "Citizenships from the player row plus Wikidata's recorded citizenships, both present-day values; the one shown is the one that decides." ~ cz_from ~ " Counts as EU on " ~ as_of ~ " when any is EU, EEA or Swiss, or, for a LaLiga target, a Cotonou (ACP) state's, by backend/data/eu.py; a missing citizenship counts as non-EU, as the solver counts it." ~ (" Places counted against this run's non-EU cap of " ~ cap ~ "." if cap is not none else " This run sets no non-EU cap.")), prov) }}</span>{% endif %}
           {%- set _fls = (((rigor.get("flags") or []) if rigor else []) | selectattr("player_id", "equalto", h.player_id) | list) or ([h.avail_flag] if h.get("avail_flag") else []) %}
@@ -654,7 +655,11 @@
     {%- set _recs = (records | selectattr("position", "equalto", h.sub_position) | list) if records|length > 1 else (records if first_rail else []) %}
     {%- set _low = lo is not none and lo < h.price_eur %}
     {%- set _pf = h.get("p_fit") %}
-    {%- if _close or _low or (_pf is not none and _pf < 0.5) or _recs %}
+    {%- set _bud = first_rail and budget_from_profile is defined and budget_from_profile %}
+    {#- The minutes estimate leans on the league average when few past players made his move (settle_view). -#}
+    {%- set _st5 = settle if (first_rail and spec.problem_type == "sign_one" and settle is defined and settle) else none %}
+    {%- set _thin = _st5 and (not _st5.same) and _st5.n is not none and _st5.n < 10 and _pf is not none %}
+    {%- if _close or _bud or _thin or _low or (_pf is not none and _pf < 0.5) or _recs %}
     <div class="pc-risk" role="note" aria-label="Before you decide">
       <p class="pc-rk-h">{{ m.icon("warn") }}Before you decide</p>
       <ul>
@@ -664,10 +669,16 @@
                   "Re-solved at " ~ grid_txt ~ ", " ~ verdict.sens_total ~ " cells: the cell at this run's weights reuses this solve, every other cell is a full MILP re-solve. A cell goes against the pick when the solver's changed flag says its selected set differs from the one at this run's weights.",
                   "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ ". The default λ 0.5, κ 0.5 was chosen on the 2018 and 2019 summers (reports/sweep.md)."]) }}</li>
         {%- endif %}
+        {%- if _bud %}
+        <li><b>The budget was assumed.</b> Your question gave none, so we used {{ m.money(spec.constraints.budget_eur) }} from your club profile. Ask again with your figure if it is different.</li>
+        {%- endif %}
+        {%- if _thin %}
+        <li><b>{{ "He may not play much, and that estimate is weak." if _pf < 0.5 else "His minutes estimate is weak." }}</b> {% if _st5.n == 0 %}Our data has no past moves from {{ _st5["from"] or "his league" }} to {{ _st5.to or "the new league" }}{% else %}Only {{ m.int(_st5.n) }} past {{ "player" if _st5.n == 1 else "players" }} moved from {{ _st5["from"] or "his league" }} to {{ _st5.to or "the new league" }}{% endif %}, so his {{ m.pct(_pf) }} chance of regular minutes leans on the league average.</li>
+        {%- endif %}
         {%- if _low %}
         <li><b>He could be worth less than his fee.</b> In the low case he is worth {{ m.money(lo) }} in 2 years, {{ m.money(h.price_eur - lo) }} under the {{ m.money(h.price_eur) }} fee.</li>
         {%- endif %}
-        {%- if _pf is not none and _pf < 0.5 %}
+        {%- if _pf is not none and _pf < 0.5 and not _thin %}
         <li><b>He may not play much.</b> The fit model gives him {{ m.pct(_pf) }} to play {{ m.int(fitm) if fitm else "regular" }}{{ "+" if fitm else "" }} league minutes next season.</li>
         {%- endif %}
         {%- for rec in _recs %}

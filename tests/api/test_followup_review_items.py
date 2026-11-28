@@ -137,6 +137,49 @@ def test_about_card_says_when_his_route_has_no_past_movers(env):
     assert "No record for his route" not in html  # he already plays there: nothing to settle into
 
 
+def test_budget_from_profile_reads_the_memory_note():
+    s = _spec(False)
+    assert not cx.budget_from_profile(s)
+    s.applied_from_memory = ["Club FC Groningen (club 202) from the club profile.", "Budget EUR 3.00M from your club profile."]
+    assert cx.budget_from_profile(s)
+
+
+def _risk(html: str) -> str:
+    m = re.search(r'<div class="pc-risk"[^>]*>(.*?)</div>', html, re.S)
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", m.group(1))) if m else ""
+
+
+def test_before_you_decide_names_an_assumed_budget_and_a_thin_minutes_estimate(env):
+    app, con, run = env["client"].app, env["con"], env["run"]
+    ctx = cx.ask_context(con, run.id)
+    tpl = app.state.templates.get_template("partials/result.html")
+    assert "The budget was assumed" not in _risk(tpl.render(**ctx))
+    pick = ctx["rails"][0]["hangers"][0]
+    ctx["budget_from_profile"] = True
+    ctx["settle"] = cx.settle_view({"adaptation_rate": 0.6417, "adaptation_n": 0, "league_id": None}, "Eredivisie", "NL1")
+    risk = _risk(tpl.render(**ctx))
+    assert "The budget was assumed. Your question gave none, so we used " in risk and " from your club profile." in risk
+    assert ("Our data has no past moves from his league to Eredivisie, so his " + cx.pct(pick["p_fit"])
+            + " chance of regular minutes leans on the league average.") in risk
+    # a low chance and a thin sample make one line, not two saying the same figure
+    pick["p_fit"] = 0.48
+    risk = _risk(tpl.render(**ctx))
+    assert "He may not play much, and that estimate is weak." in risk and risk.count("48%") == 1
+
+
+def test_a_pick_that_keeps_first_place_in_under_half_the_settings_is_the_leading_pick(env):
+    app, con, run = env["client"].app, env["con"], env["run"]
+    ctx = cx.ask_context(con, run.id)
+    tpl = app.state.templates.get_template("partials/result.html")
+    assert ctx["verdict"] and ctx["verdict"].get("close"), "fixture run has a close call"
+    total = ctx["verdict"]["sens_total"]
+    ctx["verdict"] = dict(ctx["verdict"], sens_keep=total // 2 - 1)
+    assert "Leading pick" in tpl.render(**ctx)
+    ctx["verdict"] = dict(ctx["verdict"], sens_keep=total // 2)
+    html = tpl.render(**ctx)
+    assert "Leading pick" not in html and "Recommended" in html
+
+
 def test_agent_words_print_plain_but_the_stored_text_is_unchanged():
     raw = "**Why Musa.** He played 2,559 minutes (S3). His chance of regular minutes is 0.655."
     v = cx.explanation_view({"explanation": raw, "picks": [{"p_fit": 0.6553621881337731}]})

@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 
-from backend.agent import offline_parse, prose
+from backend.agent import memory, offline_parse, prose
 from backend.agent.spec import Constraints, Spec
 from backend.api import flags
 from backend.approvals.payload import shortlist_payload, stored_answer
@@ -642,6 +642,12 @@ def money(v: Any) -> str:
 def short_m(v: Any) -> str:
     """14.00M, 850k: money without the currency, for bar labels."""
     return money(v).replace("EUR ", "")
+
+
+def budget_from_profile(spec: Spec) -> bool:
+    """True when the question named no budget and the club profile's default was used (memory._apply_defaults
+    notes it as "Budget EUR 3.00M from your club profile.")."""
+    return any(ln.startswith("Budget EUR ") and ln.endswith(memory.PROFILE_NOTE_TAIL) for ln in spec.applied_from_memory)
 
 
 def pct(v: Any) -> str:
@@ -2000,6 +2006,7 @@ def ask_display(spec: Spec, sol: dict, pool_points: list[dict] | None, payload: 
         "settle": settle_view(pick, league_short(spec.constraints.target_league), spec.constraints.target_league,
                               as_of=spec.as_of, data_version=data_version) if pick else None,
         "target_short": league_short(spec.constraints.target_league),
+        "budget_from_profile": budget_from_profile(spec),
         "scatter": scatter_view(pool_points, budget),
         "deals": deals_view(spec, sol, pool_points),
         "money_curve": curve_view(view.get("budget_curve"), pool_points, spec.as_of.isoformat()),
