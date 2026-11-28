@@ -10,6 +10,20 @@ A club describes a recruitment need in plain words ("we need a left back under 3
 
 Submission for SoccerSolver's "AI Engineer, Agents" challenge, option 4.
 
+## Live demo
+
+Try it without installing anything: **https://transferdesk.aiwithtalha.com**
+
+| Login | |
+|---|---|
+| User | `soccersolver` |
+| Password | `LtGYAppg8WnLHqrz20l15rMB` |
+
+- It runs this repository's code on the same pinned data, with a live Anthropic key, so asks are read and explained by Claude (about 5 to 7 US cents each, shown in **Activity**).
+- The clock is set to 1 July 2022, so every answer uses only data from before that date and **Reveal what happened** can show the next two years.
+- Visitors share one clock, one set of runs and one Approvals queue: what you ask, approve or replay, the next visitor sees.
+- Follow the four steps under [Quickstart](#quickstart) from "Then, in the panel", starting at step 2.
+
 ## What the challenge asked for, and where it is
 
 | Ask | How it is met | Where |

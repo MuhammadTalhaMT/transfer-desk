@@ -10,6 +10,20 @@ Un club describe una necesidad de fichaje con sus propias palabras ("necesitamos
 
 Entrega para el reto "AI Engineer, Agents" de SoccerSolver, opción 4.
 
+## Demo en vivo
+
+Pruébalo sin instalar nada: **https://transferdesk.aiwithtalha.com**
+
+| Acceso | |
+|---|---|
+| Usuario | `soccersolver` |
+| Contraseña | `LtGYAppg8WnLHqrz20l15rMB` |
+
+- Ejecuta el código de este repositorio sobre los mismos datos fijados, con una clave de Anthropic activa, así que Claude lee y explica cada pregunta (unos 5 a 7 céntimos de dólar cada una, visibles en **Activity**).
+- El reloj está en el 1 de julio de 2022: cada respuesta usa solo datos anteriores a esa fecha y **Reveal what happened** puede mostrar los dos años siguientes.
+- Los visitantes comparten un reloj, un historial de ejecuciones y una cola de Approvals: lo que preguntes, apruebes o reproduzcas lo verá el siguiente visitante.
+- Sigue los cuatro pasos de [Inicio rápido](#inicio-rápido) desde "Después, en el panel", empezando por el paso 2.
+
 ## Qué pedía el reto y dónde está
 
 | Petición | Cómo se cumple | Dónde |
