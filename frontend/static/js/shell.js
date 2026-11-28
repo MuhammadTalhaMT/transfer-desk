@@ -285,8 +285,10 @@
     var today = parseISO(b.getAttribute("data-today")) || new Date();
     var end = parseISO(b.getAttribute("data-end"));
     var max = end && end < today ? end : today;
-    return { cur: parseISO(b.getAttribute("data-cur")) || max, end: end, today: today, max: max };
+    /* min: the first day the clock accepts (settings.data_start); without it only the server refuses earlier dates. */
+    return { cur: parseISO(b.getAttribute("data-cur")) || max, end: end, today: today, max: max, min: parseISO(b.getAttribute("data-start")) };
   }
+  function outside(d, B) { return d > B.max || (B.min && d < B.min); }
   function renderDp() {
     var dp = $("#dp"), B = dpBounds();
     var y = viewM.getFullYear(), mo = viewM.getMonth();
@@ -294,14 +296,14 @@
     var g = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(function (w) { return '<span class="w" aria-hidden="true">' + w + "</span>"; }).join("");
     for (var i = 0; i < first; i++) g += "<span></span>";
     for (var d = 1; d <= days; d++) {
-      var dt = new Date(y, mo, d), dis = dt > B.max, sel = pend && dt.getTime() === pend.getTime(), now = B.cur && dt.getTime() === B.cur.getTime(), isEnd = B.end && dt.getTime() === B.end.getTime();
-      g += '<button type="button" ' + (dis ? "disabled " : "") + 'class="' + (sel ? "sel " : "") + (now ? "now " : "") + (isEnd ? "end" : "") + '" data-d="' + iso(dt) + '" aria-pressed="' + (sel ? "true" : "false") + '" aria-label="' + d + " " + MONTHS[mo] + " " + y + (dis ? ", after the data ends" : "") + (now ? ", current" : "") + '">' + d + "</button>";
+      var dt = new Date(y, mo, d), early = !!(B.min && dt < B.min), dis = dt > B.max || early, sel = pend && dt.getTime() === pend.getTime(), now = B.cur && dt.getTime() === B.cur.getTime(), isEnd = B.end && dt.getTime() === B.end.getTime();
+      g += '<button type="button" ' + (dis ? "disabled " : "") + 'class="' + (sel ? "sel " : "") + (now ? "now " : "") + (isEnd ? "end" : "") + '" data-d="' + iso(dt) + '" aria-pressed="' + (sel ? "true" : "false") + '" aria-label="' + d + " " + MONTHS[mo] + " " + y + (early ? ", before the data starts" : (dis ? ", after the data ends" : "")) + (now ? ", current" : "") + '">' + d + "</button>";
     }
     var step = function (k, lbl) { var to = dpStep(k); return '<button type="button" data-dp="' + k + '"' + (to ? "" : " disabled") + ">" + lbl + "</button>"; };
     var same = B.cur && pend && pend.getTime() === B.cur.getTime();
-    var lastM = B.max.getFullYear() * 12 + B.max.getMonth(), thisM = y * 12 + mo;
+    var lastM = B.max.getFullYear() * 12 + B.max.getMonth(), thisM = y * 12 + mo, firstM = B.min ? B.min.getFullYear() * 12 + B.min.getMonth() : null;
     var endLbl = B.end ? "Data ends " + B.end.getDate() + " " + MONTHS[B.end.getMonth()].slice(0, 3) + " " + B.end.getFullYear() : "Latest data: today";
-    dp.innerHTML = '<div class="dp-h"><button type="button" aria-label="Previous month" data-dp="prev"><svg aria-hidden="true"><use href="#i-l"/></svg></button><span>' + MONTHS[mo] + " " + y +
+    dp.innerHTML = '<div class="dp-h"><button type="button" aria-label="Previous month" data-dp="prev"' + (firstM !== null && thisM <= firstM ? " disabled" : "") + '><svg aria-hidden="true"><use href="#i-l"/></svg></button><span>' + MONTHS[mo] + " " + y +
       '</span><button type="button" aria-label="Next month" data-dp="next"' + (thisM >= lastM ? " disabled" : "") + '><svg aria-hidden="true"><use href="#i-r"/></svg></button></div><div class="dp-g">' + g +
       '</div><div class="dp-q" role="group" aria-label="Move the date">' + step("y-1", "-1 year") + step("m-1", "-1 month") + step("m+1", "+1 month") + step("y+1", "+1 year") +
       '</div><div class="dp-f"><span>' + endLbl + '</span><button type="button" data-dp="latest">Latest data</button></div>' +
@@ -309,13 +311,14 @@
       '<div class="dp-a"><button type="button" class="btn btn-ghost btn-sm" data-dp="cancel">Cancel</button><button type="button" class="btn btn-primary btn-sm" data-dp="save"' + (same ? " disabled" : "") + ">Save</button></div>";
   }
   function dlbl(d) { return d ? d.getDate() + " " + MONTHS[d.getMonth()].slice(0, 3) + " " + d.getFullYear() : "not set"; }
-  /* A quick step from the pending date, or null when it would pass the last day with data. A month step keeps the
-     day where it can and lands on the month's last day where it cannot (31 Jan + 1 month is 28 or 29 Feb). */
+  /* A quick step from the pending date, or null when it would pass the last day with data or fall before the first
+     day the clock accepts (no clamping at either end). A month step keeps the day where it can and lands on the
+     month's last day where it cannot (31 Jan + 1 month is 28 or 29 Feb). */
   function dpStep(k) {
     if (!pend) return null;
     var B = dpBounds(), y = pend.getFullYear(), mo = pend.getMonth() + ({ "y-1": -12, "m-1": -1, "m+1": 1 }[k] || 12);
     var last = new Date(y, mo + 1, 0).getDate(), to = new Date(y, mo, Math.min(pend.getDate(), last));
-    return to > B.max ? null : to;
+    return outside(to, B) ? null : to;
   }
   /* Move the pending date, show its month and keep focus in the picker (the button that was used, or the day). */
   function dpSet(d, keep) {
@@ -355,17 +358,31 @@
     if (G) G.to("#dp", { autoAlpha: 0, y: T(-6), duration: T(0.16), ease: "power2.in" });
     else $("#dp").style.visibility = "hidden";
   }
-  /* Save: post the pending date through the clock form (no advance_days: requestSubmit without a submitter). */
+  /* Save: post the pending date through the clock form (no advance_days: requestSubmit without a submitter).
+     The label and hidden input change before the POST; clockPrev keeps what they held, so a refused date (a 400,
+     no answer, a timeout) puts them back (restoreClock, from onFail). A swap of the body clears it. */
   function pickDate(isoDate) {
     closeDp();
-    var inp = $("#clockDate"), form = $("#clockForm"); if (!inp || !form) return;
+    var inp = $("#clockDate"), form = $("#clockForm"), lbl = $("#dateLbl"); if (!inp || !form) return;
     var d = parseISO(isoDate);
-    easeText($("#dateLbl"), d.getDate() + " " + MONTHS[d.getMonth()].slice(0, 3) + " " + d.getFullYear());
+    clockPrev = { val: inp.value, lbl: lbl ? lbl.textContent : null };
+    easeText(lbl, d.getDate() + " " + MONTHS[d.getMonth()].slice(0, 3) + " " + d.getFullYear());
     inp.value = isoDate;
     clockChanged = true;
     if (form.requestSubmit) form.requestSubmit(); else form.submit();
   }
-  var clockChanged = false;
+  function restoreClock() {
+    var p = clockPrev; clockPrev = null; clockChanged = false;
+    if (!p) return;
+    var inp = $("#clockDate"), lbl = $("#dateLbl");
+    if (inp) inp.value = p.val;
+    if (lbl && p.lbl !== null) {
+      /* an ease to the refused date may still be running: stop it first, or it lands after the restore */
+      if (G) { G.killTweensOf(lbl); G.set(lbl, { clearProps: "opacity,visibility,transform" }); }
+      easeText(lbl, p.lbl);
+    }
+  }
+  var clockChanged = false, clockPrev = null;
 
   /* ------------------------------------------------------------ sidebar menu (clock and view) */
   /* One menu button at the foot of the sidebar opens a card to the right of the sidebar, bottom-aligned with the
@@ -450,6 +467,7 @@
   }
   function onFail(e, msg) {
     var elt = e.detail && e.detail.elt, tgt = e.detail && e.detail.target;
+    if (elt && elt.closest && elt.closest("#clockForm")) restoreClock(); /* the date the picker showed was never set */
     /* The club drawer: the flash sits under its scrim and outside the dialog, so the reason goes in the drawer. */
     if (cpOpen && ((tgt && tgt.id === "cpBody") || (elt && elt.closest && elt.closest("#clubDrawer")))) { cpFail(msg); return; }
     if (run("fail", e, msg)) return; /* Ask: the progress card, the explanation card, the shirts, a rule switch */
@@ -750,6 +768,7 @@
   document.addEventListener("htmx:beforeSwap", function (e) {
     var tg = e.detail.target;
     if (!e.detail.shouldSwap || !tg) return;
+    if (tg === document.body) clockPrev = null; /* the clock was set: the new body carries its own label and input */
     /* A swap parses its HTML with scripting off, so a <noscript> block would arrive as live markup (its style shows
        the closed club rules, its button doubles the slider). HTMX only runs with JavaScript on: drop them. */
     if (typeof e.detail.serverResponse === "string" && e.detail.serverResponse.indexOf("<noscript") !== -1) {

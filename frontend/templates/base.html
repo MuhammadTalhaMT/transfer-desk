@@ -5,6 +5,8 @@
 {%- set _dd = decision_date if (decision_date is defined and decision_date is not none) else _sim -%}
 {%- set _today = ((today() if today is callable else today) if today is defined else none) -%}
 {%- set _end = data_end if (data_end is defined and data_end is not none) else none -%}
+{#- The first day the clock accepts (settings.data_start, from routes.base_ctx); the date picker disables days before it. -#}
+{%- set _start = data_start if (data_start is defined and data_start is not none) else none -%}
 {%- set _simulated = simulated if simulated is defined else (_sim is not none) -%}
 {%- set _months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] -%}
 {%- macro dlabel(d) -%}{%- set s = m.date(d) -%}{%- if s == "n/a" -%}Set date{%- else -%}{{ s[8:10]|int }} {{ _months[s[5:7]|int - 1] }} {{ s[:4] }}{%- endif -%}{%- endmacro -%}
@@ -156,7 +158,7 @@
           <div class="clock-grp" role="group" aria-label="Clock">
           <div class="hm-row">
             <button type="button" class="mi" role="menuitem" id="dateBtn" aria-haspopup="dialog" aria-expanded="false"
-                    data-cur="{{ m.date(_dd) if _dd is not none else '' }}" data-end="{{ m.date(_end) if _end is not none else '' }}" data-today="{{ m.date(_today) if _today is not none else '' }}"
+                    data-cur="{{ m.date(_dd) if _dd is not none else '' }}" data-start="{{ m.date(_start) if _start is not none else '' }}" data-end="{{ m.date(_end) if _end is not none else '' }}" data-today="{{ m.date(_today) if _today is not none else '' }}"
                     aria-label="Decision date, {{ dlabel(_dd) if _dd is not none else 'not known' }}. Choose another">{{ m.icon("cal") }}<span id="dateLbl">{{ dlabel(_dd) if _dd is not none else "Set date" }}</span></button>
             <button type="submit" class="mi mi-30" role="menuitem" id="plus30" name="advance_days" value="30" {% if not _can_advance %}disabled{% endif %} title="{{ _adv_why }}">+30 d</button>
           </div>

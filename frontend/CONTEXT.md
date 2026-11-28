@@ -32,6 +32,7 @@ Scripts: `js/shell.js` (loaded on every page) holds the clock and view menu, the
 | `today` | date, or a callable returning one | yes | The real date. |
 | `decision_date` | date or None | no | The as-of date an ask would use now (`routes.decision_date`): the clock when set, else the data end or today, whichever is earlier. |
 | `simulated` | bool | no | True when the clock is set. |
+| `data_start` | date | no | The first day the clock accepts (`settings.data_start`); the date picker disables days and steps before it. |
 | `data_version` | str | yes | Pinned snapshot id: named in the strip's cite pop (and the footer). |
 | `page` | str | no | Nav highlight: `ask` (Ask), `queue` (Approvals), `backtest` (Track record), `replay` (Replay), `runs` and `run` (both Activity); `player` highlights none. Each page template sets its own; routes may omit it. |
 | `pending_count` | int | no | Badge on the sidebar's Approvals link. |
@@ -50,7 +51,7 @@ Sidebar hooks (`header.sb#sidebar`, frontend/DESIGN.md, Layout: Sidebar). These 
 |---|---|---|
 | `#menuBtn` (`aria-haspopup="menu"`, `aria-expanded`, `aria-controls="hmenu"`) | sidebar foot, under the club card | js/shell.js opens and closes the menu |
 | `#hmenu` (`role="menu"`) | to the right of the sidebar, bottom-aligned with the button; a full-width sheet at 900px and below | js/shell.js; Esc, outside click and focus leaving close it |
-| `#clockForm`, `#clockDate`, `#dateBtn` (`data-cur`, `data-end`, `data-today`), `#dateLbl`, `#plus30` | first group in the menu | the date picker posts the form; `hx-disabled-elt="#clockForm button"` and `hx-indicator="#clockBusy"` are unchanged |
+| `#clockForm`, `#clockDate`, `#dateBtn` (`data-cur`, `data-start`, `data-end`, `data-today`), `#dateLbl`, `#plus30` | first group in the menu | the date picker posts the form; `hx-disabled-elt="#clockForm button"` and `hx-indicator="#clockBusy"` are unchanged |
 | `.clock-grp` (`role="group"`, "Clock") | inside `#clockForm` (the form itself has no role) | groups the date row and "Use latest data" for assistive tech |
 | `#latestBtn` (`data-today`) | menu, only while the clock is set | js/shell.js sets `#clockDate` to today's date and submits the form directly (not through the picker), which clears the clock; `#dateLbl` is left alone |
 | `.hm-clock` | top of `#hmenu` while the strip shows | phone-only heading (CSS hides it above 900px), `aria-hidden` |

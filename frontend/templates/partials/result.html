@@ -275,6 +275,9 @@
     run's sensitivity cells hold it (LAM_GRID and KAPPA_GRID in backend/solver/milp.py when there are none). -#}
 {%- set w_lam, w_kap = spec.weights.lam, spec.weights.kappa -%}
 {%- set w_theta = (spec.weights.theta|default(0)) or 0 -%}
+{#- The default weights, as backend/agent/spec.py Weights sets them and reports/sweep.md adopted them; the
+    Weights row in the formulation block below states the same pair. -#}
+{%- set w_def = "λ 0.5, κ 0" -%}
 {%- set obj_f = "c_i = ev_i − price_i + λ·p_fit_i·price_i − κ·downside_i" -%}
 {#- The score in plain words, said once and shown on every chart that plots it. With the pick's own parts (score_view)
     when they add up, so the step from the headline's gain to the charts' score is on the page. -#}
@@ -709,7 +712,10 @@
           <span class="tag good">{{ m.icon("check") }}{{ "Leading pick" if (_close and verdict.sens_keep * 2 < verdict.sens_total) else "Recommended" }}</span>
           {#- "with X" only when X is the runner-up in the table below; when the weightings favour someone else, say so, or the chip and the "A or B?" table name different players. #}
           {%- set _cru = _close and hs|length > 1 and _close.pid is defined and hs[1].player_id|string == _close.pid|string %}
-          {%- if _close %}<span class="tag warn">{{ "Close call with " if _cru else "Close call: other settings pick " }}{% if _cns.pm %}<button type="button" class="pm-open tag-who" data-pm="{{ _close.pid }}" aria-label="Open the summary for {{ _close.full }}">{{ _close.name }}</button>{% elif _close.pid is defined and _close.pid is not none %}<a class="tag-who" href="/players/{{ _close.pid }}{{ _run_q }}">{{ _close.name }}</a>{% else %}{{ _close.name }}{% endif %}</span>{% endif %}
+          {#- No cell named a player (runs stored before top_pick_name): verdict_view's name is then "player", so say only "Close call". #}
+          {%- set _cnamed = _close and _close.full != "another player" %}
+          {%- if _close and not _cnamed %}<span class="tag warn">Close call</span>
+          {%- elif _close %}<span class="tag warn">{{ "Close call with " if _cru else "Close call: other settings pick " }}{% if _cns.pm %}<button type="button" class="pm-open tag-who" data-pm="{{ _close.pid }}" aria-label="Open the summary for {{ _close.full }}">{{ _close.name }}</button>{% elif _close.pid is defined and _close.pid is not none %}<a class="tag-who" href="/players/{{ _close.pid }}{{ _run_q }}">{{ _close.name }}</a>{% else %}{{ _close.name }}{% endif %}</span>{% endif %}
           {%- if _bd %}<span class="tag-c"><span class="eu-badge {{ _bd.kind }}">{{ m.flag(_bd.get("flag"), _st) }}{{ _bd.text }}</span>{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Citizenship of " ~ h.name, ("data", "Citizenships from the player row plus Wikidata's recorded citizenships, both present-day values; the one shown is the one that decides." ~ cz_from ~ " Counts as EU on " ~ as_of ~ " when any is EU, EEA or Swiss, or, for a LaLiga target, a Cotonou (ACP) state's, by backend/data/eu.py; a missing citizenship counts as non-EU, as the solver counts it." ~ (" Places counted against this run's non-EU cap of " ~ cap ~ "." if cap is not none else " This run sets no non-EU cap.")), prov) }}</span>{% endif %}
           {%- set _fls = (((rigor.get("flags") or []) if rigor else []) | selectattr("player_id", "equalto", h.player_id) | list) or ([h.avail_flag] if h.get("avail_flag") else []) %}
           {%- for _fl in _fls %}
@@ -799,7 +805,7 @@
         <li><b>It is a close call.</b> {{ _close.lead }}. {{ m.q("Close call", "The ranking depends on how much the club values playing time against downside risk. We re-solved the same question with " ~ verdict.sens_total ~ " settings of those two weights: " ~ verdict.pick ~ " stays first in " ~ verdict.sens_keep ~ ", " ~ _close.split ~ ". The Track record page shows which setting has worked best on past seasons.", "Sensitivity grid of this run, " ~ verdict.sens_total ~ " re-solves", "What is a close call?",
           expert=[{"f": obj_f},
                   "Re-solved at " ~ grid_txt ~ ", " ~ verdict.sens_total ~ " cells: the cell at this run's weights reuses this solve, every other cell is a full MILP re-solve. A cell goes against the pick when the solver's changed flag says its selected set differs from the one at this run's weights.",
-                  "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ ". The default λ 0.5, κ 0.5 was chosen on the 2018 and 2019 summers (reports/sweep.md)."]) }}</li>
+                  "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ ". The default " ~ w_def ~ " was chosen on the 2018 and 2019 summers (reports/sweep.md)."]) }}</li>
         {%- endif %}
         {%- if _bud %}
         <li><b>The budget was assumed.</b> Your question gave none, so we used {{ m.money(spec.constraints.budget_eur) }} from your club profile. Ask again with your figure if it is different.</li>
@@ -847,7 +853,7 @@
         <p class="vl close"><b>How stable:</b> first in {{ verdict.sens_keep }} of {{ verdict.sens_total }} tested weightings {{ m.q("Holds across weightings", "We re-solved the same question with " ~ verdict.sens_total ~ " settings of the playing-time and downside weights; " ~ verdict.pick ~ " is first in " ~ verdict.sens_keep ~ " of them.", "Sensitivity grid of this run",
           expert=[{"f": obj_f},
                   "Re-solved at " ~ grid_txt ~ ", " ~ verdict.sens_total ~ " cells: the cell at this run's weights reuses this solve, every other cell is a full re-solve of the same MILP. Kept: the selected set equals the one at this run's λ " ~ w_lam ~ ", κ " ~ w_kap ~ ".",
-                  "The default λ 0.5, κ 0.5 was chosen on the 2018 and 2019 summers (reports/sweep.md)."]) }}. Show the working has every tested weighting.</p>
+                  "The default " ~ w_def ~ " was chosen on the 2018 and 2019 summers (reports/sweep.md)."]) }}. Show the working has every tested weighting.</p>
         {%- endif %}
         {%- endif %}
       {#- Sources & method: the run line (latency and model cost from the runs row), behind its toggle the same steps
@@ -945,7 +951,7 @@
       <p class="close">Holds in {{ verdict.sens_keep }} of {{ verdict.sens_total }} tested weightings {{ m.q("Holds across weightings", "We re-solved the same question with " ~ verdict.sens_total ~ " settings of the playing-time and downside weights; " ~ verdict.pick ~ " is first in " ~ verdict.sens_keep ~ " of them.", "Sensitivity grid of this run",
           expert=[{"f": obj_f},
                   "Re-solved at " ~ grid_txt ~ ", " ~ verdict.sens_total ~ " cells: the cell at this run's weights reuses this solve, every other cell is a full re-solve of the same MILP. Kept: the selected set equals the one at this run's λ " ~ w_lam ~ ", κ " ~ w_kap ~ ".",
-                  "The default λ 0.5, κ 0.5 was chosen on the 2018 and 2019 summers (reports/sweep.md)."]) }}</p>
+                  "The default " ~ w_def ~ " was chosen on the 2018 and 2019 summers (reports/sweep.md)."]) }}</p>
       {%- endif %}
       <p class="small muted">Show the working, below, has every tested weighting.</p>
     </details>
@@ -1167,7 +1173,7 @@
     <section class="panel ex-card"><h3>Does the pick survive other weights? {{ m.q("Other weights", "Two weights set the answer: how much we reward a player who will actually play, and how much we mark down a player who could lose a lot of value. Each square re-solves the same question with other weights and shows who would win.", sens.total ~ " re-solves of this run's problem",
       expert=[{"f": obj_f},
               "Grid: " ~ grid_txt ~ ", " ~ sens.total ~ " cells; the one at this run's weights reuses this solve, the rest are full re-solves of the same MILP (backend/solver/milp.py). Changed: the selected set differs from the one at this run's λ " ~ w_lam ~ ", κ " ~ w_kap ~ " (outlined).",
-              "The default λ 0.5, κ 0.5 comes from the weight sweep on the 2018 and 2019 summers: Backtest, Weight sweep (reports/sweep.json)."]) }}</h3>
+              "The default " ~ w_def ~ " comes from the weight sweep on the 2018 and 2019 summers: Backtest, Weight sweep (reports/sweep.json)."]) }}</h3>
       <div class="sens" style="--cols:{{ sens.kappas|length }}"><span></span>
         {%- for k in sens.kappas %}<span class="h">&kappa; {{ k }}</span>{% endfor %}
         {%- for row in sens.rows %}<span class="h rh">&lambda; {{ row.lam }}</span>

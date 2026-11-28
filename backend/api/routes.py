@@ -83,12 +83,15 @@ def _data_end() -> date | None:
 
 
 def base_ctx(con, page: str | None = None) -> dict:
-    """Base keys for every page: page, today, sim_clock, decision_date, simulated, data_version, data_end,
-    pending_count, club_card (the sidebar's club card, from the stored preferences only), static_url, preview_note."""
+    """Base keys for every page: page, today, sim_clock, decision_date, simulated, data_version, data_start,
+    data_end, pending_count, club_card (the sidebar's club card, from the stored preferences only), static_url,
+    preview_note."""
+    from backend.config import settings
     from backend.scheduler import clock
 
     today = date.today()
     return {
+        "data_start": date.fromisoformat(settings.data_start),  # the first day the clock accepts
         "data_end": _data_end(),
         "page": page or "ask",
         "today": today,
