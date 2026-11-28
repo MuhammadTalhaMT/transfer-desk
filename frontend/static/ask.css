@@ -317,7 +317,8 @@
 /* the four figures */
 .pc-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}
 .pc-tile{min-width:0;display:flex;flex-direction:column}
-.pc-tile .lbl{display:flex;align-items:center;gap:4px;font-size:13px;font-weight:600;color:var(--ink-3)}
+.pc-tile .lbl{display:block;font-size:13px;font-weight:600;color:var(--ink-3)}
+.pc-tile .lbl .q{vertical-align:-3px;margin-left:2px} /* inline, so a label that wraps keeps its "?" after the last word */
 .pc-tile .big{display:flex;align-items:center;gap:2px;margin-top:6px;font-size:clamp(22px,3.1cqi,32px);white-space:nowrap;font-weight:800;letter-spacing:-.02em;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums}
 .pc-tile .big .fig{color:inherit;font-size:inherit}
 .pc-tile .big .cite-pop{white-space:normal}
