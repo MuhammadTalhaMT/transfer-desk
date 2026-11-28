@@ -18,8 +18,8 @@ Entrega para el reto "AI Engineer, Agents" de SoccerSolver, opción 4.
 | Confianza calibrada | P(supera al grupo de su posición) calibrada con regresión isotónica y un intervalo conformal del 80% sobre el crecimiento, con tablas de fiabilidad. | [beat.py](backend/models/beat.py), [Calibration](reports/backtest.md#calibration) |
 | Diagrama de arquitectura | Más abajo, con un párrafo por componente en el documento de arquitectura. | [docs/architecture.md](docs/architecture.md) |
 | Proactividad | Una tarea cada 6 horas revisa el dataset de origen y vuelve a resolver los problemas vigilados; el reloj de repetición (+30 d) reproduce filas reales fechadas. Solo se encola una propuesta cuando cambia la elección. | [backend/scheduler/](backend/scheduler/) |
-| Persona en el bucle | Aprobar, editar o rechazar solo en la página Queue. "Send" escribe `outbox/<id>.md`; no sale nada. El servidor MCP no tiene herramienta de aprobación. | [approvals.py](backend/approvals/approvals.py), [server.py](backend/mcp_server/server.py) |
-| Observabilidad, coste por ejecución | Cada ejecución guarda el disparador, los tokens, el coste, la latencia y la traza completa de llamadas a herramientas; la página Runs los muestra. | [schema.sql](backend/store/schema.sql), [runs.html](frontend/templates/runs.html) |
+| Persona en el bucle | Aprobar, editar o rechazar solo en la página Approvals. "Send" escribe `outbox/<id>.md`; no sale nada. El servidor MCP no tiene herramienta de aprobación. | [approvals.py](backend/approvals/approvals.py), [server.py](backend/mcp_server/server.py) |
+| Observabilidad, coste por ejecución | Cada ejecución guarda el disparador, los tokens, el coste, la latencia y la traza completa de llamadas a herramientas; la página Activity los muestra. | [schema.sql](backend/store/schema.sql), [runs.html](frontend/templates/runs.html) |
 | Evaluación | Evaluación del parseo en tres conjuntos de peticiones, una evaluación de preguntas de seguimiento, una del lector sin conexión y el backtest. | [evals/](evals/), [reports/](reports/) |
 | Datos públicos citados | Snapshot fijado y comprobado con sha256. Cada cifra lleva tabla, clave de fila, fecha de referencia y versión de datos. | [citation.py](backend/data/citation.py), [manifest.json](data/manifest.json) |
 
@@ -40,12 +40,12 @@ uv run tda serve                     # panel at http://localhost:8000
 - La clave se lee solo del shell; la app nunca carga un archivo `.env`. `uv run pytest -q` ejecuta los tests sin llamadas a la API.
 - **Tiempo.** El objetivo son 10 minutos. La única medición desde un clon limpio (2026-11-24) fue de unos 13.8 minutos, sobre todo `uv sync` con 7 min 10 s ([detalles](docs/details.md#quickstart-10-minute-target)).
 
-Después, en el panel (páginas en la barra lateral izquierda: Ask, Queue, Backtest, Replay, Runs):
+Después, en el panel (páginas en la barra lateral izquierda: Ask, Approvals, Track record, Replay, Activity):
 
-1. Abre el menú del reloj al pie de la barra lateral y pon la fecha `2022-07-01`. Aparece la franja SIMULATED CLOCK y se entrenan los modelos de ese mes (de 40 a 100 s, `backend/api/warm.py`).
-2. En **Ask**, escribe `we need a left back under 3M EUR who fits LaLiga`. Obtienes la Spec interpretada, el problema formal, la elección y la alternativa, la confianza y las fuentes. Usa **Ask a follow-up** para "¿y si el presupuesto es 5M?" o "¿por qué no X?".
+1. Abre el menú del reloj al pie de la barra lateral, elige `1 July 2022` en el selector de fecha y pulsa **Save**. Aparece la franja SIMULATED CLOCK y se entrenan los modelos de ese mes (de 40 a 100 s, `backend/api/warm.py`).
+2. En **Ask**, escribe `we need a left back under 3M EUR who fits LaLiga`. Obtienes la Spec interpretada, el problema formal, la elección y la alternativa, la confianza y las fuentes. Pulsa **Change this pick** para abrir el Transfer Agent y preguntar "¿y si el presupuesto es 5M?" o "¿por qué no X?".
 3. Pulsa **Reveal what happened by 2024-07-01** para ver el valor real del elegido 24 meses después.
-4. Pulsa **Watch this problem** y luego **+30 d** en el menú del reloj. Cuando cambia la elección, llega un borrador a **Queue** para aprobarlo, editarlo o rechazarlo. **Runs** muestra los tokens, el coste y la traza.
+4. Pulsa **Watch this problem** y luego **+30 d** en el menú del reloj. Cuando cambia la elección, llega un borrador a **Approvals** para aprobarlo, editarlo o rechazarlo. **Activity** muestra los tokens, el coste y la traza.
 
 ## Resultados, sin adornos
 

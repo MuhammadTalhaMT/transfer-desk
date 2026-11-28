@@ -9,7 +9,7 @@ flowchart TB
     upstream[("Upstream dataset<br/>transfermarkt-datasets R2 bucket")]
 
     subgraph entry["Entry points"]
-        panel["FastAPI control panel<br/>backend/api, frontend/templates<br/>Ask, Queue, Runs, Backtest"]
+        panel["FastAPI control panel<br/>backend/api, frontend/templates<br/>Ask, Approvals, Activity, Track record"]
         mcp["MCP server (stdio)<br/>backend/mcp_server/server.py<br/>no approve, reject or send tool"]
     end
 
@@ -89,7 +89,7 @@ flowchart TB
 
 ## Components
 
-**Control panel.** `backend/api/app.py` builds the FastAPI app that `uv run tda serve` runs, and `backend/api/routes.py` holds the routes: Ask (`/`, `/ask`, `/reveal/{run_id}`), Queue (`/queue`, `/proposals/{id}/{action}`), Runs (`/runs`, `/runs/{id}`), Backtest (`/backtest`), the clock (`/clock`, one change at a time; a second gets 409), the deferred explanation (`/explain/{run_id}`, `/explain/{run_id}/retry`), watches (`/watches`) and memory (`/preferences`). Templates are Jinja with HTMX partials in `frontend/templates/`. Routes hold no business logic. The app serves only localhost hosts, refuses cross-site writes and refuses to be framed by another page, because it can approve proposals and spend the API key.
+**Control panel.** `backend/api/app.py` builds the FastAPI app that `uv run tda serve` runs, and four route modules serve the pages in the sidebar. `backend/api/routes.py`: Ask (`/`, `/ask`, `/reveal/{run_id}`, `/runs/{id}/resolve`), the clock (`/clock`, one change at a time; a second gets 409) and the deferred explanation (`/explain/{run_id}`, `/explain/{run_id}/retry`). `backend/api/chat.py`: the Transfer Agent chat (`/runs/{id}/followup`, `/runs/{id}/queue`). `backend/api/desk.py`: Approvals (`/queue`, `/proposals/{id}/{action}`), Activity (`/runs`, `/runs/{id}`), the club drawer (`/club/card`, `/club/panel`), watches (`/watches`) and memory (`/preferences`). `backend/api/review.py`: Track record (`/backtest`) and the player report (`/players/{id}`); Replay is `backend/api/replay.py`. Page view models live beside them (`context.py`, `runs_view.py`, `backtest_view.py`, `revision.py`). Templates are Jinja with HTMX partials in `frontend/templates/`. Routes hold no business logic. The app serves only localhost hosts, refuses cross-site writes and refuses to be framed by another page, because it can approve proposals and spend the API key.
 
 **Orchestrator.** `backend/agent/orchestrator.py`, `run_request`, is a plain Python state machine: parse, apply memory, validate, `query_players`, `estimate_value`, `solve_spec`, `player_history` for the pick and runner-up, `backtest_spec`, explain, rigor, store. Every outcome is a stored run with status `ok`, `needs_clarification`, `unsupported` or `error`; no run is left `running`. Steps after the solver degrade on failure instead of failing the run.
 
@@ -115,6 +115,6 @@ flowchart TB
 
 **Scheduler and replay clock.** `backend/scheduler/__init__.py` runs one APScheduler job every 6 hours (first run one interval after startup): `upstream.py` compares the upstream files' ETag and Last-Modified with the active snapshot and, on a real content change, pins a new `data_version`, marks pending proposals on the old version stale and re-solves the watches. `clock.py` stores the simulated clock; `replay.py` advances it through real dated rows (valuations, transfers) when the user presses +30 d, re-solves each watch and queues a proposal only when the pick set changes. The panel shows a "SIMULATED CLOCK" banner whenever the clock is set.
 
-**Approval queue and outbox.** `backend/approvals/approvals.py` is the only place a proposal is approved, edited, rejected or sent; `payload.py` builds every shortlist payload from the stored solution, so the panel, the MCP server and the replay cannot disagree on a price. Approving writes `outbox/<id>.md`; nothing is sent anywhere. Rejecting a draft that names one player excludes that player through memory; the Queue row says what was added.
+**Approval queue and outbox.** `backend/approvals/approvals.py` is the only place a proposal is approved, edited, rejected or sent; `payload.py` builds every shortlist payload from the stored solution, so the panel, the MCP server and the replay cannot disagree on a price. Approving writes `outbox/<id>.md`; nothing is sent anywhere. Rejecting a draft that names one player excludes that player through memory; the Approvals row says what was added.
 
 **MCP server.** `backend/mcp_server/server.py` (`uv run tda mcp`, stdio) exposes `query_players`, `player_history`, `estimate_value`, `style_similarity`, `squad_as_of`, `solve_spec`, `budget_curve`, `backtest_spec`, `propose_action` and `list_watches`. It has no approve, reject or send tool: `propose_action` can only queue a pending draft built from an existing run, which a human decides in the panel. Each MCP session is one run, and its calls land in `tool_calls` like the orchestrator's.

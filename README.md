@@ -18,8 +18,8 @@ Submission for SoccerSolver's "AI Engineer, Agents" challenge, option 4.
 | Calibrated confidence | Isotonic-calibrated P(beats the position pool) and a conformal 80% growth interval, with reliability tables. | [beat.py](backend/models/beat.py), [Calibration](reports/backtest.md#calibration) |
 | Architecture diagram | Below, with one paragraph per component in the architecture doc. | [docs/architecture.md](docs/architecture.md) |
 | Proactivity | A job every 6 hours checks the upstream dataset and re-solves watched problems; the replay clock (+30 d) replays real dated rows. A proposal is queued only when a pick changes. | [backend/scheduler/](backend/scheduler/) |
-| Human in the loop | Approve, edit or reject in the Queue page only. "Send" writes `outbox/<id>.md`; nothing leaves. The MCP server has no approve tool. | [approvals.py](backend/approvals/approvals.py), [server.py](backend/mcp_server/server.py) |
-| Observability, cost per run | Every run stores trigger, tokens, cost, latency and the full tool-call trace; the Runs page shows them. | [schema.sql](backend/store/schema.sql), [runs.html](frontend/templates/runs.html) |
+| Human in the loop | Approve, edit or reject in the Approvals page only. "Send" writes `outbox/<id>.md`; nothing leaves. The MCP server has no approve tool. | [approvals.py](backend/approvals/approvals.py), [server.py](backend/mcp_server/server.py) |
+| Observability, cost per run | Every run stores trigger, tokens, cost, latency and the full tool-call trace; the Activity page shows them. | [schema.sql](backend/store/schema.sql), [runs.html](frontend/templates/runs.html) |
 | Evaluation | Parsing eval on three request sets, a follow-up eval, an offline-reader eval and the backtest. | [evals/](evals/), [reports/](reports/) |
 | Cited public data | Pinned, sha256-checked snapshot. Every figure carries table, row key, as-of date and data version. | [citation.py](backend/data/citation.py), [manifest.json](data/manifest.json) |
 
@@ -40,12 +40,12 @@ uv run tda serve                     # panel at http://localhost:8000
 - The key is read from the shell only; the app never loads a `.env` file. `uv run pytest -q` runs the tests with no API calls.
 - **Time.** The target is 10 minutes. The one fresh-clone timing (2026-11-24) was about 13.8 minutes, mostly `uv sync` at 7 min 10 s ([details](docs/details.md#quickstart-10-minute-target)).
 
-Then, in the panel (pages in the left sidebar: Ask, Queue, Backtest, Replay, Runs):
+Then, in the panel (pages in the left sidebar: Ask, Approvals, Track record, Replay, Activity):
 
-1. Open the clock menu at the foot of the sidebar and set the date to `2022-07-01`. A SIMULATED CLOCK strip appears and that month's models train (40 to 100 s, `backend/api/warm.py`).
-2. On **Ask**, type `we need a left back under 3M EUR who fits LaLiga`. You get the parsed Spec, the formal problem, the pick and runner-up, the confidence and the sources. Use **Ask a follow-up** for "what if the budget is 5M?" or "why not X?".
+1. Open the clock menu at the foot of the sidebar, pick `1 July 2022` in the date picker and press **Save**. A SIMULATED CLOCK strip appears and that month's models train (40 to 100 s, `backend/api/warm.py`).
+2. On **Ask**, type `we need a left back under 3M EUR who fits LaLiga`. You get the parsed Spec, the formal problem, the pick and runner-up, the confidence and the sources. Press **Change this pick** to open the Transfer Agent and ask "what if the budget is 5M?" or "why not X?".
 3. Press **Reveal what happened by 2024-07-01** to see the pick's real value 24 months later.
-4. Press **Watch this problem**, then **+30 d** in the clock menu. When the pick changes, a draft lands in **Queue** to approve, edit or reject. **Runs** shows tokens, cost and the trace.
+4. Press **Watch this problem**, then **+30 d** in the clock menu. When the pick changes, a draft lands in **Approvals** to approve, edit or reject. **Activity** shows tokens, cost and the trace.
 
 ## Results, honest
 
