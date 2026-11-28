@@ -1,7 +1,8 @@
 {#- The sidebar's club card (base.html; frontend/DESIGN.md, Layout: Sidebar). Context `club_card` from
     backend/api/context.py club_card: what the club profile stores, nothing more (no invented defaults). The rail
     and the phone bar show only the crest button. Edit, Switch club and the crest open the club drawer
-    (js/shell.js); without JavaScript they are links to Queue's own club profile form. POST /preferences from the drawer
+    (js/shell.js); without JavaScript they are links to the club profile form in Approvals (/queue#club-h). POST
+    /preferences from the drawer
     sends this block again out of band (`card_oob`), so the card follows each save.
     The crest: the club's API-Football crest when `club_card.crest` is set ({"url", "credit"}, from the pinned id
     map), over its initials; a crest that fails to load removes itself and the initials show. No crest, the

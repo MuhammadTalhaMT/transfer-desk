@@ -23,6 +23,8 @@
   /* sidebar (sidebar.css): white rail, ink text, teal for the current page */
   --sb-bg:#FFFFFF;--sb-ink:#0F172A;--sb-muted:#475569;--sb-line:#E5E7EB;--sb-hover:#F1F5F9;
   --sb-accent:#0F766E;--sb-accent-soft:#F3FAF9;--sb-tip-bg:#0F172A;--sb-tip-ink:#F8FAFC;
+  /* the Approvals count's figure on its --warn amber: white on #B45309 is 5.0:1 */
+  --sb-badge-ink:#FFFFFF;
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
@@ -44,6 +46,8 @@
   --toast-bg:#E6EDF0;--toast-ink:#0B1215;
   --sb-bg:#111B1F;--sb-ink:#E6EDF0;--sb-muted:#A3B3BA;--sb-line:#24343B;--sb-hover:#1A282E;
   --sb-accent:#2DD4BF;--sb-accent-soft:rgba(45,212,191,.10);--sb-tip-bg:#E6EDF0;--sb-tip-ink:#0B1215;
+  /* dark ink on the #FBBF24 amber: 11.5:1 (white there was 1.7:1) */
+  --sb-badge-ink:#071012;
   color-scheme:dark;
 }}
 :root[data-theme="dark"]{
@@ -65,9 +69,14 @@
   --toast-bg:#E6EDF0;--toast-ink:#0B1215;
   --sb-bg:#111B1F;--sb-ink:#E6EDF0;--sb-muted:#A3B3BA;--sb-line:#24343B;--sb-hover:#1A282E;
   --sb-accent:#2DD4BF;--sb-accent-soft:rgba(45,212,191,.10);--sb-tip-bg:#E6EDF0;--sb-tip-ink:#0B1215;
+  --sb-badge-ink:#071012;
   color-scheme:dark;
 }
 *{box-sizing:border-box;margin:0}
+/* the reset above drops the browser's auto margin that centres a modal <dialog> (showModal); put it back */
+dialog{margin:auto}
+/* placeholders at --ink-3: 4.8:1 on white, 5.2:1 on the dark surface (the browser grey was 3.8:1 there) */
+::placeholder{color:var(--ink-3);opacity:1}
 html{background:var(--ground)}
 body{background:var(--ground);color:var(--ink);font:400 15px/1.5 "Plus Jakarta Sans",system-ui,sans-serif;min-height:100vh;-webkit-font-smoothing:antialiased;overflow-x:hidden}
 ::selection{background:var(--brand-soft);color:var(--ink)}
@@ -86,8 +95,8 @@ svg .kit{font-family:"Graduate",serif;font-weight:400;letter-spacing:.01em}
 svg.ico{width:16px;height:16px}
 
 /* The clock and view menu (its button and place in the sidebar are in sidebar.css, frontend/DESIGN.md, Layout:
-   Sidebar), the Queue badge, the segmented controls and the SIMULATED CLOCK strip at the top of the main column. */
-.badge{background:var(--warn);color:#fff;font-size:12px;font-weight:700;min-width:20px;height:20px;border-radius:99px;display:inline-grid;place-items:center;padding:0 5px}
+   Sidebar), the Approvals badge, the segmented controls and the SIMULATED CLOCK strip at the top of the main column. */
+.badge{background:var(--warn);color:var(--sb-badge-ink);font-size:12px;font-weight:700;min-width:20px;height:20px;border-radius:99px;display:inline-grid;place-items:center;padding:0 5px}
 .badge[hidden]{display:none}
 .mb-dot{width:8px;height:8px;border-radius:50%;background:var(--trim-dot);flex:none}
 .hmenu{position:absolute;right:0;top:calc(100% + 14px);z-index:50;width:280px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:12px;display:flex;flex-direction:column;gap:10px;visibility:hidden}
@@ -195,7 +204,7 @@ textarea.input{height:auto;min-height:76px;padding:10px 12px;resize:vertical}
 /* help leaf, tooltip */
 .pop{position:fixed;z-index:50;width:min(320px,calc(100vw - 32px));max-height:calc(100vh - 24px);overflow-y:auto;overscroll-behavior:contain;background:var(--pop-bg);color:var(--pop-ink);border:1px solid var(--pop-line);border-radius:12px;padding:14px 16px 14px;font-size:14px;font-weight:500;line-height:1.5;box-shadow:0 10px 30px rgba(15,23,42,.25);visibility:hidden;left:0;top:0}
 .pop.tabbed{width:min(360px,calc(100vw - 32px))}
-.pop h4{font-size:13px;font-weight:700;margin-bottom:4px}
+.pop .pop-h{font-size:13px;font-weight:700;margin-bottom:4px}
 .pop .src{margin-top:8px;font-size:12px;color:var(--pop-muted)}
 .pop :focus-visible{outline-color:var(--pop-ink)}
 .pop a{color:var(--pop-ink)}
@@ -409,7 +418,7 @@ details.lp pre{max-height:260px;overflow:auto;font-size:12px;background:var(--gr
 
 /* queue */
 .qhead{display:flex;align-items:baseline;gap:14px;margin-bottom:18px;flex-wrap:wrap}
-.prop{display:grid;grid-template-columns:auto 1fr auto;gap:28px;padding:24px 26px;align-items:center;position:relative;overflow:hidden}
+.prop{display:grid;grid-template-columns:auto 1fr auto;gap:28px;padding:24px 26px;align-items:center;position:relative}
 .prop .note{margin-top:8px;font-size:13.5px;color:var(--muted);max-width:68ch}
 .confirm{grid-column:1/-1;border-top:1px solid var(--line);padding-top:18px;display:none;overflow:hidden}
 .confirm.open{display:block}
@@ -457,9 +466,9 @@ table.nums tr:last-child td{border-bottom:0}
 .runs tbody tr{cursor:pointer;transition:background .2s}
 .runs tbody tr:hover{background:var(--ground)}
 .runs tbody tr[aria-selected="true"]{background:var(--ground)}
-.runs tbody tr[aria-selected="true"] td:first-child{box-shadow:inset 3px 0 0 var(--mark)}
 .runs tbody tr:last-child td{border-bottom:0}
-/* A clicked run: app.js moves aria-selected to it at once (the selected-row rule draws the bar); is-loading adds the spinner and the pressed ground; the trace dims until the new one lands. */
+/* A clicked run: js/runs.js moves aria-selected to it at once (runs.css draws the Activity list's selected row);
+   is-loading adds the spinner and the pressed ground; the trace dims until the new one lands. */
 .runs tbody tr.is-loading{background:var(--ground)}
 .runs td.r,.runs th.r{text-align:right}
 .runs a{text-decoration:none}
@@ -674,7 +683,7 @@ details.edit>summary::-webkit-details-marker{display:none}
 html.ch-has-sel #charts .plot .pt:not(.is-sel){opacity:.16}
 .sq-lb li.is-sel,.places li.is-sel,.steps-l li.is-sel{box-shadow:inset 0 0 0 2px var(--mark)}
 .hanger.is-sel{box-shadow:0 0 0 2px var(--mark),var(--shadow)}
-/* The chart tooltip (app.js fills it with textContent from the JSON the server wrote beside each chart). */
+/* The chart tooltip (js/ask.js fills it with textContent from the JSON the server wrote beside each chart). */
 .ctip{position:fixed;z-index:60;left:0;top:0;max-width:300px;padding:12px 14px;border:1px solid var(--line-2);border-radius:10px;background:var(--panel);color:var(--ink);box-shadow:var(--shadow);font-size:13px;line-height:1.4;pointer-events:none;visibility:hidden;opacity:0}
 .ctip.pinned{pointer-events:auto}
 .ctip .tv{font-weight:700;font-size:15px}

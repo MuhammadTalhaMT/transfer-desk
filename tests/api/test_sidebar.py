@@ -357,8 +357,12 @@ def test_the_rail_answers_to_the_result_width_not_the_window():
     # A phone-sized result keeps the full-width pick; a wider one caps it so more shirts show beside it.
     assert "min(calc(100cqw - 16px),560px)" in block
     assert "@container result (max-width:728px){\n  .hanger.pick{flex-basis:calc(100cqw - 16px)}" in css
-    for media in re.findall(r"@media \(max-width:(?:1100|760)px\)\{\n(.*?)\n\}", css, re.S):
-        assert not re.search(r"^\s*\.(rail|hanger)[{ .,]", media, re.M)
+    # No sheet sizes the rail or its cards by a window query: every one under frontend/static, not app.css alone.
+    sheets = sorted((ROOT / "frontend/static").glob("*.css"))
+    assert any(s.name == "app.css" for s in sheets)
+    for sheet in sheets:
+        for media in re.findall(r"@media \(max-width:(?:1100|760)px\)\{\n(.*?)\n\}", sheet.read_text(encoding="utf-8"), re.S):
+            assert not re.search(r"^\s*\.(rail|hanger)[{ .,]", media, re.M), sheet.name
 
 
 @pytest.mark.parametrize("name, initials", [("Real Betis Balompié", "RB"), ("1.FC Union Berlin", "UB"),

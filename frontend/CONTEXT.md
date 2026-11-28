@@ -20,7 +20,11 @@ Every template accepts dicts and objects, because Jinja attribute access covers 
 
 ## Base keys: every page, every route
 
-`base.html` reads these on every page. The sidebar's clock menu (with the clock form inside it), its club card and the banner render from them on every page, including Runs and Run detail.
+`base.html` reads these on every page. The sidebar's clock menu (with the clock form inside it), its club card and the banner render from them on every page, including Activity and run detail.
+
+The sidebar names the pages Ask, Approvals, Track record, Replay and Activity. Their paths stay `/`, `/queue`, `/backtest`, `/replay` and `/runs` (run detail is `/runs/{id}`), and so do the template names and the `page` values below.
+
+Scripts: `js/shell.js` (loaded on every page) holds the clock and view menu, the date picker, the help leaf, the sidebar collapse, the club drawer and its save status, the page-link `aria-current`, the error flash and the "Show the working" buttons. Each page adds its own in base.html's `page_js` block, after shell.js, plugging into it through `window.TDA`: `js/ask.js` and `js/chat.js` (Ask), `js/queue.js` (Approvals), `js/runs.js` (Activity and run detail), `js/backtest.js` (Track record), `js/replay.js` (Replay). base.html also loads `js/settle.js`, `js/proactive.js` (the toast and badge pulse after +30 d files proposals, and the club drawer's filter and steppers) and `js/pitch3d.js` on every page.
 
 | Key | Type | Required | Meaning |
 |---|---|---|---|
@@ -29,8 +33,8 @@ Every template accepts dicts and objects, because Jinja attribute access covers 
 | `decision_date` | date or None | no | The as-of date an ask would use now (`routes.decision_date`): the clock when set, else the data end or today, whichever is earlier. |
 | `simulated` | bool | no | True when the clock is set. |
 | `data_version` | str | yes | Pinned snapshot id: named in the strip's cite pop (and the footer). |
-| `page` | str | no | Nav highlight: `ask`, `queue`, `runs`, `run`, `backtest` (`player` highlights none). Each page template sets its own; routes may omit it. |
-| `pending_count` | int | no | Badge on the sidebar's Queue link. |
+| `page` | str | no | Nav highlight: `ask` (Ask), `queue` (Approvals), `backtest` (Track record), `replay` (Replay), `runs` and `run` (both Activity); `player` highlights none. Each page template sets its own; routes may omit it. |
+| `pending_count` | int | no | Badge on the sidebar's Approvals link. |
 | `club_card` | dict or None | no | The sidebar's club card (`partials/club_card.html`), from `context.club_card` (one SQLite read of the stored preferences): `set`, `name`, `typed`, `club_id`, `league_id`, `league_name`, `initials`, `non_eu`, `squad_places`, `budget_eur`, `budget_m`. Omitted, the card is not drawn. |
 | `static_url` | str | no | Default `/static`. |
 | `preview_note` | str | no | Preview renders only. Routes pass `None` or omit it. |
@@ -40,19 +44,19 @@ The SIMULATED CLOCK banner shows when the date asks are decided as of differs fr
 - Recommended wiring: inject `sim_clock`, `today` and `data_version` as Jinja globals, or through one dependency that every route merges in. Then no route can forget them.
 - The clock menu button shows a red dot on exactly the same rule (`base.html` computes `_off` from the same keys), and the menu shows "Use latest data" only when `simulated` is true. On phones the menu sheet repeats the strip's label as a red heading (`.hm-clock`) on the same rule.
 
-Sidebar hooks (`header.sb#sidebar`, frontend/DESIGN.md, Layout: Sidebar). These ids are what app.js, the OOB badge and card swaps, `tests/api/test_routes.py` and `tests/api/test_sidebar.py` rely on:
+Sidebar hooks (`header.sb#sidebar`, frontend/DESIGN.md, Layout: Sidebar). These ids are what js/shell.js, the OOB badge and card swaps, `tests/api/test_routes_shell.py` and `tests/api/test_sidebar.py` rely on:
 
 | Hook | Where | Used by |
 |---|---|---|
-| `#menuBtn` (`aria-haspopup="menu"`, `aria-expanded`, `aria-controls="hmenu"`) | sidebar foot, under the club card | app.js opens and closes the menu |
-| `#hmenu` (`role="menu"`) | to the right of the sidebar, bottom-aligned with the button; a full-width sheet at 900px and below | app.js; Esc, outside click and focus leaving close it |
+| `#menuBtn` (`aria-haspopup="menu"`, `aria-expanded`, `aria-controls="hmenu"`) | sidebar foot, under the club card | js/shell.js opens and closes the menu |
+| `#hmenu` (`role="menu"`) | to the right of the sidebar, bottom-aligned with the button; a full-width sheet at 900px and below | js/shell.js; Esc, outside click and focus leaving close it |
 | `#clockForm`, `#clockDate`, `#dateBtn` (`data-cur`, `data-end`, `data-today`), `#dateLbl`, `#plus30` | first group in the menu | the date picker posts the form; `hx-disabled-elt="#clockForm button"` and `hx-indicator="#clockBusy"` are unchanged |
 | `.clock-grp` (`role="group"`, "Clock") | inside `#clockForm` (the form itself has no role) | groups the date row and "Use latest data" for assistive tech |
-| `#latestBtn` (`data-today`) | menu, only while the clock is set | app.js sets `#clockDate` to today's date and submits the form directly (not through the picker), which clears the clock; `#dateLbl` is left alone |
+| `#latestBtn` (`data-today`) | menu, only while the clock is set | js/shell.js sets `#clockDate` to today's date and submits the form directly (not through the picker), which clears the clock; `#dateLbl` is left alone |
 | `.hm-clock` | top of `#hmenu` while the strip shows | phone-only heading (CSS hides it above 900px), `aria-hidden` |
 | `.clock-cite` | end of the strip's line | the strip's source: replay clock or data end, plus `data_version` |
 | `#themeSeg` (`menuitemradio` buttons with `data-theme-set`) | menu, "Theme" | Light / Dark; replaces the old `#themeBtn` |
-| `nav.sb-nav`, `a.sb-link` (`aria-current="page"`), `#qbadge` | sidebar, the pages in two groups | app.js moves `aria-current` on click and on a back/forward cache restore; the Queue badge is swapped out of band |
+| `nav.sb-nav`, `a.sb-link` (`aria-current="page"`), `#qbadge` | sidebar, the pages in two groups | js/shell.js moves `aria-current` on click and on a back/forward cache restore; the Approvals badge is swapped out of band. Its figure uses `--sb-badge-ink` on the `--warn` amber (white in light, near-black in dark) |
 | `#sbCol` (`aria-expanded`, `aria-controls="sidebar"`) | beside the wordmark | collapses the sidebar to the icon rail (also the `[` key); state in `localStorage` `tda-sidebar`, applied before paint as `html[data-sb]` |
 | `#sbClub` (`[data-club-open]` links: `edit`, `switch`) | sidebar foot | opens the club drawer; redrawn out of band after a drawer save or forget, after a profile chip is removed under an answer, and from `GET /club/card` after Back restores an htmx snapshot |
 | `#clubDrawer`, `#cpBody`, `#cpErr`, `#cpStatus` | body level, after the page | the club drawer: its body comes from `GET /club/panel`; a failed load or save shows in `#cpErr`; `#cpStatus` announces "Saved." or "Removed." |
@@ -62,9 +66,9 @@ There is no detail switch (`#modeSeg`, `html.is-expert` and the `tda-mode` key a
 
 | Hook | Where | Used by |
 |---|---|---|
-| `m.q(title, body, source, label=none, expert=none)` | `partials/macros.html`, every "?" | `expert` is one line or a list; a string is a sentence, `{"f": "..."}` a formula line. It is written to `data-x` as JSON (unescaped once first, so a line built next to Markup is not escaped twice); `data-h`, `data-b`, `data-s` are unchanged. app.js builds the Expert panel with `textContent`, never `innerHTML`. Every call passes `expert`; `tests/api/test_routes.py` checks the templates for it. |
-| `#pop`, `#popTabs` (`role="tablist"`), `#popTabS` / `#popTabX` (`role="tab"`), `#popB` / `#popX` (`role="tabpanel"`) | end of `<body>` in `base.html` | the one shared help leaf; the tabs show only when the button has `data-x` |
-| `#showWork` (`aria-controls="askExpert"`) and `#btWork` (`aria-controls="btExpert"`), class `work-btn` with `aria-expanded`, `data-show`, `data-hide` | above `#askExpert` on Ask, above `#btExpert` on Backtest | app.js opens and closes the `.expert` panel (height 0 and `inert` while closed) and keeps it open across the `#result` swap and a clock change |
+| `m.q(title, body, source, label=none, expert=none)` | `partials/macros.html`, every "?" | `expert` is one line or a list; a string is a sentence, `{"f": "..."}` a formula line. It is written to `data-x` as JSON (unescaped once first, so a line built next to Markup is not escaped twice); `data-h`, `data-b`, `data-s` are unchanged. js/shell.js builds the Expert panel with `textContent`, never `innerHTML`. Every call passes `expert`; `tests/api/test_routes_shell.py` checks every rendered "?" on Ask, Track record and Activity for it. |
+| `#pop`, `#popTabs` (`role="tablist"`), `#popTabS` / `#popTabX` (`role="tab"`), `#popB` / `#popX` (`role="tabpanel"`), `#popH` | end of `<body>` in `base.html` | the one shared help leaf; the tabs show only when the button has `data-x`. `#popH` (the leaf's title, which names the dialog) is a `p.pop-h`, not a heading, so the empty leaf never breaks a page's heading order |
+| `#showWork` (`aria-controls="askExpert"`) and `#btWork` (`aria-controls="btExpert"`), class `work-btn` with `aria-expanded`, `data-show`, `data-hide` | above `#askExpert` on Ask, above `#btExpert` on Track record | js/shell.js opens and closes the `.expert` panel (height 0 and `inert` while closed) and keeps it open across the `#result` swap and a clock change |
 
 ## Ask: `ask.html` (`GET /`), with `partials/result.html` as the HTMX partial
 
@@ -127,15 +131,35 @@ Use one item per eligible pool player at the Spec's positions and age range. Eac
 | `pool_n`, `pool_in_reach` | int or None | Pool totals (help text; the chip when `pool_by_position` is empty). |
 | `fit_minutes` | int or None | The "plays regularly" threshold: the run's stored `fit_threshold_minutes`, else the orchestrator constant. |
 | `source_run_id` | int or None | Set on a re-solve: "Re-solved from R-xxxx". The primary button then posts `/runs/{run_id}/queue`. |
-| `queued_proposal_id` | int or None | On a re-solve, the ask draft already filed for this run, if any ("Filed in the Queue as P-xxxx"). |
+| `queued_proposal_id` | int or None | On a re-solve, the ask draft already filed for this run, if any ("Filed in Approvals as P-xxxx", with "Open in Approvals"). |
 | `cap_choices` | `[int]` | Non-EU cap buttons after "No cap": 0 to `MAX_NON_EU` (10, `repo.MAX_NON_EU`, shared with the profile default in memory.py), the range the resolve route accepts, so any saved profile value is a button. Also set when the solve is infeasible, which shows the cap rule on its own. |
 | `rules` | dict | Club rules switches from `rules_view` (backend/api/context.py): `age`, `foot`, `over29`, `squad` are lists of `{label, vals, on}` options whose `vals` are the `POST /runs/{id}/resolve` fields that option sends; `squad` carries `locked` and `reason` when the run has no buying club; `eu_hint` is LaLiga's commonly cited non-EU cap when the target is ES1; `leagues` lists the source leagues as `{id, name, flag}`. `change` is `resolve_change` of a re-solve's overrides ("budget: EUR 5.0M; weights: lam 0.5"), naming the Re-solve form's keys and the follow-up's budget, target league and weights; None when it names none, and the "Re-solved from" line then says "with changed rules". The pick card's citizenship badge comes from `eu_badges`: `badges` maps player_id (str) to `{text, kind, flag}`. |
 | `deals` | `{panels, squad, budget, n_over, lam, kappa, ru_label}` or None | "Best deals within your budget" on the face (`deals_view`). None when any stored pool point lacks `score_eur`, fewer than 2 points, or no picks; the old scatter then stays in the working. One panel per position (squad_fill: two, each cut at the money left after the other pick, the stretch beyond shaded). A panel: `{position, h, lede (segments), tips ({index: {pid, head, sub, rows [[label, value]], note, src}}), layouts {in, all} x {w, m, n}, table (top 10), aria}`. A layout is a drawn SVG: `{w, h, ml, mt, pw, ph, yt, xt, zero, bud_x, band, strip, dots [{i, pid, x, y, c, r}], labels [{x, y, text, cls, lead}], bud_t, cap_t}`. `in` cuts the log price axis just past the budget and stacks over-budget players in a strip; `all` widens it to every price. Sizes: wide 1120, mid 680, narrow 340 units across, picked by the plot's own width (container queries). |
-| `money_curve` | `{sizes {w, m, n}, tips, n, lede, asked, lo, hi, nobody, steps}` or None | "What more money buys" (`curve_view`), from `view.budget_curve`: the same question re-solved at other budgets. A size: `{w, h, ml, mt, pw, ph, path, xt, yt, dots [{i, pid, x, y, c ("pk" asked, "sp")}], labels [{x, y, anchor, text, cur}], bud_x, zero}`. Labels avoid the step line, the budget line and each other; a change label with no clear spot is dropped. Budgets with `objective_eur` null (nobody can be signed) are not drawn; `nobody` names the highest of them below the line. `steps`: `[{budget, names (surnames, or "same pick"), full, score, asked, pid, i}]`. None when fewer than 2 budgets solved. |
+| `money_curve` | `{sizes {w, m, n}, tips, n, lede, asked, lo, hi, nobody, steps}` or None | "What more budget buys" (`curve_view`), from `view.budget_curve`: the same question re-solved at other budgets. A size: `{w, h, ml, mt, pw, ph, path, xt, yt, dots [{i, pid, x, y, c ("pk" asked, "sp")}], labels [{x, y, anchor, text, cur}], bud_x, zero}`. Labels avoid the step line, the budget line and each other; a change label with no clear spot is dropped. Budgets with `objective_eur` null (nobody can be signed) are not drawn; `nobody` names the highest of them below the line. `steps`: `[{budget, eur, names (surnames, or "same pick"), full, score, asked, pid, i}]` (`budget` the formatted text, `eur` the same budget as a number). None when fewer than 2 budgets solved. |
 | `squad_fit` | `{position, plural, as_of, rows, cells, places, held, mode, lede, filial, dep, deps, minutes_source}` or None | "Our squad at this position" (`squad_view`), only when the make-room rule fired (the run stored `view.squad_fit`). `rows`: the signing first, then the club's players at his position by share of league minutes (`share` None for the signing). `deps`: every departure in `squad_fit.departures`, each `{name, sur, player_id, mode ("sold" or "loaned"), age, position, price, ev, share, obj}`; `dep` is the first. `cells`: the registration list, `{pid, name, sur, pos, age, status ("holding", "signing", "sold", "empty"), mode}`; a loaned player is status "sold" with mode "loaned"; a cell with no name and no player is "empty". |
 | `steps` | `{stages, n, total_ms}` or None | The closed "Show the steps" panel under a finished answer (`steps_view`), rebuilt from the run's `tool_calls` rows in `progress.STAGES` order, so a run opened later shows it too. Each stage as in Progress below, state "done". |
 | `clarify` | dict or None | Set for a `needs_clarification` run from `repo.get_clarify` (`clarify_view`): `{slot, missing (label of the asked slot), question, why, options (first 8 of [{value, label}]), more (the rest), understood [{slot, label, value}], answers, first, later (labels of the other gaps in `missing`)}`. On the league slot each option also carries `flag`, from the league id in the trailing brackets of its value ("LaLiga (ES1)"); the posted value is unchanged. None: the page shows the plain question and a free-text answer. |
-| `rails[].photos`, `rails[].photo_credits`, `rails[].photo_missing` | dict, list, list | Player photos on the rail (`rail_photos` in backend/api/context.py, as of the run's `spec.as_of`). `photos` maps player_id (str) to a `photo_view` dict (see the player profile's `photo`); the pick's thumbnail uses `src` (250px), the others `src_small` (120px). `photo_credits`: the shown photos in rail order, each the `photo_view` keys plus `who` (surname), for the credits line under the rail in its short form ("Arteaga: <author>, <licence>", plus " (taken after this date)" when `when` is `after`, or " (uploaded after this date)" when that date is only the upload time (`uploaded_only`); the full date wording stays on the profile). `photo_missing`: the hangers without a photo, with `reason_text`. |
+| `rails[].photos`, `rails[].photo_credits`, `rails[].photo_credits_api`, `rails[].photo_missing` | dict, list, list, list | Player photos on the rail (`rail_photos` in backend/api/context.py, as of the run's `spec.as_of`). `photos` maps player_id (str) to a `photo_view` dict (see the player profile's `photo`); the pick's thumbnail uses `src` (250px), the others `src_small` (120px). `photo_credits` covers the shown Wikimedia photos only (`source` "wikimedia"), in rail order, each the `photo_view` keys plus `who` (surname), for the credits line under the rail in its short form ("Arteaga: <author>, <licence>", plus " (taken after this date)" when `when` is `after`, or " (uploaded after this date)" when that date is only the upload time (`uploaded_only`); the full date wording stays on the profile). `photo_credits_api`: the shown API-Football headshots (`source` "api_football"), in rail order, each the `photo_view` keys plus `who`; an API-Football image has no author, licence or date (those keys are None), so the line credits each as "Photo: API-Football". `photo_missing`: the hangers without a photo, with `reason_text`. The pick caption, the alternatives line and each player modal branch on `photo_view.source` the same way, and no credit prints "None". |
+
+### Ask: run line, club rules budget, player modal
+
+`cx.ask_context(con, run_id, ...)` also adds these keys:
+
+| Key | Shape | Feeds |
+|---|---|---|
+| `run_latency_ms`, `run_cost_usd` | number or None | From the runs row. Latency grows by the explanation's time once it lands; cost is 0 for a re-solve. |
+| `run_latency_text`, `run_cost_text` | str | The same figures in words (`latency_text`, `cost_text`): "850 ms", "16.5 s" or "2 min 05 s"; "no AI cost", "under $0.01" or "$0.07". The pick card's run line (`#runSummary`, "Run R-0001 · answered in 16.5 s · $0.07 AI cost") reads them, with one cite to the runs row. |
+| `rules.budget` | `{value, asked, min, max, step, ticks: [{eur, text, pct}] x3}` or None | The Edit club rules budget slider (`budget_slider(budget, asked)`). The scale runs from a third to double the asked budget (the root of the re-solve chain), in steps of 500k from 2M, 50k from 200k and 10k below that, clamped to `MIN_RESOLVE_BUDGET_EUR` and `MAX_RESOLVE_BUDGET_EUR` (backend/agent/orchestrator.py) and widened to hold the current budget after a re-solve. None without a budget. |
+| `AGE_PRESETS` | `((None,21),(None,23),(None,25),(None,27))` | The age switch after "Any" (Any, Up to 21, Up to 23, Up to 25, Up to 27). The asked range is appended when it is different. |
+| `deals.panels[*].layouts[lay].w.dots[*].g` | bool | True when the player's `ev_eur > price_eur`: the "Worth more than they cost" segment (`circle.gain`). |
+| `money_curve.steps[*].eur` | number | "Try a budget" (`script.tb-steps`): the sentence while the slider moves. |
+
+`POST /runs/{id}/resolve` takes `budget_eur`: whole euros from `MIN_RESOLVE_BUDGET_EUR` (10,000) to `MAX_RESOLVE_BUDGET_EUR`; "" leaves the budget unchanged; a bad value returns 400 with "Not re-solved ... Nothing changed."; the other fields keep the source run's overrides. The Edit club rules slider (`#budgetForm`, `hx-trigger="change"`, so it posts once, on release) and "Try a budget" (`#tryBudget`) both send it alone. `#rulesPanel` starts open on a re-solve or an infeasible run; "Back to your request" links to `source_run_id`.
+
+Client side (js/ask.js):
+- **Player modal:** the server renders one `template.pm-data[data-pid]` per shortlist player (the pick and each alternative: the fee, worth, peers and plays tiles, each cited; the 80% range; for an alternative "Why not him?"; "See his full player report"). `.pm-open` buttons clone it into one `dialog.pm`, opened with `showModal`; X, Esc or a backdrop click closes it and focus returns to the opener. There is no modal for other pool dots: they open `/players/{id}?run_id=` (a mouse click at once; on touch the first tap shows the reading and a second tap on the same dot opens it; Enter from the keyboard).
+- **Mini pitch:** the card's pitch is flat. It has no `data-p3d`, so `js/pitch3d.js` does nothing on Ask.
+- **Send to approvals:** `#toQueue`. On a solved re-solve it is a form posting `/runs/{run_id}/queue` ("Open in Approvals" once `queued_proposal_id` is set; until then the "Re-solved from" line says "Not in Approvals until you send it"); otherwise a link to `/queue`.
 
 ### Country flags
 
@@ -164,7 +188,7 @@ Templates read them with `.get` and draw them with `m.flag(code, static)`; `resu
 | `stages` | `[{key, label, state, ms, detail, source}]` | Pipeline order. `state`: done, running, waiting or skipped (skipped stages are not shown). `source`: "tool_calls row N" or "tool_calls rows N to M". A `detail` starting "Failed" marks the step in the warn colour. |
 | `done` | bool | Always False here: the finished poll returns `partials/result.html` instead. |
 
-The steps are drawn by `partials/steps.html` (`list(stages)`, `dur(ms)`), shared with the `steps` panel of a finished answer. app.js applies each running poll in place (only the step rows that changed and the heading), keeps Solve disabled and spinning while the partial is on screen, and replaces it with an error card on a failed poll (404 after a server restart or after 10 minutes, a 500, no answer), which ends the polling. Back to a history entry saved mid-ask reloads the page.
+The steps are drawn by `partials/steps.html` (`list(stages)`, `dur(ms)`), shared with the `steps` panel of a finished answer. The heading is the running step's label (`aria-live`); a side box holds the run time (ticked by the shell clock, started from js/ask.js's `load` hook) and "You asked". js/ask.js applies each running poll in place (only the step rows that changed and the heading), keeps Find player (`#solveBtn`) disabled and spinning while the partial is on screen, and replaces it with an error card on a failed poll (404 after a server restart or after 10 minutes, a 500, no answer), which ends the polling. Back to a history entry saved mid-ask reloads the page.
 
 ### Why this pick: `partials/explain.html`
 
@@ -174,32 +198,52 @@ States: text present prints the explanation; `pending` or `running` prints the w
 
 Billing: one model call per pending state. A claim is never taken over; one older than `CLAIM_STALE_S` (480 s) ends as `unavailable` without a call. Only the user's Retry starts another call, and only from `failed` or `unavailable`.
 
-### Follow-up: `partials/followup.html`
+### Transfer Agent column: `partials/followup_column.html`, `followup.html`, `revision.html` (backend/api/chat.py, revision.py)
 
-Under "Why this pick", `result.html` includes the follow-up box when the answer has a run and a solved Spec. The included box has the form and an empty `#fu-list`, which loads the follow-ups already asked on this run on load (`GET /runs/{run_id}/followup`, `hx-select="#fu-list"`). The form posts `POST /runs/{run_id}/followup` (`question`, at most 600 characters) and swaps the whole `#followup` section.
+`followup_column.html` is included twice, chosen with `fu_slot`:
+- `"aside"` (ask.html's `{% block aside %}`, base.html's `<aside id="aside" aria-label="Transfer Agent">`): the column shell on every Ask page, `#agCol` with its header ("Transfer Agent", "Changes this pick when you ask.", close X), the resizer `#agRsz` (`role="separator"`), an empty `#agBody` and the phone pill `#agPill`. It starts closed and opens from "Change this pick" (`partials/agent_entry.html` in the pick card, `data-ag-open`, href `#followup`).
+- `"result"` (under the Ask answer, when the answer has a run and a solved Spec): the conversation section, `partials/followup.html` without its follow-ups. The box loads them lazily (`data-src="/runs/{card}/followup"`, into `#fu-list`), so it works without JavaScript; js/chat.js moves the section into `#agBody` and loads the conversation there.
 
-`backend/agent/followup.py` answers: Claude picks tools (`resolve_with`, `compare_players`, `why_not`, `player_history`, `budget_curve`, `backtest_evidence`), reads their JSON results and writes a short answer; every figure in it is checked against those results. Without a key the offline reader runs one tool chosen from the wording. Each follow-up is its own run (trigger `user`, no Spec) with its tool calls and cost, linked to the parent run in the `followups` table. The parent run never changes; `resolve_with` stores a new linked re-solve.
+The grid is in sidebar.css (see `.shell.has-aside` there); chat.css draws the column; js/chat.js opens, closes, resizes and slides it. At 760px and below the column is a full-screen sheet (`role="dialog"`, `aria-modal`, the page behind inert). Esc goes through `TDA.on("escape")` and closes the column only when no help popover or `.cite-btn` popover is open and the club drawer is closed.
 
-Keys:
+The form posts `POST /runs/{root}/followup` (`question`, at most 600 characters) with `hx-target="#followup"`, outerHTML, `hx-sync="this:drop"` and `hx-disabled-elt`. GET and POST `/runs/{id}/followup` render `partials/followup.html` with:
 
 | Key | Type | Meaning |
 |---|---|---|
-| `run_id` | int | The answer's run (the parent). |
-| `followups` | list[dict] or undefined | Every follow-up on this run, oldest first (`followup.history_view`). Undefined in the box `result.html` includes, which then loads the list. |
+| `run_id` | int | The conversation's root run (`followup.chat_root`: a run is in its parent's conversation only when a parent's follow-up re-solved it, so a rules-panel re-solve is its own conversation). A POST answers on the run that was posted. |
+| `card_run_id` | int | The run on the card. |
+| `followups` | list[dict] | Every follow-up in the conversation, oldest first (`followup.history_view`, shape below). |
 | `followup_question` | str | The refused question, shown again in the field. |
 | `followup_issue` | str or None | Why the question was refused (empty, too long, no solved answer). Nothing was stored. |
 | `followup_max_chars` | int | `followup.MAX_QUESTION_CHARS` (600). |
+| `followup_offline` | bool | The offline reader answers (no Claude client and the offline parser in use). |
+| `chat` | dict | `revision.chat_view`: `root`, `card_run`, `items`, `suggestions` `[{label, question, tool}]` (`followup.followup_suggestions`, without the questions already asked), `offline`, `about` `{run_id, pick, as_of, as_of_label, proposal_id}` ("About R-0004: Adrien Truffert, decided as of 1 Jul 2022"; `proposal_id` from `context.ask_proposal_id`), `clock_note` (a line when the decision date differs from the run's as_of, else None). |
 
-Each follow-up (`followup.followup_view`):
+`backend/agent/followup.py` answers: Claude picks tools (`resolve_with`, `compare_players`, `why_not`, `player_history`, `budget_curve`, `backtest_evidence`), reads their JSON results and writes a short answer; every figure in it is checked against those results. Without a key the offline reader runs one tool chosen from the wording. Each follow-up is its own run (trigger `user`, no Spec) with its tool calls and cost, linked to the parent run in the `followups` table. The parent run never changes; `resolve_with` stores a new linked re-solve.
+
+Each follow-up (`followup.followup_view`, plus `revision` from `chat_view`):
 
 ```
 {id, run_id (the follow-up's own run), question, status: "ok"|"refused"|"step_limit"|"error"|"running",
- answer_paras: [str] (empty unless ok), issue: str or None (the plain reason when not ok),
- offline: bool, offline_note: str, cost_usd: float (the follow-up run's), data_note: str or None,
- steps: [{name, label, input_text, summary, duration ("812 ms", "2.4 s"), ok: bool, run_id (resolve_with: the new run)}]}
+ answer_paras: [str] (empty unless ok), lead: str or None (the first sentence, split by
+ followup.lead_and_details without cutting inside a figure), details: [str] (the rest),
+ issue: str or None (the plain reason when not ok), offline: bool, offline_note: str,
+ reader: "offline"|"claude", model: str or None, duration: str ("812 ms", "2.4 s"),
+ cost_usd: float (the follow-up run's), data_note: str or None,
+ steps: [{name, label, input_text, summary, duration, ok: bool, run_id (resolve_with: the new run)}],
+ resolve_run_id: int or None (followup.last_resolve_run: the run its last successful resolve_with stored),
+ revision: revision_view(con, root, resolve_run_id) or None}
 ```
 
-The answer prints only when status is `ok`; it is stored without markdown markers, as the figure check read it. A name several players share comes back as candidates (each with `in_this_pool`), so the answer asks which one is meant. A player id must be known before the decision date, as a name must. A follow-up makes at most 6 model requests, 8 tool calls and 3 re-solves. An ungrounded answer is stored with status `error` and its issue names the unsupported figures; its text is not shown. "How this was answered" is a `<details>` listing the steps in call order, with a link to each re-solve (`/?run_id=N`) and to the follow-up's run in Runs.
+`revision` (`revision.revision_view`, the Before/After, read from two stored runs with no tool call): `before_run`, `after_run`, `change` (`context.resolve_change`), `status`, `budget_before`, `budget_after`, `before` and `after` (`{players, names}`), `same`, `prov_before`, `prov_after`, `after_proposal_id`, `before_proposal_id`, `kind` (`"one"`: six tiles, price, value in 2 years, chance to beat the pool, plays regularly, age, club; `"many"`: total price and total value; `"none"`: the re-solve picked nobody), `tiles` `[{key, label, before, after, changed}]` (`changed` compares the shown text). js/chat.js copies the Before/After and the Undo bar to the top of the pick card (`.hanger, .pick-card, article`, in that order).
+
+An answer bubble shows the lead, the details, the data note, the offline note, "How this was answered" (`details.fu-how`, the steps and their cost) and a meta line ("Offline reader" or "Claude (model)", the duration, the cost, "R-xxxx in Activity").
+
+The answer prints only when status is `ok`; it is stored without markdown markers, as the figure check read it. A name several players share comes back as candidates (each with `in_this_pool`), so the answer asks which one is meant. A player id must be known before the decision date, as a name must. A follow-up makes at most 6 model requests, 8 tool calls and 3 re-solves. An ungrounded answer is stored with status `error` and its issue names the unsupported figures; its text is not shown. "How this was answered" is a `<details>` listing the steps in call order, with a link to each re-solve (`/?run_id=N`) and to the follow-up's run in Activity.
+
+"Use this pick" and Undo are `hx-get="/?run_id=N" hx-select="#result" hx-target="#result" hx-swap="outerHTML" hx-push-url="true"`: they never store a run and never post `/resolve`. On the new run's card the Undo bar says "Undo brings the card back; a draft already sent for approval stays in Approvals." "Send for approval" posts `/runs/{new}/queue` with HX-Request (see the routes table). js/chat.js keeps the open conversation when `#result` swaps to a run that belongs to it (`data-chat-run`, `data-card-run` or a turn's `data-after-run`).
+
+localStorage: `tda-chat-w` (the column width: at least 320px, the answer column at least 480px, at most 60% of the space; arrow keys move it 16px, Home and End go to the limits, a double-click resets it) and `tda-chat-sb` (`"user"` once the user toggles the sidebar while the column is open; until then the sidebar collapses while the column is open on desktop and comes back when it closes).
 
 ### Reveal
 
@@ -255,16 +299,21 @@ Model citations from Task 9 should use these table names.
 
 Objective figures always show the solver derivation.
 
-## Queue: `queue.html` (`GET /queue`), with `partials/proposal_row.html` as the HTMX partial
+## Approvals: `queue.html` (`GET /queue`), with `partials/proposal_row.html` as the HTMX partial
 
-Base keys, plus:
+`desk.queue` (and `_queue_page` for a refused profile save): base keys, plus `runs_view.approvals_view(con)` and `{watches, club, checks}`:
 
 | Key | Type | Meaning |
 |---|---|---|
-| `proposals` | list[dict] | One dict per proposal. |
-| `watches` | list[dict] | One dict per watch. |
+| `proposals` | list[dict] | One `runs_view.proposal_card` per proposal, in the order of `proactive.proposal_views`: the proposal dict below plus `noticed`, `lead` and the card keys after it. |
+| `counts` | dict | `runs_view.counts`: `{waiting, approved, rejected, stale, total}`; approved counts approved and sent. The three counter panels (Waiting with its "N stale" note, Approved, Rejected), each cited to App state. |
+| `watches` | list[dict] | One dict per watch (shape below). |
+| `club` | dict | `context.club_view` plus `club_list` (see the club profile paragraph below and the club drawer). |
+| `checks` | dict | Optional. `proactive.watch_checks`: per watch id, its latest re-solve as replay stored it, `{as_of, trigger, changed, events_total, interval}`; only watches that were re-solved have one. |
 
-Proposal dict:
+Pending cards show Edit details, Approve and Reject; a stale card shows Reject; an approved card shows Send. Sent and rejected proposals are compact history rows in one `.panel.q-hist` (`role="list"`), newest first, with the facts, the picks table and the source line under a "Details" disclosure. Every card and history row links "Review" to `/runs/{run_id}`, its aria-label naming the run and the picks. js/queue.js plays the motion: a scale pop on Approve, a settle on Reject, the avatars flying out and back on Send, and the card avatars rising in on load.
+
+The base proposal dict:
 
 ```
 {id: int, run_id: int, kind: str, payload: dict (parsed payload_json), data_version: str,
@@ -277,13 +326,23 @@ Proposal dict:
 - `title`, `reason`, `player_name`, `previous_pick`, `price_eur`, `p_beat_pool`, `note`, `as_of`, `total_price_eur`;
 - `picks`: list of `{name, sub_position, price_eur, p_beat_pool, citations}` (from `backend/approvals/payload.py`). With more than one pick the row shows a per-pick table (price and P(beat pool), each with a source mark) and a Total; with one pick its `citations` back the Price and Beats pool marks.
 
+`proposal_card` adds the avatar card's keys:
+- `avatars`: per pick (up to `AVATARS_MAX`) `{src, src_small, initials, shown, source, author, licence, commons_url, name, pos}`; `avatars_before`: a watch-filed proposal's earlier picks (the noticed card greys them, `.nt-old`, beside the new ones), else [].
+- `names_line` ("A + B" or None), `pos_phrase` ("Two centre-backs" or None), `total_eur` (cited as a proxy sum, or to player_valuations for one pick), `budget_eur` (the answered Spec's budget or None, cited to the request), `request` (its question, first line), `photo_as_of`. The money line reads "Two centre-backs · EUR 19.0M of EUR 20.0M".
+
+`partials/avatars.html`: `av(a, cls)` and `credits(avs, cls)`. Credits branch on `source` ("api_football": "Photo(s): API-Football"; "wikimedia": name, author linked when there is a `commons_url`, licence and "Wikimedia Commons") and never print a missing field.
+
+`partials/qtitle.html`: `qt_part` "title" (the h1 `#qTitle`, "Approvals", whose accessible name carries the waiting count), "counts" (the counters `#qCounts`) or anything else (both, the out-of-band copy). It reads `pending_count`, `counts` (optional) and `oob_badge`.
+
 Kinds `shortlist_to_club` and `send_shortlist` are written to the outbox when approved (`backend/approvals`, `OUTBOX_KINDS`), so for them the confirm reads "Approve and send to the club" and the row goes straight to `sent`. Other kinds go `approved`, then wait for Send. There is no undo route.
 
 `POST /proposals/{id}/{action}` also passes `outbox_error` (str or None): set when an approve was recorded but its outbox file could not be written (`Decision.outbox_error`), or when Send's write failed (an `OSError`, `ValueError` such as an encoding error, `TypeError` or `sqlite3.Error` from `approvals.send`, the failures `approvals._finish_send` counts). The row then stays `approved`, says in plain words that nothing was sent, names the reason, and keeps its "Send to the club" button, which retries the write.
 
-`POST /proposals/{id}/{action}` also passes `acted` (the action that just landed: app.js plays its motion) and `oob_badge: True`, which renders the sidebar's Queue badge and the Queue heading out of band.
+`POST /proposals/{id}/{action}` passes `p` (a `proposal_card`), `counts`, `data_version`, `acted` (the action that just landed: js/queue.js plays its motion) and `oob_badge: True`, which renders the sidebar's Approvals badge, the h1 `#qTitle` and the counters `#qCounts` out of band.
 
-Queue also reads `club` (`club_view(con, as_of=decision date)`: `{line, league_id, leagues, club_id, club_name, club_groups, club_season, club_listed, own_club_name, budget_eur, budget_m, positions, position_options, non_eu, squad_places, errors, draft, preferences}`) for the club profile and preferences forms. `club_groups` is `[{league_id, label, name, season, season_label, clubs: [(club_id, name)]}]`, one per league with player minutes, sorted by name, for the season of the decision date, or the league's latest season when its games stop earlier, and then the optgroup label adds that season (`backend/api/clubs.py`); `club_season` reads like "2023/24"; `club_listed` is false when the saved club is not in that season's list, and the template then keeps it as the selected first option. The "Your club" form posts `kind=club, value=<club_id>`; the route saves the league the club was listed under. The league form (`kind=club_league`) drops the club.
+Approvals also reads `club` (`club_view(con, as_of=decision date)`: `{line, league_id, leagues, club_id, club_name, club_groups, club_season, club_listed, own_club_name, budget_eur, budget_m, positions, position_options, non_eu, squad_places, errors, draft, preferences}`) for the club profile and preferences forms. `club_groups` is `[{league_id, label, name, season, season_label, clubs: [(club_id, name)]}]`, one per league with player minutes, sorted by name, for the season of the decision date, or the league's latest season when its games stop earlier, and then the optgroup label adds that season (`backend/api/clubs.py`); `club_season` reads like "2023/24"; `club_listed` is false when the saved club is not in that season's list, and the template then keeps it as the selected first option. The "Your club" form posts `kind=club, value=<club_id>`; the route saves the league the club was listed under. The league form (`kind=club_league`) drops the club.
+
+`club.club_list` (`backend/api/clubs.py` `club_list`): `{league_id: {used_season: "2021/22" | None, clubs: {club_id: {used: int | None, crest: url | None}}}}`. `used` counts distinct players with minutes in that league's games dated before the decision date, for the last season with games before it (on 1 July 2022, 2021/22, labelled so); `crest` comes from the pinned API-Football id map (`api_football_ids.crest_for`).
 
 The editable profile (`backend/agent/memory.py` has the rules): `own_club_name` is a club the user typed (display text, escaped on output, no club_id, so the squad rule stays off for it); its form posts `kind=own_club, name, league`, and a real club after it, or it after a real club, replaces the profile. The defaults for every question each post to `/preferences` and an empty value clears them: `kind=profile_budget, value=<EUR millions, up to 2 decimals, 0.1 to 500>` (`budget_eur` is the saved euros, `budget_m` the millions the field shows, "" when unset), `kind=profile_positions` with one `positions` field per ticked sub-position (`positions` the saved list, `position_options` all 13), `kind=profile_non_eu, value=<0 to 10>` and `kind=profile_squad_places, value=<0 to 25>` (`non_eu`, `squad_places`: int or None). The squad places form shows only with a real club (`club_id`), and saving a typed club or a league alone clears that default. A refused save stores nothing and returns this page with status 400: `errors` maps the form's kind to the plain-words reason shown under its field, and `draft` maps it to the refused input, shown again in the field (for `own_club` a `{name, league}` dict, for positions a list). With `HX-Request` the refusal is a bare 400 instead. Each applied default appears in a Spec's `applied_from_memory` as "Budget EUR 3.00M from your club profile.", "Position(s) ... from your club profile.", "Non-EU places N from your club profile." or "Free squad places N from your club profile.", and `POST /preferences/remove` with that line clears the default only while the default still has that value (an older answer's line for a since-changed default gets 404). A default fills only a field the question left empty and never answers for something the question named: a budget, a free transfer or a position word keeps it out. When the parse asked a question about something else (which league, which position), the question stays and ends with the default as a suggestion, e.g. "Your club profile's default budget is EUR 3.00M." Re-solving an answer (`POST /runs/{id}/resolve`) starts from the Spec that answer solved, so the profile values it used stay in it; only the re-solve's own overrides change them, and a profile line the override replaced is dropped.
 
@@ -296,9 +355,22 @@ Watch dict:
  query (optional), current_pick (optional), last_solved_at (optional)}
 ```
 
-## Runs: `runs.html` (`GET /runs`)
+## Club drawer: `partials/club_panel.html` (`GET /club/panel`, and the profile POSTs with `drawer=1`)
 
-Base keys, plus `runs: list[dict]`. Each run:
+Keys: `club` (as on Approvals, with `club_list`), `drawer_card` (`context.club_card`, always passed: the drawer head draws the current club, its crest with its credit as the title, else its initials), `club_card` (only when it changed) and `queue_club`. The drawer's ids are prefixed `dr-`.
+- Club list: a search box (`#dr-club-q`, `data-club-filter`) and one radio per club in `#dr-club-id` (`role="radiogroup"`), grouped by league under sticky headings. Each club shows its crest (lazy) and "League · N players used in 2021/22" from `club_list`; "No club matches" shows when the filter matches nothing. One source note under the list covers the counts and the crests.
+- Non-EU places and Free squad places: −/+ steppers, an input bound to its own small form by `form=`, and a "No limit" / "Rule off" checkbox that empties or restores the value.
+- Every field saves on its own; `#cpErr`, `#cpStatus` and the per-field error ids are unchanged. js/shell.js opens and closes the drawer and fills `#cpStatus`; js/proactive.js runs the club filter and the steppers. The Approvals page's own copy of the form is unchanged.
+
+## Activity: `runs.html` (`GET /runs`)
+
+`desk.runs`: base keys, plus `runs_view.activity_view(con, 200)` and `{selected, trace}`.
+
+- `runs`: one `runs_view.run_row` each, newest first: the run dict below plus `pick_names` (list, [] without a stored answer) and `explanation_check` ("passed" | "failed" | "skipped" | None).
+- `totals`: `{requests, asked, cost_usd, avg_s (None when no run has a latency), checked, passed}`; `checked` counts only answers whose explanation was checked against the solver output. The four tiles read them: Requests ("N asked by a person, $x each on average"), Total AI cost, Average time ("%.1f s") and Answers checked (`passed/checked`, red when a check failed), each with an `m.cite`.
+- A row shows the id link and its date, the quoted question, "Answer: names" with an "answer checked" badge, a status chip only when the run is not ok, time and cost chips, and a chevron. On phones the rows are two lines.
+
+The run dict (`context.run_view`):
 
 ```
 {id, trigger: "user"|"schedule"|"event", status, model (None when no model call), input_tokens,
@@ -320,14 +392,19 @@ trace: {bars: [{tool, label, ms, start (percent), width (percent), llm: bool, ro
 
 `label` comes from `TOOL_LABEL` in `backend/api/context.py` (`resolve_run` reads "Re-solve"). Model calls (`parse_request`, `explain`) set `llm`.
 
-Row clicks swap only the trace: each run link is `hx-get="/runs?run_id=N" hx-select="#runDetail" hx-target="#runDetail" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#runDetail" hx-sync="closest tbody:replace"`. The clicked row shows a spinner and `aria-selected` at once, `#runDetail` is `aria-busy` while it loads, and focus moves to the trace heading (`#tr-h`) when it lands. A click on the row already loading or already shown sends nothing. Cmd, Ctrl, Shift or middle click opens the run in a new tab like any link. Without JS the link is a plain `/runs?run_id=N` page load.
+Row clicks swap only the trace: each run link is `hx-get="/runs?run_id=N" hx-select="#runDetail" hx-target="#runDetail" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#runDetail" hx-sync="closest tbody:replace"`. The clicked row shows a spinner and `aria-selected` at once, `#runDetail` is `aria-busy` while it loads, and focus moves to the trace heading (`#tr-h`) when it lands. A click on the row already loading or already shown sends nothing. Cmd, Ctrl, Shift or middle click opens the run in a new tab like any link. Without JS the link is a plain `/runs?run_id=N` page load. js/runs.js handles the row state and the focus; the table and tbody are display:block grid rows, and the hx attributes and `aria-selected` are unchanged.
 
 ## Run detail: `run_detail.html` (`GET /runs/{id}`)
 
-Base keys, plus:
-- `run: dict`, the same shape as one item of `runs`;
-- `tool_calls: list[dict]`, in call order.
-- `trace`: the same `trace_view` shape as on Runs.
+`desk.run_detail`: base keys, plus:
+- `run: dict`, the run dict above;
+- `tool_calls: list[dict]`, in call order;
+- `trace`: the same `trace_view` shape as on Activity;
+- `runs_view.run_detail_view(con, run_id, cfg.backtest_path)`, which adds:
+  - `approval`: `[{id, kind, status, created_at, decided_at, decisions: [{action, reason, created_at}]}]`, oldest first; [] when the run filed none. The page shows the status chip, the P-number, a sentence with the reviewer's note ("Your note" or "Your reason") and "Review in Approvals" or "Open in Approvals", linking to `/queue#prop-N`.
+  - `answer` (None when it cannot be built): `spec`, `question`, `clarified`, `read_as` (chips), `assumptions` and `applied_from_memory` (under "How we read your request"), `solution`, `picks` (each with `photo`, an avatar; four cited tiles: Estimated fee, Worth in 2 years with its 8-in-10 range, Chance he outgrows peers, Chance he plays), `alternatives` (runner-up first, then the top alternatives minus the picks, each with `photo`), `verdict`, `sens` (held N of total weightings), `deciding` ("What decided it"), `pool_by_position`, `pool_n` (cited), `explanation_check`, `data_version`, `model_bundle`, `error`, `prov` (the `m.cite` source keys).
+
+`partials/trace.html` reads the optional `trace_hide_q` (hide the question line) and `trace_check` (show the "Answer checked" pill inside the trace card). In the tool-call table an argument longer than 300 characters folds into `<details class="arg-long">`.
 
 Each tool call:
 
@@ -338,9 +415,9 @@ Each tool call:
 
 Model calls are tool calls too: `parse_request` and `explain` rows carry `args` `{model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd}` (plus `explanation_check` and `error` on `explain`; plus `reader` and `reader_reason` on `parse_request`, and `explained_by` and `explained_by_reason` on `explain`, when the offline reader ran, with model `offline-rules`, zero tokens and cost 0), no citation, and their own `duration_ms`, so parse and explain latency read separately. A deferred `explain` row is logged when `POST /explain/{run_id}` runs, after the data tools.
 
-## Backtest: `backtest.html` (`GET /backtest`)
+## Track record: `backtest.html` (`GET /backtest`)
 
-Base keys, plus:
+`review.backtest` calls `backtest_view.track_record(cfg.backtest_path, data_version)` (or `backtest_view.empty`), which wraps `context.backtest_context`. Base keys, plus the keys in this table and the Track record extras below:
 
 | Key | Type | Meaning |
 |---|---|---|
@@ -377,6 +454,20 @@ Base keys, plus:
 ```
 
 The verdicts table prints one `<tbody id="vt-{tile.id}" data-verdict="{hero verdict}">` per tile.
+
+### Track record extras (`backend/api/backtest_view.py`)
+
+Every figure is read from `reports/backtest.json`, `reports/sweep.json` or `reports/backtest_cases.parquet`, and each carries `m.cite` and an `m.q` with `expert`. Bands are `{value, lo, hi}`. Every extra is built so it never raises: a broken block becomes None and the page drops that part.
+
+| Key | Shape | Feeds |
+|---|---|---|
+| `value_per_budget` | `{agent, actual, youngest (bands), vs_actual, vs_youngest, source}` or None | The "Value per €1 of budget" tile (`headline.fair.value_per_budget`). |
+| `growth` | `{agent, actual, diff (bands), vs_actual, source}` or None | The median growth tile (`headline.intervals.sign_one.valued`, growth). |
+| `goals` | list of `{key: growth \| value_per_budget \| minutes_share, label, measure, unit, leader, leader_label, leader_value, agent_value, runner_up, runner_label, runner_value, verdict, diff, vs_youngest, youngest_diff, youngest_value, source}` | "What is your club's goal?" (three tabs, `role="tab"`, arrow keys and Home/End in js/backtest.js). `runner_up` is set only when the agent leads; a measure the report lacks is left out. |
+| `bar_extra` | list of `{key: age_curve, label, value}`, or [] | Extra strategy bars (`headline.sign_one.age_curve.beat_rate`). |
+| `weak_spot` | `{position, label, agent, actual, questions, behind, agent_valued, actual_valued, min_questions, n_positions, source}` or None | "Honest weak spot": the worst gap among positions with at least 100 questions (`headline.sign_one.by_position`). |
+| `head_to_head` | `{all (band), verdict, in_pool (band), in_pool_n, outside: {value, n, pairs, all_check, source} or None, source, in_pool_source}` or None | Head to head. `outside` is recomputed from `reports/backtest_cases.parquet` and shown only when that file reproduces the report's all-questions figure exactly. |
+| `report_date`, `report_label` | str | The source line: "YYYY-MM-DD" and "26 Nov 2026" (`report.generated`). |
 
 ### Verdicts
 
@@ -438,9 +529,14 @@ Calibration bin:
 | `api_football` | dict | `backend/data/api_football.player_record`: `status` (`not_connected`, `ok`, `no_match`, `error`), `message, api_id, api_name, transfers, sidelined, citations`. Display only. |
 | `cites` | dict | Citation lists by figure: `players, club, valuations, latest_value, seasons, transfers, minutes`. |
 | `came_from` | dict or None | Set by the route from `?run_id=` (`profile.came_from`): `href` (`/?run_id=N`), `run_id`, `as_of_label` (the run's decision date), `differs` (True when that date is not this page's clock, which the as-of line then says). None: the page links "Ask a question" to `/`. |
-| `photo` | dict | The player's Wikimedia Commons photo (`photo_view` in backend/api/context.py, from `backend/data/photos`). Display only: it never feeds the model, so its date never hides it. Always: `initials, name, alt` ("Photo of <name>"), `as_of_label`, `shown`. Shown: `src` (250px), `src_small` (120px), `author` (cut at 80 characters), `author_full`, `licence`, `licence_url` (the licence page, or the Commons page for a public-domain file), `commons_url`, `file`, `when` (`before`, `on`, `around`, `after` or `unknown` against `as_of`), `uploaded_only` (True when the date is the file's upload time, not the date taken) and `when_text` / `when_text_lc` ("Taken Nov 2017, 4 years before 1 Jul 2022", "Taken May 2025, after this date", "Date unknown"; a year-only date says "at least N years before"; an upload time reads "Uploaded Nov 2017, 4 years before 1 Jul 2022 (date taken not recorded)"). Not shown: `reason` (`none`, `licence`, `unusable`) and `reason_text`. |
+| `photo` | dict | The player's photo (`photo_view` in backend/api/context.py): the API-Football headshot when the pinned id map holds the player, else the Wikimedia Commons photo (`backend/data/photos`), else initials. Display only: it never feeds the model, so its date never hides it. Always: `initials, name, alt` ("Photo of <name>"), `as_of_label`, `shown`, `source` (`"api_football"`, `"wikimedia"`, or None when none is shown). Shown: `credit` (the plain credit line). An API-Football headshot sets `src` and `src_small` (the same URL) and leaves every Wikimedia key below None, so the head credits it "Photo: API-Football."; `player.html` branches on `source` before reading them and prints "No photo: <reason>" when none is shown. A Wikimedia photo: `src` (250px), `src_small` (120px), `author` (cut at 80 characters), `author_full`, `licence`, `licence_url` (the licence page, or the Commons page for a public-domain file), `commons_url`, `file`, `when` (`before`, `on`, `around`, `after` or `unknown` against `as_of`), `uploaded_only` (True when the date is the file's upload time, not the date taken) and `when_text` / `when_text_lc` ("Taken Nov 2017, 4 years before 1 Jul 2022", "Taken May 2025, after this date", "Date unknown"; a year-only date says "at least N years before"; an upload time reads "Uploaded Nov 2017, 4 years before 1 Jul 2022 (date taken not recorded)"). Not shown: `reason` (`none`, `licence`, `unusable`) and `reason_text`. |
+| `forecast` | dict or None | `profile.forecast_view(con, run_id, player_id, as_of)`, the value forecast fan. None without `run_id` or for an unknown run. Else `{shown, reason, reason_text, run_id, run_as_of, run_as_of_label, horizon_months, data_version}` and, when shown, `{role: pick \| runner-up \| alternative, now, q10, q50, q90, price_eur, model_bundle, svg}`: q10, q50 and q90 are `value_lo`, `ev_eur` and `value_hi` of the run's stored solution view (`repo.latest_solution_for_spec` and `context.solution_view`, across the picks, the runner-up and the top alternatives) at +24 months. Not shown, `reason` says why: `not_in_run`, `after_clock`, `no_solution` or `no_forecast`. |
 
-The page sets `page = "player"`, so no tab is highlighted. Flags: the profile head prints the league flag and one flag per citizenship, beside the names, as the result card's tagline does.
+The page sets `page = "player"`, so no tab is highlighted. Flags: the profile head prints the league flag and one flag per citizenship, beside the names, as the result card's tagline does. The head is one card with the photo on its left and the facts as tiles; the shirt is hidden when a photo shows. Every player.css rule for it is scoped under `.pf`.
+
+## Replay: `replay.html` (`GET /replay`)
+
+The story keys come from `backend/api/replay.py` and are not listed in this file yet. It also passes `photos`: `{club, agent}`, each `context.photo_view` at the story's `as_of` (`agent` None with no pick), or None. The two players are a card pair (`.rp-pair`, two `section.rp-card`, ids `rpClubH` and `rpAgentH` kept), each with its photo or initials and a credits line naming each photo's source. "Jump 2 years" and "Back" are unchanged (js/replay.js).
 
 ## Routes the templates call
 
@@ -454,25 +550,26 @@ Every run id, in a path, a query (`?run_id=`) or a form field (`/watches`), must
 | POST | `/explain/{run_id}` | none | `partials/explain.html` (see Why this pick). Always 200 for a stored run, a timeout or a server error included; 404 for an unknown run. |
 | POST | `/explain/{run_id}/retry` | none | `partials/explain.html`. Moves a failed or unavailable explanation back to pending (the returned partial then posts `/explain/{run_id}`); the ask is not re-run. A passed or running explanation is returned as it stands. 404 for an unknown run. |
 | POST | `/reveal/{run_id}` | none | `partials/result.html` with `reveal` filled. 400 when the clock is today (see Errors). |
-| POST | `/runs/{id}/queue` | none | Files the run's shortlist as a pending `shortlist_to_club` draft (`queue_shortlist`, source "ask"), then 303 to `/queue`. One draft per run: a repeat files nothing. 404 for an unknown run, 400 when the run has no solved answer with picks. Same-origin checked. |
-| POST | `/runs/{id}/resolve` | `max_non_eu`: "" or "none" for no cap, else 0 to 10; `squad_places_free`: "off" or 0 to 25; `max_over_29`, `age_min`, `age_max`: a number or "none"; `foot`: left, right, both or "none". An empty field leaves that rule as it is (except the cap-only post) | `partials/result.html` for the new, linked run, with `HX-Push-Url: /?run_id={new}`. No model call. 400 for a bad cap, 404 for an unknown run. |
-| GET | `/runs/{id}/followup` | none | `partials/followup.html` with every follow-up on the run (see Follow-up). 404 for an unknown run. |
-| POST | `/runs/{id}/followup` | `question` | `partials/followup.html`, the new follow-up last. Blocks while Claude picks tools (up to 240 s). Always 200 for a known run: a refused question comes back as `followup_issue` with nothing stored, a failed follow-up as its `issue`. 404 for an unknown run. |
-| POST | `/watches` | `run_id` | A short HTML note linking to Queue (HTMX), else a redirect to `/queue`. |
-| POST | `/preferences` | `kind`, `value` | `HX-Refresh: true`. 400 when the value is refused. From the club drawer (HTMX with `HX-Target: cpBody`) always a 200 `partials/club_panel.html`: a refused save with the reason under its field; a saved one with "Saved." and `#sbClub` out of band, plus Queue's `#clubSection` out of band when the `X-Page` header is `queue` (without the header, when `HX-Current-URL` is `/queue`). |
-| POST | `/preferences/{id}/remove` | none | An empty 200 body. From the club drawer: `partials/club_panel.html`, with "Removed." and the card (and Queue's section) out of band when the id was active; a stale id gets the plain form back. |
-| GET | `/club/panel` | none | `partials/club_panel.html`: the club profile form for the drawer (key `club`, as on Queue; ids prefixed `dr-`). |
-| GET | `/club/card` | none | `partials/club_card.html` alone (key `club_card`), for app.js to redraw `#sbClub` after Back restores an older snapshot. |
-| GET | `/queue` | none | `queue.html` |
-| POST | `/proposals/{id}/approve` | `note` (optional) | `partials/proposal_row.html` with `p` and `data_version` |
+| POST | `/runs/{id}/queue` | none | Files the run's shortlist in Approvals as a pending `shortlist_to_club` draft (`queue_shortlist`, source "ask"). One draft per run: a repeat files nothing. A plain post then 303s to `/queue`. With `HX-Request` (the chat's "Send for approval"): 200 with `partials/queued.html` (`queued` `{proposal_id, run_id, new, text}`, `pending_count`, `oob_badge`: "Sent for approval as P-xxxx" or "Already in Approvals as P-xxxx", the badge out of band) and the header `HX-Trigger: {"tda:queued": queued}` for the toast. 404 for an unknown run, 400 when the run has no solved answer with picks. Same-origin checked. |
+| POST | `/runs/{id}/resolve` | `max_non_eu`: "" or "none" for no cap, else 0 to 10; `squad_places_free`: "off" or 0 to 25; `max_over_29`, `age_min`, `age_max`: a number or "none"; `foot`: left, right, both or "none"; `budget_eur`: "" or whole euros from `MIN_RESOLVE_BUDGET_EUR` (10,000) to `MAX_RESOLVE_BUDGET_EUR`. An empty field leaves that rule as it is (except the cap-only post) | `partials/result.html` for the new, linked run, with `HX-Push-Url: /?run_id={new}`. No model call. 400 for a bad cap or budget ("Not re-solved ... Nothing changed."), 404 for an unknown run. |
+| GET | `/runs/{id}/followup` | none | `partials/followup.html` with the conversation that run belongs to (`followup.chat_root`; see Transfer Agent column). 404 for an unknown run. |
+| POST | `/runs/{id}/followup` | `question` | `partials/followup.html`, answered on the posted run, the new follow-up last. Blocks while Claude picks tools (up to 240 s). Always 200 for a known run: a refused question comes back as `followup_issue` with nothing stored, a failed follow-up as its `issue`. 404 for an unknown run. |
+| POST | `/watches` | `run_id` | A short HTML note linking to Approvals ("See it in Approvals", HTMX), else a redirect to `/queue`. |
+| POST | `/preferences` | `kind`, `value` | `HX-Refresh: true`. 400 when the value is refused. From the club drawer (HTMX with `HX-Target: cpBody`) always a 200 `partials/club_panel.html`: a refused save with the reason under its field; a saved one with "Saved." and `#sbClub` out of band, plus the Approvals page's `#clubSection` out of band when the `X-Page` header is `queue` (without the header, when `HX-Current-URL` is `/queue`). |
+| POST | `/preferences/{id}/remove` | none | An empty 200 body. From the club drawer: `partials/club_panel.html`, with "Removed." and the card (and the Approvals page's section) out of band when the id was active; a stale id gets the plain form back. |
+| GET | `/club/panel` | none | `partials/club_panel.html`: the club profile form for the drawer (see Club drawer; ids prefixed `dr-`). |
+| GET | `/club/card` | none | `partials/club_card.html` alone (key `club_card`), for js/shell.js to redraw `#sbClub` after Back restores an older snapshot. |
+| GET | `/queue` | none | `queue.html` (Approvals) |
+| POST | `/proposals/{id}/approve` | `note` (optional) | `partials/proposal_row.html` with `p`, `counts` and `data_version` (see Approvals) |
 | POST | `/proposals/{id}/edit` | `note` | `partials/proposal_row.html` |
 | POST | `/proposals/{id}/reject` | `reason` | `partials/proposal_row.html` |
 | POST | `/proposals/{id}/send` | none | `partials/proposal_row.html`. 400 or 409 when stale. |
 | POST | `/clock` | `date` with `action=set`, or `advance_days` | Either the header `HX-Refresh: true` with an empty body, or the full current page. The form swaps `body`. One clock change at a time: 409 while another runs. `advance_days`: 400 when the clock is not set, when it is already at the data end, or outside 1 to 366; 500 with a sentence naming where the clock now is when the replay fails part-way. |
 | POST | `/preferences/remove` | `note`: the exact `applied_from_memory` string | An empty 200 body, or, when the line was part of the club profile, `#sbClub` out of band and nothing else. HTMX replaces the note's chip with the empty main content. |
-| GET | `/runs` | none | `runs.html` |
+| GET | `/runs` | none | `runs.html` (Activity) |
 | GET | `/runs/{id}` | none | `run_detail.html` |
-| GET | `/backtest` | none | `backtest.html`. It reads `reports/backtest.json`. When the file is missing, `available=False`. |
+| GET | `/backtest` | none | `backtest.html` (Track record). It reads `reports/backtest.json`. When the file is missing, `available=False`. |
+| GET | `/replay` | query `story`, `club`, `player`, `window`, `position`, `part` (all optional) | `replay.html` (Replay). Its other keys are set in `backend/api/replay.py` and are not listed here yet. |
 | GET | `/players/{player_id}` | query `run_id` (optional) | `player.html` (see Player profile), as of `routes.decision_date`. 404 when no player has that id, or when he has no valuation and no appearance dated before that date. The result card links each pick's name here with `?run_id=` of the answer it shows, so the page can link back to it. |
 | GET | `/favicon.ico` | none | `frontend/static/favicon.svg` as `image/svg+xml` (base.html also links it). |
 
@@ -480,7 +577,7 @@ Every run id, in a path, a query (`?run_id=`) or a form field (`/watches`), must
 
 ### Errors
 
-HTMX does not swap 4xx or 5xx responses. `base.html` listens for `htmx:responseError` and shows the reason in the `#flash` alert under the band:
+HTMX does not swap 4xx or 5xx responses. js/shell.js listens for `htmx:responseError` and shows the reason in the `#flash` alert under the band:
 - from FastAPI's `{"detail": "..."}` JSON;
 - or from a plain-text or HTML body.
 

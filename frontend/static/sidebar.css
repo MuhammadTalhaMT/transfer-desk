@@ -3,17 +3,27 @@
    (html[data-sb="collapsed"], set before paint), a top bar with one scrolling row of pages at 900px and below.
    Colours come only from the --sb-* tokens (app.css, all three theme blocks) and the shared ones: teal for the
    current page, amber for the Approvals count, red for the clock dot. The look is the approved teal mockup's `.side`.
-   A page that fills {% block aside %} (base.html) gets .shell.has-aside: a third column on wide desktops only. */
+   A page that fills {% block aside %} (base.html; only Ask, with the Transfer Agent chat column) gets
+   .shell.has-aside, whose grid is set below. */
 .shell{display:grid;grid-template-columns:var(--sb-w,248px) minmax(0,1fr);min-height:100vh;transition:grid-template-columns var(--sb-dur,0s) cubic-bezier(.2,.8,.2,1)}
 /* A block, not a flex column: .wrap's auto margins would turn off stretch there, and a wide table would then size
    main past the column instead of scrolling inside its .table-wrap. */
 .col{min-width:0}
-/* the third column (the chat column): open only when a page fills it, and only from 1280px; below that the aside
-   is not shown and the page keeps its two columns */
+/* the third column, the Transfer Agent chat column (chat.css draws it, js/chat.js opens and sizes it). From 761px
+   its track is 0 while the column is closed and var(--ag-w) while it is open (.ag-open); the slide is chat.css's
+   .ag-anim transition. From 761px to 900px the sidebar is a top bar (the phone block below), so the grid there
+   has two tracks under it. At 760px and below the aside leaves the grid: chat.css shows it as a full-screen sheet. */
 .aside{display:none}
-@media (min-width:1280px){
-  .shell.has-aside{grid-template-columns:var(--sb-w,248px) minmax(0,1fr) var(--aside-w,360px)}
-  .shell.has-aside>.aside{display:block;position:sticky;top:0;height:100vh;overflow-y:auto;overscroll-behavior:contain;min-width:0;background:var(--surface);border-left:1px solid var(--line)}
+@media (min-width:761px){
+  .shell.has-aside{grid-template-columns:var(--sb-w,248px) minmax(0,1fr) 0px}
+  .shell.has-aside.ag-open{grid-template-columns:var(--sb-w,248px) minmax(0,1fr) var(--ag-w,400px)}
+}
+@media (min-width:761px) and (max-width:900px){
+  .shell.has-aside{display:grid;grid-template-columns:minmax(0,1fr) 0px}
+  .shell.has-aside.ag-open{grid-template-columns:minmax(0,1fr) var(--ag-w,400px)}
+  .shell.has-aside>.sb{grid-column:1/-1}
+  .shell.has-aside>.col{grid-column:1;grid-row:2}
+  .shell.has-aside>.aside{grid-column:2;grid-row:2}
 }
 
 .sb{position:sticky;top:0;z-index:40;height:100vh;display:flex;flex-direction:column;gap:2px;padding:20px 14px 14px;background:var(--sb-bg);color:var(--sb-ink);border-right:1px solid var(--sb-line);min-width:0}
@@ -113,7 +123,7 @@
 .cpd-err{margin:0;padding:10px 22px;background:var(--trim-soft);color:var(--trim-deep);border-bottom:1px solid var(--line)}
 .cpd-err:empty{padding:0;border:0}
 .cp-dr > .muted.small:first-child{margin-top:0}
-.cp-dr h3{font-size:1em}  /* sized as Queue's h4: one level down only for the outline */
+.cp-dr h3{font-size:1em}  /* sized as the Approvals form's h4: one level down only for the outline */
 :root.cpd-on{overflow:hidden}
 
 /* short screens (1280x800 and similar): tighter rows so the card and the menu stay in view */

@@ -14,7 +14,6 @@
 .runs-list tbody tr:hover .ac-chev{color:var(--brand);transform:translateX(2px)}
 .runs-list tbody tr[aria-selected="true"]{background:var(--brand-soft);box-shadow:inset 3px 0 0 var(--brand)}
 .runs-list td{padding:0;border:0;min-width:0}
-.runs-list tbody tr[aria-selected="true"] td:first-child{box-shadow:none}
 .runs-list .ac-id a{font-weight:800;color:var(--ink);text-decoration:none}
 .runs-list .ac-id a:hover{color:var(--brand-ink);text-decoration:underline;text-underline-offset:3px}
 .ac-q{font-weight:700;color:var(--ink);overflow-wrap:anywhere}

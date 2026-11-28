@@ -41,8 +41,8 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Graduate&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
 <link rel="icon" type="image/svg+xml" href="{{ _static }}/favicon.svg">
 <link rel="stylesheet" href="{{ _static }}/app.css">
-{#- The page's own sheet (ask.css, queue.css, runs.css, backtest.css), right after the shared one, so the cascade
-    order is the one app.css had when it held every rule. -#}
+{#- The page's own sheet (ask.css and chat.css, queue.css, runs.css, backtest.css, replay.css), right after the
+    shared one, so the cascade order is the one app.css had when it held every rule. -#}
 {% block page_css %}{% endblock %}
 <link rel="stylesheet" href="{{ _static }}/sidebar.css">
 <link rel="stylesheet" href="{{ _static }}/minutes.css">
@@ -54,7 +54,7 @@
 <noscript><style>
 /* Without JavaScript the menu cannot open: show the clock row in the sidebar (the +30 d form posts on its own),
    and the sidebar stays expanded (the collapse button needs JavaScript). The club card's Edit and Switch links
-   go to Queue's own club profile form. */
+   go to the club profile form in Approvals. */
 .mbtn,.hm-clock,.hm-line,#latestBtn,.sb-col{display:none}
 .sb .hmenu{visibility:visible;position:static;width:auto;padding:0;border:0;background:none;box-shadow:none}
 .hmenu-at{position:static}
@@ -66,8 +66,8 @@
 <script src="{{ _static }}/vendor/gsap.min.js" defer></script>
 <script src="{{ _static }}/vendor/Flip.min.js" defer></script>
 <script src="{{ _static }}/js/shell.js" defer></script>
-{#- The page's own script (js/ask.js, queue.js, runs.js, backtest.js): after shell.js, which it plugs into
-    through window.TDA. -#}
+{#- The page's own script (js/ask.js and chat.js, queue.js, runs.js, backtest.js, replay.js): after shell.js,
+    which it plugs into through window.TDA. -#}
 {% block page_js %}{% endblock %}
 <script src="{{ _static }}/js/settle.js" defer></script>
 <script src="{{ _static }}/js/proactive.js" defer></script>
@@ -94,8 +94,10 @@
   <symbol id="i-doc" viewBox="0 0 12 12"><path d="M3 1.5h4l2.5 2.5v6.5h-6.5z M7 1.5v2.5h2.5 M4.8 6.4h3 M4.8 8.4h3" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></symbol>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
-{#- The third column (the chat column, desktop only): a page fills {% block aside %} and the grid opens it with
-    .shell.has-aside (sidebar.css). An empty block renders no column, so every page has two until one fills it. -#}
+{#- The third column (the Transfer Agent chat column, Ask only): a page fills {% block aside %} and the shell gets
+    .shell.has-aside. sidebar.css owns the grid: from 761px a third track that is 0 while the column is closed and
+    var(--ag-w) while js/chat.js has it open; at 760px and below chat.css makes it a full-screen sheet. An empty
+    block renders no column, so every other page has two. -#}
 {%- set _aside = self.aside() | trim %}
 <div class="shell{% if _aside %} has-aside{% endif %}">
 {#- The sidebar (frontend/DESIGN.md, Layout: Sidebar): the wordmark and the collapse button, the pages in two
@@ -191,7 +193,7 @@
 </footer>
 </div>
 {%- if _aside %}
-<aside class="aside" id="aside" aria-label="Follow-up">{% block aside %}{% endblock %}</aside>
+<aside class="aside" id="aside" aria-label="Transfer Agent">{% block aside %}{% endblock %}</aside>
 {%- endif %}
 </div>
 {#- The club profile drawer: opened from the sidebar's club card (Edit, Switch club, the rail's crest), filled
@@ -211,7 +213,9 @@
     leaf opens on Simple; without, js/shell.js hides the tabs and drops the tab roles. -#}
 <div class="pop" id="pop" role="dialog" aria-modal="false" aria-labelledby="popH">
   <div class="mseg pop-tabs" id="popTabs" role="tablist" aria-label="How to read it" hidden><span class="thumb"></span><button type="button" role="tab" id="popTabS" aria-selected="true" aria-controls="popB" tabindex="0">Simple</button><button type="button" role="tab" id="popTabX" aria-selected="false" aria-controls="popX" tabindex="-1">Expert</button></div>
-  <h4 id="popH"></h4>
+  {#- A paragraph, not a heading: it is empty until a "?" opens the leaf, and an h4 there broke the page's heading
+      order (an h2 such as the drawer's "Club profile" was followed by an h4). The dialog is still named by it. -#}
+  <p class="pop-h" id="popH"></p>
   <div class="pop-pn" id="popB" role="tabpanel" aria-labelledby="popTabS" tabindex="0"></div>
   <div class="pop-pn pop-x" id="popX" role="tabpanel" aria-labelledby="popTabX" tabindex="0" hidden></div>
   <div class="src" id="popS"></div>

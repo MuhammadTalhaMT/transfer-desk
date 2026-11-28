@@ -1,20 +1,17 @@
 /* The Transfer Agent chat column (partials/followup_column.html, followup.html, agent_entry.html, revision.html;
-   js/chat.js). The approved mockup's Split position and Bubbles style: the answer on the left, the column on the
-   right at full height, resizable, sliding in and out; the Before/After panel and the Undo bar on the pick card.
+   js/chat.js). Split position, bubbles style: the answer on the left, the column on the right at full height,
+   resizable, sliding in and out; the Before/After panel and the Undo bar on the pick card.
    Tokens only (app.css, all three theme blocks); no colour is defined here.
 
-   Grid: base.html marks the Ask shell .has-aside; sidebar.css gives it a fixed 360px third track from 1280px and
-   hides the aside below. This sheet takes over from 761px: the track is 0 while the column is closed and
-   var(--ag-w) while it is open (.ag-open, set by js/chat.js), eased only while .ag-anim is on, so a drag or a
-   window resize never animates. The content keeps its width and is pinned right, so the slide reveals it rather
-   than squeezing it. From 761px to 900px the sidebar is a top bar (sidebar.css), so the grid there has two tracks
-   under it. At 760px and below the column is a full-screen sheet opened from a pill. */
+   Grid: base.html marks the Ask shell .has-aside, and sidebar.css lays out its tracks: from 761px the third track
+   is 0 while the column is closed and var(--ag-w) while it is open (.ag-open, set by js/chat.js); from 761px to
+   900px the sidebar is a top bar with two tracks under it. This sheet eases the track only while .ag-anim is on,
+   so a drag or a window resize never animates. The content keeps its width and is pinned right, so the slide
+   reveals it rather than squeezing it. At 760px and below the column is a full-screen sheet opened from a pill. */
 
 /* ---------------------------------------------------------------- the grid */
 .shell.has-aside>#aside{display:none}
 @media (min-width:761px){
-  .shell.has-aside{grid-template-columns:var(--sb-w,248px) minmax(0,1fr) 0px}
-  .shell.has-aside.ag-open{grid-template-columns:var(--sb-w,248px) minmax(0,1fr) var(--ag-w,400px)}
   .shell.has-aside.ag-anim{transition:grid-template-columns .34s cubic-bezier(.22,.8,.24,1)}
   .shell.has-aside>#aside{display:flex;justify-content:flex-end;position:sticky;top:0;height:100vh;min-width:0;overflow:hidden;
     background:var(--surface);border-left:0 solid var(--line);visibility:hidden;transition:visibility 0s linear .34s}
@@ -25,13 +22,6 @@
   .shell.ag-open .ag-in{opacity:1;transition:opacity .26s ease .06s}
   .shell.ag-open .ag-strip{display:none}
   .ag-pill{display:none!important}
-}
-@media (min-width:761px) and (max-width:900px){
-  .shell.has-aside{display:grid;grid-template-columns:minmax(0,1fr) 0px}
-  .shell.has-aside.ag-open{grid-template-columns:minmax(0,1fr) var(--ag-w,400px)}
-  .shell.has-aside>.sb{grid-column:1/-1}
-  .shell.has-aside>.col{grid-column:1;grid-row:2}
-  .shell.has-aside>#aside{grid-column:2;grid-row:2}
 }
 @media (prefers-reduced-motion:reduce){
   .shell.has-aside.ag-anim,.shell.has-aside>#aside,.ag-in,.shell.ag-open .ag-in{transition:none!important}
