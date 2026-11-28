@@ -156,7 +156,7 @@
          "Read from the two stored runs, never recomputed here. 'Not stored' means that run kept no score for the player: a run stores the pick, the top alternatives and the chart's points, not every candidate.",
          "'Left the pool' means a club paid a fee for him in the 90 days before that date, so the live pool leaves him out (registry.RECENT_MOVE_DAYS); the mark names that transfers row."]) }}</h4>
       <table class="nt-scores">
-        <thead><tr><th scope="col">Player</th><th scope="col" class="r">Score as of {{ m.date(nt.before.as_of) }}</th><th scope="col" class="r">Score as of {{ m.date(nt.after.as_of) }}</th></tr></thead>
+        <thead><tr><th scope="col">Player</th><th scope="col" class="r">Score as of <span class="nt-d">{{ m.date(nt.before.as_of) }}</span></th><th scope="col" class="r">Score as of <span class="nt-d">{{ m.date(nt.after.as_of) }}</span></th></tr></thead>
         <tbody>
         {%- for r in nt.players %}
           <tr class="nt-r-{{ r.role }}">
