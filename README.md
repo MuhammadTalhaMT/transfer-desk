@@ -114,6 +114,18 @@ External files pinned 26 Nov 2026. Rejected sources and why: [Data sources](docs
 
 All assumptions and the open questions: [details](docs/details.md#assumptions-and-what-breaks-them), [open questions](docs/details.md#open-questions).
 
+## How I built this
+
+Built from 24 to 28 Nov 2026 with Claude Code as the pair programmer. The parts that kept it honest:
+
+1. **Design before code.** Each large change started as a written design in [docs/specs/](docs/specs/) (the agent, the data upgrade, the beat floor, leaving and calibration, tactical fit), then a task plan.
+2. **Contracts first, then parallel work.** The Spec model, the SQLite schema and the tool signatures (every tool takes `as_of`) were written one at a time. After that, parallel agents each owned their own files, so no two edited the same code. I ran the full suite and made each commit, 185 of them, each with What, Why, Verified and Limits.
+3. **Leakage as a rule, not a hope.** [.claude/rules/data-leakage.md](.claude/rules/data-leakage.md) states the as-of discipline, and [test_leaks.py](tests/data/test_leaks.py) checks it, because one future row in training would make the backtest worthless.
+4. **Tests first, no API calls.** 2,363 tests (562 in `tests/api`, 1,801 elsewhere) pass with no keys set, in about 12 minutes (run 2026-11-28).
+5. **Numbers from reports.** Every figure in this README names the generated report it comes from; review agents read the larger changes before they were committed.
+
+What did not work is written down too: [What failed](docs/details.md#what-failed).
+
 ## Links
 
 - Full technical write-up: [docs/details.md](docs/details.md)

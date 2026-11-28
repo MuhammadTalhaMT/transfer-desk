@@ -114,6 +114,18 @@ Archivos externos fijados el 26 de noviembre de 2026. Fuentes descartadas y por 
 
 Todos los supuestos y las preguntas abiertas: [detalles](docs/details.md#assumptions-and-what-breaks-them), [preguntas abiertas](docs/details.md#open-questions).
 
+## Cómo lo construí
+
+Construido del 24 al 28 de noviembre de 2026 con Claude Code como compañero de programación. Lo que lo mantuvo honesto:
+
+1. **Diseño antes que código.** Cada cambio grande empezó como un diseño escrito en [docs/specs/](docs/specs/) (el agente, la mejora de datos, el umbral de batir, las salidas y la calibración, el encaje táctico) y después un plan de tareas.
+2. **Primero los contratos, después trabajo en paralelo.** El modelo Spec, el esquema SQLite y las firmas de las herramientas (todas reciben `as_of`) se escribieron uno a uno. Después, agentes en paralelo tuvieron cada uno sus propios archivos, así que dos nunca editaron el mismo código. Yo ejecuté la batería completa de tests e hice cada commit, 185 en total, cada uno con What, Why, Verified y Limits.
+3. **La fuga de datos como regla, no como deseo.** [.claude/rules/data-leakage.md](.claude/rules/data-leakage.md) fija la disciplina de fecha de corte y [test_leaks.py](tests/data/test_leaks.py) la comprueba, porque una sola fila del futuro en el entrenamiento invalidaría el backtest.
+4. **Tests primero, sin llamadas a la API.** 2.363 tests (562 en `tests/api`, 1.801 en el resto) pasan sin claves, en unos 12 minutos (ejecución del 2026-11-28).
+5. **Cifras sacadas de informes.** Cada cifra de este README nombra el informe generado del que sale; agentes revisores leyeron los cambios grandes antes del commit.
+
+Lo que no funcionó también está escrito: [Qué falló](docs/details.md#what-failed).
+
 ## Enlaces
 
 - Documento técnico completo: [docs/details.md](docs/details.md)
