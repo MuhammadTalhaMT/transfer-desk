@@ -1,23 +1,50 @@
 {%- extends "base.html" -%}
 {%- import "partials/macros.html" as m -%}
 {%- set page = "queue" -%}
-{%- block title %}Queue · Transfer Decision Agent{% endblock -%}
+{%- block title %}Approvals · Transfer Decision Agent{% endblock -%}
 {%- block page_css %}<link rel="stylesheet" href="{{ static_url | default('/static') }}/queue.css">{% endblock -%}
 {%- block page_js %}<script src="{{ static_url | default('/static') }}/js/queue.js" defer></script>{% endblock -%}
 {%- block main %}
-<div class="qhead">{% include "partials/qtitle.html" %}<span class="muted small">Only people approve. The agent and the MCP server can propose, never approve. Anything that would leave the club is a draft until it is approved and sent here.</span></div>
+{#- Context: proposals (backend/api/runs_view.py approvals_view: proposal_card per proposal), counts, watches,
+    checks, club, pending_count. Waiting for you holds what still needs a person (pending, approved and not sent,
+    stale); History holds what is decided for good (sent, rejected), newest first. -#}
+{%- set props = proposals if proposals is defined else [] %}
+{%- set waiting = props|selectattr("status", "in", ["pending", "approved", "stale"])|list %}
+{%- set history = props|selectattr("status", "in", ["sent", "rejected"])|list %}
+<div class="q-top">
+  {%- set qt_part = "title" %}{% include "partials/qtitle.html" %}
+  <p class="q-sub">Nothing is sent to the club until you approve it.{{ m.q("Approvals",
+    "Only people approve. The agent and the MCP server can propose, never approve. Anything that would leave the club is a draft until it is approved and sent here.",
+    "proposals and decisions tables in the app's SQLite state; backend/approvals",
+    "About: approvals",
+    expert=["The MCP server exposes the decision tools without approval rights: it can file a proposal, never decide one (backend/mcp_server).",
+     "Approve and reject write a decisions row with the reason. A shortlist for the club is written to the outbox on approval; other kinds wait for Send.",
+     "A draft whose data version is older than the current snapshot turns stale and can no longer be sent."]) }}</p>
+</div>
+{%- set qt_part = "counts" %}{% include "partials/qtitle.html" %}
 <div class="q-grid">
-  <section class="props" aria-label="Proposals">
-    {%- for group in ["pending", "approved", "stale", "sent", "rejected"] %}
+  <section class="props" aria-labelledby="q-wait-h">
+    <h2 class="q-sec" id="q-wait-h">Waiting for you</h2>
+    {%- for group in ["pending", "approved", "stale"] %}
       {#- Within a status, what a watch just noticed leads (`lead`, backend/api/proactive.py), newest first. -#}
-      {%- for p in proposals|sort(attribute="lead,id", reverse=true) if p.status == group %}
+      {%- for p in props|sort(attribute="lead,id", reverse=true) if p.status == group %}
         {% include "partials/proposal_row.html" %}
       {%- endfor %}
     {%- endfor %}
-    {%- if not proposals %}
+    {%- if not props %}
     <div class="panel empty">
       <svg viewBox="0 0 220 70" aria-hidden="true"><rect x="0" y="14" width="220" height="5" rx="2.5" fill="var(--rail)"/><circle class="pg" cx="40" cy="16" r="8"/><circle class="pg" cx="110" cy="16" r="8"/><circle class="pg" cx="180" cy="16" r="8"/></svg>
       <div><h3>No proposals yet</h3><p class="muted small" style="margin-top:4px;max-width:52ch">Proposals appear when you ask a question, or when a watch re-solves and its answer changes. Advance the clock to replay dated rows against your watches.</p></div>
+    </div>
+    {%- elif not waiting %}
+    <div class="panel q-none"><h3>Nothing waiting for you</h3><p class="muted small">Every draft is decided. A new one lands here when you ask a question or a watch's answer changes.</p></div>
+    {%- endif %}
+    {%- if history %}
+    <h2 class="q-sec" id="q-hist-h">History</h2>
+    <div class="panel q-hist" role="list" aria-labelledby="q-hist-h">
+      {%- for p in history|sort(attribute="id", reverse=true) %}
+        <div role="listitem">{% include "partials/proposal_row.html" %}</div>
+      {%- endfor %}
     </div>
     {%- endif %}
   </section>

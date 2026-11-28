@@ -1,34 +1,82 @@
-/* The agent's proactive moment (backend/api/proactive.py, partials/proposal_row.html, js/proactive.js):
-   the Queue row a watch filed ("The agent noticed"), the toast after a clock advance that filed proposals,
-   and the one-time Queue badge pulse. Tokens come from app.css; red trim stays on the badge only. */
+/* Loaded on every page (base.html), so it holds three things:
+   1. the desk primitives Approvals, Activity and run detail share (page heading, counter tiles, labels, player
+      avatars, the Details disclosure), to the approved teal mock;
+   2. the agent's proactive moment (backend/api/proactive.py, partials/proposal_row.html, js/proactive.js): the
+      Approvals card a watch filed ("The agent noticed"), the toast after a clock advance that filed proposals,
+      and the one-time badge pulse;
+   3. the sidebar's club drawer body (partials/club_profile.html with in_drawer, partials/club_panel.html).
+   Tokens come from app.css, so the dark themes follow; red trim stays on the badge only. */
 
-/* ---- the row: the swap beside the words, the actions under the words (the Queue column is too narrow for
-   three columns once the rows and scores are written out) */
-.prop.nt-prop{grid-template-columns:auto minmax(0,1fr);align-items:start;gap:18px 28px}
+/* ================================================================ 1. desk primitives */
+.q-top{margin-bottom:20px}
+.q-top h1{font-size:28px;line-height:1.2;letter-spacing:-.02em}
+.q-sub{margin-top:4px;font-size:15px;color:var(--ink-3);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.q-sec{font-size:15px;font-weight:700;color:var(--ink-2);letter-spacing:0}
+.q-lbl{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--ink-3)}
+.q-big{display:inline-block;margin-top:6px;font-size:32px;font-weight:800;line-height:1.1;letter-spacing:-.02em;color:var(--ink)}
+.q-note{display:block;margin-top:4px;font-size:13px;color:var(--ink-3)}
+.q-counts,.ac-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:22px}
+.ac-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+.q-count,.ac-tile{padding:18px 20px;min-width:0}
+.q-count .cite,.ac-tile .cite{vertical-align:6px}
+.is-good > .q-big{color:var(--good)}
+.is-bad > .q-big{color:var(--bad)}
+
+/* a player avatar: initials under the photo, so a missing or failed photo shows the initials */
+.q-av{--av:44px;position:relative;flex:none;display:inline-grid;place-items:center;width:var(--av);height:var(--av);border-radius:12px;overflow:hidden;background:var(--chip);color:var(--ink-2);font-weight:800;font-size:calc(var(--av) * .32);box-shadow:0 0 0 3px var(--surface);vertical-align:middle}
+.q-av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 20%;color:transparent;background:var(--chip)}
+.q-av.lg{--av:72px;border-radius:18px;background:var(--brand);color:var(--btn-ink)}
+.avs{display:flex;align-items:center}
+.avs .q-av + .q-av{margin-left:-10px}
+.q-credit{margin-top:6px;font-size:12px;line-height:1.45;color:var(--ink-3);max-width:72ch}
+.q-credit a{color:var(--ink-2);text-underline-offset:2px}
+
+/* Details: a dashed rule, a teal summary with a chevron */
+details.more{margin-top:12px;border-top:1px dashed var(--line);padding-top:10px}
+details.more > summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:32px;color:var(--brand-ink);font-weight:700;font-size:14px;border-radius:8px}
+details.more > summary::-webkit-details-marker{display:none}
+details.more > summary::after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-2px);transition:transform .2s}
+details.more[open] > summary::after{transform:rotate(-135deg) translate(-2px,0)}
+details.more > summary:hover{color:var(--brand)}
+.q-more-b{margin-top:8px;font-size:14px;color:var(--ink-2)}
+
+@media (max-width:1100px){
+  .ac-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:760px){
+  .q-top h1{font-size:24px}
+  .q-counts{gap:10px}
+  .q-count,.ac-tile{padding:14px}
+  .q-big{font-size:26px}
+}
+@media (max-width:480px){
+  .q-counts{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .q-count .q-lbl{font-size:12px}
+  .q-count .q-note{display:none}
+  .ac-tiles{gap:10px}
+}
+
+/* ================================================================ 2. the proactive moment */
+
+/* ---- the card: the swap beside the words, the actions under the words (the Approvals column is too narrow
+   for three columns once the rows and scores are written out) */
+.prop.q-card.nt-prop{grid-template-columns:auto minmax(0,1fr);align-items:start;gap:16px 24px}
 .nt-prop .acts{grid-column:2;justify-content:flex-start}
 
 /* ---- the swap: Was (greyed shirt) -> Now (kit shirt) */
-.nt-swap{display:flex;align-items:flex-start;gap:6px;position:relative;padding-top:6px;min-width:120px}
+.nt-swap{display:flex;align-items:flex-start;gap:6px;position:relative;padding-top:2px;min-width:120px}
 .nt-side{display:flex;flex-direction:column;align-items:center;gap:6px}
-.nt-shirts{display:flex;gap:4px;position:relative;padding:6px 4px 2px}
-.nt-shirts::before{content:"";position:absolute;left:-4px;right:-4px;top:4px;height:3px;border-radius:2px;background:var(--rail)}
-.nt-shirts svg{width:64px;flex:none;position:relative}
-.nt-shirts svg:nth-child(n+2){width:46px}
-.nt-old{fill:var(--rail);color:var(--panel);opacity:.62;transform:translateY(5px) rotate(-3deg);transform-origin:50% 0}
-.nt-old text{fill:var(--panel)}
+.nt-avs{position:relative;padding:4px 2px 2px}
+.nt-old{filter:grayscale(1);opacity:.55;transform:translateY(4px);transition:filter .6s cubic-bezier(.65,0,.35,1),opacity .6s cubic-bezier(.65,0,.35,1),transform .7s cubic-bezier(.16,1,.3,1)}
 .nt-old.nt-none{opacity:.3}
-/* proactive.js starts a just-noticed row's old shirt in kit colour, then drops this class so it greys. */
-.nt-old.nt-fresh{fill:var(--kit);opacity:1;transform:none;transition:none}
-.nt-old.nt-fresh text{fill:var(--kit-trim)}
-.nt-old{transition:fill .6s cubic-bezier(.65,0,.35,1),opacity .6s cubic-bezier(.65,0,.35,1),transform .7s cubic-bezier(.16,1,.3,1)}
-.nt-now .mshirt{filter:var(--shirt-shadow)}
+/* proactive.js starts a just-noticed card's old avatar in colour, then drops this class so it greys. */
+.nt-old.nt-fresh{filter:none;opacity:1;transform:none;transition:none}
+.nt-now .mav{box-shadow:0 0 0 3px var(--surface),0 0 0 5px var(--brand)}
 .nt-lbl{font-size:12.5px;font-weight:600;color:var(--muted);letter-spacing:.02em}
 .nt-now .nt-lbl{color:var(--ink);font-weight:700}
-.nt-arrow{width:40px;height:20px;margin-top:34px;flex:none;fill:none;stroke:var(--mark);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.nt-arrow{width:40px;height:20px;margin-top:16px;flex:none;fill:none;stroke:var(--mark);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .nt-now{position:relative}
-/* On send app.css hides the new shirt (it left the rail); the tag takes its slot on the Now rail. */
-.nt-swap .sent-tag{top:30px;width:88px;white-space:normal;text-align:center;line-height:1.25}
-.prop.is-sent .nt-now .nt-lbl{visibility:hidden}
+.nt-swap .sent-tag{top:14px;width:88px;white-space:normal;text-align:center;line-height:1.25}
 
 /* ---- the words */
 .nt-h{display:flex;align-items:center;gap:6px}
@@ -61,7 +109,7 @@
 .nt-tag{font-size:12px;color:var(--muted);font-weight:500;white-space:nowrap}
 .nt-verdict{margin-top:8px;color:var(--muted);max-width:68ch}
 
-/* ---- the watch's last check (Queue aside) */
+/* ---- the watch's last check (Approvals side column) */
 .nt-check{display:flex;gap:6px;align-items:flex-start;margin-top:6px;font-size:13px;color:var(--muted)}
 .nt-check .ico{width:14px;height:14px;margin-top:3px;flex:none;color:var(--ok)}
 .nt-check.is-changed .ico{color:var(--mark)}
@@ -91,7 +139,7 @@
 }
 
 @media (max-width:760px){
-  .prop.nt-prop{grid-template-columns:minmax(0,1fr);gap:16px}
+  .prop.q-card.nt-prop{grid-template-columns:minmax(0,1fr);gap:16px}
   .nt-prop .acts{grid-column:1}
   .nt-swap{justify-content:flex-start}
   .nt-lede{font-size:16px}
@@ -106,3 +154,56 @@
   .badge.nt-pulse{animation:none}
   .nt-old{transition:none}
 }
+
+/* ================================================================ 3. the club drawer body (#cpBody) */
+.cdr-now{display:flex;align-items:center;gap:12px;margin-bottom:16px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--brand-soft)}
+.cdr-now-n{font-weight:800;font-size:16px;line-height:1.3}
+.cdr-now-s{font-size:13px;color:var(--ink-2)}
+.cdr-crest{position:relative;flex:none;display:inline-grid;place-items:center;width:32px;height:32px;border-radius:9px;overflow:hidden;background:var(--chip);color:var(--ink-2);font-size:11.5px;font-weight:800;letter-spacing:.02em}
+.cdr-crest.lg{width:44px;height:44px;border-radius:12px;font-size:14px;background:var(--surface);border:1px solid var(--line)}
+.cdr-crest img{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);object-fit:contain;color:transparent}
+.cdr-crest.has-img{background:var(--surface);border:1px solid var(--line)}
+.cdr-crest.has-img > span{visibility:hidden}
+.cdr-f{margin-top:18px}
+.cp-dr > .cdr-f:first-of-type{margin-top:14px}
+.cdr-f > .field-label,.cdr-f .cp-lab .field-label{display:block;font-weight:700;font-size:14.5px;color:var(--ink)}
+.cdr-hint{margin:2px 0 8px;font-size:13px;color:var(--ink-3);max-width:52ch}
+.cdr-search{position:relative}
+.cdr-search svg{position:absolute;left:12px;top:50%;width:18px;height:18px;margin-top:-9px;color:var(--ink-3);pointer-events:none}
+.cdr-search .input{width:100%;min-height:44px;padding-left:38px}
+.cdr-results{margin-top:6px;max-height:240px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.cdr-results[aria-invalid="true"]{border-color:var(--bad)}
+.cdr-grp{position:sticky;top:0;z-index:1;padding:6px 10px;font-size:12px;font-weight:700;color:var(--ink-3);background:var(--surface);border-bottom:1px solid var(--line-2)}
+.cdr-opt{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 10px;font-size:14.5px;color:var(--ink);cursor:pointer}
+.cdr-opt:hover{background:var(--hover)}
+.cdr-opt input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.cdr-opt:has(input:checked){background:var(--brand-soft)}
+.cdr-opt:has(input:checked)::after{content:"";margin-left:auto;flex:none;width:6px;height:11px;border-right:2.5px solid var(--brand);border-bottom:2.5px solid var(--brand);transform:rotate(45deg) translate(-2px,-2px)}
+.cdr-opt:has(input:focus-visible){outline:2px solid var(--focus);outline-offset:-2px}
+.cdr-opt[hidden],.cdr-grp[hidden]{display:none}
+.cdr-on{min-width:0}
+.cdr-on .rsub{display:block;font-size:12.5px;color:var(--ink-3)}
+.cdr-none{padding:10px;margin:0;font-size:14px;color:var(--ink-3)}
+.cdr-none[hidden]{display:none}
+.cdr-save{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.cdr-save .small{flex:1 1 180px;color:var(--ink-3)}
+.cdr-inline{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.cdr-step{display:inline-flex;align-items:stretch;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.cdr-step button{width:44px;height:44px;border:0;background:var(--hover);font-size:20px;font-weight:700;color:var(--ink-2);display:grid;place-items:center}
+.cdr-step button:hover{background:var(--chip);color:var(--ink)}
+.cdr-step button:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.cdr-step .input{width:76px;height:44px;border:0;border-radius:0;text-align:center;font-weight:800;font-size:17px;-moz-appearance:textfield;appearance:textfield}
+.cdr-step .input::-webkit-outer-spin-button,.cdr-step .input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.cdr-step .input::placeholder{font-weight:600;font-size:13px;color:var(--ink-3)}
+.cdr-step .input[aria-invalid="true"]{box-shadow:inset 0 0 0 2px var(--bad)}
+.cdr-tog{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:14px;color:var(--ink-2);cursor:pointer}
+.cdr-tog input{width:18px;height:18px;accent-color:var(--brand)}
+.cdr-inline .club-form{margin:0}
+.cdr-money{max-width:320px}
+.cdr-unit{font-weight:700;color:var(--ink-2)}
+.cdr-poss{display:flex;flex-wrap:wrap;gap:6px}
+.cdr-poss .cp-check{position:relative;display:inline-flex;align-items:center;min-height:36px;padding:6px 12px;border:1px solid var(--line);border-radius:99px;background:var(--surface);font-size:13.5px;font-weight:600;color:var(--ink-2);cursor:pointer}
+.cdr-poss .cp-check input{position:absolute;opacity:0;width:1px;height:1px}
+.cdr-poss .cp-check:has(input:checked){background:var(--brand-soft);border-color:var(--brand);color:var(--brand-ink)}
+.cdr-poss .cp-check:has(input:focus-visible){outline:2px solid var(--focus);outline-offset:2px}
+.cdr-poss .cp-check:hover{border-color:var(--ink-3)}

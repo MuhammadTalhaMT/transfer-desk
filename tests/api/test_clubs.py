@@ -108,3 +108,67 @@ def test_cache_returns_the_same_object():
     a = clubs.clubs_by_league(date(2023, 8, 15))
     b = clubs.clubs_by_league(date(2024, 3, 1))  # same season, 2023/24
     assert a is b
+
+
+# ---------------------------------------------------------------- players used (the club drawer's list)
+
+
+def _used_directly(club_id: int, league: str, season: int, as_of: date) -> int:
+    """Distinct players with minutes for the club in that league season's domestic games dated before as_of."""
+    con = registry.duck()
+    try:
+        return con.execute(
+            "select count(distinct a.player_id) from appearances a join games g using (game_id) "
+            "where g.competition_id = ? and g.season = ? and g.competition_type = 'domestic_league' "
+            "and a.player_club_id = ? and a.minutes_played > 0 and a.date < ?",
+            [league, season, club_id, as_of],
+        ).fetchone()[0]
+    finally:
+        con.close()
+
+
+def test_players_used_reads_the_last_season_with_games_before_the_date():
+    """On 1 July 2022 the listed season (2022/23) has no games yet, so the count is 2021/22's, and it says so."""
+    as_of = date(2022, 7, 1)
+    got = clubs.players_used(as_of)
+    es = got["ES1"]
+    assert es["season"] == 2021
+    n = es["counts"][BETIS]
+    assert n == _used_directly(BETIS, "ES1", 2021, as_of) and 20 <= n <= 45
+
+
+def test_players_used_never_counts_a_game_on_or_after_the_date():
+    """Midway through 2021/22 the count is the games so far; the rest of the season stays hidden."""
+    mid = date(2022, 1, 15)
+    got = clubs.players_used(mid)["ES1"]
+    assert got["season"] == 2021
+    assert got["counts"][BETIS] == _used_directly(BETIS, "ES1", 2021, mid)
+    assert got["counts"][BETIS] < clubs.players_used(date(2022, 7, 1))["ES1"]["counts"][BETIS]
+
+
+def test_players_used_leaves_out_a_club_with_no_games_in_that_league():
+    """Promoted for 2023/24: Alavés and Granada played no LaLiga games in 2022/23, so they have no count."""
+    got = clubs.players_used(date(2023, 7, 1))["ES1"]
+    assert got["season"] == 2022
+    assert ALAVES not in got["counts"] and GRANADA not in got["counts"] and got["counts"][ELCHE] > 0
+
+
+def test_club_list_adds_counts_season_and_crest_per_club():
+    """The drawer list: each listed club gets its players-used count, the season label it covers, and a crest or None."""
+    as_of = date(2022, 7, 1)
+    groups, _season = cx.club_groups(as_of)
+    got = clubs.club_list(groups, as_of)
+    assert set(got) == {g["league_id"] for g in groups}
+    es = got["ES1"]
+    assert es["used_season"] == "2021/22"
+    assert es["clubs"][BETIS]["used"] == clubs.players_used(as_of)["ES1"]["counts"][BETIS]
+    for g in groups:
+        assert set(got[g["league_id"]]["clubs"]) == {cid for cid, _ in g["clubs"]}
+        for v in got[g["league_id"]]["clubs"].values():
+            assert v["crest"] is None or v["crest"].startswith("https://")
+
+
+def test_club_list_is_empty_without_a_date_or_groups():
+    groups, _ = cx.club_groups(date(2022, 7, 1))
+    assert clubs.club_list(groups, None) == {}
+    assert clubs.club_list([], date(2022, 7, 1)) == {}

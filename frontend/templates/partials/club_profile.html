@@ -4,8 +4,13 @@
     club_id, club_name, club_groups: [{league_id, label, season, season_label, clubs: [(id, name)]}], club_season, club_listed,
     own_club_name, budget_m, positions, position_options, non_eu, squad_places, errors, draft,
     preferences: [{id, kind, text}]} (frontend/CONTEXT.md). The parser reads the club line with every question.
-    Optional `in_drawer`: ids get the prefix "dr-" (Queue keeps its own ids, so both can be on one page) and each
-    form also posts over HTMX into the drawer's body (#cpBody); every form still posts plainly without JavaScript. -#}
+    Optional `in_drawer`: ids get the prefix "dr-" (Approvals keeps its own ids, so both can be on one page) and
+    each form also posts over HTMX into the drawer's body (#cpBody); every form still posts plainly without
+    JavaScript. The drawer lays the same per-field forms out as the approved mock: the club as a filtered list
+    with each club's crest and "N players used in <season>" (`club.club_list`, backend/api/clubs.py), steppers for
+    the non-EU and squad places (js/proactive.js; the number field stays the value posted), the budget in EUR
+    millions, the positions as toggles (checkboxes). The stepper buttons sit outside their form, so each form's
+    hx-disabled-elt="find button" still finds its Save button. -#}
 {%- set in_drawer = in_drawer is defined and in_drawer %}
 {%- set P = "dr-" if in_drawer else "" %}
 {%- set hN = "h3" if in_drawer else "h4" %}{#- under the drawer's h2, or Queue's h3 -#}
@@ -22,7 +27,35 @@
   <h3 id="club-h">Club profile</h3>
 {%- endif %}
   <p class="muted small">{% if club.line %}Every question is read with: "{{ club.line }}".{% else %}Not set. Questions that name no league are solved without a target league.{% endif %}</p>
-  {%- if club.club_groups %}
+  {%- if club.club_groups and in_drawer %}
+  {%- set cl = club.club_list if (club.club_list is defined and club.club_list) else {} %}
+  {%- set ns_n = namespace(n=0) %}{% for g in club.club_groups %}{% set ns_n.n = ns_n.n + g.clubs|length %}{% endfor %}
+  <form class="club-form cdr-f" action="/preferences" method="post"{{ hx }}>
+    <input type="hidden" name="kind" value="club">
+    <span class="field-label" id="dr-club-lab">Your club</span>
+    <p class="cdr-hint" id="dr-club-id-note">Pick your club so we know your league and squad. Clubs in the {{ club.club_groups|length }} leagues with player minutes, {{ club.club_season }} season. Saving a club also sets its league, and lets runs check your squad's free places.</p>
+    <div class="cdr-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input class="input" type="search" id="dr-club-q" placeholder="Search {{ ns_n.n }} clubs in our data" aria-label="Search clubs" aria-controls="dr-club-id" autocomplete="off" data-club-filter></div>
+    <div class="cdr-results" id="dr-club-id" role="radiogroup" aria-labelledby="dr-club-lab" aria-describedby="dr-club-id-note{{ ' dr-club-id-err' if er.get('club') }}"{% if er.get('club') %} aria-invalid="true"{% endif %}>
+      {%- if club.club_id and not club.club_listed %}
+      <label class="cdr-opt" data-name="{{ club.club_name|lower }}"><input type="radio" name="value" value="{{ club.club_id }}" checked required><span class="cdr-crest" aria-hidden="true">{{ club.club_name[:2]|upper }}</span><span class="cdr-on">{{ club.club_name }}<span class="rsub">Saved; not listed for {{ club.club_season }}</span></span></label>
+      {%- endif %}
+      {%- for g in club.club_groups %}
+      {%- set gl = cl.get(g.league_id) or {} %}
+      {%- set gc = gl.clubs if gl.clubs is defined else {} %}
+      <p class="cdr-grp" data-grp>{{ g.label }}{% if g.season_label != club.club_season %}, {{ g.season_label }}{% endif %}</p>
+      {%- for cid, cname in g.clubs %}
+      {%- set x = gc.get(cid) or {} %}
+      <label class="cdr-opt" data-name="{{ cname|lower }} {{ g.label|lower }}"><input type="radio" name="value" value="{{ cid }}"{% if cid == club.club_id %} checked{% endif %} required>
+        <span class="cdr-crest{{ ' has-img' if x.crest }}" aria-hidden="true">{% if x.crest %}<img src="{{ x.crest }}" alt="" width="28" height="28" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.classList.remove('has-img');this.remove()">{% endif %}<span>{{ (cname.split()|map("first")|join("")|upper)[:2] }}</span></span>
+        <span class="cdr-on">{{ cname }}<span class="rsub">{{ g.label }}{% if x.used %} · {{ x.used }} players used in {{ gl.used_season }}{% endif %}</span></span></label>
+      {%- endfor %}
+      {%- endfor %}
+      <p class="cdr-none" hidden>No club matches. Use "Or your own club" below.</p>
+    </div>
+    {%- if er.get('club') %}<p class="small err-msg cp-err" id="dr-club-id-err" role="alert">{{ er.get('club') }}</p>{% endif %}
+    <div class="cdr-save"><button type="submit" class="btn btn-primary btn-sm" aria-label="Save club">Save club</button>{% if cl %}<span class="small muted">Players used: league appearances with minutes, before the decision date. Crests: API-Football.</span>{% endif %}</div>
+  </form>
+  {%- elif club.club_groups %}
   <form class="club-form" action="/preferences" method="post"{{ hx }} style="margin-top:12px">
     <input type="hidden" name="kind" value="club">
     <label class="field-label" for="{{ P }}club-id">Your club</label>
@@ -97,10 +130,12 @@
   <form class="club-form" action="/preferences" method="post"{{ hx }} style="margin-top:12px">
     <input type="hidden" name="kind" value="profile_budget">
     <label class="field-label" for="{{ P }}pf-budget">Default budget, EUR millions</label>
-    <div class="row">
+    <div class="row{{ ' cdr-money' if in_drawer }}">
+      {%- if in_drawer %}<span class="cdr-unit" aria-hidden="true">EUR</span>{% endif %}
       <input class="input" id="{{ P }}pf-budget" name="value" type="number" inputmode="decimal" min="0.1" max="500" step="0.01"
-             value="{{ dr.profile_budget if 'profile_budget' in dr else club.budget_m }}" placeholder="e.g. 3 or 2.5" style="flex:1;min-width:0"
+             value="{{ dr.profile_budget if 'profile_budget' in dr else club.budget_m }}" placeholder="{{ 'Not set' if in_drawer else 'e.g. 3 or 2.5' }}" style="flex:1;min-width:0"
              aria-describedby="{{ P }}pf-budget-note{{ (' ' ~ P ~ 'pf-budget-err') if er.get('profile_budget') }}"{% if er.get('profile_budget') %} aria-invalid="true"{% endif %}>
+      {%- if in_drawer %}<span class="cdr-unit" aria-hidden="true">M</span>{% endif %}
       <button type="submit" class="btn btn-ghost btn-sm" aria-label="Save default budget">Save</button>
     </div>
     {%- if er.get('profile_budget') %}<p class="small err-msg cp-err" id="{{ P }}pf-budget-err" role="alert">{{ er.get('profile_budget') }}</p>{% endif %}
@@ -111,7 +146,7 @@
     <input type="hidden" name="kind" value="profile_positions">
     <fieldset class="cp-set" aria-describedby="{{ P }}cp-pos-note{{ (' ' ~ P ~ 'cp-pos-err') if er.get('profile_positions') }}">
       <legend class="field-label">Positions needed</legend>
-      <div class="cp-pos">
+      <div class="cp-pos{{ ' cdr-poss' if in_drawer }}">
         {%- for pos in club.position_options %}
         <label class="cp-check small"><input type="checkbox" name="positions" value="{{ pos }}" {% if pos in pos_on %}checked{% endif %}> {{ pos }}</label>
         {%- endfor %}
@@ -121,6 +156,30 @@
     {%- if er.get('profile_positions') %}<p class="small err-msg cp-err" id="{{ P }}cp-pos-err" role="alert">{{ er.get('profile_positions') }}</p>{% endif %}
     <p class="muted small" id="{{ P }}cp-pos-note" style="margin-top:6px">Used when a question names no position: one position for a single signing, two or more for a squad fill. Otherwise the agent still asks which one.</p>
   </form>
+  {%- if in_drawer %}
+  {%- set neu_v = dr.profile_non_eu if 'profile_non_eu' in dr else ('' if club.non_eu is none else club.non_eu) %}
+  <div class="cdr-f">
+    <div class="cp-lab"><label class="field-label" for="dr-pf-noneu">Non-EU places left</label>{{ m.q("Non-EU places left", "How many more signings who count as non-EU your league still lets you register. A player counts as EU when a recorded citizenship is EU, EEA or Swiss (in LaLiga also a Cotonou state's); unknown counts as non-EU. A question that sets its own cap wins.", "Constraints.max_non_eu (backend/agent/spec.py), filled by backend/agent/memory.py apply", none,
+      expert=["Stored as preference profile_non_eu, a whole number 0 to 10, and read as Constraints.max_non_eu only when the parse left it None and the ask is for the profile's league.",
+              "The solver row caps the signings with no EU, EEA or Swiss citizenship on record (in LaLiga also a Cotonou state's) at this number; unknown citizenship counts as non-EU.",
+              "A re-solve's own non-EU switch (its note reads Non-EU cap set to) beats it."]) }}</div>
+    <p class="cdr-hint">How many more players from outside the EU you can still register. Empty means no limit.</p>
+    <div class="cdr-inline">
+      <div class="cdr-step" role="group" aria-label="Non-EU places left">
+        <button type="button" data-step="-1" aria-controls="dr-pf-noneu" aria-label="One fewer non-EU place">−</button>
+        <input class="input" form="dr-noneu-f" id="dr-pf-noneu" name="value" type="number" inputmode="numeric" min="0" max="10" step="1" value="{{ neu_v }}" placeholder="No limit"
+               {% if er.get('profile_non_eu') %}aria-invalid="true" aria-describedby="dr-pf-noneu-err"{% endif %}>
+        <button type="button" data-step="1" aria-controls="dr-pf-noneu" aria-label="One more non-EU place">+</button>
+      </div>
+      <label class="cdr-tog"><input type="checkbox" data-clear="dr-pf-noneu"{% if neu_v == '' %} checked{% endif %}> No limit</label>
+      <form class="club-form" id="dr-noneu-f" action="/preferences" method="post"{{ hx }}>
+        <input type="hidden" name="kind" value="profile_non_eu">
+        <button type="submit" class="btn btn-ghost btn-sm" aria-label="Save non-EU places left">Save</button>
+      </form>
+    </div>
+    {%- if er.get('profile_non_eu') %}<p class="small err-msg cp-err" id="dr-pf-noneu-err" role="alert">{{ er.get('profile_non_eu') }}</p>{% endif %}
+  </div>
+  {%- else %}
   <form class="club-form" action="/preferences" method="post"{{ hx }} style="margin-top:12px">
     <input type="hidden" name="kind" value="profile_non_eu">
     <div class="cp-lab"><label class="field-label" for="{{ P }}pf-noneu">Non-EU places left</label>{{ m.q("Non-EU places left", "How many more signings who count as non-EU your league still lets you register. A player counts as EU when a recorded citizenship is EU, EEA or Swiss (in LaLiga also a Cotonou state's); unknown counts as non-EU. A question that sets its own cap wins.", "Constraints.max_non_eu (backend/agent/spec.py), filled by backend/agent/memory.py apply", none,
@@ -135,7 +194,31 @@
     </div>
     {%- if er.get('profile_non_eu') %}<p class="small err-msg cp-err" id="{{ P }}pf-noneu-err" role="alert">{{ er.get('profile_non_eu') }}</p>{% endif %}
   </form>
-  {%- if club.club_id %}
+  {%- endif %}
+  {%- if club.club_id and in_drawer %}
+  {%- set sq_v = dr.profile_squad_places if 'profile_squad_places' in dr else ('' if club.squad_places is none else club.squad_places) %}
+  <div class="cdr-f">
+    <div class="cp-lab"><label class="field-label" for="dr-pf-squad">Free squad places</label>{{ m.q("Free squad places", "Registration places free in your first-team list for these signings (LaLiga and the Premier League register 25). With it set, a signing beyond these makes the solver choose who leaves, by sale or loan. A question that states its own number wins.", "Constraints.squad_places_free (backend/agent/spec.py); the squad is " ~ club.club_name ~ "'s in the data snapshot", none,
+      expert=["Stored as preference profile_squad_places, a whole number 0 to 25, and read as Constraints.squad_places_free only when the parse left it None and the profile's club_id is on the Spec (a club from the list, same league as the ask).",
+              "With it set, each signing beyond the free places needs a departure from the club's squad at as_of, chosen by the solver (sale or loan).",
+              "A typed club has no club_id, so this rule never turns on for it. A re-solve's own squad switch (its note reads Squad places set to) beats it."]) }}</div>
+    <p class="cdr-hint">Open places in your registered squad. With none free, the solver names who to sell or loan first. Empty turns the rule off.</p>
+    <div class="cdr-inline">
+      <div class="cdr-step" role="group" aria-label="Free squad places">
+        <button type="button" data-step="-1" aria-controls="dr-pf-squad" aria-label="One fewer squad place">−</button>
+        <input class="input" form="dr-squad-f" id="dr-pf-squad" name="value" type="number" inputmode="numeric" min="0" max="25" step="1" value="{{ sq_v }}" placeholder="Off"
+               {% if er.get('profile_squad_places') %}aria-invalid="true" aria-describedby="dr-pf-squad-err"{% endif %}>
+        <button type="button" data-step="1" aria-controls="dr-pf-squad" aria-label="One more squad place">+</button>
+      </div>
+      <label class="cdr-tog"><input type="checkbox" data-clear="dr-pf-squad"{% if sq_v == '' %} checked{% endif %}> Rule off</label>
+      <form class="club-form" id="dr-squad-f" action="/preferences" method="post"{{ hx }}>
+        <input type="hidden" name="kind" value="profile_squad_places">
+        <button type="submit" class="btn btn-ghost btn-sm" aria-label="Save free squad places">Save</button>
+      </form>
+    </div>
+    {%- if er.get('profile_squad_places') %}<p class="small err-msg cp-err" id="dr-pf-squad-err" role="alert">{{ er.get('profile_squad_places') }}</p>{% endif %}
+  </div>
+  {%- elif club.club_id %}
   <form class="club-form" action="/preferences" method="post"{{ hx }} style="margin-top:12px">
     <input type="hidden" name="kind" value="profile_squad_places">
     <div class="cp-lab"><label class="field-label" for="{{ P }}pf-squad">Free squad places</label>{{ m.q("Free squad places", "Registration places free in your first-team list for these signings (LaLiga and the Premier League register 25). With it set, a signing beyond these makes the solver choose who leaves, by sale or loan. A question that states its own number wins.", "Constraints.squad_places_free (backend/agent/spec.py); the squad is " ~ club.club_name ~ "'s in the data snapshot", none,

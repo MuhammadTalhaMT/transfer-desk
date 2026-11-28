@@ -1,33 +1,74 @@
-/* Queue page (queue.html, partials/proposal_row.html, qtitle): rules moved out of app.css unchanged. Tokens
-   only: colours come from app.css. */
+/* Approvals page (queue.html, partials/proposal_row.html, partials/qtitle.html), to the approved teal mock: the
+   counters, the waiting cards with player avatars, and the history rows. The heading, counter, label and avatar
+   primitives it shares with Activity and run detail are in proactive.css (loaded on every page). Tokens only:
+   colours come from app.css, so the dark themes follow. */
 .outbox-error{color:var(--warn)}
 .outbox-error .muted{display:block;margin-top:4px;word-break:break-word}
-.props{display:grid;gap:14px}
-.mini-rail{display:flex;gap:6px;position:relative;padding-top:6px;overflow:hidden;padding-bottom:4px;min-width:120px;min-height:70px}
-.sent-tag{position:absolute;left:50%;top:26px;transform:translateX(-50%);font-size:13px;font-weight:700;color:var(--ok);visibility:hidden;white-space:nowrap}
-.prop.is-sent .sent-tag{visibility:visible}
-.prop.is-sent .mshirt{visibility:hidden}
-.prop.is-rejected .mshirt{transform:translateY(10px);opacity:.35}
-.mini-rail::before{content:"";position:absolute;left:-6px;right:-6px;top:4px;height:3px;border-radius:2px;background:var(--rail)}
-.mini-rail svg{width:46px;flex:none}
-.mini-rail svg:first-child{width:64px}
-.prop .meta2{display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--muted);margin-top:8px}
-.prop .acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
-.prop-picks{margin-top:10px;font-size:13.5px;border-collapse:collapse}
-.prop-picks th,.prop-picks td{padding:4px 14px 4px 0;text-align:left;font-weight:500}
-.prop-picks thead th{color:var(--muted);font-size:12.5px;font-weight:600}
+.q-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:22px;margin-top:6px;align-items:start}
+.props{display:grid;gap:14px;align-content:start}
+.props > .q-sec{margin:14px 0 -2px}
+.props > .q-sec:first-child{margin-top:0}
+
+/* ---- a waiting card: avatars, the names and the money on the left, the actions on the right */
+.prop.q-card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px 18px;padding:20px 22px;align-items:start;position:relative;overflow:visible}
+.prop .avs{position:relative;padding-top:2px;min-width:44px;align-self:start}
+.prop-body{min-width:0}
+.q-name{font-size:18px;font-weight:800;line-height:1.3;letter-spacing:-.01em;overflow-wrap:anywhere}
+.q-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:4px;font-size:14px;color:var(--ink-2)}
+.q-meta .pill{height:24px}
+.q-from{margin-top:0;margin-bottom:8px;font-size:13px;color:var(--ink-3);max-width:72ch}
+.prop .note{margin-top:10px;font-size:13.5px;color:var(--ink-2);max-width:68ch}
+.prop .acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:flex-start}
+.prop.q-card .acts{grid-column:2;justify-content:flex-start}
+.prop .acts .btn{height:44px;padding:0 16px;font-size:14.5px}
+.prop .acts .btn-sm{height:40px;padding:0 14px;font-size:14px}
+.prop .acts details.edit > summary{height:44px;padding:0 16px;font-size:14.5px}
+.prop-facts{grid-template-columns:auto minmax(0,1fr);margin-top:10px}
+.prop-facts dd{color:var(--ink);font-weight:600}
+.q-sent-note{margin-top:10px;font-size:13.5px;color:var(--ink-2)}
+.prop-picks{margin-top:4px;font-size:13.5px;border-collapse:collapse}
+.prop-picks th,.prop-picks td{padding:5px 14px 5px 0;text-align:left;font-weight:500;border-top:1px solid var(--line-2)}
+.prop-picks thead th{color:var(--ink-3);font-size:12.5px;font-weight:600;border-top:0}
 .prop-picks .r{text-align:right}
-.q-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:22px;margin-top:28px;align-items:start}
+details.edit[open] .edit-form{position:absolute;right:0;top:calc(100% + 8px);z-index:20;width:min(340px,calc(100vw - 48px));background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;box-shadow:var(--shadow)}
+.prop .confirm{grid-column:1/-1}
+.q-card details.edit[open] .edit-form{left:0;right:auto}
+
+/* ---- the send motion's tag: shown by js/queue.js while the avatars leave, then the avatars come back */
+.sent-tag{position:absolute;left:0;top:12px;font-size:13px;font-weight:700;color:var(--ok);visibility:hidden;white-space:nowrap}
+.prop.is-rejected .mav{filter:grayscale(1);opacity:.55}
+
+/* ---- history: one compact row per decided draft, in one panel */
+.q-hist{padding:4px 18px}
+.q-hist > [role="listitem"] + [role="listitem"]{border-top:1px solid var(--line)}
+.prop.q-row{overflow:visible;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 14px;padding:14px 0;align-items:center;border:0;border-radius:0;box-shadow:none;background:none}
+.q-row .avs .q-av{--av:40px}
+.q-row .q-name{font-size:15.5px;font-weight:700}
+.q-row .q-meta{font-size:13.5px;margin-top:2px}
+.q-row .note{margin-top:4px;padding-top:0;border-top:0;font-size:13px;color:var(--ink-3)}
+.q-row .q-more{margin-top:6px;padding-top:6px}
+.q-row .acts{align-self:start}
+/* a card decided in place (approve then send, or reject) keeps its card frame until the page reloads */
+.props > .prop.q-row{padding:18px 22px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);box-shadow:var(--card-shadow)}
+
+.q-none{padding:18px 22px}
+.q-none h3{font-size:16px}
+.q-none p{margin-top:4px}
+
+/* ---- the side column: watches and the club profile */
 .watch .wq{font-weight:600}
 .watch .wm{font-size:13px;color:var(--muted);margin-top:4px;display:flex;gap:6px 14px;flex-wrap:wrap}
-.prop-facts div{display:flex;gap:4px;align-items:center}
-.prop-facts dt{color:var(--muted)}
-.prop-facts dd{margin:0;color:var(--ink)}
-details.edit[open] .edit-form{position:absolute;right:0;top:calc(100% + 8px);z-index:20;width:min(340px,calc(100vw - 48px));background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:12px;box-shadow:var(--shadow)}
+
 @media (max-width:1100px){
-  .q-grid{grid-template-columns:1fr}
+  .q-grid{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:760px){
-  .prop .acts{justify-content:stretch}
-  .prop .acts .btn{flex:1}
+  .prop.q-card{padding:16px}
+  .prop.q-card .acts{grid-column:1/-1;justify-content:stretch}
+  .prop.q-card .acts > .btn,.prop.q-card .acts > details{flex:1 1 auto}
+  .prop.q-card .acts details.edit > summary{width:100%}
+  .prop.q-row{grid-template-columns:auto minmax(0,1fr)}
+  .q-row .acts{grid-column:2;justify-content:flex-start}
+  .props > .prop.q-row{padding:16px}
+  .q-hist{padding:4px 14px}
 }

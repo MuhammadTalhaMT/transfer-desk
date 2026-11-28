@@ -202,7 +202,7 @@ def test_noticed_events_are_real_rows_in_plain_words(env):
                 assert (" from EUR " in e["text"]) == (prior is not None)
     finally:
         cur.close()
-    assert "—" not in json.dumps(v, ensure_ascii=False)
+    assert "\u2014" not in json.dumps(v, ensure_ascii=False)
 
 
 def test_valuation_sentence_reads_the_prior_row(env):
@@ -251,7 +251,7 @@ def test_queue_shows_the_agent_noticed_block(env):
     assert v["events"][0]["text"].split(" on ")[0].replace("'", "&#39;") in art
     assert f"{v['events_total']} dated rows" in art
     assert 'data-confirm="approve"' in art and 'data-confirm="reject"' in art
-    assert "—" not in art
+    assert "\u2014" not in art
     # every number on the card carries a source mark: the row count and the verdict's four scores
     count = re.search(r'<p class="small nt-count">.*?</p>', art, re.S).group(0)
     assert 'class="cite-btn"' in count and "no source" not in count

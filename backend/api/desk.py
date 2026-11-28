@@ -1,6 +1,7 @@
-"""Routes for the desk: Queue (proposals and their decisions), watches, the club profile (preferences, the sidebar's
-club card and drawer), and Runs with run detail (moved out of backend/api/routes.py unchanged). Each passes the
-context frontend/CONTEXT.md documents and holds no business logic; the plumbing lives in routes.py.
+"""Routes for the desk: Approvals (`/queue`: proposals and their decisions), watches, the club profile
+(preferences, the sidebar's club card and drawer), and Activity (`/runs`) with run detail. Each passes the context
+frontend/CONTEXT.md documents and holds no business logic: the page views are in backend/api/runs_view.py and
+context.py, the plumbing in routes.py.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from fastapi import Path as FPath
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from backend.api import context as cx
+from backend.api import runs_view as rv
 from backend.api.routes import (
     RUN_ID_PATH,
     _current_dv,
@@ -43,7 +45,7 @@ def add_watch(request: Request, run_id: int = Form(..., ge=1, le=_ID_MAX), con=D
     if _is_htmx(request):
         return HTMLResponse(
             f'<p class="watch-note">Watching as W-{wid:04d}. It re-solves when the clock advances over new '
-            'dated rows and proposes only when the answer changes. <a href="/queue">See it in Queue</a>.</p>'
+            'dated rows and proposes only when the answer changes. <a href="/queue">See it in Approvals</a>.</p>'
         )
     return RedirectResponse("/queue", status_code=303)
 
@@ -97,8 +99,14 @@ def add_preference(
 
 
 def _club(con, errors: dict | None = None, draft: dict | None = None) -> dict:
-    """The `club` key of Queue and of the club drawer: one builder, so both show the same form."""
-    return cx.club_view(con, as_of=_decision_date_or_none(con), errors=errors, draft=draft)
+    """The `club` key of Approvals and of the club drawer: one builder, so both show the same form. `club_view`
+    plus `club_list` (backend/api/clubs.py: per league the players used and each club's crest, for the drawer's
+    list)."""
+    from backend.api import clubs
+
+    as_of = _decision_date_or_none(con)
+    club = cx.club_view(con, as_of=as_of, errors=errors, draft=draft)
+    return club | {"club_list": clubs.club_list(club.get("club_groups") or [], as_of)}
 
 
 def _from_drawer(request: Request) -> bool:
@@ -118,9 +126,11 @@ def _club_panel(request: Request, con, errors: dict | None = None, draft: dict |
         page = "queue" if urlsplit(request.headers.get("HX-Current-URL", "")).path == "/queue" else ""
     on_queue = page == "queue"
     changed = saved or removed
+    card = cx.club_card(con)
     return _render(request, "partials/club_panel.html", {
         "club": _club(con, errors=errors, draft=draft), "saved": saved, "removed": removed, "static_url": "/static",
-        "club_card": cx.club_card(con) if changed else None, "queue_club": _club(con) if changed and on_queue else None,
+        "club_card": card if changed else None, "queue_club": _club(con) if changed and on_queue else None,
+        "drawer_card": card,
     })  # fmt: skip
 
 
@@ -142,9 +152,8 @@ def _queue_page(request: Request, con, errors: dict, draft: dict, status_code: i
     """The Queue page with a refused club profile save shown next to its field (same context as `queue`)."""
     from backend.api import proactive
 
-    return _render(request, "queue.html", base_ctx(con, "queue") | {
-        "proposals": proactive.proposal_views(con), "watches": cx.watch_views(con),
-        "club": _club(con, errors=errors, draft=draft),
+    return _render(request, "queue.html", base_ctx(con, "queue") | rv.approvals_view(con) | {
+        "watches": cx.watch_views(con), "club": _club(con, errors=errors, draft=draft),
         "checks": proactive.watch_checks(con),
     }, status_code=status_code)  # fmt: skip
 
@@ -187,10 +196,8 @@ def remove_preference(request: Request, pref_id: int = FPath(ge=1, le=_ID_MAX), 
 def queue(request: Request, con=Depends(get_db)):
     from backend.api import proactive
 
-    proposals = proactive.proposal_views(con)
-    return _render(request, "queue.html", base_ctx(con, "queue") | {
-        "proposals": proposals, "watches": cx.watch_views(con), "club": _club(con),
-        "checks": proactive.watch_checks(con),
+    return _render(request, "queue.html", base_ctx(con, "queue") | rv.approvals_view(con) | {
+        "watches": cx.watch_views(con), "club": _club(con), "checks": proactive.watch_checks(con),
     })  # fmt: skip
 
 
@@ -244,26 +251,29 @@ def proposal_action(
     if message and after.status == before.status:
         # Nothing changed on the row, so re-rendering it would hide the reason; the flash shows it.
         raise HTTPException(409, message)
-    # The header badge travels with the row as an out-of-band swap, so it counts down as decisions land.
+    # The header badge, the heading and the counters travel with the row out of band, so they count as decisions land.
     return _render(request, "partials/proposal_row.html", {
-        "p": proactive.with_noticed(con, after, cx.proposal_view(con, after)), "data_version": _current_dv(con),
+        "p": rv.proposal_card(con, proactive.with_noticed(con, after, cx.proposal_view(con, after)), after),
+        "data_version": _current_dv(con), "counts": rv.counts(con),
         "pending_count": len(repo.list_proposals(con, "pending")), "oob_badge": True,
         "acted": action, "outbox_error": outbox_error if after.status == "approved" else None,
     })  # fmt: skip
 
 
-# ---------------------------------------------------------------- Runs
+# ---------------------------------------------------------------- Activity
 
 
 @router.get("/runs", response_class=HTMLResponse)
 def runs(request: Request, run_id: int | None = Query(None, ge=1, le=_ID_MAX), con=Depends(get_db)):
-    """The run log with one run's trace under it: `run_id` when given, else the latest run."""
-    rows = [cx.run_view(r, con) for r in repo.list_runs(con, 200)]
+    """Activity: the run log (runs_view.activity_view) with one run's trace under it: `run_id` when given, else the
+    latest run."""
+    act = rv.activity_view(con, 200)
+    rows = act["runs"]
     sel = next((r for r in rows if r["id"] == run_id), None) if run_id is not None else (rows[0] if rows else None)
     if run_id is not None and sel is None:
         raise HTTPException(404, f"There is no run R-{run_id:04d}.")
     trace = cx.trace_view([cx.tool_call_view(t) for t in repo.list_tool_calls(con, sel["id"])]) if sel else None
-    return _render(request, "runs.html", base_ctx(con, "runs") | {"runs": rows, "selected": sel, "trace": trace})
+    return _render(request, "runs.html", base_ctx(con, "runs") | act | {"selected": sel, "trace": trace})
 
 
 @router.get("/runs/{run_id}", response_class=HTMLResponse)
@@ -274,4 +284,4 @@ def run_detail(request: Request, run_id: int = RUN_ID_PATH, con=Depends(get_db))
     calls = [cx.tool_call_view(t) for t in repo.list_tool_calls(con, run_id)]
     return _render(request, "run_detail.html", base_ctx(con, "run") | {
         "run": cx.run_view(run, con), "tool_calls": calls, "trace": cx.trace_view(calls),
-    })  # fmt: skip
+    } | rv.run_detail_view(con, run_id, request.app.state.cfg.backtest_path))  # fmt: skip

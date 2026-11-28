@@ -1,20 +1,136 @@
 {%- extends "base.html" -%}
 {%- import "partials/macros.html" as m -%}
+{%- import "partials/avatars.html" as av -%}
 {%- set page = "run" -%}
-{%- block title %}{{ m.catno("R", run.id) }} · Runs · Transfer Decision Agent{% endblock -%}
+{%- block title %}{{ m.catno("R", run.id) }} · Activity · Transfer Decision Agent{% endblock -%}
 {%- block page_css %}<link rel="stylesheet" href="{{ static_url | default('/static') }}/runs.css">{% endblock -%}
 {%- block page_js %}<script src="{{ static_url | default('/static') }}/js/runs.js" defer></script>{% endblock -%}
-{#- Context: run (run_view row), tool_calls (tool_call_view rows), trace (trace_view of them). -#}
+{#- Run detail. Context: run (run_view row), tool_calls (tool_call_view rows), trace (trace_view of them), and from
+    backend/api/runs_view.py run_detail_view: approval (the run's proposals with their decisions) and answer (the
+    stored answer as the Ask page reads it, context.ask_context: question, read_as, assumptions, picks with photo,
+    alternatives, deciding, sens, explanation_check, prov; None when it cannot be built). -#}
 {%- block main %}
-<div class="qhead">
-  <h1>{{ m.catno("R", run.id) }}</h1>
-  {{ m.status_chip(run.status) }}
-  <p class="muted small"><a href="/runs?run_id={{ run.id }}">Back to Runs</a>. Started {{ run.created_at|string|replace("T", " ") }}{% if run.spec_id %}, spec {{ run.spec_id }}{% endif %}, data {{ run.data_version or "n/a" }}.{% if run.source_run_id %} Re-solve of <a href="/runs/{{ run.source_run_id }}">{{ m.catno("R", run.source_run_id) }}</a>.{% endif %}</p>
+{%- set ans = answer if (answer is defined and answer) else none -%}
+{%- set approvals = approval if (approval is defined and approval) else [] -%}
+{%- set picks = ans.picks if (ans and ans.picks) else [] -%}
+{%- set prov = ans.prov if (ans and ans.prov) else {"as_of": none, "data_version": run.data_version, "model_bundle": none, "solver": none} -%}
+{%- set as_of = m.date(ans.spec.as_of) if (ans and ans.spec) else none -%}
+{%- set names = picks|map(attribute="name")|list -%}
+<a class="rv-back" href="/runs?run_id={{ run.id }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Back to Activity</a>
+<div class="q-top rv-head">
+  <h1>{{ m.catno("R", run.id) }}{% if names %}: {{ names|join(" + ") }}{% endif %}</h1>
+  {%- if run.status != "ok" %}{{ m.status_chip(run.status) }}{% endif %}
+  <p class="q-sub">{% if as_of %}Decision date {{ as_of }} · {% endif %}{% if run.latency_ms is not none %}answered in {{ "%.1f s"|format(run.latency_ms / 1000) }} for {% endif %}{{ m.usd(run.cost_usd) }}{{ m.cite(none, (), "Time and cost of " ~ m.catno("R", run.id), ("App state", "latency_ms and cost_usd of runs row " ~ run.id ~ "; cost estimated from list prices in backend/config.py."), prov) }}</p>
+  <p class="small muted rv-meta">Started {{ run.created_at|string|replace("T", " ") }}{% if run.spec_id %}, spec {{ run.spec_id }}{% endif %}, data {{ run.data_version or "n/a" }}.{% if run.source_run_id %} Re-solve of <a href="/runs/{{ run.source_run_id }}">{{ m.catno("R", run.source_run_id) }}</a>.{% endif %}</p>
 </div>
+
+{#- Approval status: each proposal this run filed, with the reviewer's note. Deciding stays on Approvals. -#}
+{%- for a in approvals %}
+{%- set last = a.decisions[-1] if a.decisions else none %}
+<section class="panel rv-state rv-{{ a.status }}" aria-label="Approval of {{ m.catno('P', a.id) }}">
+  <div>
+    {{ m.status_chip(a.status) }} <span class="small muted">{{ m.catno("P", a.id) }}</span>
+    <p>
+    {%- if a.status == "pending" %}Waiting for you. Nothing is sent to the club until you approve it.
+    {%- elif a.status == "approved" %}Approved {{ m.date(a.decided_at) }}, not sent yet.{% if last and last.reason %} Your note: "{{ last.reason }}"{% endif %}
+    {%- elif a.status == "sent" %}Approved and sent to the club {{ m.date(a.decided_at) }}.{% for d in a.decisions if d.reason %} Your note: "{{ d.reason }}"{% endfor %}
+    {%- elif a.status == "rejected" %}Rejected {{ m.date(a.decided_at) }}.{% if last and last.reason %} Your reason: "{{ last.reason }}"{% endif %}
+    {%- elif a.status == "stale" %}Stale: the data moved since this draft, so it can no longer be sent.
+    {%- else %}{{ a.status|capitalize }}.{% endif %}</p>
+  </div>
+  <a class="btn {{ 'btn-primary' if a.status in ('pending', 'approved') else 'btn-ghost btn-sm' }}" href="/queue#prop-{{ a.id }}">{{ "Review in Approvals" if a.status in ("pending", "approved") else "Open in Approvals" }}</a>
+</section>
+{%- endfor %}
+
 {%- if run.error %}
-<section class="panel words warn" role="alert"><h3>Run ended with an error</h3><p class="err-msg">{{ run.error }}</p></section>
+<section class="panel words warn rv-err" role="alert"><h3>Run ended with an error</h3><p class="err-msg">{{ run.error }}</p></section>
+{%- elif ans and ans.error %}
+<section class="panel words rv-err"><p class="err-msg">{{ ans.error }}</p></section>
 {%- endif %}
-{%- include "partials/trace.html" %}
+
+{%- if ans and ans.spec %}
+<section class="panel rv-card" aria-labelledby="rv-req-h">
+  <h2 class="q-lbl" id="rv-req-h">The request</h2>
+  <p class="rv-q">{{ ans.question or "No question text stored" }}</p>
+  {%- for c in ans.clarified %}<p class="small muted">Your answer to its question: "{{ c }}"</p>{% endfor %}
+  <h3 class="q-lbl rv-sub-h">How we read it</h3>
+  <div class="chips rv-tags">{% for t in ans.read_as %}<span class="chip">{{ t }}</span>{% endfor %}</div>
+  {%- if ans.assumptions or ans.applied_from_memory %}
+  <details class="more q-more"><summary>How we read your request</summary><div class="q-more-b">
+    {%- if ans.assumptions %}<ul class="rv-list">{% for x in ans.assumptions %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+    {%- if ans.applied_from_memory %}<p class="small muted">From memory: {{ ans.applied_from_memory|join("; ") }}.</p>{% endif %}
+  </div></details>
+  {%- endif %}
+</section>
+{%- endif %}
+
+{%- if picks %}
+<h2 class="q-sec">{{ "Our picks" if picks|length > 1 else "Our pick" }}</h2>
+<section class="panel rv-card" aria-label="{{ 'Our picks' if picks|length > 1 else 'Our pick' }}">
+  {%- if picks|length > 1 %}
+  {%- set ns = namespace(t=0) %}{% for k in picks %}{% set ns.t = ns.t + (k.price_eur or 0) %}{% endfor %}
+  <p class="rv-answer">Sign <b>{{ names|join("</b> and <b>"|safe) }}</b> for about <b>{{ m.money(ns.t) }}</b>{{ m.cite(none, (), "Total price of the picks", ("proxy", "The sum of the picks' price proxies (latest market value before " ~ as_of ~ " times the fee/value ratio fitted on fee-paid transfers before it)."), prov) }} together{% if ans.spec.constraints.budget_eur %}, within the {{ m.money(ans.spec.constraints.budget_eur) }} budget{% endif %}.</p>
+  {%- else %}
+  {%- set k = picks[0] %}
+  <p class="rv-answer">Sign <b>{{ k.name }}</b> for about <b>{{ m.money(k.price_eur) }}</b>. He should be worth <b>{{ m.money(k.ev_eur) }}</b> in 2 years{% if k.ev_eur is not none and k.price_eur is not none %}, <b>{{ m.money((k.ev_eur - k.price_eur)|abs) }} {{ "more" if k.ev_eur >= k.price_eur else "less" }} than he costs</b>{% endif %}.{{ m.cite(k.citations, ("player_valuations",), "Price and value in 2 years of " ~ k.name, ("model", "Price: latest market value before " ~ as_of ~ " times the fee/value ratio. Value in 2 years: median (q50) of the value model's 24-month growth forecast applied to the same market value."), prov) }}</p>
+  {%- endif %}
+  {%- for k in picks %}
+  <div class="rv-pick">
+    <div class="rv-who">
+      {{ av.av(k.photo, "lg") }}
+      <div>
+        <p class="rv-name"><a href="/players/{{ k.player_id }}?run_id={{ run.id }}">{{ k.name }}</a></p>
+        <p class="rv-pmeta">{% if k.age is not none %}Age {{ k.age }} · {% endif %}{{ k.sub_position }}{% if k.club_name %} · {{ k.club_name }}{% if k.league_name %} ({{ k.league_name }}){% endif %}{% endif %}</p>
+        {{- av.credits([k.photo]) }}
+      </div>
+    </div>
+    <div class="rv-kpis">
+      <div><span class="q-lbl">Estimated fee</span><b class="rv-big">{{ m.money(k.price_eur) }}</b>{{ m.cite(k.citations, ("player_valuations",), "Estimated fee of " ~ k.name, ("proxy", "Latest market value before the as-of date times the fee/value ratio fitted on fee-paid transfers before that date."), prov) }}<span class="q-note">price proxy as of {{ as_of }}</span></div>
+      <div><span class="q-lbl">Worth in 2 years</span><b class="rv-big">{{ m.money(k.ev_eur) }}</b>{{ m.cite(k.citations, ("player_valuations",), "Value in 2 years of " ~ k.name, ("model", "Median (q50) of the value model's 24-month growth forecast, applied to his latest market value before " ~ as_of ~ "."), prov) }}<span class="q-note">{% if k.value_lo is not none and k.value_hi is not none %}8 in 10: {{ m.short(k.value_lo) }} to {{ m.short(k.value_hi) }}{% else %}median forecast{% endif %}</span></div>
+      <div><span class="q-lbl">Chance he outgrows peers</span><b class="rv-big">{{ m.pct(k.p_beat_pool) }}</b>{{ m.cite(none, (), "Chance to beat a typical " ~ (k.sub_position or "player")|lower ~ ", " ~ k.name, ("model", "Beat-pool classifier: the chance his market value grows more over 24 months than the median of the whole position pool, scored on data before " ~ as_of ~ "."), prov) }}<span class="q-note">vs other {{ (k.sub_position or "player")|lower }}s</span></div>
+      <div><span class="q-lbl">Chance he plays</span><b class="rv-big">{{ m.pct(k.p_fit) }}</b>{{ m.cite(none, (), "Plays regularly, " ~ k.name, ("model", "Fit classifier: the chance he plays the threshold or more league minutes next season, scored on data before " ~ as_of ~ "."), prov) }}<span class="q-note">regular league minutes</span></div>
+    </div>
+  </div>
+  {%- endfor %}
+  {%- if ans.deciding or ans.sens %}
+  <div class="rv-why">
+    {%- if ans.deciding %}<p><b>What decided it.</b> {{ ans.deciding }}{{ m.cite(none, (), "What decided it", ("solver", "The solver's deciding constraint for this run (deciding_constraint in the stored solution)."), prov) }}</p>{% endif %}
+    {%- if ans.sens and ans.sens.total is defined and ans.sens.total %}
+    {%- set held = ans.sens.total - ans.sens.changed %}
+    <p><b>How stable.</b> We re-ran the decision with {{ ans.sens.total }} different weightings of playing time and risk. The {{ "picks" if picks|length > 1 else "pick" }} held in {{ held }} of {{ ans.sens.total }}.{{ m.cite(none, (), "How stable", ("solver", "Count of the solver's own changed flags over this run's sensitivity grid: a setting counts as held when the selected set is the one at the question's weights."), prov) }}</p>
+    {%- endif %}
+  </div>
+  {%- endif %}
+</section>
+{%- endif %}
+
+<div class="rv-grid">
+  {%- if ans and ans.alternatives %}
+  <section class="panel rv-card" aria-labelledby="rv-alt-h">
+    <h2 class="q-lbl" id="rv-alt-h">Alternatives considered</h2>
+    <p class="q-note">{% if ans.pool_n %}The closest of the {{ m.int(ans.pool_n) }} {{ ans.pool_label }} we checked.{% else %}The closest of the {{ ans.pool_label }} we checked.{% endif %}{% if ans.pool_n %}{{ m.cite(none, (), "Candidates checked", ("data", "Size of the as-of candidate pool for this run's positions, before the solver chose."), prov) }}{% endif %}</p>
+    <ul class="rv-alts">
+      {%- for a in ans.alternatives %}
+      <li class="rv-alt">
+        {{ av.av(a.photo) }}
+        <div class="rv-alt-w"><a class="rv-alt-n" href="/players/{{ a.player_id }}?run_id={{ run.id }}">{{ a.name }}</a>
+          <span class="rv-alt-m">{% if a.runner %}Runner-up · {% endif %}{% if a.age is not none %}Age {{ a.age }} · {% endif %}{{ a.club_name or "club not recorded" }}{% if a.league_name %} ({{ a.league_name }}){% endif %}</span></div>
+        <div class="rv-num"><b>{{ m.short(a.price_eur) }}</b><span>fee</span></div>
+        <div class="rv-num"><b>{{ m.short(a.ev_eur) }}</b><span>in 2 years</span></div>
+        <div class="rv-num"><b>{{ m.pct(a.p_fit) }}</b><span>plays</span></div>
+      </li>
+      {%- endfor %}
+    </ul>
+    {{- av.credits(ans.alternatives|map(attribute="photo")|list) }}
+    <p class="src-note">Source: the runner-up and top alternatives stored with this run's solution; fee is the price proxy, in 2 years the value model's median, plays the fit classifier, all as of {{ as_of }}.</p>
+  </section>
+  {%- endif %}
+  <div class="rv-did">
+    {%- set trace_hide_q = true %}
+    {%- set trace_check = ans.explanation_check if (ans and ans.explanation_check and ans.explanation_check not in ("pending", "running") and picks) else none %}
+    {%- include "partials/trace.html" %}
+  </div>
+</div>
 
 <section class="panel calls" aria-labelledby="tc-h">
   <h3 id="tc-h" style="padding:14px 16px 4px">Tool calls</h3>
@@ -27,7 +143,7 @@
       <tr>
         <td>{{ loop.index }}</td>
         <td><b>{{ trace.bars[loop.index0].label if trace and trace.bars|length > loop.index0 else t.tool }}</b><div class="small muted mono">{{ t.tool }}</div></td>
-        <td class="args">{% if t.args is mapping %}{% for k, v in t.args.items() %}{{ k }} = {{ v }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}{{ t.args_json }}{% endif %}</td>
+        <td class="args">{% if t.args is mapping %}{% for k, v in t.args.items() %}{% set vs = v|string %}{% if vs|length > 300 %}<details class="arg-long"><summary>{{ k }} = {{ vs[:100] }}… ({{ m.int(vs|length) }} characters)</summary><div>{{ vs }}</div></details>{% else %}{{ k }} = {{ vs }}{% if not loop.last %}<br>{% endif %}{% endif %}{% endfor %}{% else %}{{ t.args_json }}{% endif %}</td>
         <td class="small">{% if t.result_summary is defined and t.result_summary %}{{ t.result_summary }}{% elif t.row_count is not none %}{{ m.int(t.row_count) }} rows{% else %}<span class="muted">No rows</span>{% endif %}
           {%- if t.result_hash %}<div class="muted mono">{{ t.result_hash[:12] }}</div>{% endif %}
           {%- set cit = t.citation if t.citation is defined else none %}

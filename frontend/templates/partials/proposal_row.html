@@ -1,19 +1,24 @@
-{#- One proposal. Returned on its own by POST /proposals/{id}/{action} (HTMX swaps this article), with the
-    header badge and the Queue heading out of band (oob_badge) and `acted` naming the action that just
-    landed, so app.js plays its motion ("send": the shirts leave the rail).
-    p: {id, run_id, kind, payload (parsed payload_json), data_version, status, created_at, decided_at,
-        shirts (surnames for the mini rail), reason (optional, last decision's reason), excluded (rejected
-        only: [{name, active}], the exclusions the rejection put in memory)}. Context: data_version (current),
-    outbox_error (optional: an approve or send whose outbox file write failed; the row stays approved and its
-    Send button retries the write).
+{#- One proposal, as an Approvals card. Returned on its own by POST /proposals/{id}/{action} (HTMX swaps this
+    article), with the header badge, the Approvals heading and its counters out of band (oob_badge, counts) and
+    `acted` naming the action that just landed, so js/queue.js plays its motion ("send": the avatars leave).
+    p: backend/api/runs_view.py `proposal_card`: {id, run_id, kind, payload (parsed payload_json), data_version,
+        status, created_at, decided_at, reason (optional, last decision's reason), excluded (rejected only:
+        [{name, active}], the exclusions the rejection put in memory), avatars (photo_view per pick, with name and
+        pos), avatars_before (a watch's earlier picks), names_line, pos_phrase, total_eur, budget_eur, request,
+        photo_as_of}. Context: data_version (current), outbox_error (optional: an approve or send whose outbox file
+        write failed; the card stays approved and its Send button retries the write).
+    A waiting card (pending, approved, stale) shows the avatars, the names, the positions and the money against
+    the budget, Review (run detail), and its actions; a decided one (sent, rejected) reads as a compact history row
+    with its status chip. The picks table, the facts and the request sit under Details.
     Approve and Reject open an inline confirm: a reason is required to reject, a note is optional to approve.
     Approve then Send stay two steps; there is no undo.
-    p.noticed (optional, backend/api/proactive.py `noticed_view`): a watch filed this proposal. The row then
-    reads "The agent noticed": the old pick's shirt greyed ("Was"), an arrow, the new pick's shirt ("Now"),
+    p.noticed (optional, backend/api/proactive.py `noticed_view`): a watch filed this proposal. The card then
+    reads "The agent noticed": the old pick's avatar greyed ("Was"), an arrow, the new pick's avatar ("Now"),
     the dated rows that started the re-solve in plain words with their sources, and each pick's stored score
-    in both runs. The new shirts keep the .mshirt class, so app.js swings and sends them as on any row;
-    the old shirt and the swap are proactive.js's. -#}
+    in both runs. The new avatars keep the .mav class, so js/queue.js moves them as on any card; the old avatar
+    and the swap are js/proactive.js's. -#}
 {%- import "partials/macros.html" as m -%}
+{%- import "partials/avatars.html" as av -%}
 {%- set pl = p.payload if (p.payload is defined and p.payload) else {} -%}
 {%- set st = p.status -%}
 {%- set acted = acted if acted is defined else none -%}
@@ -23,32 +28,54 @@
 {%- set d_price = ("proxy", "Latest market value before the as-of date times the fee/value ratio fitted on fee-paid transfers before that date. Stored on this proposal from " ~ run_txt ~ ".") -%}
 {%- set picks = pl.picks if (pl.picks is defined and pl.picks) else [] -%}
 {%- set one = picks[0] if picks|length == 1 else none -%}
-{%- set shirts = p.shirts if (p.shirts is defined and p.shirts) else [] -%}
+{%- set avs = p.avatars if (p.avatars is defined and p.avatars) else [] -%}
+{%- set avs_before = p.avatars_before if (p.avatars_before is defined and p.avatars_before) else [] -%}
+{%- set names_line = p.names_line if (p.names_line is defined and p.names_line) else none -%}
+{%- set total = p.total_eur if p.total_eur is defined else none -%}
+{%- set budget = p.budget_eur if (p.budget_eur is defined and p.budget_eur) else none -%}
+{%- set hist = st in ("sent", "rejected") -%}
+{#- EUR 19.0M, EUR 850k: the money of the card's meta line (context.millions). -#}
+{%- macro m1(n) -%}{%- if n is none -%}n/a{%- elif n|abs >= 1000000 -%}EUR {{ "%.1f"|format(n / 1000000) }}M{%- else -%}EUR {{ "%.0f"|format(n / 1000) }}k{%- endif -%}{%- endmacro -%}
+{%- macro fallback_av(name) -%}<span class="q-av"><span class="q-ini">{{ name }}</span></span>{%- endmacro -%}
 {#- Shortlists for the club are written to the outbox on approval (backend/approvals: OUTBOX_KINDS), so for
     them approving is sending; other kinds wait for Send. -#}
 {%- set sends_on_approve = p.kind in ("shortlist_to_club", "send_shortlist") -%}
 {%- set sent_now = st == "sent" and acted in ("send", "approve") -%}
 {%- set nt = p.noticed if (p.noticed is defined and p.noticed) else none -%}
-<article class="panel prop prop-{{ st }}{{ ' is-sent' if st == 'sent' and not sent_now else '' }}{{ ' is-rejected' if st == 'rejected' else '' }}{{ ' nt-prop' if nt else '' }}" id="prop-{{ p.id }}" aria-labelledby="prop-{{ p.id }}-h"{% if acted %} data-acted="{{ acted }}"{% endif %}{% if nt %} data-noticed="{{ p.id }}"{% endif %}>
+{#- The card's meta line: positions in words, then the money against the request's budget, each figure with its
+    source. A decided card leads with its status chip; a waiting one only once it is approved or stale. -#}
+{%- macro meta_line() -%}
+{%- set one_c = one.citations if (one and one.citations is defined) else none -%}
+{%- set pos = p.pos_phrase if (p.pos_phrase is defined and p.pos_phrase) else none -%}
+{%- if st != "pending" or pos or total is not none %}
+<p class="q-meta">{% if st != "pending" %}{{ m.status_chip(st) }}{% endif %}<span class="q-money">{{ pos or "" }}{% if pos and total is not none %} · {% endif %}
+  {%- if total is not none %}{{ m1(total) }}{% if picks|length > 1 %}{{ m.cite(none, (), "Total, " ~ m.catno("P", p.id), ("proxy", "Sum of the proxied prices of the picks; each price carries its own source under Details."), prov) }}{% else %}{{ m.cite(one_c, ("player_valuations",), "Price, " ~ m.catno("P", p.id), d_price, prov) }}{% endif %}
+  {%- if budget %} of {{ m1(budget) }}{{ m.cite(none, (), "Budget, " ~ m.catno("P", p.id), ("The request", "Budget of the Spec this proposal answers, as parsed from the request of " ~ run_txt ~ "."), prov) }}{% endif %}{% endif %}</span></p>
+{%- endif %}
+{%- endmacro -%}
+{%- macro from_line() -%}
+<p class="q-from">{% if pl.reason is defined and pl.reason %}{{ pl.reason }} {% endif %}Proposal {{ m.catno("P", p.id) }} from {% if p.run_id %}run <a href="/runs?run_id={{ p.run_id }}">{{ m.catno("R", p.run_id) }}</a>{% else %}no stored run{% endif %}.</p>
+{%- endmacro -%}
+<article class="panel prop {{ 'q-row' if hist else 'q-card' }} prop-{{ st }}{{ ' is-sent' if st == 'sent' and not sent_now else '' }}{{ ' is-rejected' if st == 'rejected' else '' }}{{ ' nt-prop' if nt else '' }}" id="prop-{{ p.id }}" aria-labelledby="prop-{{ p.id }}-h"{% if acted %} data-acted="{{ acted }}"{% endif %}{% if nt %} data-noticed="{{ p.id }}"{% endif %}>
   {%- if nt %}
   {%- set before_txt = nt.before.names|join(", ") if nt.before.names else "no pick" %}
   {%- set after_txt = nt.after.names|join(", ") if nt.after.names else "no pick" %}
   {#- Was and Now are words, not only grey and colour: the swap reads without motion and without colour. -#}
   <div class="nt-swap" role="img" aria-label="Was {{ before_txt }}, now {{ after_txt }}">
     <div class="nt-side nt-was">
-      <div class="nt-shirts">{%- for s in nt.before.shirts %}{{ m.shirt(s, loop.index, "nt-old") }}{% else %}{{ m.shirt("", "?", "nt-old") }}{% endfor %}</div>
+      <div class="avs nt-avs">{%- for a in avs_before %}{{ av.av(a, "nt-old") }}{% else %}{%- for n in nt.before.names %}<span class="q-av nt-old"><span class="q-ini">{{ n.split()|map("first")|join("")|upper }}</span></span>{% else %}<span class="q-av nt-old nt-none"><span class="q-ini">?</span></span>{% endfor %}{% endfor %}</div>
       <span class="nt-lbl">Was</span>
     </div>
     <svg class="nt-arrow" viewBox="0 0 48 24" aria-hidden="true"><path class="nt-arrow-ln" d="M3 12h38" pathLength="1"/><path class="nt-arrow-hd" d="M33 4.5L42 12 33 19.5" pathLength="1"/></svg>
     <div class="nt-side nt-now">
-      <div class="nt-shirts">{%- for s in nt.after.shirts %}{{ m.shirt(s, loop.index, "mshirt") }}{% else %}{{ m.shirt("", "0", "nt-old nt-none") }}{% endfor %}</div>
+      <div class="avs nt-avs">{%- for a in avs %}{{ av.av(a, "mav") }}{% else %}<span class="q-av nt-old nt-none"><span class="q-ini">0</span></span>{% endfor %}</div>
       <span class="nt-lbl">Now</span>
       <span class="sent-tag">Sent to the club</span>
     </div>
   </div>
   {%- else %}
-  <div class="mini-rail" aria-hidden="true">
-    {%- for s in shirts %}{{ m.shirt(s, loop.index, "mshirt") }}{% else %}{{ m.shirt("", "P", "mshirt") }}{% endfor %}
+  <div class="avs" aria-hidden="true">
+    {%- for a in avs %}{{ av.av(a, "mav") }}{% else %}<span class="q-av mav"><span class="q-ini">{{ m.catno("P", p.id)[-2:] }}</span></span>{% endfor %}
     <span class="sent-tag">Sent to the club</span>
   </div>
   {%- endif %}
@@ -67,6 +94,7 @@
       {%- if nt.kind == "alert" %}No candidate fits the problem any more. It held {{ before_txt }}.
       {%- elif nt.kind == "renew" %}The pick is unchanged ({{ after_txt }}), but the data moved; re-confirm it on the new data.
       {%- else %}The pick changed from <b>{{ before_txt }}</b> to <b>{{ after_txt }}</b>.{% endif %}</p>
+    {{- meta_line() }}
     <p class="muted small nt-sub">
       {%- if nt.trigger == "schedule" %}On its scheduled check, watch {{ wtxt }} re-solved the question as of {{ m.date(nt.as_of) }}.
       {%- elif nt.interval %}When the clock moved from {{ nt.interval[0] }} to {{ nt.interval[1] }}, watch {{ wtxt }} re-solved the question as of {{ m.date(nt.as_of) }}.
@@ -145,37 +173,10 @@
     </section>
     {%- endif %}
     {%- else %}
-    <h3 id="prop-{{ p.id }}-h">{{ pl.title if pl.title is defined else p.kind|replace("_", " ")|capitalize }}</h3>
-    <p class="muted small" style="margin-top:4px">{% if pl.reason is defined and pl.reason %}{{ pl.reason }} {% endif %}Proposal {{ m.catno("P", p.id) }} from {% if p.run_id %}run <a href="/runs?run_id={{ p.run_id }}">{{ m.catno("R", p.run_id) }}</a>{% else %}no stored run{% endif %}.</p>
+    <h3 id="prop-{{ p.id }}-h" class="q-name">{{ names_line or (pl.title if pl.title is defined else p.kind|replace("_", " ")|capitalize) }}</h3>
+    {{- meta_line() }}
     {%- endif %}
-    {%- if picks|length > 1 %}
-    <table class="prop-picks" aria-label="Picks in {{ m.catno('P', p.id) }}">
-      <thead><tr><th scope="col">Pick</th><th scope="col">Position</th><th scope="col" class="r">Price</th><th scope="col" class="r">Beats pool</th></tr></thead>
-      <tbody>
-      {%- for k in picks %}
-        {%- set kc = k.citations if k.citations is defined else none %}
-        <tr>
-          <th scope="row">{{ k.name }}</th>
-          <td>{{ k.sub_position if k.sub_position is defined else "" }}</td>
-          <td class="r">{{ m.eur(k.price_eur) if k.price_eur is defined else "n/a" }}{% if k.price_eur is defined %}{{ m.cite(kc, ("player_valuations",), "Price of " ~ k.name, d_price, prov) }}{% endif %}</td>
-          <td class="r">{% if k.p_beat_pool is defined and k.p_beat_pool is not none %}{{ m.pct(k.p_beat_pool) }}{{ m.cite(kc, ("model:beat", "beat_model"), "Beats pool, " ~ k.name, d_beat, prov) }}{% else %}<span class="muted">not stored</span>{% endif %}</td>
-        </tr>
-      {%- endfor %}
-      </tbody>
-    </table>
-    {%- endif %}
-    <dl class="meta2 prop-facts">
-      <div>{{ m.status_chip(st) }}</div>
-      {%- if pl.player_name is defined and picks|length <= 1 %}<div><dt class="sr">Player</dt><dd>{{ pl.player_name }}{% if pl.previous_pick is defined and pl.previous_pick %}, replaces {{ pl.previous_pick }}{% endif %}</dd></div>{% endif %}
-      {%- set one_cits = one.citations if (one and one.citations is defined) else none %}
-      {%- if pl.price_eur is defined %}<div><dt>Price</dt><dd>{{ m.eur(pl.price_eur) }}{{ m.cite(one_cits, ("player_valuations",), "Price, " ~ m.catno("P", p.id), d_price, prov) }}</dd></div>
-      {%- elif picks|length > 1 and pl.total_price_eur is defined %}<div><dt>Total</dt><dd>{{ m.eur(pl.total_price_eur) }}{{ m.cite(none, (), "Total, " ~ m.catno("P", p.id), ("proxy", "Sum of the proxied prices of the picks listed above; each price carries its own source."), prov) }}</dd></div>
-      {%- endif %}
-      {%- if pl.p_beat_pool is defined %}<div><dt>Beats pool</dt><dd>{{ m.pct(pl.p_beat_pool) }}{{ m.cite(one_cits, ("model:beat", "beat_model"), "Beats pool, " ~ m.catno("P", p.id), d_beat, prov) }}</dd></div>{% endif %}
-      {%- if pl.as_of is defined %}<div><dt>As of</dt><dd>{{ m.date(pl.as_of) }}</dd></div>{% endif %}
-      <div><dt>Data</dt><dd>{{ p.data_version }}</dd></div>
-    </dl>
-    {%- if pl.note is defined and pl.note %}<p class="note">Note sent with the draft: {{ pl.note }}</p>{% endif %}
+    {{- av.credits(avs + avs_before) }}
     {%- if st == "stale" %}
     <p class="note">Stale, re-solve. The data moved from {{ p.data_version }}{% if data_version is defined and data_version %} to {{ data_version }}{% endif %}; this draft can no longer be sent.</p>
     {%- elif st == "approved" and outbox_error is defined and outbox_error %}
@@ -183,20 +184,57 @@
     {%- elif st == "approved" %}
     <p class="note">Approved {{ m.date(p.decided_at) }}{% if p.reason is defined and p.reason %}: "{{ p.reason }}"{% endif %}. Sending writes a file to the outbox; nothing leaves the machine.</p>
     {%- elif st == "sent" %}
-    <p class="note">Written to the outbox {{ m.date(p.decided_at) }}.</p>
+    <p class="note">Written to the outbox {{ m.date(p.decided_at) }}{% if p.reason is defined and p.reason %}. Your note: "{{ p.reason }}"{{ "" if p.reason[-1] in ".!?" else "." }}{% else %}.{% endif %}</p>
     {%- elif st == "rejected" %}
     {%- set ex = p.excluded if p.excluded is defined and p.excluded else [] %}
     {%- set ex_on = ex | selectattr("active") | map(attribute="name") | list %}
     {%- set ex_off = ex | rejectattr("active") | map(attribute="name") | list %}
-    <p class="note">{% if p.reason is defined and p.reason %}"{{ p.reason }}". {% endif %}Rejected {{ m.date(p.decided_at) }}.
+    <p class="note">{% if p.reason is defined and p.reason %}"{{ p.reason }}"{{ "" if p.reason[-1] in ".!?" else "." }} {% endif %}Rejected {{ m.date(p.decided_at) }}.
       {%- if ex_on %} {{ ex_on | join(", ") }} {{ "is" if ex_on|length == 1 else "are" }} excluded from later problems; remove {{ "it" if ex_on|length == 1 else "them" }} under Remembered.{% endif %}
       {%- if ex_off %} {{ ex_off | join(", ") }} {{ "was" if ex_off|length == 1 else "were" }} excluded from later problems, then removed from memory.{% endif %}
       {%- if not ex %} Nothing was added to memory.{% endif %}</p>
     {%- endif %}
+    <details class="more q-more">
+      <summary>Details</summary>
+      <div class="q-more-b">
+      {%- if not nt %}{{ from_line() }}{% endif %}
+      {%- if picks|length > 1 %}
+      <table class="prop-picks" aria-label="Picks in {{ m.catno('P', p.id) }}">
+        <thead><tr><th scope="col">Pick</th><th scope="col">Position</th><th scope="col" class="r">Price</th><th scope="col" class="r">Beats pool</th></tr></thead>
+        <tbody>
+        {%- for k in picks %}
+          {%- set kc = k.citations if k.citations is defined else none %}
+          <tr>
+            <th scope="row">{{ k.name }}</th>
+            <td>{{ k.sub_position if k.sub_position is defined else "" }}</td>
+            <td class="r">{{ m.eur(k.price_eur) if k.price_eur is defined else "n/a" }}{% if k.price_eur is defined %}{{ m.cite(kc, ("player_valuations",), "Price of " ~ k.name, d_price, prov) }}{% endif %}</td>
+            <td class="r">{% if k.p_beat_pool is defined and k.p_beat_pool is not none %}{{ m.pct(k.p_beat_pool) }}{{ m.cite(kc, ("model:beat", "beat_model"), "Beats pool, " ~ k.name, d_beat, prov) }}{% else %}<span class="muted">not stored</span>{% endif %}</td>
+          </tr>
+        {%- endfor %}
+        </tbody>
+      </table>
+      {%- endif %}
+      <dl class="kv prop-facts">
+        {%- if pl.player_name is defined and picks|length <= 1 %}<div><dt>Player</dt><dd>{{ pl.player_name }}{% if pl.previous_pick is defined and pl.previous_pick %}, replaces {{ pl.previous_pick }}{% endif %}</dd></div>{% endif %}
+        {%- set one_cits = one.citations if (one and one.citations is defined) else none %}
+        {%- if pl.price_eur is defined %}<div><dt>Price</dt><dd>{{ m.eur(pl.price_eur) }}{{ m.cite(one_cits, ("player_valuations",), "Price, " ~ m.catno("P", p.id), d_price, prov) }}</dd></div>
+        {%- elif picks|length > 1 and pl.total_price_eur is defined %}<div><dt>Total</dt><dd>{{ m.eur(pl.total_price_eur) }}{{ m.cite(none, (), "Total, " ~ m.catno("P", p.id), ("proxy", "Sum of the proxied prices of the picks listed above; each price carries its own source."), prov) }}</dd></div>
+        {%- endif %}
+        {%- if pl.p_beat_pool is defined %}<div><dt>Beats pool</dt><dd>{{ m.pct(pl.p_beat_pool) }}{{ m.cite(one_cits, ("model:beat", "beat_model"), "Beats pool, " ~ m.catno("P", p.id), d_beat, prov) }}</dd></div>{% endif %}
+        {%- if p.request is defined and p.request %}<div><dt>Request</dt><dd>"{{ p.request }}"</dd></div>{% endif %}
+        {%- if pl.title is defined and pl.title and (names_line or nt) %}<div><dt>Draft</dt><dd>{{ pl.title }}</dd></div>{% endif %}
+        {%- if pl.as_of is defined %}<div><dt>As of</dt><dd>{{ m.date(pl.as_of) }}</dd></div>{% endif %}
+        <div><dt>Data</dt><dd>{{ p.data_version }}</dd></div>
+      </dl>
+      {%- if pl.note is defined and pl.note %}<p class="q-sent-note">Note sent with the draft: {{ pl.note }}</p>{% endif %}
+      </div>
+    </details>
   </div>
   <div class="acts">
+    {%- if p.run_id %}
+    <a class="btn btn-ghost{{ ' btn-sm' if hist else '' }}" href="/runs/{{ p.run_id }}" aria-label="Review run {{ m.catno('R', p.run_id) }}{% if names_line %}: {{ names_line }}{% endif %}">Review</a>
+    {%- endif %}
     {%- if st == "pending" %}
-    <button type="button" class="btn btn-danger" data-confirm="reject" aria-controls="rej-{{ p.id }}-c">Reject</button>
     <details class="edit"><summary class="btn btn-ghost">Edit</summary>
       <form class="edit-form" hx-post="/proposals/{{ p.id }}/edit" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML" action="/proposals/{{ p.id }}/edit" method="post">
         <label class="field-label" for="edit-{{ p.id }}">Note sent with the draft</label>
@@ -205,6 +243,7 @@
       </form>
     </details>
     <button type="button" class="btn btn-primary" data-confirm="approve" aria-controls="app-{{ p.id }}-c">Approve</button>
+    <button type="button" class="btn btn-danger" data-confirm="reject" aria-controls="rej-{{ p.id }}-c">Reject</button>
     {%- elif st == "stale" %}
     <button type="button" class="btn btn-danger" data-confirm="reject" aria-controls="rej-{{ p.id }}-c">Reject</button>
     {%- elif st == "approved" %}

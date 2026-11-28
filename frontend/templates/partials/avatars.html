@@ -1,0 +1,22 @@
+{#- Player avatars for Approvals and run detail (backend/api/runs_view.py `avatar`, which is context.photo_view).
+    The initials always sit under the image, so a photo that is not shown, or fails to load (onerror removes it),
+    leaves the initials, never a broken image. The image is decorative (alt ""): the name is always written next
+    to it. Credits branch on `source`: an API-Football headshot carries no author or licence, a Wikimedia photo
+    names both; neither prints a missing value. -#}
+
+{#- One avatar. a: photo_view (+ name). cls: extra classes ("lg", "nt-old", "mav"). -#}
+{%- macro av(a, cls="") -%}
+<span class="q-av{{ ' ' ~ cls if cls else '' }}"><span class="q-ini">{{ a.initials }}</span>{% if a.shown %}<img src="{{ a.src_small or a.src }}" alt="" width="88" height="88" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}</span>
+{%- endmacro %}
+
+{#- The credit line for a set of avatars; nothing when none of them shows a photo. -#}
+{%- macro credits(avs, cls="q-credit") -%}
+{%- set af = avs | selectattr("shown") | selectattr("source", "eq", "api_football") | list -%}
+{%- set wm = avs | selectattr("shown") | selectattr("source", "eq", "wikimedia") | list -%}
+{%- if af or wm -%}
+<p class="{{ cls }}">
+  {%- if af %}{{ "Photo" if af|length == 1 else "Photos" }}: API-Football{{ "." if not wm else "; " }}{% endif -%}
+  {%- for a in wm %}{{ "Photo" if loop.first and not af else "" }}{{ ": " if loop.first and not af else "" }}{{ a.name }}, {% if a.commons_url %}<a href="{{ a.commons_url }}" rel="noopener" target="_blank">{{ a.author or "author named on the file page" }}</a>{% else %}{{ a.author or "author not recorded" }}{% endif %}{% if a.licence %}, {{ a.licence }}{% endif %}, Wikimedia Commons{% if a.when == "after" %}{{ " (uploaded after this date)" if a.uploaded_only else " (taken after this date)" }}{% endif %}{{ "; " if not loop.last else "." }}{% endfor -%}
+</p>
+{%- endif -%}
+{%- endmacro %}

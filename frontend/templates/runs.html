@@ -1,11 +1,13 @@
 {%- extends "base.html" -%}
 {%- import "partials/macros.html" as m -%}
 {%- set page = "runs" -%}
-{%- block title %}Runs · Transfer Decision Agent{% endblock -%}
+{%- block title %}Activity · Transfer Decision Agent{% endblock -%}
 {%- block page_css %}<link rel="stylesheet" href="{{ static_url | default('/static') }}/runs.css">{% endblock -%}
 {%- block page_js %}<script src="{{ static_url | default('/static') }}/js/runs.js" defer></script>{% endblock -%}
-{#- Context: runs (run_view rows, newest first, with `question`), selected (the row whose trace shows), trace
-    (trace_view of its tool calls). Source for every figure: the runs and tool_calls tables in app state. -#}
+{#- Activity. Context: runs (backend/api/runs_view.py run_row: run_view rows, newest first, with `question`,
+    `pick_names` and `explanation_check`), totals (activity_view: requests, asked, cost_usd, avg_s, checked,
+    passed), selected (the row whose trace shows), trace (trace_view of its tool calls). Source for every figure:
+    the runs and tool_calls tables in app state, and each run's stored solution for the pick and the check. -#}
 {%- block main %}
 {%- set sel = selected if selected is defined else none -%}
 {%- set tr = trace if trace is defined else none -%}
@@ -15,35 +17,52 @@
   {%- if r.trigger == "user" %}{% set ns.user = ns.user + 1 %}{% set ns.ucost = ns.ucost + (r.cost_usd or 0) %}{% endif -%}
 {%- endfor %}
 {%- macro trig(t) -%}{{ {"user": "Asked", "schedule": "Scheduled", "scheduled": "Scheduled", "upstream": "Data change", "watch": "Watch", "replay": "Replay", "resolve": "Re-solve"}.get(t, (t or "")|replace("_", " ")|capitalize) }}{%- endmacro %}
-<div class="qhead">
-  <h1>Runs</h1>
-  <p class="muted small">{{ runs|length }} run{{ "" if runs|length == 1 else "s" }}, {{ m.usd(ns.cost) }} estimated in all{% if ns.user %}, {{ m.usd(ns.ucost / ns.user) }} per question on average{% endif %} {{ m.q("Runs", "Every question, scheduled re-solve and data change writes one run, with each tool it called, how long it took and what the model calls cost.", "runs and tool_calls tables in the app's SQLite state; cost from the list prices in backend/config.py",
+{%- set tot = totals if (totals is defined and totals) else {"requests": runs|length, "asked": ns.user, "cost_usd": ns.cost, "avg_s": none, "checked": 0, "passed": 0} -%}
+{%- set _app = {"as_of": none, "data_version": none, "model_bundle": none, "solver": none} -%}
+<div class="q-top">
+  <h1>Activity</h1>
+  <p class="q-sub">Every request, what it cost, and every tool the agent used.{{ m.q("Activity", "Every question, scheduled re-solve and data change writes one run, with each tool it called, how long it took and what the model calls cost.", "runs and tool_calls tables in the app's SQLite state; cost from the list prices in backend/config.py",
       expert=[{"f": "cost_usd = (input·p_in + output·p_out + cache_read·p_cr + cache_write·p_cw) / 1,000,000"},
               "Token counts come from each model call's usage; prices are settings.prices in backend/config.py, USD per million tokens (backend/agent/cost.py). List prices, so the cost is an estimate, not an invoice.",
               "Calls that fail after billing still add their tokens to the run row.",
-              "Per question averages only runs with trigger user; scheduled re-solves and data changes count in the total, not the average."]) }}</p>
+              "Average time is over runs with a latency; Answers checked counts the answers whose explanation was checked against the solver output (passed or failed), not re-solves or runs with no answer."]) }}</p>
+</div>
+<div class="ac-tiles">
+  <div class="panel ac-tile"><span class="q-lbl">Requests</span><b class="q-big">{{ tot.requests }}</b>{{ m.cite(none, (), "Requests", ("App state", "Runs rows listed here, newest first, at most 200."), _app) }}
+    <span class="q-note">{{ tot.asked }} asked by a person{% if ns.user %}, {{ m.usd(ns.ucost / ns.user) }} each on average{% endif %}</span></div>
+  <div class="panel ac-tile"><span class="q-lbl">Total AI cost</span><b class="q-big">{{ m.usd(tot.cost_usd) }}</b>{{ m.cite(none, (), "Total AI cost", ("App state", "Sum of cost_usd over the runs listed, estimated from list prices in backend/config.py."), _app) }}
+    <span class="q-note">estimated from list prices</span></div>
+  <div class="panel ac-tile"><span class="q-lbl">Average time</span><b class="q-big">{{ "%.1f s"|format(tot.avg_s) if tot.avg_s is not none else "n/a" }}</b>{% if tot.avg_s is not none %}{{ m.cite(none, (), "Average time", ("App state", "Mean latency_ms of the runs listed that recorded one."), _app) }}{% endif %}
+    <span class="q-note">from request to answer</span></div>
+  <div class="panel ac-tile{{ ' is-good' if tot.checked and tot.passed == tot.checked else (' is-bad' if tot.checked else '') }}"><span class="q-lbl">Answers checked</span><b class="q-big">{{ tot.passed }}/{{ tot.checked }}</b>{{ m.cite(none, (), "Answers checked", ("App state", "Stored answers whose explanation was checked against the solver output: passed over passed plus failed (explanation_check in each run's solution)."), _app) }}
+    <span class="q-note">{% if not tot.checked %}no explanation checked yet{% elif tot.passed == tot.checked %}every number matched the data{% else %}{{ tot.checked - tot.passed }} did not match the data{% endif %}</span></div>
 </div>
 {%- if runs %}
-<section class="panel runs-panel">
+<section class="panel runs-panel" aria-label="Runs">
   <div class="table-wrap" tabindex="0" role="region" aria-label="Runs table">
   <table class="runs runs-list">
-    <thead><tr><th scope="col">Run</th><th scope="col">Question</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col" class="r">Cost</th></tr></thead>
+    <thead class="sr"><tr><th scope="col">Run</th><th scope="col">Question and answer</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Cost</th><th scope="col"><span class="sr">Open</span></th></tr></thead>
     <tbody>
     {%- for r in runs %}
       {%- set on = sel is not none and sel.id == r.id %}
+      {%- set names = r.pick_names if (r.pick_names is defined and r.pick_names) else [] %}
+      {%- set chk = r.explanation_check if r.explanation_check is defined else none %}
       <tr aria-selected="{{ 'true' if on else 'false' }}" data-href="/runs?run_id={{ r.id }}">
-        <td><a href="/runs?run_id={{ r.id }}" hx-get="/runs?run_id={{ r.id }}" hx-target="#runDetail" hx-select="#runDetail" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#runDetail" hx-sync="closest tbody:replace" {% if on %}aria-current="true"{% endif %}><b>{{ m.catno("R", r.id) }}</b><span class="row-spin" aria-hidden="true"></span></a><div class="small muted">{{ trig(r.trigger) }}</div></td>
-        <td class="qtext">{% if r.question %}{{ r.question }}{% else %}<span class="muted">{{ "No question; " ~ trig(r.trigger)|lower ~ " run" }}</span>{% endif %}
+        <td class="ac-id"><a href="/runs?run_id={{ r.id }}" hx-get="/runs?run_id={{ r.id }}" hx-target="#runDetail" hx-select="#runDetail" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#runDetail" hx-sync="closest tbody:replace" {% if on %}aria-current="true"{% endif %}><b>{{ m.catno("R", r.id) }}</b><span class="row-spin" aria-hidden="true"></span></a><div class="small muted">{{ trig(r.trigger) }}</div><div class="small muted ac-when">{{ m.date(r.created_at) }}{% if r.created_at and (r.created_at|string)|length > 15 %} {{ (r.created_at|string)[11:16] }}{% endif %}</div></td>
+        <td class="qtext">{% if r.question %}<span class="ac-q">"{{ r.question }}"</span>{% else %}<span class="muted">{{ "No question; " ~ trig(r.trigger)|lower ~ " run" }}</span>{% endif %}
+          {%- if names %}<div class="ac-ans">Answer: {{ names|join(" + ") }}{% if chk == "passed" %}<span class="ac-chk is-good">answer checked</span>{% elif chk == "failed" %}<span class="ac-chk is-bad">check failed</span>{% endif %}</div>{% endif %}
           {%- if r.source_run_id %}<div class="small muted">Re-solve of {{ m.catno("R", r.source_run_id) }}</div>{% endif %}
           {%- if r.error %}<div class="small err-msg">{{ r.error }}</div>{% endif %}</td>
-        <td>{{ m.status_chip(r.status) }}</td>
-        <td class="small">{{ m.date(r.created_at) }}{% if r.created_at and (r.created_at|string)|length > 15 %} {{ (r.created_at|string)[11:16] }}{% endif %}<div class="muted">{{ "%.1f s"|format(r.latency_ms / 1000) if r.latency_ms is not none else "" }}</div></td>
-        <td class="r">{{ m.usd(r.cost_usd) }}</td>
+        <td class="ac-st">{% if r.status != "ok" %}{{ m.status_chip(r.status) }}{% endif %}</td>
+        <td class="ac-t"><span class="chip">{{ "%.1f s"|format(r.latency_ms / 1000) if r.latency_ms is not none else "n/a" }}</span></td>
+        <td class="ac-c"><span class="chip">{{ m.usd(r.cost_usd) }}</span></td>
+        <td class="ac-chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></td>
       </tr>
     {%- endfor %}
     </tbody>
   </table>
   </div>
+  <p class="src-note ac-src">Source: the runs rows in the app's SQLite state; the answer and its check come from each run's stored solution.</p>
 </section>
 {#- The selected run's trace. A row click swaps only this block (hx-select from the same page, pushed to
     /runs?run_id=N so reload and Back work); the plain link is the no-JS path. A newer click replaces an older

@@ -1,3 +1,24 @@
-{#- The Queue heading: how many proposals wait. Sent again out of band with each decision (oob_badge). -#}
+{#- The Approvals heading and its counters. Both are sent again out of band with each decision (oob_badge), so the
+    count of waiting drafts and the three counters follow every approve, reject and send.
+    qt_part: "title" (the h1 only), "counts" (the counters only), else both (the out-of-band copy).
+    pending_count: proposals waiting. counts (backend/api/runs_view.py `counts`): {waiting, approved (approved or
+    sent), rejected, stale, total}. The h1 reads "Approvals"; the waiting count is in its accessible name. -#}
+{%- import "partials/macros.html" as m -%}
 {%- set _n = pending_count if (pending_count is defined and pending_count) else 0 -%}
-<h1 id="qTitle"{% if oob_badge is defined and oob_badge %} hx-swap-oob="true"{% endif %}>{% if _n %}{{ _n }} waiting for you{% else %}Nothing waiting{% endif %}</h1>
+{%- set _oob = oob_badge is defined and oob_badge -%}
+{%- set _part = qt_part if qt_part is defined else "all" -%}
+{%- if _part != "counts" %}
+<h1 id="qTitle"{% if _oob %} hx-swap-oob="true"{% endif %}>Approvals<span class="sr">: {% if _n %}{{ _n }} waiting for you{% else %}Nothing waiting{% endif %}</span></h1>
+{%- endif %}
+{%- if _part != "title" and counts is defined and counts %}
+{%- set _src = {"as_of": none, "data_version": none, "model_bundle": none, "solver": none} %}
+<div class="q-counts" id="qCounts"{% if _oob %} hx-swap-oob="true"{% endif %}>
+  <div class="panel q-count"><span class="q-lbl">Waiting</span>
+    <b class="q-big">{{ counts.waiting }}</b>{{ m.cite(none, (), "Waiting", ("App state", "Proposals rows with status pending in the app's SQLite state."), _src) }}
+    {%- if counts.stale %}<span class="q-note">{{ counts.stale }} stale, re-solve to send</span>{% endif %}</div>
+  <div class="panel q-count is-good"><span class="q-lbl">Approved</span>
+    <b class="q-big">{{ counts.approved }}</b>{{ m.cite(none, (), "Approved", ("App state", "Proposals rows with status approved or sent in the app's SQLite state."), _src) }}</div>
+  <div class="panel q-count is-bad"><span class="q-lbl">Rejected</span>
+    <b class="q-big">{{ counts.rejected }}</b>{{ m.cite(none, (), "Rejected", ("App state", "Proposals rows with status rejected in the app's SQLite state."), _src) }}</div>
+</div><!-- /qCounts -->
+{%- endif %}

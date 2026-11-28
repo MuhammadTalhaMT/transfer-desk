@@ -1,10 +1,20 @@
 {%- import "partials/macros.html" as m -%}
 {#- The sidebar's club drawer body (base.html #cpBody), from GET /club/panel and from each save or forget made in
     the drawer (POST /preferences or /preferences/{id}/remove with HX-Target cpBody). Context: `club` (as on Queue),
-    `saved` or `removed` (a save or a removal went through: a line says so; app.js repeats it in the drawer's
+    `saved` or `removed` (a save or a removal went through: a line says so; js/shell.js repeats it in the drawer's
     persistent status region, #cpStatus, so screen readers announce it), `club_card` (set after either: the sidebar
     card, sent out of band so it shows the new profile) and `queue_club` (set when the drawer is open on Queue: that
-    page's own club profile section, out of band, so the page and the drawer never disagree). -#}
+    page's own club profile section, out of band, so the page and the drawer never disagree). `drawer_card`
+    (the same card, always set by the route): the drawer's head line names the club now saved, with its crest
+    (`club_card.crest`, API-Football) over its initials. -#}
+{%- set dc = drawer_card if (drawer_card is defined and drawer_card) else none %}
+{%- if dc and dc.set %}
+{%- set _cr = dc.crest if (dc.crest is defined and dc.crest) else none %}
+<div class="cdr-now">
+  <span class="cdr-crest lg{{ ' has-img' if _cr }}" aria-hidden="true"{% if _cr %} title="{{ _cr.credit }}"{% endif %}>{% if _cr %}<img src="{{ _cr.url }}" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.classList.remove('has-img');this.remove()">{% endif %}<span>{{ dc.initials }}</span></span>
+  <div><p class="cdr-now-n">{{ dc.name or dc.league_name }}</p><p class="cdr-now-s">{% if dc.name %}{{ dc.league_name }}{% else %}League only, no club{% endif %}. Every new ask starts from this.</p></div>
+</div>
+{%- endif %}
 {%- if saved %}
 <p class="cpd-ok small">{{ m.icon("check") }}Saved. Every question from now on is read with this profile.</p>
 {%- elif removed %}

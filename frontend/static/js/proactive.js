@@ -1,6 +1,6 @@
-/* The agent's proactive moment, on every page: after "+30 d" files proposals, a toast says so and the Queue
-   badge pulses once; on the Queue, the row the watch just filed plays its swap (old shirt greys, the arrow
-   draws, the new shirt drops onto the rail). Driven only by the /clock response: POST /clock sends
+/* The agent's proactive moment, on every page: after "+30 d" files proposals, a toast says so and the Approvals
+   badge pulses once; on Approvals, the card the watch just filed plays its swap (the old pick's avatar greys,
+   the arrow draws, the new pick's avatar drops in). Driven only by the /clock response: POST /clock sends
    HX-Trigger {"tda:noticed": {count, proposal_ids, from, to}} (backend/api/routes.py) together with
    HX-Refresh. htmx fires the event before it reloads, so it is kept in sessionStorage for the next page load
    and shown once. No timer invents anything. The words come from the server; this file only shows them,
@@ -63,7 +63,7 @@
     var msg = document.createElement("span"); msg.className = "nt-tmsg";
     var b = document.createElement("b"); b.textContent = "The agent noticed something:";
     msg.appendChild(b);
-    /* The count's source is inline: the proposal ids POST /clock returned, numbered as the Queue numbers them. */
+    /* The count's source is inline: the proposal ids POST /clock returned, numbered as Approvals numbers them. */
     var ids = n.proposal_ids.map(function (i) { var s = String(i); while (s.length < 4) s = "0" + s; return "P-" + s; }).join(", ");
     msg.appendChild(document.createTextNode(" " + n.count + " new " + (n.count === 1 ? "proposal" : "proposals") +
       " (" + ids + ")" + (n.from && n.to ? " after replaying " : ".")));
@@ -77,7 +77,7 @@
     var onQueue = document.body.getAttribute("data-page") === "queue";
     var a = document.createElement("a");
     a.href = "/queue#prop-" + n.proposal_ids[0];
-    a.textContent = onQueue ? "Show it" : "Open the Queue";
+    a.textContent = onQueue ? "Show it" : "Open Approvals";
     if (onQueue) a.addEventListener("click", function (ev) {
       var row = $("#prop-" + n.proposal_ids[0]); if (!row) return;
       ev.preventDefault(); row.scrollIntoView({ behavior: RM.matches ? "auto" : "smooth", block: "start" }); focusRow(row);
@@ -115,14 +115,14 @@
     b.addEventListener("animationend", function () { b.classList.remove("nt-pulse"); }, { once: true });
   }
 
-  /* ------------------------------------------------------------ the swap on the Queue row */
+  /* ------------------------------------------------------------ the swap on the Approvals card */
   function swap(row, delay) {
     var G = window.gsap;
-    var was = $$(".nt-was .nt-old", row), arrow = $$(".nt-arrow path", row), now = $(".nt-now .nt-shirts", row);
+    var was = $$(".nt-was .nt-old", row), arrow = $$(".nt-arrow path", row), now = $(".nt-now .nt-avs", row);
     var lbl = $(".nt-now .nt-lbl", row), evs = $$(".nt-ev", row), did = $(".nt-did", row);
     if (!G || !T(1) || !now) return; /* no motion: the server's final state already shows */
     var tl = G.timeline({ delay: delay });
-    was.forEach(function (el) { el.classList.add("nt-fresh"); }); /* in kit colour until it greys (CSS transition) */
+    was.forEach(function (el) { el.classList.add("nt-fresh"); }); /* in colour until it greys (CSS transition) */
     G.set(arrow, { strokeDasharray: 1, strokeDashoffset: 1 });
     G.set([now, lbl], { autoAlpha: 0 });
     G.set(now, { y: -22 });
@@ -131,8 +131,7 @@
     tl.call(function () { was.forEach(function (el) { el.classList.remove("nt-fresh"); }); }, null, 0.25)
       .to(arrow, { strokeDashoffset: 0, duration: 0.5, ease: "expo.out", stagger: 0.12 }, 0.7)
       .to(now, { autoAlpha: 1, y: 0, duration: 0.7, ease: "expo.out" }, 1.0)
-      .fromTo($$(".mshirt", now), { rotation: function (i) { return i % 2 ? 9 : -9; }, transformOrigin: "50% 0" },
-        { rotation: 0, duration: 1.4, ease: "elastic.out(1,0.3)", stagger: 0.05, overwrite: "auto" }, 1.0)
+      .fromTo($$(".mav", now), { scale: 0.86 }, { scale: 1, duration: 0.6, ease: "back.out(2)", stagger: 0.05, overwrite: "auto" }, 1.0)
       .to(lbl, { autoAlpha: 1, duration: 0.3, ease: "power2.out" }, 1.25);
     if (evs.length) tl.to(evs, { autoAlpha: 1, y: 0, duration: 0.45, ease: "expo.out", stagger: 0.06 }, 1.3);
     if (did) tl.to(did, { autoAlpha: 1, duration: 0.45, ease: "power2.out" }, 1.6);
@@ -142,17 +141,71 @@
   function show(n) {
     if (!n.shown) { toast(n); pulse(); }
     if (document.body.getAttribute("data-page") !== "queue") {
-      /* Keep it for the Queue, so the row still plays its swap when the toast's link is followed (no second toast). */
+      /* Keep it for Approvals, so the card still plays its swap when the toast's link is followed (no second toast). */
       n.shown = true; session.set(JSON.stringify(n));
       return;
     }
     var rows = n.proposal_ids.map(function (id) { return $('[data-noticed="' + id + '"]'); }).filter(Boolean);
     if (!rows.length) return;
-    /* app.js's Queue intro swings every .mshirt on load; wait for it to start, then take the new shirts over. */
+    /* js/queue.js's intro leaves a noticed card's avatars alone; wait a frame for the page to settle. */
     window.requestAnimationFrame(function () { rows.forEach(function (r, i) { swap(r, T(0.1 + i * 0.25)); }); });
     var top = rows[0].getBoundingClientRect().top;
     if (top > window.innerHeight * 0.6) rows[0].scrollIntoView({ behavior: RM.matches ? "auto" : "smooth", block: "start" });
   }
+
+
+  /* ------------------------------------------------------------ the club drawer (partials/club_profile.html) */
+  /* The drawer body (#cpBody) is swapped by each save, so every control is delegated from the document. */
+  function filterClubs(input) {
+    var box = document.getElementById(input.getAttribute("aria-controls")); if (!box) return;
+    var t = input.value.trim().toLowerCase(), shown = 0, grp = null, grpShown = 0;
+    var flush = function () { if (grp) grp.hidden = grpShown === 0; };
+    Array.prototype.forEach.call(box.children, function (el) {
+      if (el.hasAttribute("data-grp")) { flush(); grp = el; grpShown = 0; return; }
+      if (!el.classList.contains("cdr-opt")) return;
+      var hit = !t || (el.getAttribute("data-name") || "").indexOf(t) !== -1;
+      el.hidden = !hit; if (hit) { shown++; grpShown++; }
+    });
+    flush();
+    var none = $(".cdr-none", box); if (none) none.hidden = shown > 0;
+  }
+  function stepTo(input, v) {
+    var min = Number(input.min || 0), max = Number(input.max || 99);
+    v = Math.max(min, Math.min(max, v));
+    input.value = String(v);
+    syncClear(input);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  function syncClear(input) {
+    var box = document.querySelector('[data-clear="' + input.id + '"]');
+    if (box) box.checked = input.value.trim() === "";
+  }
+  document.addEventListener("input", function (e) {
+    var t = e.target;
+    if (t.matches && t.matches("[data-club-filter]")) filterClubs(t);
+    else if (t.matches && t.matches(".cdr-step .input")) syncClear(t);
+  });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest(".cdr-step [data-step]");
+    if (!b) return;
+    var input = document.getElementById(b.getAttribute("aria-controls")); if (!input) return;
+    var cur = input.value.trim() === "" ? (Number(b.getAttribute("data-step")) > 0 ? -1 : 1) : Number(input.value);
+    stepTo(input, cur + Number(b.getAttribute("data-step")));
+  });
+  document.addEventListener("change", function (e) {
+    var c = e.target;
+    if (!(c.matches && c.matches("[data-clear]"))) return;
+    var input = document.getElementById(c.getAttribute("data-clear")); if (!input) return;
+    if (c.checked) { input.setAttribute("data-was", input.value); input.value = ""; }
+    else { input.value = input.getAttribute("data-was") || "0"; }
+  });
+  /* A freshly loaded drawer scrolls its club list to the saved club. */
+  document.addEventListener("htmx:afterSettle", function (e) {
+    var el = e.detail && e.detail.elt; if (!el || el.id !== "cpBody") return;
+    var on = $(".cdr-results input:checked", el); if (!on) return;
+    var opt = on.closest(".cdr-opt"), box = opt && opt.parentNode;
+    if (box) box.scrollTop = Math.max(0, opt.offsetTop - box.offsetTop - 40);
+  });
 
   function boot() {
     var n = take();

@@ -1,13 +1,16 @@
-{#- One run's trace: tool calls laid end to end by duration_ms (trace_view), and the cost row.
-    Context: run (run_view row), trace ({bars, total_ms, cost}). Included by runs.html and run_detail.html. -#}
+{#- One run's trace ("What the agent did"): tool calls laid end to end by duration_ms (trace_view), and the cost
+    split. Context: run (run_view row), trace ({bars, total_ms, cost}). Included by runs.html and run_detail.html;
+    run detail sets trace_hide_q (its request is shown above) and trace_check (the answer's explanation check). -#}
 {%- import "partials/macros.html" as m -%}
 <section class="panel trace" aria-labelledby="tr-h">
-  <h3 class="hd" id="tr-h" tabindex="-1">{{ m.catno("R", run.id) }}: what it did {{ m.q("The trace", "Each bar is one tool the agent called, in order, laid end to end by how long it took. Dark bars are model calls (reading the question, writing the explanation); the rest is data and solver work on this machine.", "tool_calls rows of run " ~ run.id ~ ", duration_ms",
+  <h2 class="hd" id="tr-h" tabindex="-1">What the agent did<span class="tr-run">, {{ m.catno("R", run.id) }}</span> {{ m.q("The trace", "Each bar is one tool the agent called, in order, laid end to end by how long it took. Dark bars are model calls (reading the question, writing the explanation); the rest is data and solver work on this machine.", "tool_calls rows of run " ~ run.id ~ ", duration_ms",
       expert=[{"f": "start_i = Σ ms before i / total · 100%;   width_i = max(0.4%, ms_i / total · 100%)"},
               "trace_view in backend/api/context.py: one bar per tool_calls row in call order, from its duration_ms. The 0.4% floor (max(0.4, …) there) keeps a call shorter than 0.4% of the total visible, so bars can run past 100%.",
-              "Dark bars are the model tools (LLM_TOOLS: parse_request, explain); the rest is data and solver work on this machine."]) }}</h3>
-  {%- if run.question %}<p class="small muted question" style="margin-top:4px">{{ run.question }}</p>{% endif %}
+              "Dark bars are the model tools (LLM_TOOLS: parse_request, explain); the rest is data and solver work on this machine."]) }}</h2>
+  {%- if run.question and not (trace_hide_q is defined and trace_hide_q) %}<p class="small muted question" style="margin-top:4px">{{ run.question }}</p>{% endif %}
   {%- if trace.bars %}
+  <p class="tr-lede">Each bar is one tool call, in order, laid end to end by how long it took.</p>
+  <div class="tr-key" aria-hidden="true"><span><i class="k-llm"></i>AI model call</span><span><i class="k-work"></i>Data and solver work</span></div>
   <div class="gantt" id="gantt">
   {%- for b in trace.bars %}
     <span class="tn">{{ b.label }}</span>
@@ -29,5 +32,10 @@
     <div><span class="small muted">Tokens in / out</span><b class="sm">{{ m.int(run.input_tokens) }} / {{ m.int(run.output_tokens) }}</b></div>
     <div><span class="small muted">Model</span><b class="sm">{{ run.model or "No model call" }}</b></div>
   </div>
-  <p class="src-note" style="margin-top:10px">Source: runs row {{ run.id }} and its tool_calls rows; cost is estimated from list prices in backend/config.py. {% if run.data_version %}Data {{ run.data_version }}. {% endif %}<a href="/runs/{{ run.id }}">Every call with its arguments</a></p>
+  {%- set ck = trace_check if (trace_check is defined and trace_check) else none %}
+  {%- if ck %}
+  <p class="rv-check"><span class="pill {{ 'ok' if ck == 'passed' else ('bad' if ck == 'failed' else 'idle') }}"><i></i>Answer checked: {{ {"passed": "passed", "failed": "failed", "unavailable": "not available", "skipped": "skipped"}.get(ck, ck) }}</span>
+    <span>{% if ck == "passed" %}every number in the explanation matched the solver output{% elif ck == "failed" %}a number in the explanation did not match the solver output{% elif ck == "skipped" %}no explanation was written for this run{% else %}the check could not run{% endif %}</span></p>
+  {%- endif %}
+  <p class="src-note" style="margin-top:10px">Source: runs row {{ run.id }} and its tool_calls rows; cost is estimated from list prices in backend/config.py. {% if run.data_version %}Data {{ run.data_version }}. {% endif %}{% if not (trace_hide_q is defined and trace_hide_q) %}<a href="/runs/{{ run.id }}">Every call with its arguments</a>{% else %}Every call with its arguments is listed under Tool calls.{% endif %}</p>
 </section>
