@@ -2,7 +2,7 @@
     the finished poll returns partials/result.html, which replaces this. Context (backend/api/progress.py
     progress_context): job, query (the question, plus "Answer to your question:" and each answer when the run
     follows a clarification), stages, done.
-    The root keeps id="result" so the ask form's hx-target still finds it. It polls itself every 500 ms; app.js
+    The root keeps id="result" so the ask form's hx-target still finds it. It polls itself every 500 ms; js/ask.js
     updates the steps in place from each poll (so the spinner and the elapsed time run on), keeps Solve off
     while it is on screen, and stops polling on an error (a 404 after a server restart, for one). -#}
 {%- import "partials/steps.html" as st -%}
@@ -10,22 +10,20 @@
 {%- set shown = stages | rejectattr("state", "equalto", "skipped") | list -%}
 {%- set now = shown | selectattr("state", "equalto", "running") | list -%}
 <div id="result" class="result progress" data-job="{{ job }}" hx-get="/ask/job/{{ job }}" hx-trigger="every 500ms" hx-swap="outerHTML" aria-busy="true">
-  <section class="panel work" aria-labelledby="work-h">
-    <div class="work-h">
+  <section class="panel work srch" aria-labelledby="work-h">
+    <div class="srch-main">
       <h2 id="work-h" aria-live="polite">{{ now[0].label if now else "Putting the answer together" }}</h2>
-      <span class="el" aria-hidden="true"></span>
+      {{ st.list(shown, live=true) }}
+      <p class="srch-n">Each step shows its real time and what it found, from the agent's own log. The answer card replaces this as soon as the solver has chosen.</p>
     </div>
-    <div class="q-echo">
-      <p><span>You asked</span>{{ parts[0] | trim }}</p>
-      {%- for a in parts[1:] %}
-      <p><span>Your answer</span>{{ a | trim }}</p>
-      {%- endfor %}
-    </div>
-    {{ st.list(shown, live=true) }}
+    <aside class="srch-side">
+      <p class="srch-clock"><span class="srch-k">Run time</span><span class="el" aria-hidden="true"></span></p>
+      <div class="q-echo">
+        <p><span>You asked</span>{{ parts[0] | trim }}</p>
+        {%- for a in parts[1:] %}
+        <p><span>Your answer</span>{{ a | trim }}</p>
+        {%- endfor %}
+      </div>
+    </aside>
   </section>
-  <div class="rail-wrap ghost-rail" aria-hidden="true">
-    <div class="rail-bar"></div>
-    <div class="gh-row">{% for i in range(1, 6) %}<span class="gh{{ ' first' if i == 1 else '' }}"><i class="peg"></i><b>{{ i }}</b></span>{% endfor %}</div>
-  </div>
-  <p class="rail-msg">The shirts hang here as soon as the solver has chosen.</p>
 </div>

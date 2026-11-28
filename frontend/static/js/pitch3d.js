@@ -6,7 +6,7 @@
    3D transforms the flat SVG stays exactly as rendered.
    Motion: when the pitch scrolls into view (or the answer lands in view) the field tilts from top-down into
    a broadcast camera angle, then the players stand up from the shadows they cast. Reduced motion lands the
-   final tilted state at once, with no parallax. Every duration goes through T(), like app.js. */
+   final tilted state at once, with no parallax. Every duration goes through T(), like js/shell.js. */
 (function () {
   "use strict";
 

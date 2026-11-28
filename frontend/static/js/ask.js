@@ -1,6 +1,7 @@
-/* Ask page (ask.html and the answer partials): the question field, the shirts (hang, swing, re-hang with GSAP Flip),
-   the explanation and progress cards, the club rule switches and the charts. Moved out of the former js/app.js
-   unchanged; it plugs into js/shell.js through window.TDA and TDA.on (see the header there). */
+/* Ask page (ask.html and the answer partials): the question field, the answer card (entrance and re-solve with
+   GSAP Flip), the explanation and progress cards, Edit club rules (the panel, the budget sliders and the rule
+   switches), the player summary dialog and the charts. It plugs into js/shell.js through window.TDA and TDA.on
+   (see the header there). Every word and figure comes from the server; this only moves, opens and reads them. */
 (function () {
   var TDA = window.TDA; if (!TDA) return; /* js/shell.js did not load */
   var $ = TDA.$, $$ = TDA.$$, T = TDA.T, RM = TDA.RM, G = TDA.G, F = TDA.F, to = TDA.to, fromTo = TDA.fromTo, set = TDA.set;
@@ -22,13 +23,22 @@
     if (tok.length) G.from(tok, { scale: 0, transformOrigin: "50% 50%", duration: T(0.7), ease: "back.out(2)", delay: T(0.2) });
     if (dots.length) G.from(dots, { scale: 0, duration: T(0.4), stagger: { each: T(0.004) }, ease: "power2.out", delay: T(0.2) });
     if (used.length) G.from(used, { scaleX: 0, transformOrigin: "0 50%", duration: T(0.9), ease: "expo.out", delay: T(0.2) });
-    $$(".rules .mini-seg", why).forEach(function (s) { placeThumb(s, false); });
   }
+  /* The pick card's one authored moment: the value band opens from the left, then the two marks drop onto it. */
+  function rangeIn() {
+    var res = $("#result"); if (!res || !G || !T(1)) return;
+    var band = $(".hanger.pick .rg-band", res), marks = $$(".hanger.pick .rg-mark", res);
+    if (band) G.from(band, { scaleX: 0, transformOrigin: "0 50%", duration: T(0.9), ease: "expo.out", delay: T(0.15) });
+    if (marks.length) G.from(marks, { autoAlpha: 0, y: T(-6), duration: T(0.4), ease: "power2.out", stagger: T(0.12), delay: T(0.6) });
+  }
+  function rulesThumbs() { $$("#rulesPanel .rules .mini-seg").forEach(function (s) { if (s.getClientRects().length) placeThumb(s, false); }); }
   /* First paint of a result: the shirts swing on their pegs and the pick's figure counts up. */
   function hangIntro() {
     var res = $("#result"); if (!res) return;
     swing($$(".hanger .shirt", res), 0.15);
     countFig($(".hanger.pick .fig", res));
+    rangeIn();
+    rulesThumbs();
     whyIn();
   }
   /* A changed result (Solve, re-solve with a cap, a date change): players that stay move to their new
@@ -44,7 +54,8 @@
       } else {
         G.fromTo(hs, { autoAlpha: 0, y: T(-14) }, { autoAlpha: 1, y: 0, duration: T(0.6), ease: "expo.out", stagger: T(0.07) });
       }
-      G.fromTo($$(".hanger .shirt", res), { rotation: function () { return RM.matches ? 0 : G.utils.random(-9, 9); }, transformOrigin: "50% 0" },
+      var shirts = $$(".hanger .shirt", res); /* the pick card has no shirt; GSAP warns on an empty target list */
+      if (shirts.length) G.fromTo(shirts, { rotation: function () { return RM.matches ? 0 : G.utils.random(-9, 9); }, transformOrigin: "50% 0" },
         { rotation: 0, duration: T(1.5), ease: "elastic.out(1,0.3)", stagger: T(0.05), delay: T(0.25) });
       countFig($(".hanger.pick .fig", res));
     }
@@ -52,6 +63,8 @@
     if (v) fromTo(v, { autoAlpha: 0, y: T(6) }, { autoAlpha: 1, y: 0, duration: T(0.5), ease: "power2.out", delay: T(0.5) });
     var w = $("#why", res);
     if (w) fromTo(w, { autoAlpha: 0.2 }, { autoAlpha: 1, duration: T(0.4), ease: "power2.out", delay: T(0.2) });
+    rangeIn();
+    rulesThumbs();
     whyIn();
     flipState = null;
     syncWork(res);
@@ -146,6 +159,88 @@
     $$("button", seg).forEach(function (b, i) { b.setAttribute("aria-pressed", String(String(i) === prev)); });
     placeThumb(seg, true);
   }
+
+  /* ------------------------------------------------------------ Edit club rules */
+  function toggleRules(btn) {
+    var panel = $("#" + btn.getAttribute("aria-controls")); if (!panel) return;
+    var open = btn.getAttribute("aria-expanded") !== "true";
+    btn.setAttribute("aria-expanded", String(open));
+    if (G) G.killTweensOf(panel);
+    if (open) {
+      panel.hidden = false;
+      rulesThumbs();
+      fromTo(panel, { autoAlpha: 0, y: T(-6) }, { autoAlpha: 1, y: 0, duration: T(0.3), ease: "power2.out", clearProps: "opacity,visibility,transform" });
+    } else {
+      panel.hidden = true;
+    }
+  }
+  /* The budget sliders (Edit club rules and "Try a budget"): while dragging, say what the value means; on release
+     the form's hx-trigger="change" posts budget_eur and the answer is re-solved. The money format and the step
+     reading mirror the server's (backend/api/context.py money, the money curve's steps). */
+  function money(n) {
+    var a = Math.abs(n), s = n < 0 ? "minus " : "";
+    if (a >= 1e6) return s + "EUR " + (a / 1e6).toFixed(2) + "M";
+    if (a >= 1e3) return s + "EUR " + Math.round(a / 1e3) + "k";
+    return s + "EUR " + Math.round(a);
+  }
+  function stepsOf(form) {
+    var sc = $("script.tb-steps", form); if (!sc) return [];
+    if (!sc._steps) { try { sc._steps = JSON.parse(sc.textContent); } catch (err) { sc._steps = []; } }
+    return sc._steps;
+  }
+  function budgetInput(inp) {
+    var v = +inp.value, txt = money(v);
+    inp.setAttribute("aria-valuetext", txt);
+    if (inp.id === "budgetIn") { var bo = $("#budgetOut"); if (bo) bo.textContent = txt; return; }
+    if (inp.id !== "tbIn") return;
+    var form = inp.form, out = $("#tbOut"), steps = stepsOf(form), at = null;
+    steps.forEach(function (st) { if (st.eur <= v + 0.5 && (!at || st.eur > at.eur)) at = st; });
+    if (!out) return;
+    out.textContent = "";
+    if (!at) { out.textContent = "At " + txt + " nobody fits every rule. Let go to re-solve at this budget."; return; }
+    var exact = Math.abs(at.eur - v) < 0.5;
+    out.appendChild(document.createTextNode(exact ? "With " + at.budget + " the best answer is " : "With " + txt + " the answer is at least "));
+    var b = document.createElement("b"); b.textContent = at.full; out.appendChild(b);
+    out.appendChild(document.createTextNode(exact ? ", best score " + at.score + (at.asked ? " (your budget)." : ".") : ", the best at " + at.budget + " (score " + at.score + "). Let go to re-solve at " + txt + "."));
+    var mv = $$("#money svg").filter(function (sv) { return sv.getClientRects().length; })[0];
+    if (mv) { var q = pts(mv).filter(function (pp) { return pp.i === at.i; })[0]; if (q) { var hov = $(".hov", mv), xh = $(".xh", mv); if (hov) { hov.setAttribute("cx", q.x); hov.setAttribute("cy", q.y); } if (xh) { xh.setAttribute("x1", q.x); xh.setAttribute("x2", q.x); } } }
+  }
+
+  /* ------------------------------------------------------------ the player summary (template.pm-data) */
+  var pmDlg = null, pmFrom = null;
+  function pmDialog() {
+    /* A clock change or a Back swaps the whole body and drops the dialog with it: make a new one then. */
+    if (pmDlg && pmDlg.isConnected) return pmDlg;
+    pmDlg = document.createElement("dialog");
+    pmDlg.className = "pm"; pmDlg.setAttribute("aria-labelledby", "pmName");
+    pmDlg.innerHTML = '<div class="pm-body"><button type="button" class="pm-x" aria-label="Close the player summary"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button><div class="pm-in"></div></div>';
+    document.body.appendChild(pmDlg);
+    pmDlg.addEventListener("click", function (e) {
+      if (e.target === pmDlg || (e.target.closest && e.target.closest(".pm-x"))) pmDlg.close();
+    });
+    pmDlg.addEventListener("close", function () {
+      $(".pm-in", pmDlg).textContent = "";
+      if (pmFrom && pmFrom.isConnected) pmFrom.focus();
+      pmFrom = null;
+    });
+    return pmDlg;
+  }
+  function pmOpen(btn) {
+    var pid = btn.getAttribute("data-pm");
+    var tpl = $$("#result template.pm-data").filter(function (t) { return t.getAttribute("data-pid") === pid; })[0];
+    if (!tpl) return false;
+    var d = pmDialog(), box = $(".pm-in", d);
+    box.textContent = "";
+    box.appendChild(tpl.content.cloneNode(true));
+    pmFrom = btn;
+    if (d.showModal) d.showModal(); else d.setAttribute("open", "");
+    /* no GSAP on the dialog itself: measuring it moves it out of the document for a moment, which drops the
+       modal state; the entrance is a CSS animation (ask.css, dialog.pm[open]). */
+    var x = $(".pm-x", d); if (x) x.focus();
+    return true;
+  }
+  function runQ() { var r = $("#result"), id = r && r.getAttribute("data-run"); return id ? "?run_id=" + encodeURIComponent(id) : ""; }
+  function goPlayer(pid) { if (pid) window.location.assign("/players/" + encodeURIComponent(pid) + runQ()); }
 
   /* ------------------------------------------------------------ charts on the face (Best deals, Our squad,
      What more money buys). The server drew every position and wrote every tooltip string (the JSON beside each
@@ -260,10 +355,10 @@
       var p = nearest(svg, e, false);
       if (!p) { hideTip(); return true; }
       if (e.pointerType === "touch" || e.pointerType === "pen") {
-        if (pinned === p.el) { hideTip(); return true; }
+        if (pinned === p.el) { hideTip(); goPlayer(p.pid); return true; } /* second tap on the same dot opens his report */
         point(svg, p); pinned = p.el; tipEl().classList.add("pinned"); return true;
       }
-      setSel(p.pid); return true;
+      goPlayer(p.pid); return true;
     }
     if (svg) return true;
     var row = e.target.closest && e.target.closest("#charts [data-pid]:not(circle), #result .hanger[data-pid]");
@@ -287,7 +382,11 @@
         cur = Math.max(0, Math.min(list.length - 1, (cur < 0 ? 0 : cur + (e.key === "ArrowRight" ? 1 : -1))));
         point(svg, list[cur]); return true;
       }
-      if ((e.key === "Enter" || e.key === " ") && svg._cur) { e.preventDefault(); setSel(svg._cur.pid); return true; }
+      if ((e.key === "Enter" || e.key === " ") && svg._cur) {
+        e.preventDefault();
+        if (svg.classList.contains("csvg")) setSel(svg._cur.pid); else goPlayer(svg._cur.pid); /* a pool dot opens his report */
+        return true;
+      }
       return false;
     }
     var row = e.target && e.target.closest && e.target.closest("#charts [data-pid][tabindex]");
@@ -303,12 +402,41 @@
   document.addEventListener("focusout", function (e) {
     if (e.target && e.target.matches && e.target.matches("#charts .plot svg") && !pinned) hideTip();
   });
-  /* The over-budget switch: CSS swaps the two drawings; each dot then glides from where it was (same data-i). */
+  /* The segments (All / Within budget / Worth more than they cost): CSS swaps the two drawings (All shows the
+     over-budget layout) and dims everyone not worth more than his fee; each dot glides from where it was. */
+  var dlPrev = new WeakMap();
+  /* The budget sliders post through a "commit" event, once per choice: on release after a drag; with the keyboard
+     when the keys stop for 700 ms, on Enter or on leaving the slider, since a range input fires "change" on every
+     key press. Focus comes back to the new slider after the card is swapped. */
+  var slideKbd = false, slideT = null, slideFocus = null;
+  function isSlider(t) { return !!t && (t.id === "budgetIn" || t.id === "tbIn"); }
+  function slideCommit(inp) {
+    clearTimeout(slideT); slideT = null;
+    if (!inp.isConnected || !inp.form || inp.disabled) return;
+    slideFocus = slideKbd ? inp.id : null;
+    if (window.htmx) window.htmx.trigger(inp.form, "commit");
+  }
+  document.addEventListener("pointerdown", function (e) { if (isSlider(e.target)) slideKbd = false; }, true);
+  document.addEventListener("keydown", function (e) {
+    if (!isSlider(e.target)) return;
+    slideKbd = true;
+    if (e.key === "Enter") { e.preventDefault(); slideCommit(e.target); }
+  }, true);
   document.addEventListener("change", function (e) {
-    if (!e.target.classList || !e.target.classList.contains("ovr")) return;
+    if (!isSlider(e.target)) return;
+    if (!slideKbd) { slideCommit(e.target); return; }
+    var t = e.target; clearTimeout(slideT);
+    slideT = setTimeout(function () { slideCommit(t); }, 700);
+  });
+  document.addEventListener("focusout", function (e) { if (isSlider(e.target) && slideT) slideCommit(e.target); });
+  document.addEventListener("change", function (e) {
+    if (!e.target.closest || !e.target.closest(".dl-seg")) return;
     hideTip();
-    var sec = e.target.closest(".deals"); if (!sec || !G || !T(1)) return;
-    var on = e.target.checked, from = on ? "lay-in" : "lay-all", into = on ? "lay-all" : "lay-in";
+    var sec = e.target.closest(".deals"); if (!sec) return;
+    var was = dlPrev.get(sec) || "in", now = e.target.classList.contains("ovr") ? "all" : "in";
+    dlPrev.set(sec, now);
+    if (!G || !T(1) || was === now) return;
+    var on = now === "all", from = on ? "lay-in" : "lay-all", into = on ? "lay-all" : "lay-in";
     $$(".deal-panel", sec).forEach(function (pn) {
       var b = $$("svg." + into, pn).filter(function (s) { return s.getBoundingClientRect().width > 0; })[0]; if (!b) return;
       var sz = (b.getAttribute("class").match(/sz-[wmn]/) || [""])[0], a = $("svg." + from + "." + sz, pn); if (!a) return;
@@ -318,8 +446,9 @@
         var o = old[c.getAttribute("data-i")];
         if (o) G.fromTo(c, { attr: { cx: o[0], cy: o[1] } }, { attr: { cx: c.getAttribute("cx"), cy: c.getAttribute("cy") }, duration: T(0.6), ease: "expo.inOut" });
       });
-      G.fromTo($$(".lab, .lead, .beyond, .strip", b), { autoAlpha: 0 }, { autoAlpha: 1, duration: T(0.4), delay: T(0.35) });
-      G.fromTo($$(".axt, .gr, .tk", b), { autoAlpha: 0.2 }, { autoAlpha: 1, duration: T(0.45), ease: "power2.out" });
+      var labs = $$(".lab, .lead, .beyond, .strip", b), axes = $$(".axt, .gr, .tk", b);
+      if (labs.length) G.fromTo(labs, { autoAlpha: 0 }, { autoAlpha: 1, duration: T(0.4), delay: T(0.35) });
+      if (axes.length) G.fromTo(axes, { autoAlpha: 0.2 }, { autoAlpha: 1, duration: T(0.45), ease: "power2.out" });
     });
   });
   /* Entrance: each chart draws in the first time it scrolls into view. Reduced motion shows the final state. */
@@ -335,7 +464,7 @@
           if (len) G.fromTo(path, { strokeDasharray: len, strokeDashoffset: len }, { strokeDashoffset: 0, duration: T(0.9), ease: "expo.out", clearProps: "strokeDasharray,strokeDashoffset" });
         }
         var dots = $$(".dots circle", svg);
-        G.from(dots, { attr: { r: 0 }, duration: T(0.35), ease: "expo.out", stagger: { amount: T(0.4), from: "start" }, delay: T(0.15) });
+        if (dots.length) G.from(dots, { attr: { r: 0 }, duration: T(0.35), ease: "expo.out", stagger: { amount: T(0.4), from: "start" }, delay: T(0.15) });
       });
       var bars = $$(".sq-lb .mb i, .places li", sec);
       if (bars.length) G.from(bars, { autoAlpha: 0, x: T(-6), duration: T(0.4), ease: "expo.out", stagger: T(0.015) });
@@ -409,6 +538,10 @@
     }
     var stt = t.closest("#stepsT");
     if (stt) { toggleSteps(stt); return true; }
+    var rlt = t.closest("#rulesT");
+    if (rlt) { toggleRules(rlt); return true; }
+    var pmb = t.closest(".pm-open");
+    if (pmb && pmOpen(pmb)) { e.preventDefault(); return true; }
     return false;
   });
   TDA.on("escape", function () {
@@ -424,7 +557,10 @@
       if (f && !(sb0 && sb0.disabled)) { if (f.requestSubmit) f.requestSubmit(); else f.submit(); } /* no second ask while one runs */
     }
   });
-  TDA.on("input", function (e) { if (e.target.id === "qInput") fitQ(e.target); });
+  TDA.on("input", function (e) {
+    if (e.target.id === "qInput") fitQ(e.target);
+    if (e.target.id === "budgetIn" || e.target.id === "tbIn") budgetInput(e.target);
+  });
   TDA.on("resize", function () { fitQ($("#qInput")); });
   TDA.on("beforeSwap", function (e) {
     var tg = e.detail.target;
@@ -437,7 +573,9 @@
   TDA.on("load", function (el) {
     if (el.id === "result") {
       if (el.classList.contains("progress")) { progressIn(el); return true; }
-      setBusy(false); rehang(); return true;
+      setBusy(false); rehang();
+      if (slideFocus) { var sl = document.getElementById(slideFocus); slideFocus = null; if (sl && !sl.disabled) sl.focus(); }
+      return true;
     }
     if (el.id === "explain") { fromTo(el, { autoAlpha: 0, y: T(8) }, { autoAlpha: 1, y: 0, duration: T(0.4), ease: "expo.out" }); return true; }
     return false;

@@ -213,7 +213,7 @@ def ask_job(request: Request, job_id: str, con=Depends(get_db)):
     job = progress.jobs_for(request.app).get(job_id)
     if job is None:
         raise HTTPException(404, "This question's progress is no longer available (it finished more than 10 minutes "
-                                 "ago, or the server restarted). Open it from Runs, or ask again.")  # fmt: skip
+                                 "ago, or the server restarted). Open it from Activity, or ask again.")  # fmt: skip
     if not job.done.is_set():
         return _render(request, "partials/progress.html", progress.progress_context(job))
     if job.result is None:
@@ -328,7 +328,7 @@ def _rule_fields(max_over_29: str, age_min: str, age_max: str, foot: str) -> dic
 @router.post("/runs/{run_id}/resolve", response_class=HTMLResponse)
 def resolve(request: Request, run_id: int = RUN_ID_PATH, max_non_eu: str = Form(""), squad_places_free: str = Form(""),
             max_over_29: str = Form(""), age_min: str = Form(""), age_max: str = Form(""), foot: str = Form(""),
-            con=Depends(get_db)):  # fmt: skip
+            budget_eur: str = Form(""), con=Depends(get_db)):  # fmt: skip
     """Re-solve a stored run with other club rules: the non-EU cap, the free squad places, at most N over 29, the
     age range or the foot. No model call: the stored Spec is re-solved with the change, the new run is stored and
     linked to this one, and its explanation waits for the user's "Write the explanation". Renders the Ask result
@@ -339,10 +339,25 @@ def resolve(request: Request, run_id: int = RUN_ID_PATH, max_non_eu: str = Form(
     - max_over_29: "off" removes the limit; 0 to 25 sets it.
     - age_min, age_max: "none" removes that bound; 15 to 45 sets it. The Ask page sends both for a preset.
     - foot: "any" removes the requirement; "left", "right" or "both" (two-footed only) sets it.
+    - budget_eur: whole euros, MIN_RESOLVE_BUDGET_EUR (10,000) to MAX_RESOLVE_BUDGET_EUR, sets the budget (the
+      Edit club rules slider and "Try a budget" send it alone); "" leaves it as it is.
     - max_non_eu: 0 to MAX_NON_EU (10) sets the cap; "none" removes it; "" removes it too when every other field is "", which
       is the cap-only post the Ask page sends, and leaves the cap as it is when another field is given."""
     overrides: dict = {}
     overrides |= _rule_fields(max_over_29, age_min, age_max, foot)
+    raw_budget = budget_eur.strip().replace(",", "").replace("_", "")
+    if raw_budget:
+        from backend.agent.orchestrator import MAX_RESOLVE_BUDGET_EUR, MIN_RESOLVE_BUDGET_EUR
+
+        try:
+            amount = float(raw_budget)
+        except ValueError:
+            raise HTTPException(400, f"Not re-solved: {budget_eur.strip()!r} is not a budget in euros. "
+                                     "Nothing changed.") from None  # fmt: skip
+        if not amount.is_integer() or not MIN_RESOLVE_BUDGET_EUR <= amount <= MAX_RESOLVE_BUDGET_EUR:
+            raise HTTPException(400, f"Not re-solved: choose a budget of whole euros from EUR {MIN_RESOLVE_BUDGET_EUR:,} to "
+                                     f"EUR {MAX_RESOLVE_BUDGET_EUR:,}. Nothing changed.")  # fmt: skip
+        overrides["budget_eur"] = int(amount)
     raw_places = squad_places_free.strip()
     if raw_places.lower() == RULE_OFF:
         overrides["squad_places_free"] = None
@@ -466,7 +481,7 @@ def _advance(request: Request, con, advance_days: str) -> dict | None:
         now = clock.get(db=con)
         where = f"the clock is now {now.isoformat()}" if now != start else "the clock did not move"
         raise HTTPException(500, f"The replay from {start.isoformat()} failed ({type(exc).__name__}: {exc}); {where}. "
-                                 "Check Runs for the watch that failed.") from None  # fmt: skip
+                                 "Check Activity for the watch that failed.") from None  # fmt: skip
     if clock.get(db=con) == start:
         raise HTTPException(400, f"The clock did not move: the data ends on {start.isoformat()}, so there is nothing "
                                  "after it to replay. Set an earlier date to replay again. Nothing changed.")  # fmt: skip

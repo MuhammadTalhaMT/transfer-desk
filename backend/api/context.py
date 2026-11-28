@@ -45,8 +45,8 @@ MAX_NON_EU = repo.MAX_NON_EU  # the largest non-EU cap POST /runs/{id}/resolve a
 # so any profile default (memory.NON_EU_MAX, the same constant) is on the card
 MAX_OVER_29 = 25  # the largest "at most N over 29" POST /runs/{id}/resolve accepts (a whole squad list)
 SQUAD_CHOICES = 3  # the free squad places switch offers Off and 0 to this (plus the run's own value if larger)
-AGE_PRESETS = ((None, 23), (None, 26), (23, 29))  # the age switch after "Any"; the asked range is added when different
-from backend.agent.validator import AGE_CEIL, AGE_FLOOR  # noqa: E402  (the playing range the resolve route accepts)
+AGE_PRESETS = ((None, 21), (None, 23), (None, 25), (None, 27))  # "Oldest age" after "Any"; the asked range is added when different
+from backend.agent.validator import AGE_CEIL, AGE_FLOOR  # noqa: E402,F401  (the playing range routes.py reads as cx.AGE_*)
 
 
 class RevealRefused(Exception):
@@ -206,6 +206,7 @@ def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None
         "error": run.error if run.status == "error" else None, "run_id": run.id,
         "cap_choices": list(range(MAX_NON_EU + 1)),
     }  # fmt: skip
+    ctx |= run_meta(run)
     if spec is None:
         f = repo.followup_for_run(con, run.id)
         if f is not None:  # a follow-up run stores no problem of its own; its answer is under the run it asked about
@@ -246,6 +247,47 @@ def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None
     ctx["queued_proposal_id"] = ask_proposal_id(con, run.id) if ctx.get("source_run_id") else None
     ctx["rules"] = rules_view(con, run.id, spec, ctx["solution"], srow.payload)
     return ctx
+
+
+def run_meta(run: repo.RunRow) -> dict:
+    """The run line on the pick card ("Run R-0001 · answered in 16.5 s · $0.07 AI cost"), from the runs row.
+    `run_latency_ms` is runs.latency_ms: the agent's working time for the run, which grows by the explanation's
+    time once that lands (repo.add_run_usage); None when not recorded. `run_cost_usd` is runs.cost_usd, the
+    model cost of the run (the parse, plus the explanation once written); 0 for a re-solve, which makes no
+    model call. The `_text` keys are the same figures in words: "16.5 s"; "$0.07", "under $0.01" or "no AI cost"."""
+    ms, usd = run.latency_ms, run.cost_usd
+    return {
+        "run_latency_ms": ms,
+        "run_cost_usd": usd,
+        "run_latency_text": latency_text(ms),
+        "run_cost_text": cost_text(usd),
+    }
+
+
+def latency_text(ms: Any) -> str | None:
+    """Milliseconds as the run line says them: "850 ms", "16.5 s", "2 min 05 s". None for a missing value."""
+    v = _num(ms)
+    if v is None or v < 0:
+        return None
+    if v < 1000:
+        return f"{v:.0f} ms"
+    if v < 60_000:
+        return f"{v / 1000:.1f} s"
+    sec = round(v / 1000)
+    return f"{sec // 60} min {sec % 60:02d} s"
+
+
+def cost_text(usd: Any) -> str | None:
+    """A model cost in USD as words: "no AI cost" for 0, "under $0.01" below a cent, else "$0.07". None when
+    missing."""
+    v = _num(usd)
+    if v is None or v < 0:
+        return None
+    if v == 0:
+        return "no AI cost"
+    if v < 0.01:
+        return "under $0.01"
+    return f"${v:.2f}"
 
 
 # ---------------------------------------------------------------- Club rules: the re-solve switches
@@ -371,6 +413,7 @@ def rules_view(con, run_id: int, spec: Spec, sol: dict | None, payload: dict) ->
     - squad: Off and 0 to SQUAD_CHOICES free places, plus the current value if larger. `locked` (with `reason`)
       when the run has no buying club: the rule reads the club's squad, so there is nothing to re-solve with.
     - eu_hint: LaLiga's commonly cited non-EU cap (rigor.LALIGA_NON_EU_CAP) when the target league is ES1.
+    - budget: `budget_slider` of the run's budget and the asked one (the root of a re-solve chain).
     - leagues: the source leagues as [{id, name, flag}].
     - badges: `eu_badges` of the picks. `change`: `resolve_change` of this run's overrides."""
     from backend.agent.rigor import LALIGA_NON_EU_CAP
@@ -415,11 +458,44 @@ def rules_view(con, run_id: int, spec: Spec, sol: dict | None, payload: dict) ->
         hint = {"value": LALIGA_NON_EU_CAP, "league": "LaLiga"}
     return {
         "age": age, "foot": foot, "over29": over29, "squad": squad, "n_sign": n_sign,
+        "budget": budget_slider(c.budget_eur, asked.budget_eur),
         "eu_hint": hint,
         "leagues": [{"id": lg, "name": league_short(lg) or lg, "flag": flags.league_flag(lg)} for lg in c.source_leagues],
         "badges": eu_badges(picks, c.max_non_eu),
         "change": resolve_change(payload.get("overrides") if isinstance(payload, dict) else None, c),
     }
+
+
+def budget_step(asked: float) -> int:
+    """The budget slider's step: 500k from an asked 2M up, 50k from 200k, else 10k (MIN_RESOLVE_BUDGET_EUR)."""
+    return 500_000 if asked >= 2_000_000 else 50_000 if asked >= 200_000 else 10_000
+
+
+def budget_slider(budget: Any, asked: Any) -> dict | None:
+    """The Edit club rules budget slider: {value, asked, min, max, step, ticks}. The scale runs from a third of the
+    asked budget to twice it (the range the budget curve re-solves, backend/solver/curve.py), on whole steps, and
+    widens to hold the current budget after a re-solve outside it. `min` is never below MIN_RESOLVE_BUDGET_EUR and
+    `max` never above MAX_RESOLVE_BUDGET_EUR, the bounds POST /runs/{id}/resolve accepts for budget_eur. `ticks` are
+    the three labelled points (min, asked, max) as {eur, text, pct}. None without a budget (a question still
+    asking for one)."""
+    from backend.agent.orchestrator import MAX_RESOLVE_BUDGET_EUR, MIN_RESOLVE_BUDGET_EUR
+
+    b, a = _num(budget), _num(asked) or _num(budget)
+    if not b or b <= 0 or not a or a <= 0:
+        return None
+    step = budget_step(a)
+    lo = max(MIN_RESOLVE_BUDGET_EUR, math.floor(min(a / 3, b) / step) * step) or step
+    hi = min(MAX_RESOLVE_BUDGET_EUR, math.ceil(max(a * 2, b) / step) * step)
+    lo = max(lo, MIN_RESOLVE_BUDGET_EUR)
+    while (hi - lo) % step:  # whole steps from lo, so the browser can land on hi
+        hi += 1
+    span = hi - lo or 1
+
+    def tick(v: float) -> dict:
+        return {"eur": int(v), "text": money(v), "pct": round((v - lo) / span * 100, 2)}
+
+    return {"value": int(b), "asked": int(a), "min": int(lo), "max": int(hi), "step": step,
+            "ticks": [tick(lo), tick(a), tick(hi)]}  # fmt: skip
 
 
 def _plain(v: Any) -> Any:
@@ -1167,7 +1243,7 @@ def sens_view(sol: dict, lam: float, kappa: float, squad: bool = False) -> dict 
 #
 # "Best deals within your budget", "What more money buys" and "Our squad at this position". The geometry is
 # laid out here in fixed viewBoxes, one wide (desktop) and one narrow (phone) per chart, swapped by CSS at
-# 760 px like the working strip, so a label that fits the viewBox fits the screen. app.js only reads the
+# 760 px like the working strip, so a label that fits the viewBox fits the screen. js/ask.js only reads the
 # drawn positions and the tooltip strings below; it never computes a position or formats a figure.
 # Every key comes from the run's stored view (build contract section 1); a run stored before a key existed
 # gets None and the chart is not drawn.
@@ -1292,6 +1368,7 @@ def _deal_svg(pts: list[dict], budget: float, cap: float, size: str, show_all: b
             far = cap < budget and cap < p["price"] <= budget
             cls = p["kind"] if p["kind"] in ("pk", "ru") else "pt" + (" off" if p["price"] > budget else "") + (" far" if far else "")
             dots.append({"i": p["i"], "pid": p["pid"], "x": X(p["price"]) + off, "y": Y(p["score"]), "c": cls,
+                         "g": bool(p.get("gain")),
                          "r": 6.5 if p["kind"] == "pk" else 5.5 if p["kind"] == "ru" else 3.0, "text": p["label"]})  # fmt: skip
     strip = None
     if over and not show_all:
@@ -1299,7 +1376,7 @@ def _deal_svg(pts: list[dict], budget: float, cap: float, size: str, show_all: b
         strip = {"x": round(sx, 1), "w": round(sw, 1), "n": len(over), "cx": round(sx + sw / 2, 1)}
         for k, p in enumerate(over):
             dots.append({"i": p["i"], "pid": p["pid"], "x": sx + 6 + (k * 7.3) % max(sw - 12, 1), "y": Y(p["score"]),
-                         "c": "pt off strip", "r": 2.2, "text": p["label"]})  # fmt: skip
+                         "c": "pt off strip", "g": bool(p.get("gain")), "r": 2.2, "text": p["label"]})  # fmt: skip
     yt = []
     step = _nice(y1 - y0, 4 if narrow else 6)
     t = math.ceil(y0 / step) * step
@@ -1375,7 +1452,9 @@ def deals_view(spec: Spec, sol: dict, pool_points: list[dict] | None) -> dict | 
         for i, p in enumerate(rows):
             price, score = float(p["price_eur"]), float(p["score_eur"])
             kind = "pk" if p["player_id"] == pick["player_id"] else "ru" if p["player_id"] == ru_id else "pt"
+            ev = _num(p.get("ev_eur"))
             pts.append({"i": i, "pid": p["player_id"], "price": price, "score": score, "kind": kind,
+                        "gain": ev is not None and ev > price,
                         "label": f"{surname(p.get('name', ''))} {_tick1(score)}"})  # fmt: skip
             if price > budget:
                 note = f"Over the budget by {money(price - budget)}."
@@ -1579,7 +1658,8 @@ def curve_view(budget_curve: list[dict] | None, pool_points: list[dict] | None, 
     nobody = money(max(e for e in empty if e < b0)) if any(e < b0 for e in empty) else None
     return {"sizes": sizes, "tips": tips, "n": len(steps), "lede": lede, "asked": a, "lo": b0, "hi": b1, "nobody": nobody,
             "steps": [{"budget": money(s["budget"]), "names": s["short"] if s["changed"] else "same " + ("pick" if len(s["key"]) < 2 else "picks"), "full": s["names"],
-                       "changed": s["changed"], "score": money(s["obj"]), "asked": s["asked"], "pid": s["pid"], "i": i} for i, s in enumerate(steps)]}  # fmt: skip
+                       "changed": s["changed"], "score": money(s["obj"]), "asked": s["asked"], "pid": s["pid"], "i": i,
+                       "eur": s["budget"]} for i, s in enumerate(steps)]}  # fmt: skip
 
 
 def squad_view(squad_fit: dict | None, sol: dict) -> dict | None:
@@ -2310,10 +2390,15 @@ def match_memory_note(con, note: str) -> list[int]:
 # ---------------------------------------------------------------- Runs
 
 
-def run_view(r: repo.RunRow, con=None) -> dict:
+_UNREAD = object()
+
+
+def run_view(r: repo.RunRow, con=None, srow: Any = _UNREAD) -> dict:
     """One run row; with `con`, also `question`: the stored Spec's source text, the clarification answer
     shown after a colon, and `source_run_id` when the run re-solved another one. A follow-up run (no Spec, a
-    `followups` row) reads "Follow-up on R-0007: <question>", with source_run_id the run it asked about."""
+    `followups` row) reads "Follow-up on R-0007: <question>", with source_run_id the run it asked about.
+    `srow`: the run's stored solution row when the caller has already read it (None for none), so it is not
+    read twice."""
     d = asdict(r)
     d["question"] = None
     d["source_run_id"] = None
@@ -2335,7 +2420,8 @@ def run_view(r: repo.RunRow, con=None) -> dict:
             q = " ".join(text.split())
             d["question"] = f"{q} (answered: {answer.strip()})" if answer.strip() else q
         try:
-            srow = repo.latest_solution_for_spec(con, r.spec_id)
+            if srow is _UNREAD:
+                srow = repo.latest_solution_for_spec(con, r.spec_id)
             if srow is not None and isinstance(srow.payload, dict):
                 d["source_run_id"] = srow.payload.get("source_run_id")
         except Exception:

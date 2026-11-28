@@ -64,7 +64,8 @@ def test_ask_renders_shortlist(env):
     assert "Source" in html
     assert 'id="result"' in html and "<html" not in html  # the HTMX partial, not the page
     # the rail of shirts, the plain verdict line and the formal problem behind Expert
-    assert 'class="hanger pick"' in html and "Review in Queue" in html and 'id="verdict"' in html
+    # POST /ask already filed this run's draft, so the action reads as a review, not a send
+    assert 'class="hanger pick"' in html and "Review in Approvals" in html and 'id="verdict"' in html
     assert "The problem, written down" in html and 'id="askExpert"' in html
     assert "Watch this problem" in html
     # each pick's name links to its profile page (GET /players/{player_id})
@@ -804,7 +805,7 @@ def test_resolved_run_files_its_own_shortlist_once(squad_env):
     new = repo.list_runs(con)[0]
     html = r.text
     assert f'<form class="to-queue" method="post" action="/runs/{new.id}/queue">' in html
-    assert "File in Queue and review" in html and "Not in the Queue until you file it" in html
+    assert "Send to approvals" in html and "Not in Approvals until you send it" in html
     # a normal run keeps the plain link
     assert '<a class="btn btn-primary" href="/queue" id="toQueue">' in client.get(f"/?run_id={run.id}").text
     before = len(repo.list_proposals(con))
@@ -820,7 +821,7 @@ def test_resolved_run_files_its_own_shortlist_once(squad_env):
     assert client.post(f"/runs/{new.id}/queue", follow_redirects=False).status_code == 303
     assert len(repo.list_proposals(con)) == before + 1
     page = client.get(f"/?run_id={new.id}").text
-    assert f"Filed in the Queue as P-{mine[0].id:04d}" in page and ">Review in Queue<" in page
+    assert f"Filed in Approvals as P-{mine[0].id:04d}" in page and ">Open in Approvals<" in page
     assert client.post("/runs/999999/queue", follow_redirects=False).status_code == 404
     assert client.post(f"/runs/{squad_env['infeasible']}/queue", follow_redirects=False).status_code == 400
 

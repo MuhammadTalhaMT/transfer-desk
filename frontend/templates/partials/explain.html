@@ -9,7 +9,7 @@
     - written: the explanation, printed from `explanation_blocks` (backend/agent/prose.py) through autoescaping;
     - pending or running: a status line that asks POST /explain/{run_id} on load (again after 3 s while
       another request holds the call). It carries the failed card in an inert <template>: when that POST
-      answers 4xx or 5xx, or the server does not answer, app.js swaps the card in with the reason, so the
+      answers 4xx or 5xx, or the server does not answer, js/ask.js swaps the card in with the reason, so the
       spinner never stays up;
     - not requested (a re-solve, explanation_requested false): a "Write the explanation" button, so a re-solve
       never spends on a model call nobody asked for;
@@ -46,17 +46,17 @@
 {%- endmacro -%}
 {%- if _text and _offline %}
 <section id="explain" class="panel words explain-offline" aria-labelledby="exp-h">
-  <h3 id="exp-h">{{ _off_head }} {{ m.q("Summary from the figures", ("TDA_PARSER=offline is set, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. Unset TDA_PARSER and Retry for Claude's explanation." if _by_reason == "forced" else "No Claude key is set, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. Set ANTHROPIC_API_KEY and Retry for Claude's explanation."), "explain tool call (model offline-rules, no cost), listed in Runs",
+  <h3 id="exp-h">{{ _off_head }} {{ m.q("Summary from the figures", ("TDA_PARSER=offline is set, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. Unset TDA_PARSER and Retry for Claude's explanation." if _by_reason == "forced" else "No Claude key is set, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. Set ANTHROPIC_API_KEY and Retry for Claude's explanation."), "explain tool call (model offline-rules, no cost), listed in Activity",
       expert=["backend/agent/offline_parse.py explain_offline: fixed sentences filled with solution JSON values, quoted in their own units. No sums, differences or ratios.",
               "The same grounding check as Claude's text runs on it before display (llm.ungrounded_in_shown)."]) }}</h3>
   <div class="prose">
   {%- for para in (_text|string).split("\n") if para.strip() %}<p>{{ para }}</p>{% endfor %}
   </div>
-  <p class="fine">Built from the solver output by fixed sentences, with no model call. Every figure in it was checked against that output and comes from a tool call listed in Runs.</p>
+  <p class="fine">Built from the solver output by fixed sentences, with no model call. Every figure in it was checked against that output and comes from a tool call listed in Activity.</p>
 </section>
 {%- elif _text %}
 <section id="explain" class="panel words" aria-labelledby="exp-h">
-  <h3 id="exp-h">In the agent's words {{ m.q("In the agent's words", "Claude writes this from the solver's output. It adds no figures of its own: every number in it was checked against that output before it was shown.", "explain tool call, listed in Runs",
+  <h3 id="exp-h">In the agent's words {{ m.q("In the agent's words", "Claude writes this from the solver's output. It adds no figures of its own: every number in it was checked against that output before it was shown.", "explain tool call, listed in Activity",
       expert=["Input: the solution JSON the solver returned. Before display, llm.ungrounded_numbers lists every figure in the text that no payload value supports in the same unit (%, M, k, count; signs compared).",
               "Any unsupported figure drops the whole explanation: explanation_check is failed and the page shows the solver table only. The check runs in the orchestrator as well as in llm.explain.",
               "It tests membership, not attribution: a real figure pinned on the wrong player still passes."]) }}</h3>
@@ -71,7 +71,7 @@
     {%- for para in (_text|string).split("\n") if para.strip() %}<p>{{ para }}</p>{% endfor %}
   {%- endif %}
   </div>
-  <p class="fine">Written by the model from solver output. Every figure in it was checked against that output and comes from a tool call listed in Runs.</p>
+  <p class="fine">Written by the model from solver output. Every figure in it was checked against that output and comes from a tool call listed in Activity.</p>
 </section>
 {%- elif _check in ("pending", "running") and _run is not none %}
 <section id="explain" class="panel words waiting explain-pending" aria-labelledby="exp-h" aria-busy="true"
@@ -93,12 +93,12 @@
   <h3 id="exp-h">Summary from the figures</h3>
   <p class="muted">No summary was written for this re-solve. {{ "TDA_PARSER=offline is set" if _next_forced else "No Claude key is set" }}, so the summary lists the solver's figures, with no model call.</p>
   <p class="row" style="margin-top:12px"><button type="button" class="btn btn-ghost btn-sm" hx-post="/explain/{{ _run }}/retry" hx-target="#explain" hx-swap="outerHTML"><span class="lbl">Write the summary</span><span class="spin" aria-hidden="true"></span></button>
-    <span class="muted small">No model call, no cost; logged in Runs.</span></p>
+    <span class="muted small">No model call, no cost; logged in Activity.</span></p>
   {%- else %}
   <h3 id="exp-h">In the agent's words</h3>
   <p class="muted">No explanation was written for this re-solve, so no model call was made. Ask for one and Claude writes it from the solver output above.</p>
   <p class="row" style="margin-top:12px"><button type="button" class="btn btn-ghost btn-sm" hx-post="/explain/{{ _run }}/retry" hx-target="#explain" hx-swap="outerHTML"><span class="lbl">Write the explanation</span><span class="spin" aria-hidden="true"></span></button>
-    <span class="muted small">One model call, billed and logged in Runs.</span></p>
+    <span class="muted small">One model call, billed and logged in Activity.</span></p>
   {%- endif %}
 </section>
 {%- elif _check in ("failed", "unavailable") and _issue %}

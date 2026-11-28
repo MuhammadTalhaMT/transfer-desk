@@ -30,3 +30,19 @@
 .st-min{white-space:nowrap;color:var(--muted)}
 .st-min.ok{color:var(--ok);font-weight:600}
 .st-min .ico{width:12px;height:12px;vertical-align:-1px;margin-right:4px}
+
+/* The teal answer page: "About him" is one card with two columns, where he plays and will he settle in; the
+   settle-in column splits into the estimate and the evidence (comparison, past movers) when there is room. */
+.pc-whyband:not(.n1){grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+.pc-whyband p{max-width:none}
+.st-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:0 28px;align-items:start}
+.st-r>.st-cmp:first-child{margin-top:0;padding-top:0;border-top:0}
+.st-r>.st-ex:first-child{margin-top:0;padding-top:0;border-top:0}
+@container result (max-width:1000px){
+  .pc-whyband:not(.n1){grid-template-columns:minmax(0,1fr)}
+  .pc-whyband>section+section{border-left:0;border-top:1px solid var(--line)}
+}
+@container result (max-width:620px){
+  .st-cols{grid-template-columns:minmax(0,1fr)}
+  .st-r>.st-cmp:first-child,.st-r>.st-ex:first-child{margin-top:16px;padding-top:14px;border-top:1px solid var(--line-2)}
+}

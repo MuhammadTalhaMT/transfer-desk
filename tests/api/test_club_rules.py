@@ -108,7 +108,7 @@ def test_every_switch_is_on_the_page(env):
     html = env["client"].get(f"/?run_id={env['run'].id}").text
     rules = html.split('<section aria-labelledby="w3">', 1)[1].split("</section>", 1)[0]
     age, foot, o29 = seg(rules, "ageSeg"), seg(rules, "footSeg"), seg(rules, "o29Seg")
-    assert labels(age) == ["Any", "Up to 23", "Up to 26", "23 to 29"] and pressed(age) == ["Up to 23"]
+    assert labels(age) == ["Any", "Up to 21", "Up to 23", "Up to 25", "Up to 27"] and pressed(age) == ["Up to 23"]
     assert labels(foot) == ["Any", "Left", "Right"] and pressed(foot) == ["Any"]
     assert labels(o29) == ["No limit", "0"] and pressed(o29) == ["No limit"]  # sign_one: 1 or more is no limit
     rid = env["run"].id
@@ -117,8 +117,8 @@ def test_every_switch_is_on_the_page(env):
         assert 'hx-disabled-elt=".rules .mini-seg button:not([data-locked])"' in s
         assert 'hx-indicator="closest .mini-seg"' in s
     # a preset sends both bounds, so the other bound never lingers
-    vals = re.search(r"<button[^>]*hx-vals='([^']*)'[^>]*>Up to 26</button>", age).group(1)
-    assert vals == '{"age_max": "26", "age_min": "none"}'
+    vals = re.search(r"<button[^>]*hx-vals='([^']*)'[^>]*>Up to 25</button>", age).group(1)
+    assert vals == '{"age_max": "25", "age_min": "none"}'
     # the squad rule is shown, locked, with its reason, because this run has no buying club
     sq = seg(rules, "squadSeg")
     assert labels(sq) == ["Off", "0", "1", "2", "3"] and "hx-post" not in sq and sq.count(" disabled") == 5
@@ -347,16 +347,16 @@ def test_two_footed_shows_as_its_own_option(env):
 
 def test_age_presets_and_the_asked_range_stay_offered(env):
     con, rid = env["con"], env["run"].id
-    r = resolve(env, rid, {"age_min": "none", "age_max": "26"})
+    r = resolve(env, rid, {"age_min": "none", "age_max": "25"})
     assert r.status_code == 200
     first = newest(env)
-    assert (spec_of(con, first).constraints.age_min, spec_of(con, first).constraints.age_max) == (None, 26)
-    assert pressed(seg(r.text, "ageSeg")) == ["Up to 26"]
+    assert (spec_of(con, first).constraints.age_min, spec_of(con, first).constraints.age_max) == (None, 25)
+    assert pressed(seg(r.text, "ageSeg")) == ["Up to 25"]
     # a chain: from the re-solve to an age outside the presets and back; the asked range is still offered
     r2 = resolve(env, first, {"age_min": "21", "age_max": "24"})
     assert r2.status_code == 200
     age = seg(r2.text, "ageSeg")
-    assert labels(age) == ["Any", "Up to 23", "Up to 26", "23 to 29", "21 to 24"] and pressed(age) == ["21 to 24"]
+    assert labels(age) == ["Any", "Up to 21", "Up to 23", "Up to 25", "Up to 27", "21 to 24"] and pressed(age) == ["21 to 24"]
     r3 = resolve(env, newest(env), {"age_min": "none", "age_max": "none"})
     assert r3.status_code == 200 and pressed(seg(r3.text, "ageSeg")) == ["Any"]
     s = spec_of(con, newest(env))
