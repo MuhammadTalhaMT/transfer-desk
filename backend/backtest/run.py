@@ -27,7 +27,7 @@ Decide (reads dated strictly before as_of, through `con`):
   growth_q50 - ln(price / mv) over the affordable pool (ties to the lower player_id), evaluated as `ratio_*`.
   `agent_age` and `agent_w` are the agent pick's, for the comparison; `agent_feasible` is the comparator's
   feasible-set size, `floor_picks` at theta 0 (the same definition as the floor cells' `_feasible`).
-- pricing the chance of leaving (sweep.py, part "left"; docs/superpowers/specs/2026-11-26-left-and-calibration-
+- pricing the chance of leaving (sweep.py, part "left"; docs/specs/2026-11-26-left-and-calibration-
   design.md, Change 2): each sign_one question is also solved at lam 0.5, kappa 0, theta 0 with
   `Weights.price_left` on (`floor_picks` at theta 0, the pick `solve` would return for that Spec), same pool and
   prices. Stored as `LEFT_KEY` + `_id`, with the ex-ante figures its Step 0 reads (`_age`, `_ask_eur`: price for
@@ -102,9 +102,9 @@ N_BINS = 5
 WEIGHT_CELLS: list[tuple[float, float]] = [(float(a), float(b)) for a, b in itertools.product(LAM_GRID, KAPPA_GRID)]
 
 
-FLOOR_THETAS: tuple[float, ...] = (0.80, 0.90, 0.95, 1.00)  # docs/superpowers/specs/2026-11-26-beat-floor-design.md
+FLOOR_THETAS: tuple[float, ...] = (0.80, 0.90, 0.95, 1.00)  # docs/specs/2026-11-26-beat-floor-design.md
 FLOOR_WEIGHTS: tuple[float, float] = (0.5, 0.0)  # lam, kappa of the floor cells: the comparator's
-# docs/superpowers/specs/2026-11-26-left-and-calibration-design.md (Change 2): the comparator's lam and kappa, theta 0,
+# docs/specs/2026-11-26-left-and-calibration-design.md (Change 2): the comparator's lam and kappa, theta 0,
 # price_left on. Column prefix of the cell, e.g. w0.5_0_pleft_id. Not "_left": w0.5_0_left is already the weights
 # grid cell's leaver column.
 LEFT_WEIGHTS: tuple[float, float] = FLOOR_WEIGHTS

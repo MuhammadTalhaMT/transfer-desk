@@ -356,7 +356,7 @@ def test_parts_to_assemble_on_real_windows(con, window, window_450, tmp_path, mo
     assert set(f["tests"][f"{f['primary_theta']:g}"]["by_year"]) == {"2018", "2019"}
     assert set(f["tests"][f"{f['primary_theta']:g}"]["guards"]) == {"2018", "2019"}
     assert "Guards, per tune year" in text and "pooled tune years" not in text
-    assert "before any run" not in text and "dccde4f" in text
+    assert "before any run" not in text and "ca39d38" in text
     assert "Beat-probability floor theta" in text and "Not run yet" not in text
 
 

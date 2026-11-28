@@ -41,7 +41,7 @@ Reading it:
 - No player-season moves the other way: every Transfermarkt citizenship is kept, so a second source can only add.
 - With five registered non-EU places instead of three (Goal, 2022), the share over the cap falls from 52% to 14%.
 
-The design note's figure ("about 89% of real LaLiga squads", `docs/superpowers/specs/2026-11-25-data-upgrade-design.md`)
+The design note's figure ("about 89% of real LaLiga squads", `docs/specs/2026-11-25-data-upgrade-design.md`)
 was not reproduced: its squad definition is not recorded, and on the definition above the "before" column is 77%.
 
 ## What is still over-counted

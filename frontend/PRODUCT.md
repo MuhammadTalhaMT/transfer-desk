@@ -2,7 +2,7 @@
 
 <!-- impeccable:product-schema 1 -->
 
-> Interview note: this file was written by a build agent with no answer channel to the owner. Every fact below comes from the design doc (`docs/superpowers/specs/2026-11-24-transfer-decision-agent-design.md`), the plan, and the controller's task brief. Facts marked **(inferred)** are the agent's reading of those sources, not a confirmed answer; confirm or correct them before the next design round.
+> Interview note: this file was written by a build agent with no answer channel to the owner. Every fact below comes from the design doc (`docs/specs/2026-11-24-transfer-decision-agent-design.md`), the plan, and the controller's task brief. Facts marked **(inferred)** are the agent's reading of those sources, not a confirmed answer; confirm or correct them before the next design round.
 
 ## Platform
 

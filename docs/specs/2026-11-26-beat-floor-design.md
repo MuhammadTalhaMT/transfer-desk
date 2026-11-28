@@ -50,4 +50,4 @@ Readings of the Step 1 guards, fixed here before any 2018 or 2019 floor outcome 
 - The comparator is the default cell, asserted to be lam 0.5, kappa 0, theta 0.
 - Step 0 (primary theta) is written to its own file before Step 1 loads any outcome column.
 
-Disclosure: while building the floor, an implementation smoke check ran the Step 1 code on the 2021 window (relabelled as tune years) and printed "not adopted"; the golden test fixture also holds 2021 floor outcomes. 2021 is a holdout window, not a tune year, and the decision rule above the addendum is unchanged from commit dccde4f. The guard readings were set after that smoke check; each is the stricter of the two readings.
+Disclosure: while building the floor, an implementation smoke check ran the Step 1 code on the 2021 window (relabelled as tune years) and printed "not adopted"; the golden test fixture also holds 2021 floor outcomes. 2021 is a holdout window, not a tune year, and the decision rule above the addendum is unchanged from commit ca39d38. The guard readings were set after that smoke check; each is the stricter of the two readings.

@@ -239,7 +239,7 @@ Cases added with the style feature (not in the figures above): field accuracy 22
 
 ## After the answer fixes (labels and reader changed again)
 
-Scored 2026-11-27 with `evals/run_eval.py` `score_offline`, same decision date and scoring as above. Reader: `backend/agent/offline_parse.py` sha256 `d9a1cadb52a84ead21c093792c90a593714439c2700e24475dfdf67e1c8621d5`. Between the re-score above and this one, the answer fixes changed how a style described in words is read (now solved with an assumption line instead of declined), and some labels in all three sets were corrected to match (`evals/*.jsonl` in commit cc6d579), so the field totals differ from the rows above. Like the re-score above, this is informed by the misses and is not a held-out measure; the scored-once rows at the top stay the headline.
+Scored 2026-11-27 with `evals/run_eval.py` `score_offline`, same decision date and scoring as above. Reader: `backend/agent/offline_parse.py` sha256 `d9a1cadb52a84ead21c093792c90a593714439c2700e24475dfdf67e1c8621d5`. Between the re-score above and this one, the answer fixes changed how a style described in words is read (now solved with an assumption line instead of declined), and some labels in all three sets were corrected to match (`evals/*.jsonl` in commit a292756), so the field totals differ from the rows above. Like the re-score above, this is informed by the misses and is not a held-out measure; the scored-once rows at the top stay the headline.
 
 | Set | Field accuracy | Cases fully correct |
 |---|---|---|
@@ -248,3 +248,5 @@ Scored 2026-11-27 with `evals/run_eval.py` `score_offline`, same decision date a
 | `evals/nl_to_spec_blind_v2.jsonl` | 193/233 (82.8%) | 13/30 |
 
 "Plays like" side cases, scored apart as above: 15/17 fields (held-out v1) and 22/22 (blind v2).
+
+Later, commit 80a5120 rewrote comments in the reader and the note fields of the two held-out sets, with no code or label change, so the reader's sha256 is now `7189b83c0c26ddb8294d9aee71d7848204ed72e10241c6f501a7ab9a5822ec9e`. Re-scored on 2026-11-28 with `score_offline` on the same three sets: the same totals as this table, row for row.

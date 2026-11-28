@@ -117,7 +117,7 @@ class Weights(BaseModel):
             "in a covered league and beating his position median, w = (1 - p_left) * p_beat_pool, must reach theta "
             "times the best w among the selectable candidates at his position. 0 turns the floor off (the solver "
             "as it was before the floor); 1 takes the most likely beater, ties by the objective. Pre-registered "
-            "test: docs/superpowers/specs/2026-11-26-beat-floor-design.md"
+            "test: docs/specs/2026-11-26-beat-floor-design.md"
         ),
     )
 
@@ -129,7 +129,7 @@ class Weights(BaseModel):
             "c = (1 - p_left) * ev - price + lam * p_fit * price - kappa * downside, so a leaver is worth 0, as the "
             "headline scores him. A missing p_left counts as 0 (the term as without the option). False is the "
             "solver as it was before the option. Departures are unchanged. Pre-registered test: "
-            "docs/superpowers/specs/2026-11-26-left-and-calibration-design.md (Change 2)"
+            "docs/specs/2026-11-26-left-and-calibration-design.md (Change 2)"
         ),
     )
 

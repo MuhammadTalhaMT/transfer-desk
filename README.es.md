@@ -28,7 +28,7 @@ Entrega para el reto "AI Engineer, Agents" de SoccerSolver, opción 4.
 Necesitas [uv](https://docs.astral.sh/uv/) y conexión a internet. uv instala Python 3.12 si falta.
 
 ```sh
-git clone <repo-url> transfer-decision-agent && cd transfer-decision-agent
+git clone https://github.com/MuhammadTalhaMT/transfer-desk.git transfer-decision-agent && cd transfer-decision-agent
 uv sync                              # pinned dependencies
 uv run tda fetch                     # pinned data, sha256-checked, builds the DuckDB
 export ANTHROPIC_API_KEY="<your key>"  # optional, see below
@@ -58,7 +58,8 @@ Fuente de esta sección, salvo que una línea diga otra cosa: [reports/backtest.
 | Jugador asequible más joven | +87.5% | 31.3% | 15.6% |
 | Jugador asequible al azar | +1.0% | 31.5% | 29.9% |
 
-- **La ventaja sobre los clubes es estrecha.** Pregunta a pregunta, el elegido por el agente creció más que el fichaje real en el 50.8% de los casos (48.4 a 53.1): lo mismo que lanzar una moneda. Si los elegidos que salieron cuentan como pérdidas, el crecimiento mediano es un empate (+8.3 pp, intervalo del 95% +0.0 a +25.0). Solo con fichajes con traspaso pagado (3365 preguntas) también es un empate (-3.0 pp, -16.7 a +19.5; sección "Fee-paid questions only"), así que la ventaja viene de los movimientos sin traspaso registrado: llegadas libres, cesiones y traspasos no revelados.
+- **La ventaja sobre los clubes es estrecha.** Pregunta a pregunta, el elegido por el agente creció más que el fichaje real en el 50.8% de los casos (48.4 a 53.1): lo mismo que lanzar una moneda. Si los elegidos que salieron cuentan como pérdidas, el crecimiento mediano es un empate (+8.3 pp, intervalo del 95% +0.0 a +25.0).
+- **En los fichajes con traspaso pagado el agente queda por detrás.** En las 2046 de estas preguntas cuyo fichaje real pagó traspaso, el crecimiento mediano es un empate (+4.4 pp, -12.4 a +22.2), pero el elegido supera al fichaje real solo en el 46.7% (43.6 a 49.9) y sale de las ligas cubiertas más a menudo (7.0% frente a 2.7%). Así que cualquier ventaja viene de los movimientos sin traspaso registrado: llegadas libres, cesiones y traspasos no revelados. Un backtest aparte de 3365 fichajes con traspaso pagado, de cualquier comprador, coincide: empate en crecimiento, 47.0% frente al fichaje real, 10.7% frente a 3.1% de salidas (secciones "Headline questions whose real signing paid a fee" y "Fee-paid questions only").
 - **Una regla de una línea gana en crecimiento porcentual.** "Ficha al jugador asequible más joven" supera al agente en crecimiento mediano (el agente queda 33.7 pp por detrás, -73.4 a -8.4). El agente gana en euros creados por euro de presupuesto (0.384 frente a 0.082; sección "Value per budget euro") y en cuota de minutos (+8.0 pp, +3.4 a +12.0).
 - **Sus elegidos salen de las ligas cubiertas más a menudo** que los fichajes reales: 11.3% frente a 8.6% (+2.7 pp, +0.5 a +5.2). Parte de esa diferencia se debe a cómo se eligieron las preguntas (sección "Caveats").
 - **Cubrir varias plazas con un solo presupuesto (squad_fill) es un empate** con las plantillas reales de los clubes (+34.3 pp, -19.4 a +88.9, 771 club-ventanas), y las plantillas del agente pierden más jugadores (16.1% frente a 2.7%).
@@ -95,7 +96,9 @@ Una petición real (interpretación más explicación) costó de $0.0450 a $0.06
 - Historial de lesiones de [salimt/football-datasets](https://github.com/salimt/football-datasets): sin licencia declarada. Solo en la ficha, nunca como entrada de un modelo (sesgo de supervivencia).
 - Nacionalidad de [Wikidata](https://www.wikidata.org/wiki/Property:P2446), CC0. Solo para el cupo de extracomunitarios.
 - Cuotas de [football-data.co.uk](https://www.football-data.co.uk/data.php): solo uso privado. Probadas como variable, no adoptadas.
-- Opcional: [API-Football](https://www.api-football.com/documentation-v3), con tu propia clave y sus condiciones. Solo para mostrar.
+- Listas Football Manager Wonderkids de [FMScout](https://www.fmscout.com), leídas en capturas de la [Wayback Machine](https://web.archive.org) anteriores a cada fecha de decisión. Probadas como variable, no adoptadas ([reports/fm.md](reports/fm.md)).
+- Fotos de jugadores y escudos de clubes del servidor de imágenes de [API-Football](https://www.api-football.com/documentation-v3), cargados por id. Solo para mostrar.
+- Opcional: la API de API-Football, con tu propia clave y sus condiciones. Solo para mostrar.
 
 Archivos externos fijados el 26 de noviembre de 2026. Fuentes descartadas y por qué: [Data sources](docs/details.md#data-sources).
 
@@ -115,6 +118,6 @@ Todos los supuestos y las preguntas abiertas: [detalles](docs/details.md#assumpt
 
 - Documento técnico completo: [docs/details.md](docs/details.md)
 - Informes: [reports/](reports/)
-- Especificación de diseño: [docs/superpowers/specs/2026-11-24-transfer-decision-agent-design.md](docs/superpowers/specs/2026-11-24-transfer-decision-agent-design.md)
+- Especificación de diseño: [docs/specs/2026-11-24-transfer-decision-agent-design.md](docs/specs/2026-11-24-transfer-decision-agent-design.md)
 
 El documento técnico completo (docs/details.md) y los informes están en inglés.

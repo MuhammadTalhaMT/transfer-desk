@@ -28,7 +28,7 @@ Submission for SoccerSolver's "AI Engineer, Agents" challenge, option 4.
 You need [uv](https://docs.astral.sh/uv/) and an internet connection. uv installs Python 3.12 if it is missing.
 
 ```sh
-git clone <repo-url> transfer-decision-agent && cd transfer-decision-agent
+git clone https://github.com/MuhammadTalhaMT/transfer-desk.git transfer-decision-agent && cd transfer-decision-agent
 uv sync                              # pinned dependencies
 uv run tda fetch                     # pinned data, sha256-checked, builds the DuckDB
 export ANTHROPIC_API_KEY="<your key>"  # optional, see below
@@ -58,7 +58,8 @@ Source for this section, unless a line says otherwise: [reports/backtest.md](rep
 | Youngest affordable player | +87.5% | 31.3% | 15.6% |
 | Random affordable player | +1.0% | 31.5% | 29.9% |
 
-- **The lead over the clubs is thin.** Question by question, the agent's pick grew more than the real signing in 50.8% of cases (48.4 to 53.1): a coin flip. Counting picks that left as losses, median growth is a tie (+8.3 pp, 95% interval +0.0 to +25.0). On fee-paid signings only (3,365 questions) it is also a tie (-3.0 pp, -16.7 to +19.5; section "Fee-paid questions only"), so the lead comes from moves with no recorded fee: free moves, loans and undisclosed fees.
+- **The lead over the clubs is thin.** Question by question, the agent's pick grew more than the real signing in 50.8% of cases (48.4 to 53.1): a coin flip. Counting picks that left as losses, median growth is a tie (+8.3 pp, 95% interval +0.0 to +25.0).
+- **On fee-paid signings the agent is behind.** In the 2,046 of these questions whose real signing paid a fee, median growth is a tie (+4.4 pp, -12.4 to +22.2), but the pick beats the real signing in only 46.7% (43.6 to 49.9) and leaves the covered leagues more often (7.0% against 2.7%). So any lead comes from moves with no recorded fee: free moves, loans and undisclosed fees. A separate backtest of 3,365 fee-paid signings by any buyer agrees: a tie on growth, 47.0% against the real signing, 10.7% against 3.1% leaving (sections "Headline questions whose real signing paid a fee" and "Fee-paid questions only").
 - **A one-line rule wins on percentage growth.** "Sign the youngest affordable player" beats the agent on median growth (agent behind by 33.7 pp, -73.4 to -8.4). The agent wins on euros created per budget euro (0.384 against 0.082; section "Value per budget euro") and on minutes share (+8.0 pp, +3.4 to +12.0).
 - **Its picks leave the covered leagues more often** than the real signings: 11.3% against 8.6% (+2.7 pp, +0.5 to +5.2). Part of that gap is how the questions were chosen (section "Caveats").
 - **Filling several slots under one budget (squad_fill) is a tie** with the clubs' actual squads (+34.3 pp, -19.4 to +88.9, 771 club-windows), and agent squads lose more players (16.1% against 2.7%).
@@ -95,7 +96,9 @@ A live ask (parse plus explanation) cost $0.0450 to $0.0697 in the three runs st
 - Injury history from [salimt/football-datasets](https://github.com/salimt/football-datasets): no licence stated. Profile only, never a model input (survivor-biased).
 - Citizenship from [Wikidata](https://www.wikidata.org/wiki/Property:P2446), CC0. Non-EU cap only.
 - Odds from [football-data.co.uk](https://www.football-data.co.uk/data.php): private use only. Tested as a feature, not adopted.
-- Optional: [API-Football](https://www.api-football.com/documentation-v3), with your own key and its terms. Display only.
+- Football Manager Wonderkids lists from [FMScout](https://www.fmscout.com), read through [Wayback Machine](https://web.archive.org) captures dated before each decision date. Tested as a feature, not adopted ([reports/fm.md](reports/fm.md)).
+- Player photos and club crests from [API-Football](https://www.api-football.com/documentation-v3)'s media server, loaded by id. Display only.
+- Optional: the API-Football API, with your own key and its terms. Display only.
 
 External files pinned 26 Nov 2026. Rejected sources and why: [Data sources](docs/details.md#data-sources).
 
@@ -115,4 +118,4 @@ All assumptions and the open questions: [details](docs/details.md#assumptions-an
 
 - Full technical write-up: [docs/details.md](docs/details.md)
 - Reports: [reports/](reports/)
-- Design spec: [docs/superpowers/specs/2026-11-24-transfer-decision-agent-design.md](docs/superpowers/specs/2026-11-24-transfer-decision-agent-design.md)
+- Design spec: [docs/specs/2026-11-24-transfer-decision-agent-design.md](docs/specs/2026-11-24-transfer-decision-agent-design.md)

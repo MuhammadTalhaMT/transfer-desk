@@ -12,7 +12,7 @@ so `_buyer_prices`, `_priced` and the per-buyer columns are pinned). What it doe
 empty_pool paths (no such question in this slice), the sweep's variant pools (`agent_min_minutes`,
 `horizon_days`), other windows, `bundle_info`, and the price_left cell (`run.LEFT_KEY` columns): that cell's
 outcomes are not read on any window before its pre-registered test
-(docs/superpowers/specs/2026-11-26-left-and-calibration-design.md), so they are left out of the payload and of
+(docs/specs/2026-11-26-left-and-calibration-design.md), so they are left out of the payload and of
 the fixtures. Those rest on their own tests in test_backtest.py, test_fee_pricing.py and test_sweep.py.
 
 Both fixtures depend on the model code (backend/models, backend/data): a change there that moves the bundles

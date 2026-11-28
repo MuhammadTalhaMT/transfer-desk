@@ -1,6 +1,6 @@
 """Beat-probability floor (theta): the beat_floor row, W(p), and theta 0 as the solver without the floor.
 
-Design and pre-registered test: docs/superpowers/specs/2026-11-26-beat-floor-design.md. The pool is the solver
+Design and pre-registered test: docs/specs/2026-11-26-beat-floor-design.md. The pool is the solver
 fixture (fixtures/make_pool.py: real identities and prices, stand-in scores, p_left a documented stand-in).
 """
 

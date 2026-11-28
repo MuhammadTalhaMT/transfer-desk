@@ -27,7 +27,7 @@ A leaver is valued at zero, matching how the headline scores him (a lower bound:
 
 ### Pre-registered test (2018 and 2019 tune windows only)
 
-Same frame, metric and statistic as the beat-floor test (`docs/superpowers/specs/2026-11-26-beat-floor-design.md`), on the models of the rerun (Change 1 applied to both arms):
+Same frame, metric and statistic as the beat-floor test (`docs/specs/2026-11-26-beat-floor-design.md`), on the models of the rerun (Change 1 applied to both arms):
 
 - Comparator: lam 0.5, kappa 0, theta 0, `price_left` false. Candidate: the same with `price_left` true. Same questions, pools, prices and budgets.
 - Step 0, ex ante (reads no outcomes): share of tune picks that change, mean `p_left`, age and price/budget of the picks in each arm. Written to its own file before Step 1 loads any outcome column.
@@ -40,7 +40,7 @@ Same frame, metric and statistic as the beat-floor test (`docs/superpowers/specs
 
 All edits that change the backtest's cache key (`backend/data/*.py`, `backend/models/*.py`) land together and the backtest runs once:
 
-1. Change 1 (calibration offset), `fetch.py` reading the gzip with `encoding="utf-8"`, and the tactical family if its own pre-registered test adopts it (`docs/superpowers/specs/2026-11-26-tactical-fit-design.md`; decided first, on its own frame).
+1. Change 1 (calibration offset), `fetch.py` reading the gzip with `encoding="utf-8"`, and the tactical family if its own pre-registered test adopts it (`docs/specs/2026-11-26-tactical-fit-design.md`; decided first, on its own frame).
 2. Tune windows 2018 and 2019: Change 2's Step 0 then Step 1.
 3. Holdout 2020 to 2023, once, with the adopted defaults, reported whatever it says: the headline, the Youngest comparison, the fee-paid subset (questions whose real signing has a recorded fee) beside the headline, coverage and calibration before and after Change 1.
 

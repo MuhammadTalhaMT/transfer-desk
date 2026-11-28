@@ -1,6 +1,6 @@
 """Pricing the chance of leaving (`Weights.price_left`), and where the solver takes W (binding list, floor_picks).
 
-Design and pre-registered test: docs/superpowers/specs/2026-11-26-left-and-calibration-design.md (Change 2). The pool
+Design and pre-registered test: docs/specs/2026-11-26-left-and-calibration-design.md (Change 2). The pool
 is the solver fixture (fixtures/make_pool.py: real identities and prices, stand-in scores, p_left a documented
 stand-in); the small frames below are hand-built so the answer is known in advance.
 """

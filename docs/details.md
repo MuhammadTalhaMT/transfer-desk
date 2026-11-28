@@ -8,10 +8,10 @@ Submission for SoccerSolver's "AI Engineer, Agents" challenge, option 4. Data: T
 
 ## Quickstart (10-minute target)
 
-You need [uv](https://docs.astral.sh/uv/) and an internet connection (the data download, the HTMX script the panel loads from unpkg.com, and the Anthropic API). uv installs Python 3.12 if it is missing (`.python-version`).
+You need [uv](https://docs.astral.sh/uv/) and an internet connection (the data download, the two web fonts the panel loads from Google Fonts, and the Anthropic API if you set a key). uv installs Python 3.12 if it is missing (`.python-version`).
 
 ```sh
-git clone <repo-url> transfer-decision-agent
+git clone https://github.com/MuhammadTalhaMT/transfer-desk.git transfer-decision-agent
 cd transfer-decision-agent
 
 uv sync                      # install the pinned dependencies
@@ -24,7 +24,7 @@ uv run tda serve             # control panel at http://localhost:8000
 - The Anthropic key is needed only for two steps: parsing the request into a Spec and writing the explanation. Scoring, solving, the backtest, the Approvals, Activity and Track record pages, the MCP server and the tests need no key. Without one, an ask is answered by the offline reader (see Without a key below). A key that the API rejects still returns an error card that says so and how to set it.
 - The key is read from the `ANTHROPIC_API_KEY` environment variable of the shell that starts the app. The app never loads a `.env` file (`backend/cli.py`, `serve`; `backend/agent/orchestrator.py`, module docstring). Restart `tda serve` after setting it. An optional `API_FOOTBALL_KEY` adds display-only rows to the player profile (`backend/data/api_football.py`); the page renders without it.
 - On startup the panel trains the model bundle for the current decision month in the background (40 to 100 s, `backend/api/warm.py`); an ask that arrives first gets a "still training" message. `state/` is not in git, so a fresh clone always trains.
-- Measured on 2026-11-24 (UTC) from a fresh clone with an empty uv cache, on one home connection (Apple silicon), before the external files were added to `tda fetch`: clone 0.2 s; `uv sync` 7 min 10 s (426 MB of packages); `tda fetch` 26 s (snapshot only; the external files about double the download and have not been timed from a fresh clone); the 2022 bundle about 60 s; the first live ask 5 min 7 s until the page showed anything. Total about 13.8 minutes, over the 10-minute target. Parse, data queries and solve took under 4 s of that ask; the rest was the written explanation. Since commits afb8e10 and c70f105 the answer renders as soon as the solve finishes and the explanation loads after it (240 s deadline, a Retry button if it fails), so the explanation no longer delays the answer. That flow was re-timed on 2026-11-25 (UTC) on the same machine with a warm install (not a fresh clone): the answer page returned in 4.0 s and the explanation in 9.3 s, and it passed the number check on the first attempt (`runs` rows 1 and 2 of a scratch state database; the left-back request in Quickstart, answered "Premier League" when the agent asked for the club's league). With a warm uv cache, `uv sync` is the step that shrinks most. On that fresh clone the first `tda serve` printed nothing for about 11 minutes; it was stopped and restarted (with `PYTHONUNBUFFERED=1` set) and came up in 2 s. The cause was not identified, nor whether the variable mattered, and those 11 minutes are not in the 13.8. If your first start sits silent for more than a minute or two, stop it and start it again.
+- Measured on 2026-11-24 (UTC) from a fresh clone with an empty uv cache, on one home connection (Apple silicon), before the external files were added to `tda fetch`: clone 0.2 s; `uv sync` 7 min 10 s (426 MB of packages); `tda fetch` 26 s (snapshot only; the external files about double the download and have not been timed from a fresh clone); the 2022 bundle about 60 s; the first live ask 5 min 7 s until the page showed anything. Total about 13.8 minutes, over the 10-minute target. Parse, data queries and solve took under 4 s of that ask; the rest was the written explanation. Since commits f6f2db2 and bfc2548 the answer renders as soon as the solve finishes and the explanation loads after it (240 s deadline, a Retry button if it fails), so the explanation no longer delays the answer. That flow was re-timed on 2026-11-25 (UTC) on the same machine with a warm install (not a fresh clone): the answer page returned in 4.0 s and the explanation in 9.3 s, and it passed the number check on the first attempt (`runs` rows 1 and 2 of a scratch state database; the left-back request in Quickstart, answered "Premier League" when the agent asked for the club's league). With a warm uv cache, `uv sync` is the step that shrinks most. On that fresh clone the first `tda serve` printed nothing for about 11 minutes; it was stopped and restarted (with `PYTHONUNBUFFERED=1` set) and came up in 2 s. The cause was not identified, nor whether the variable mattered, and those 11 minutes are not in the 13.8. If your first start sits silent for more than a minute or two, stop it and start it again.
 
 Then, in the panel:
 
@@ -166,7 +166,7 @@ Target club and trajectory on the fit model failed the same way as club context 
 
 The agent maximises euros created, but the beat rate above asks a different question: did the player's growth beat his position's median? The floor is an optional rule that lets the solver pick only players whose chance of beating the pool and staying in the covered leagues is close to the best available at that position: at least theta times the best chance on offer (theta x best). The chance is `(1 - p_left) x p_beat_pool`, from models that already exist. theta 0 is today's solver.
 
-The test was pre-registered in `docs/superpowers/specs/2026-11-26-beat-floor-design.md` before any 2018 or 2019 floor outcome was read (the spec's addendum discloses one plumbing check run on the 2021 window). Adoption needed the beat rate, with leavers counted as losses, to rise with a 95% interval above zero in 2018 and in 2019 separately, while the left share rose by no more than 2 points and neither value per budget euro nor minutes share was clearly behind (95% interval entirely below zero), in each year separately. theta 0.90 was the pre-set primary value. It changed 51.7% of tune picks, above the 30% at which the rule would have moved to 0.95, and that step read no outcomes (`reports/sweep.md`, Step 0).
+The test was pre-registered in `docs/specs/2026-11-26-beat-floor-design.md` before any 2018 or 2019 floor outcome was read (the spec's addendum discloses one plumbing check run on the 2021 window). Adoption needed the beat rate, with leavers counted as losses, to rise with a 95% interval above zero in 2018 and in 2019 separately, while the left share rose by no more than 2 points and neither value per budget euro nor minutes share was clearly behind (95% interval entirely below zero), in each year separately. theta 0.90 was the pre-set primary value. It changed 51.7% of tune picks, above the 30% at which the rule would have moved to 0.95, and that step read no outcomes (`reports/sweep.md`, Step 0).
 
 Result at theta 0.90, on 2018 and 2019 (`reports/sweep.md`, section "Beat-probability floor theta", Step 1; snapshot `2026-06-12-c629edba`, generated 2026-11-26):
 
@@ -180,7 +180,7 @@ Both beat-rate intervals cross zero, minutes share fell in both years, and the l
 
 ### Pricing the chance of leaving (tested, not adopted)
 
-`Weights.price_left` counts each player's forecast value only by the models' chance he stays in a covered league, `(1 - p_left) x ev`, so a likely leaver is worth less to the solver. Same procedure as the floor: rule written first (`docs/superpowers/specs/2026-11-26-left-and-calibration-design.md`), 2018 and 2019 only, against the default (lam 0.5, kappa 0, theta 0). Source: `reports/left_test.json` and `reports/left_step0.json`, generated 2026-11-26, snapshot `2026-06-12-c629edba`, 2,716 sign_one questions, 1,000 paired bootstrap resamples.
+`Weights.price_left` counts each player's forecast value only by the models' chance he stays in a covered league, `(1 - p_left) x ev`, so a likely leaver is worth less to the solver. Same procedure as the floor: rule written first (`docs/specs/2026-11-26-left-and-calibration-design.md`), 2018 and 2019 only, against the default (lam 0.5, kappa 0, theta 0). Source: `reports/left_test.json` and `reports/left_step0.json`, generated 2026-11-26, snapshot `2026-06-12-c629edba`, 2,716 sign_one questions, 1,000 paired bootstrap resamples.
 
 It changed 21.0% of picks and cut the picks' mean predicted `p_left` from 11.9% to 6.4%, but the real outcomes did not follow:
 
@@ -228,7 +228,7 @@ Expected calibration error by year group:
 | p_fit, whole cohort | 0.037 | 10,475 | 0.021 | 10,747 |
 | p_left, whole pool | 0.030 | 11,629 | 0.075 | 12,012 |
 
-80% interval coverage of the CQR growth interval: 80.3% on the whole pool and 78.7% on the agent's picks, pooled over the headline windows 2020 to 2023 ("Coverage"); 80.2% (n 20,603) and 77.7% (n 8,263) pooled over all windows 2018 to 2023 ("80% interval coverage"). The agent's picks are a selected subset (the solver favours high forecasts), so their intervals under-cover a little, most in 2018 (74.3%), 2019 (76.4%) and 2023 (76.9%). Before the calibration fix in commit 3a69e45 (calibration years moved back so they no longer overlap the 24-month outcomes of the training years) the headline coverage was 78.8% on the pool and 76.7% on the picks.
+80% interval coverage of the CQR growth interval: 80.3% on the whole pool and 78.7% on the agent's picks, pooled over the headline windows 2020 to 2023 ("Coverage"); 80.2% (n 20,603) and 77.7% (n 8,263) pooled over all windows 2018 to 2023 ("80% interval coverage"). The agent's picks are a selected subset (the solver favours high forecasts), so their intervals under-cover a little, most in 2018 (74.3%), 2019 (76.4%) and 2023 (76.9%). Before the calibration fix in commit 5144383 (calibration years moved back so they no longer overlap the 24-month outcomes of the training years) the headline coverage was 78.8% on the pool and 76.7% on the picks.
 
 ### Parsing eval
 
@@ -237,8 +237,8 @@ Natural-language requests scored field by field against labelled Specs, after th
 | Set | Role | Field accuracy | Cases fully correct | Estimated cost | Source |
 |---|---|---:|---:|---:|---|
 | Dev (33 requests) | the set the parser prompt was built against | 264/264 (100.0%) | 33/33 | $0.2892 | `reports/eval.md` |
-| Held-out v1 (30) | written blind, but some of its wording reached the parser during development (commits f9e7679, 790b0cb, b478e65), so it is now a seen regression set | 218/221 (98.6%) | 27/30 | $0.3156 | `reports/eval_heldout.md` |
-| Blind v2 (30) | written by an agent that never read the prompt, the dev set or v1; 15 cases carry a club-profile memory line, 3 are not in English (commit 775f42a). This is the reported parsing score | 224/224 (100.0%) | 30/30 | $0.2980 | `reports/eval_blind_v2.md` |
+| Held-out v1 (30) | written blind, but some of its wording reached the parser during development (commits bb3dc1d, 1a70491, d80280b), so it is now a seen regression set | 218/221 (98.6%) | 27/30 | $0.3156 | `reports/eval_heldout.md` |
+| Blind v2 (30) | written by an agent that never read the prompt, the dev set or v1; 15 cases carry a club-profile memory line, 3 are not in English (commit ffc4b6b). This is the reported parsing score | 224/224 (100.0%) | 30/30 | $0.2980 | `reports/eval_blind_v2.md` |
 
 Each held-out file also carries a few "plays like" cases written alongside the style part of the parse prompt, so not blind. They are scored on their own line and kept out of the figures above: 15/17 fields (1/2 cases) in v1 and 22/22 (3/3) in v2. The cost column includes them.
 
@@ -278,7 +278,7 @@ What has been measured so far:
 
 Leakage rules (`.claude/rules/data-leakage.md`, checked by `tests/data/test_leaks.py`): present-day columns (current market value, current club, contract expiry, the club and league columns of `player_valuations`, the static league of `clubs`) are left out of the DuckDB entirely. Value at a date is the latest valuation before it; club at a date is the latest transfer or appearance before it; a club's league in a season comes from its domestic-league games. External rows are read only when dated before the decision date.
 
-**Rejected** (design doc `docs/superpowers/specs/2026-11-24-transfer-decision-agent-design.md`, section 4, checked 24 Nov 2026):
+**Rejected** (design doc `docs/specs/2026-11-24-transfer-decision-agent-design.md`, section 4, checked 24 Nov 2026):
 
 - FBref: lost its Opta advanced data on 20 Jan 2026, and scrapers hit CAPTCHAs.
 - StatsBomb open data: about 35 LaLiga matches per season, too thin for a market model.
@@ -318,7 +318,7 @@ Limits of the data and the method:
 - **No 2024 window.** The snapshot ends 2026-06-12, and a 1 July 2024 window reads its outcomes 640 to 820 days later, a range that runs past that date, so its outcomes would be cut short (`data/manifest.json`; `reports/backtest.md`, Definitions).
 - **EA ratings end in September 2022 and are thin for young players.** The last edition is dated 2022-09-26, and at 12 June 2026 99.1% of the under-21s in the pool have no EA row (`reports/style.md`).
 - **"Plays like" is not shown to predict success.** Similarity to a departed starter did not predict a replacement's playing time (coefficient -0.41, 95% interval -1.31 to +0.50, 302 moves; `reports/style.md`).
-- **The first margin over real signings was mostly a pricing artifact.** An early version priced every player with one flat fee/value ratio. With the questions and weights held fixed (lam 0.5, kappa 0.5), switching to the per-player, per-buyer fee model (`backend/data/fee_model.py`) cut agent minus real signings on median growth from +76.7 pp (+57.1 to +116.7) to +16.7 pp (+0.0 to +26.7), a tie (commit a11247f, `reports/backtest.md` before and after it). The numbers above use the fee model; the lead in them (+20.5 pp) comes after the weights were retuned on 2018 and 2019 (see How the defaults were chosen).
+- **The first margin over real signings was mostly a pricing artifact.** An early version priced every player with one flat fee/value ratio. With the questions and weights held fixed (lam 0.5, kappa 0.5), switching to the per-player, per-buyer fee model (`backend/data/fee_model.py`) cut agent minus real signings on median growth from +76.7 pp (+57.1 to +116.7) to +16.7 pp (+0.0 to +26.7), a tie (commit 4b381c6, `reports/backtest.md` before and after it). The numbers above use the fee model; the lead in them (+20.5 pp) comes after the weights were retuned on 2018 and 2019 (see How the defaults were chosen).
 - **The agent loses on left share.** More of its picks leave the covered leagues within two years than real signings do: 11.3% against 8.6% (+2.7 pp, +0.5 to +5.2; `reports/backtest.md`, Headline).
 
 Results that did not go the agent's way:

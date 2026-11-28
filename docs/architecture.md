@@ -1,6 +1,6 @@
 # Architecture
 
-How a club's plain-language request becomes a solved, cited, approved decision. The design is in `docs/superpowers/specs/2026-11-24-transfer-decision-agent-design.md`, section 6; this page shows the code as built.
+How a club's plain-language request becomes a solved, cited, approved decision. The design is in `docs/specs/2026-11-24-transfer-decision-agent-design.md`, section 6; this page shows the code as built.
 
 ```mermaid
 flowchart TB

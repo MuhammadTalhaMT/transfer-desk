@@ -2,7 +2,7 @@
 
 Sources and licences:
 - Transfermarkt data: [dcaribou/transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets), licence CC0-1.0, pinned snapshot `2026-06-12-c629edba`.
-- FM Wonderkids lists: FMScout's yearly "Football Manager YYYY Wonderkids" pages (fmscout.com, by the site's editor "Stam"), read only from Wayback Machine captures (web.archive.org) dated before each as_of. Use of these public lists is permitted for this challenge. The recommendation rating R is FMScout's judgement; the potential-ability classes are FMScout's reading of Sports Interactive's FM database. Neither is a measurement.
+- FM Wonderkids lists: FMScout's yearly "Football Manager YYYY Wonderkids" pages (fmscout.com, by the site's editor "Stam"), read only from Wayback Machine captures (web.archive.org) dated before each as_of. The recommendation rating R is FMScout's judgement; the potential-ability classes are FMScout's reading of Sports Interactive's FM database. Neither is a measurement.
 - Pinned parse: `data/pinned/fm_wonderkids.csv.gz`, 8,595 rows (as_of 2013 to 2023; only 2013 to 2019 are read here), sha256 `92b3be2fe4acec03b6bb6f94fc7fd96b32156814361b6197b5046fa0dc01f967`. Raw captures are cached under `state/fm/` (gitignored).
 
 Generated 2026-11-26 by:
@@ -101,7 +101,7 @@ All ages: -0.008 [-0.014, -0.003] in 2018 and -0.005 [-0.009, +0.000] in 2019 (n
 
 Rule (pre-registered above): adopt only if the change is above zero in both years with both intervals above zero. Both point estimates are below zero, so it fails. Call: **tested, not adopted**.
 
-Disclosed change to the harness before any FM result. The first run used `score.cohort_dates`, which since commit 3a69e45 (2026-11-26) stops training at T-4 because the calibration cohort moved to T-3. That gave only 2013 and 2014 for the 2018 test, where `fm_pa_band` is all NaN (FM2013 and FM2014 have no classes), and the FM arm's first fit crashed. Only the base arm had been fitted and no Spearman had been printed. The script now sets the training cohorts to 1 July 2013 to 1 July T-3 explicitly, as the EA and feature-selection runs used. The rank metric uses no calibration cohort, and the T-3 cohort's growth window ends before the test date (`build_cohort` also clips at `outcome_before`). Under the current `cohort_dates`, the 2018 test would train on 2 cohorts and this test would need `fm_pa_band` dropped for 2018.
+Disclosed change to the harness before any FM result. The first run used `score.cohort_dates`, which since commit 5144383 (2026-11-26) stops training at T-4 because the calibration cohort moved to T-3. That gave only 2013 and 2014 for the 2018 test, where `fm_pa_band` is all NaN (FM2013 and FM2014 have no classes), and the FM arm's first fit crashed. Only the base arm had been fitted and no Spearman had been printed. The script now sets the training cohorts to 1 July 2013 to 1 July T-3 explicitly, as the EA and feature-selection runs used. The rank metric uses no calibration cohort, and the T-3 cohort's growth window ends before the test date (`build_cohort` also clips at `outcome_before`). Under the current `cohort_dates`, the 2018 test would train on 2 cohorts and this test would need `fm_pa_band` dropped for 2018.
 
 Limits:
 - The model learns the FM effect from few rows: in 2018, 400 listed under-22 training rows, 319 with a rating (FM2013 has none) and 144 with a band (FM2015 only). The band mixes three legends, and in FM2015 to FM2017 "fixed 150+" sits in band 2 while from FM2018 fixed 150-159 is band 1.

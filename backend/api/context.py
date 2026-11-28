@@ -682,7 +682,7 @@ def rails_view(spec: Spec, sol: dict) -> list[dict]:
 def _flagged(hangers: list[dict], as_of: date) -> list[dict]:
     """Each card with `avail_flag`: rigor's availability flag (`rigor.availability_flag`, the same text and source)
     for a player whose stored league is RU1 or UKR1 on or after 24 February 2022, else None. rigor stores flags for
-    the picks and the runner-up only; the rail also shows alternatives, which need it too (agentfix review I-4).
+    the picks and the runner-up only; the rail also shows alternatives, which need it too.
     A run that stored no league_id on its players gets the stored flags only."""
     from backend.agent import rigor  # imported in the function, as rigor_horizon_months does
 

@@ -1,6 +1,6 @@
 """Tactical fit: how the buying club plays against how the player has been used and plays, read before as_of.
 
-Design and pre-registered test: docs/superpowers/specs/2026-11-26-tactical-fit-design.md; the test is
+Design and pre-registered test: docs/specs/2026-11-26-tactical-fit-design.md; the test is
 scripts/tactical_test.py. Entry points: `features.tactical_features` and `features.tactical_description`.
 
 What it reads:

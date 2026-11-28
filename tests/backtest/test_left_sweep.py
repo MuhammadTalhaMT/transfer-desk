@@ -1,6 +1,6 @@
 """The pre-registered price_left test (sweep part "left") and the backtest's price_left cell.
 
-Design: docs/superpowers/specs/2026-11-26-left-and-calibration-design.md (Change 2). Every Step 0 and Step 1 test
+Design: docs/specs/2026-11-26-left-and-calibration-design.md (Change 2). Every Step 0 and Step 1 test
 here runs on synthetic frames dated 2018 and 2019 (`_left_frame`); no real outcome of the price_left cell is read
 on any window. The real-window check of the stored cell is `tests/backtest/test_backtest.py`
 (`test_backtest_stores_the_left_cell`), on decision-time columns and column names only.

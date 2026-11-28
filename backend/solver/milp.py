@@ -16,7 +16,7 @@ Formulation (x_i binary, one per candidate whose sub_position is in a requested 
 
 The fit term is scaled to EUR by price, so lam = 1 values a certain fit at the fee paid.
 
-Pricing the chance of leaving (`Weights.price_left`, design: docs/superpowers/specs/2026-11-26-left-and-calibration-
+Pricing the chance of leaving (`Weights.price_left`, design: docs/specs/2026-11-26-left-and-calibration-
 design.md, Change 2): ev_i is the median value forecast for a player still valued in a covered league at the horizon;
 with price_left on, it counts only for the models' chance that he is (1 - p_left_i), so a leaver is worth 0, as the
 headline scores him. A missing p_left counts as 0 (the term as without the option). Every use of c_i reads it through
@@ -24,7 +24,7 @@ headline scores him. A missing p_left counts as 0 (the term as without the optio
 backend/solver/curve.py). Departures, slots, the budget, the beat floor and every other row are unchanged. Off (the
 default), `_coef` evaluates exactly the expression it did before the option existed.
 
-Beat floor (theta = `Weights.theta`, design: docs/superpowers/specs/2026-11-26-beat-floor-design.md):
+Beat floor (theta = `Weights.theta`, design: docs/specs/2026-11-26-beat-floor-design.md):
 w_i = (1 - p_left_i) * p_beat_pool_i, the models' chance that he is still valued in a covered league at the
 horizon and above his position's median (p_beat_pool is conditional on still being valued). A missing w counts
 as 0. W(p) is the highest w among the candidates at position p who could be signed on their own: inside the

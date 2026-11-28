@@ -14,8 +14,8 @@ The fixed numbers and what is tried:
   Reported as a robustness check on the tune years; nothing is chosen.
 
 - beat-probability floor theta (part "floor", tune windows only): the test in
-  docs/superpowers/specs/2026-11-26-beat-floor-design.md, written into FLOOR_RULE and `floor_part` below. The
-  decision rule was committed in dccde4f; the per-year guard readings in the spec's Addendum (47c7df7) came after
+  docs/specs/2026-11-26-beat-floor-design.md, written into FLOOR_RULE and `floor_part` below. The
+  decision rule was committed in ca39d38; the per-year guard readings in the spec's Addendum (9870fab) came after
   an implementation smoke check had run Step 1 on the 2021 holdout window (relabelled as tune years) and seen its
   verdict. The tests use 2021 golden data (tests/backtest/fixtures/golden_flat_2021.json holds 2021 floor
   outcomes); the end-to-end part test runs on synthetic outcomes. No 2018 or 2019 floor outcome had been read when
@@ -23,7 +23,7 @@ The fixed numbers and what is tried:
   (lam 0.5, kappa 0), so this part only reads the default window checkpoints, as the weights part does.
 - pricing the chance of leaving, `Weights.price_left` (part "left", tune windows 2018 and 2019 only, and only
   when asked for by name: a bare `tda sweep` does not run it): the test in
-  docs/superpowers/specs/2026-11-26-left-and-calibration-design.md (Change 2), written into LEFT_RULE and
+  docs/specs/2026-11-26-left-and-calibration-design.md (Change 2), written into LEFT_RULE and
   `left_part` below before any outcome was read with the option. Step 0 is written to reports/left_step0.json
   before Step 1 loads any outcome column. The backtest stores each question's pick with price_left on (lam 0.5,
   kappa 0, theta 0) as `run.LEFT_KEY`; the tests use synthetic outcomes only.
@@ -105,8 +105,8 @@ WEIGHTS_RULE = (
 )
 MINUTES_RULE = "highest pooled beat rate on the tune years, benchmark fixed at the 900-minute pool"
 
-# Beat-probability floor (docs/superpowers/specs/2026-11-26-beat-floor-design.md). The decision rule was committed
-# in dccde4f; the guard readings (per tune year, below) in the spec's Addendum, 47c7df7, after an implementation
+# Beat-probability floor (docs/specs/2026-11-26-beat-floor-design.md). The decision rule was committed
+# in ca39d38; the guard readings (per tune year, below) in the spec's Addendum, 9870fab, after an implementation
 # smoke check had run Step 1 on the 2021 holdout window relabelled as tune years and printed "not adopted". Both
 # were fixed before any 2018 or 2019 floor outcome was read. Comparator: lam 0.5, kappa 0, theta 0 (the agent's own
 # pick, `floor_comparator_weights`), same questions, pools and prices.
@@ -131,8 +131,8 @@ FLOOR_EX_ANTE = ("as_of", "agent_id", "agent_age", "agent_w", "agent_price_eur",
 FLOOR_EX_ANTE_CELL = ("id", "feasible", "age", "ask_eur", "w")
 HORIZON_ROLE = "robustness: the success definition, not tuned"
 
-# Pricing the chance of leaving (docs/superpowers/specs/2026-11-26-left-and-calibration-design.md, Change 2). Fixed
-# in commit 69d93d6 before the option was coded or any outcome was read with it. Comparator: lam 0.5, kappa 0,
+# Pricing the chance of leaving (docs/specs/2026-11-26-left-and-calibration-design.md, Change 2). Fixed
+# in commit 16b7228 before the option was coded or any outcome was read with it. Comparator: lam 0.5, kappa 0,
 # theta 0, price_left off (the agent's own pick, `left_comparator_weights`); candidate: the same with price_left on.
 LEFT_YEARS = (2018, 2019)  # the only windows this test may read; any other is refused
 LEFT_RULE = (
@@ -1190,7 +1190,7 @@ def render_floor(f: dict | None) -> list[str]:
         "",
         f"Rule: {f['rule']}",
         "",
-        "When it was fixed: the decision rule in commit dccde4f, the per-year guard readings in the spec's Addendum (commit 47c7df7). "
+        "When it was fixed: the decision rule in commit ca39d38, the per-year guard readings in the spec's Addendum (commit 9870fab). "
         "Both came before any 2018 or 2019 floor outcome was read, but the guard readings came after an implementation smoke check "
         "had run Step 1 on the 2021 holdout window (relabelled as tune years) and printed \"not adopted\" on 8 questions. "
         "The test fixtures also hold 2021 floor outcomes (tests/backtest/fixtures/golden_flat_2021.json). 2021 is a holdout year, "
@@ -1292,7 +1292,7 @@ def render_left(f: dict | None) -> list[str]:
         "covered league at the horizon: c = (1 - p_left) x ev - price + lam x p_fit x price - kappa x downside, so a leaver is worth 0, as "
         "the headline scores him. Comparator: lam 0.5, kappa 0, theta 0, price_left off (the agent's own pick); candidate: the same with "
         "price_left on. Same questions, pools, prices and budgets. Tune windows 2018 and 2019 only. Design: "
-        "docs/superpowers/specs/2026-11-26-left-and-calibration-design.md (Change 2), committed before the option was coded.",
+        "docs/specs/2026-11-26-left-and-calibration-design.md (Change 2), committed before the option was coded.",
         "",
         f"Rule: {f['rule']}",
         "",

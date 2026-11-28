@@ -1,5 +1,5 @@
 """Pre-registered tactical fit test on the 2018 and 2019 tune windows (design:
-docs/superpowers/specs/2026-11-26-tactical-fit-design.md and its addendum of 26 Nov 2026, both committed before
+docs/specs/2026-11-26-tactical-fit-design.md and its addendum of 26 Nov 2026, both committed before
 any outcome was read with these features).
 
 Run (from the repo root), once, after review:
@@ -434,7 +434,7 @@ def main(argv: list[str] | None = None) -> int:
     con = open_duck()
     out: dict = dict(data_version=data_version_of(con), generated=datetime.now(UTC).isoformat(timespec="seconds"),
                      mode="dry-run (random labels)" if a.dry_run else mode, post_hoc=a.post_hoc,
-                     design="docs/superpowers/specs/2026-11-26-tactical-fit-design.md (with the 26 Nov addendum)",
+                     design="docs/specs/2026-11-26-tactical-fit-design.md (with the 26 Nov addendum)",
                      years=years, bootstrap=B, seed=SEED, omp_num_threads=os.environ.get("OMP_NUM_THREADS"),
                      arms=ARMS, deciding_arm=DECIDING, increments=INCREMENTS,
                      tactics_code_hash=tactics_code_hash(), git_head=git_head())  # fmt: skip

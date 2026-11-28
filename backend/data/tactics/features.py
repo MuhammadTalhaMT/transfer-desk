@@ -28,7 +28,7 @@ change features at an earlier as_of.
 
 `tactical_description(con, rows, as_of)`: per input row, a dict of the four parts in plain words with their
 numbers, sources and dates, for the panel. It is a description; whether it predicts playing time is decided
-by `scripts/tactical_test.py` (design: docs/superpowers/specs/2026-11-26-tactical-fit-design.md).
+by `scripts/tactical_test.py` (design: docs/specs/2026-11-26-tactical-fit-design.md).
 
 Loaded inputs are held per data version in `_DATA` (`load_data`); the API page set is rescanned at most every
 `RESCAN_SECONDS` (never when it is None: the test script pins one page set per run).
