@@ -113,6 +113,59 @@ def test_plain_states_the_tenth_percentile_as_odds():
         "Change -49.6%, with an 80% range of -74.6% to 5.0%."
 
 
+def test_plain_never_turns_money_into_a_percentage():
+    """Audit finding 4: "EUR 0.65 million" printed as "EUR 65% million" because the sentence held "chance"."""
+    assert prose.plain("He costs EUR 0.65 million and has a 0.70 chance of regular minutes.") == \
+        "He costs EUR 0.65 million and has a 70% chance of regular minutes."
+    for keep in ("His chance of regular minutes is high at a price of EUR 0.65.",
+                 "His chance of regular minutes is high and he costs €0.65.",
+                 "The probability of beating the pool is high for a fee of 0.65 million.",
+                 "His chance of minutes rises, for 0.65m.", "His chance of minutes rises, for 0.65 mn.",
+                 "His chance of minutes rises, for 0.65 bn.", "His chance of minutes rises, for 0.65 billion.",
+                 "His chance of minutes rises, for 0.65k."):
+        assert prose.plain(keep) == keep, keep
+
+
+def test_plain_converts_only_the_probability_itself():
+    # a figure in a chance sentence that is not the chance stays as written
+    for keep in ("He played 2,559 minutes and averaged 0.45 goals per 90.",
+                 "His chance of regular minutes is high given 0.45 xG per 90."):
+        assert prose.plain(keep) == keep, keep
+    # an ordinary probability sentence still converts, before or after the number
+    assert prose.plain("He has a 0.70 chance of regular minutes.") == "He has a 70% chance of regular minutes."
+    assert prose.plain("The probability of beating the pool is 0.69.") == "The probability of beating the pool is 69%."
+    assert prose.plain("His chance of regular minutes is 0.62 and 0.71 next season.") == \
+        "His chance of regular minutes is 62% and 71% next season."
+    assert prose.plain("He has a fit probability (0.75) above the pool.") == \
+        "He has a chance of regular minutes (75%) above the pool."
+    assert prose.plain("His chance of regular minutes, 0.66, is the highest.") == \
+        "His chance of regular minutes, 66%, is the highest."
+    assert prose.plain("His chances are 0.66 for regular minutes and 0.69 for beating the pool.") == \
+        "His chances are 66% for regular minutes and 69% for beating the pool."
+    # a number followed by a noun is that noun's figure, not the chance
+    for keep in ("He is a good fit with 0.39 similarity to Saka.",
+                 "His chance of regular minutes is high after 0.45 expected goals per 90.",
+                 "His chance of minutes is high for 0.65 to 0.80 million.",
+                 "His chance of minutes is high for EUR 0.50 to 0.65."):
+        assert prose.plain(keep) == keep, keep
+
+
+def test_plain_says_a_positive_tenth_percentile_is_still_a_gain():
+    """Audit finding 5: a 10th percentile of +12% was worded as a 12% loss."""
+    gain = "even the low case is a gain: there is a 9 in 10 chance he gains 12% or more of his value"
+    assert prose.plain("The median change is +33%, but the 10th percentile is +12%.") == \
+        f"The median change is +33%, but {gain}."
+    assert prose.plain("The 10th percentile is 12%.") == "E" + gain[1:] + "."
+    assert prose.plain("The 10th percentile is a 12% gain.") == "E" + gain[1:] + "."
+    assert prose.plain("The 10th percentile is 0%.") == \
+        "Even the low case holds his value: there is a 9 in 10 chance it does not fall."
+    for text in ("The 10th percentile is +12%.", "The 10th percentile is 12%.", "The 10th percentile is 0%."):
+        assert "loses" not in prose.plain(text)
+    # the negative case keeps the loss wording
+    assert prose.plain("The 10th percentile is -12%.") == \
+        "There is a 1 in 10 chance he loses 12% or more of his value."
+
+
 def test_plain_keeps_layout_and_empty_input():
     assert prose.plain(None) is None and prose.plain("") == ""
     text = "**Why.** One.\n\n1. First item.\n2. Second (S4) item."

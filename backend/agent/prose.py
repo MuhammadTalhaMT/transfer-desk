@@ -95,15 +95,30 @@ def blocks(text: str | None) -> list[dict]:
 # "(S3)", probabilities as "0.655", "fit probability", "the 10th percentile is -65%". `plain` rewrites those into
 # words a scout reads at a glance. It runs at render time, after the grounding check, and changes no figure:
 # a probability becomes the same number as a percentage (the page's own rounding when the payload holds it), a
-# 10th percentile becomes the 1 in 10 odds it states. The sources stay listed in "Show the working".
+# 10th percentile becomes the odds it states: a 1 in 10 chance of that loss when it is negative, else a 9 in 10
+# chance of at least that gain (or of no fall, at 0%). The sources stay listed in "Show the working".
 
 _TAG = re.compile(r"\s*\(S\d{1,2}(?:\s*(?:,|to|and|-)\s*S\d{1,2})*\)")
 _BARE_TAG = re.compile(r"\bS\d{1,2}\b")
 _SENTENCE = re.compile(r"(?<=[.!?:]\*\*)\s+|(?<=[.!?])\s+")
 _PREFIX = re.compile(r"^(\s*(?:[-*+•]|\d{1,2}[.)])\s+)")
-_PROB_WORDS = re.compile(r"chance|probabilit|\bfit\b|beat|\brate\b|adaptation|minutes", re.I)
-_DECIMAL = re.compile(r"(?<![\d.\-−€])0\.(\d{2,3})(?![\d%]|\s?[MmKk]\b)")
-_P10 = re.compile(r"\b([Tt])he 10th percentile is (?:a |an )?[-−]?(\d+(?:\.\d+)?)%(?: loss)?")
+# A decimal becomes a percentage only when it is the probability itself: a chance word right after it
+# ("a 0.70 chance", "a 0.85 fit probability"), or a chance word earlier in its clause ("the probability of
+# beating the pool is 0.69") or an earlier converted figure ("0.62 and 0.71") with the number standing alone,
+# followed by punctuation or a linking word, not a noun ("0.45 expected goals"). Money never converts,
+# ranges included ("EUR 0.50 to 0.65", "0.65 to 0.80 million").
+_DECIMAL = re.compile(r"(?<![\d.\-−+])0\.(\d{2,3})(?![\d%])")
+_RANGE = r"\s*(?:to|and|or|-|–)\s*"
+_MONEY_BEFORE = re.compile(rf"(?:EUR|GBP|USD|€|£|\$)\s?(?:[\d.,]+{_RANGE})?$", re.I)
+_MONEY_AFTER = re.compile(
+    rf"(?:{_RANGE}[\d.,]+)?\s?(?:[MmKk]|mn|mln|million|millions|thousand|bn|billion|billions)\b", re.I)
+_PROB_AFTER = re.compile(r"\s+(?:[A-Za-z-]+\s+){0,2}?(?:chance|probabilit|likelihood|odds)", re.I)
+_PROB_BEFORE = re.compile(r"chance|probabilit|likelihood|odds|\bfit\b|\bbeat|\brate\b|adaptation", re.I)
+_ALONE = re.compile(
+    r"\s*(?:[.,;:!?)\]]|$)|\s+(?:and|or|but|while|whereas|to|for|in|on|at|with|from|of|next|last|this|than|"
+    r"versus|vs)\b", re.I)
+_CLAUSE_END = re.compile(r"[,;(]|\b(?:and|but|while|whereas)\b", re.I)
+_P10 = re.compile(r"\b([Tt])he 10th percentile is (?:a |an )?([-−+])?(\d+(?:\.\d+)?)%( loss| gain)?")
 _P10_90 = re.compile(r"\ba 10th to 90th(?: percentile)? range\b")
 _FIT_OF = re.compile(r"\b(?:(an?|An?|the|The) )?(?:(higher|lower|highest|lowest) )?[Ff]it probability of (\d+%)")
 _FIT = re.compile(r"\b[Ff]it probability\b")
@@ -130,13 +145,50 @@ def _fit_of(m: re.Match) -> str:
     return f"{lead}{x} chance of regular minutes"
 
 
+def _probabilities(s: str, probs: list[float]) -> str:
+    """Each decimal that is a probability (see `_DECIMAL`) as a whole percentage; every other number as written."""
+    out: list[str] = []
+    pos = 0
+    last = None  # end of the previous decimal that converted
+    for m in _DECIMAL.finditer(s):
+        before, after = s[:m.start()], s[m.end():]
+        ends = list(_CLAUSE_END.finditer(before))
+        clause = before[ends[-1].end():] if ends else before
+        if not clause.strip() and ends and ends[-1].group() in ("(", ","):
+            # "fit probability (0.75)", "chance of minutes, 0.66,": the number glosses the clause before the break
+            clause = before[ends[-2].end() if len(ends) > 1 else 0:ends[-1].start()]
+        gap = s[last:m.start()] if last is not None else None
+        if _MONEY_BEFORE.search(before) or _MONEY_AFTER.match(after) or "similarit" in clause.lower():
+            convert = False  # money, or a similarity score, which is not a chance
+        elif _PROB_AFTER.match(after):
+            convert = True
+        else:
+            joined = gap is not None and not re.search(r"[\d;]", gap)
+            convert = (_PROB_BEFORE.search(clause) is not None or joined) and _ALONE.match(after) is not None
+        if convert:
+            out.append(s[pos:m.start()] + _percent(m.group(1), probs))
+            pos = last = m.end()
+    out.append(s[pos:])
+    return "".join(out)
+
+
+def _p10(m: re.Match) -> str:
+    """The 10th percentile of the value change as odds: a loss when it is negative, else the low case still gains."""
+    cap, sign, x, word = m.group(1), m.group(2), m.group(3), m.group(4)
+    even = "Even" if cap == "T" else "even"
+    if float(x) == 0:
+        return f"{even} the low case holds his value: there is a 9 in 10 chance it does not fall"
+    if sign in ("-", "−") or word == " loss":
+        return f"{cap}here is a 1 in 10 chance he loses {x}% or more of his value"
+    return f"{even} the low case is a gain: there is a 9 in 10 chance he gains {x}% or more of his value"
+
+
 def _sentence(s: str, probs: list[float]) -> str:
     s = _TAG.sub("", s)
     if _BARE_TAG.search(s):
         return ""  # a sentence about the source labels themselves ("Valuations come from S2 and the model from S9.")
-    if _PROB_WORDS.search(s) and "similarity" not in s.lower():
-        s = _DECIMAL.sub(lambda m: _percent(m.group(1), probs), s)
-    s = _P10.sub(lambda m: f"{m.group(1)}here is a 1 in 10 chance he loses {m.group(2)}% or more of his value", s)
+    s = _probabilities(s, probs)
+    s = _P10.sub(_p10, s)
     s = _P10_90.sub("an 80% range", s)
     s = _FIT_OF.sub(_fit_of, s)
     s = _FIT.sub(lambda m: "Chance of regular minutes" if m.group(0)[0] == "F" else "chance of regular minutes", s)
