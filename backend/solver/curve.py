@@ -108,10 +108,39 @@ def _picks(df: pd.DataFrame, ids: list[int]) -> list[dict]:
             for i in ids]  # fmt: skip
 
 
+def next_step_budget(pool: milp._Pool, coef: pd.Series, asked: int, solution: Solution | None = None) -> int | None:
+    """Sign_one: the price, rounded up to EUR 1,000, of the cheapest candidate above the asked budget who scores
+    more than the asked pick, so the curve has a point exactly where the budget stops keeping him out. The
+    deciding sentence names this player ("X scores more but costs Y"); without the point the grid could step
+    past him (a 3.78M point, then 4.33M) and the chart would contradict the sentence. The re-solve at that
+    budget decides what the point shows (another rule can still keep him out). None for squad_fill (one
+    player's price is not where a squad's answer steps), or when nobody qualifies."""
+    if pool.spec.problem_type != "sign_one":
+        return None
+    df = pool.df
+    allowed = np.ones(len(df), dtype=bool)
+    for m in pool.masks.values():
+        allowed &= ~m.to_numpy(dtype=bool)
+    price = df["price_eur"].to_numpy(dtype=float)
+    score = coef.to_numpy(dtype=float)
+    picks = solution.picks if solution is not None and solution.status == "optimal" else []
+    if picks:
+        floor = float(picks[0].objective_contrib)
+    else:
+        affordable = allowed & (price <= asked + milp.TOL)
+        if not affordable.any():
+            return None
+        floor = float(score[affordable].max())
+    above = allowed & (price > asked + milp.TOL) & (score > floor + milp.TOL)
+    if not above.any():
+        return None
+    return int(np.ceil(price[above].min() / 1000.0) * 1000)
+
+
 def budget_curve(spec: Spec, scored: pd.DataFrame, squad: pd.DataFrame | None = None, *,
                  solution: Solution | None = None, budgets: list[int] | None = None,
                  reduce: bool = True) -> list[dict]:  # fmt: skip
-    """One point per budget in `budgets` (default `budget_grid` of the asked budget). `solution` is the main
+    """One point per budget in `budgets` (default `budget_grid` of the asked budget plus `next_step_budget`). `solution` is the main
     solve's answer; when given, the asked budget's point is taken from it instead of a re-solve. `reduce=False`
     solves over the whole prepared pool (tests compare the two)."""
     asked = int(spec.constraints.budget_eur)
@@ -120,6 +149,10 @@ def budget_curve(spec: Spec, scored: pd.DataFrame, squad: pd.DataFrame | None = 
     lam, kappa = spec.weights.lam, spec.weights.kappa
     full_coef = milp._pool_coef(pool, lam, kappa)  # the Spec's price_left included, as the main solve
     coef = dict(zip(pool.df["player_id"].astype(int), full_coef))
+    if budgets is None and grid:
+        nxt = next_step_budget(pool, full_coef, asked, solution)
+        if nxt is not None and nxt <= max(grid):
+            grid = sorted(set(grid) | {nxt})
     if reduce and grid:
         pool = _reduce(pool, full_coef, float(max(grid)))
     out = []

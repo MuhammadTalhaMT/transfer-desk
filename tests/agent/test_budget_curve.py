@@ -57,6 +57,27 @@ def test_curve_points_match_the_main_solve_and_the_solver(scored):
     assert top["objective_eur"] == pytest.approx(full.objective_value)
 
 
+def test_curve_has_a_point_where_the_budget_stops_keeping_the_next_player_out(scored):
+    """The deciding sentence names the cheapest higher scorer above the budget; the curve must step at his price,
+    not jump past him to a later grid point (the chart would then show someone else as the next buy)."""
+    spec = lb_spec()
+    sol = solve(spec, scored)
+    pool = curve.milp._prepare(spec, scored, None)
+    coef = curve.milp._pool_coef(pool, spec.weights.lam, spec.weights.kappa)
+    nxt = curve.next_step_budget(pool, coef, 3_000_000, sol)
+    df = pool.df.assign(c=coef.to_numpy())
+    above = df[(df["price_eur"] > 3_000_000) & (df["c"] > sol.picks[0].objective_contrib)]
+    assert nxt is not None and not above.empty
+    cheapest = above.loc[above["price_eur"].idxmin()]
+    assert cheapest["price_eur"] <= nxt < cheapest["price_eur"] + 1000
+    points = curve.budget_curve(spec, scored, solution=sol)
+    assert nxt in [p["budget_eur"] for p in points]
+    at = next(p for p in points if p["budget_eur"] == nxt)
+    assert at["objective_eur"] > sol.objective_value  # more money there buys a better answer
+    # an explicit budget list is left as given; a squad question gets no extra point
+    assert nxt not in [p["budget_eur"] for p in curve.budget_curve(spec, scored, solution=sol, budgets=[1_000_000, 6_000_000])]
+
+
 def test_an_unaffordable_budget_is_an_empty_point(scored):
     spec = lb_spec(30_000)  # below every left-back's price proxy
     sol = solve(spec, scored)
