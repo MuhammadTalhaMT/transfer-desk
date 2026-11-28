@@ -750,6 +750,11 @@
   document.addEventListener("htmx:beforeSwap", function (e) {
     var tg = e.detail.target;
     if (!e.detail.shouldSwap || !tg) return;
+    /* A swap parses its HTML with scripting off, so a <noscript> block would arrive as live markup (its style shows
+       the closed club rules, its button doubles the slider). HTMX only runs with JavaScript on: drop them. */
+    if (typeof e.detail.serverResponse === "string" && e.detail.serverResponse.indexOf("<noscript") !== -1) {
+      e.detail.serverResponse = e.detail.serverResponse.replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, "");
+    }
     /* The drawer's form, asked for when it opened, lands after a quick close: leave the hidden drawer empty. A save
        that lands late still swaps, so its out-of-band card does too. */
     var rc = e.detail.requestConfig;
