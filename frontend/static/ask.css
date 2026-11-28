@@ -378,8 +378,10 @@
 .pc-why .vl{font-size:14.5px;line-height:1.55;max-width:90ch}
 
 /* What more budget buys beside the close alternatives */
-.pc-g2{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;margin-top:16px;align-items:start}
-.pc-g2>.panel{margin-top:0}
+.pc-g2{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;margin-top:16px;align-items:stretch}
+/* the two cards share one height; each card's last fold sits on its bottom edge */
+.pc-g2>.panel{margin-top:0;display:flex;flex-direction:column}
+.pc-g2>.panel>.pc-more:last-child{margin-top:auto}
 .pc-box{padding:18px 20px 16px}
 .charts .pc-box>h3,.charts .deals h3,.charts #squad>h3{font-size:13.5px;font-weight:600;color:var(--ink-3);display:flex;align-items:center;gap:4px}
 .rail-wrap>.alts{margin-top:16px}
