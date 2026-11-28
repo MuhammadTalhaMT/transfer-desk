@@ -388,6 +388,99 @@ def came_from(state: Any, run_id: int | None, as_of: date) -> dict | None:
 
 
 
+_ROLE = {"picks": "pick", "runner_up": "runner-up", "top_alternatives": "alternative"}
+_FORECAST_WHY = {
+    "no_solution": "that answer stored no selection, so it holds no forecast",
+    "not_in_run": "he is not among the players that answer scored and kept (its picks, runner-up and alternatives)",
+    "after_clock": "that answer was decided as of {run}, after the panel clock ({clock}), so its forecast is not shown here",
+    "no_forecast": "that answer stored no value range for him",
+}
+
+
+def forecast_view(state: Any, run_id: int | None, player_id: int, as_of: date) -> dict | None:
+    """The value forecast fan from a stored answer (`?run_id=`): his value at the run's as-of date and the q10, q50
+    and q90 of his value `rigor.GROWTH_HORIZON_MONTHS` later, read from the run's stored solution exactly as the
+    pick card reads them (`context.solution_view`: q50 value = ev_eur, the 80% range = ev / exp(q50) * exp(q10 or
+    q90), today = ev / exp(q50)). Nothing is rescored.
+
+    None without a run id or for an unknown run. Otherwise {shown, reason, reason_text, run_id, run_as_of,
+    run_as_of_label, horizon_months, ...}; when shown also role ("pick", "runner-up", "alternative"), now, q10, q50,
+    q90, price_eur, model_bundle, data_version and `svg` (the drawing's geometry). A run decided after the page clock
+    is not drawn (`after_clock`), so the page never shows a forecast made from a later date."""
+    if run_id is None or not 0 < int(run_id) <= MAX_ID:
+        return None
+    from backend.api.context import rigor_horizon_months, solution_view
+    from backend.store import repo
+
+    run = repo.get_run(state, int(run_id))
+    if run is None:
+        return None
+    spec = repo.get_spec(state, run.spec_id) if run.spec_id else None
+    srow = repo.latest_solution_for_spec(state, run.spec_id) if run.spec_id else None
+    run_as_of = spec.as_of if spec is not None else None
+    horizon = rigor_horizon_months()
+    out = {"shown": False, "run_id": run.id, "run_as_of": run_as_of, "run_as_of_label": day_label(run_as_of) if run_as_of else None,
+           "horizon_months": horizon, "data_version": run.data_version}  # fmt: skip
+
+    def why(reason: str) -> dict:
+        text = _FORECAST_WHY[reason].format(run=out["run_as_of_label"], clock=day_label(as_of))
+        return out | {"reason": reason, "reason_text": text}
+
+    if srow is None or run_as_of is None:
+        return why("no_solution")
+    if run_as_of > as_of:
+        return why("after_clock")
+    view = srow.payload.get("view") or {}
+    sol = solution_view(srow.solution, view.get("players"))
+    found = None
+    for key in ("picks", "runner_up", "top_alternatives"):
+        items = sol.get(key)
+        for p in ([items] if isinstance(items, dict) else (items or [])):
+            if p and int(p.get("player_id") or 0) == int(player_id):
+                found = (key, p)
+                break
+        if found:
+            break
+    if found is None:
+        return why("not_in_run")
+    key, p = found
+    try:
+        q50 = float(p["ev_eur"])
+        now = q50 / math.exp(float(p["growth_q50"]))
+        q10, q90 = float(p["value_lo"]), float(p["value_hi"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return why("no_forecast")
+    if not all(map(math.isfinite, (q10, q50, q90, now))):
+        return why("no_forecast")
+    return out | {
+        "shown": True, "reason": None, "reason_text": None, "role": _ROLE[key], "now": now, "q10": q10, "q50": q50,
+        "q90": q90, "price_eur": p.get("price_eur"), "model_bundle": view.get("model_bundle"),
+        "svg": _fan_svg(now, q10, q50, q90),
+    }  # fmt: skip
+
+
+def _fan_svg(now: float, q10: float, q50: float, q90: float, w: int = 560, h: int = 210) -> dict:
+    """Geometry for the fan: x from the run's as-of date (left) to the horizon (right), y linear in EUR with a margin;
+    the 80% range opens from today's value to [q10, q90], the q50 line runs through its middle."""
+    left, right, top, bottom = 18, w - 150, 18, h - 34
+    lo, hi = min(q10, now), max(q90, now)
+    pad = (hi - lo) * 0.08 or max(hi, 1.0) * 0.1
+    lo, hi = max(lo - pad, 0.0), hi + pad
+
+    def y(v: float) -> float:
+        return round(top + (1 - (v - lo) / (hi - lo)) * (bottom - top), 1)
+
+    x0, x1 = left, right
+    # labels on the right; keep them at least 14 px apart so they never overlap
+    ys = [y(q90), y(q50), y(q10)]
+    for i in (1, 2):
+        ys[i] = max(ys[i], ys[i - 1] + 14)
+    return {
+        "w": w, "h": h, "x0": x0, "x1": x1, "base": bottom, "y_now": y(now), "y10": y(q10), "y50": y(q50), "y90": y(q90),
+        "band": f"M{x0},{y(now)} L{x1},{y(q90)} L{x1},{y(q10)} Z", "lab90": ys[0], "lab50": ys[1], "lab10": ys[2],
+    }  # fmt: skip
+
+
 def _seasons(con: duckdb.DuckDBPyConnection, pid: int, as_of: date) -> list[dict]:
     rows = con.execute(_SEASONS_SQL, {"pid": pid, "as_of": as_of}).df().to_dict("records")
     out = []

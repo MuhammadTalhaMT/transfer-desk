@@ -4,7 +4,8 @@ Context keys (besides routes.base_ctx): available (the cases file was read), cas
 (stories.headline or None), featured, story (stories.story or None), story_json (stories.chart_data or None),
 not_found (an unknown story link), story_error (the snapshot could not be read for the story), results, total,
 filters ({club, player, window, position}), windows, positions, part ("results" renders only what the search
-needs; the template still renders the full page).
+needs; the template still renders the full page), photos ({club, agent}: context.photo_view for each player of the
+story, display only, or None; agent None when there is no pick).
 
 The cases file is reports/backtest_cases.parquet next to the app's backtest report, so a test can point the
 app at another folder. The DuckDB snapshot is opened read-only for the story's value paths.
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import date
 from pathlib import Path
 
 import duckdb
@@ -21,7 +23,7 @@ import duckdb
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
-from backend.api.context import league_short, pitch_view
+from backend.api.context import league_short, photo_view, pitch_view
 from backend.api.routes import _render, base_ctx, get_db
 from backend.backtest import stories as st
 
@@ -34,6 +36,18 @@ def _report(path: Path) -> dict:
         return json.loads(Path(path).read_text())
     except (OSError, ValueError):
         return {}
+
+
+def _photos(s: dict) -> dict | None:
+    """Both players' pictures for the card pair (context.photo_view, display only: never a feature). The dates are
+    stated against the story's as_of, the day the decision was made."""
+    try:
+        as_of = date.fromisoformat(str(s["as_of"])[:10])
+        side = {k: s.get(k) for k in ("club", "agent")}
+        return {k: (photo_view(p["player_id"], p.get("name") or "", as_of) if p else None) for k, p in side.items()}
+    except Exception:  # a display extra: initials only, never a failed page
+        log.warning("replay: photos unavailable", exc_info=True)
+        return None
 
 
 @router.get("/replay", response_class=HTMLResponse)
@@ -55,7 +69,7 @@ def replay(
         "available": False, "cases_path": str(cases_path), "headline": st.headline(_report(cfg.backtest_path)),
         "featured": [], "story": None, "story_json": None, "not_found": False, "results": [], "total": 0,
         "filters": filters, "windows": [], "positions": [], "part": part, "league_name": None, "pitch": None,
-        "search_limit": st.SEARCH_LIMIT, "n_answered": 0, "story_error": False,
+        "search_limit": st.SEARCH_LIMIT, "n_answered": 0, "story_error": False, "photos": None,
     }  # fmt: skip
     status = 200
     try:
@@ -86,6 +100,7 @@ def replay(
                     s = st.story(duck, cases, key)
                     ctx |= {"story": s, "story_json": st.chart_data(s), "league_name": league_short(s["buyer_league"]),
                             "pitch": pitch_view(s["sub_position"], s["club"]["name"])}  # fmt: skip
+                    ctx["photos"] = _photos(s)
                 except (KeyError, ValueError):
                     ctx["not_found"], status = True, 404
                 except (OSError, duckdb.Error):

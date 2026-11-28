@@ -274,10 +274,10 @@
     syncTickets(root.getAttribute("data-key"));
     var dataEl = $("#storyData", root), svg = $("#rpSvg", root);
     var g = G();
-    var shirts = $$(".rp-shirt", root);
-    if (g && shirts.length) {
-      g.fromTo(shirts, { rotation: function (i) { return RM.matches ? 0 : [-8, 6][i % 2]; }, transformOrigin: "50% 0" },
-        { rotation: 0, duration: T(1.8), ease: "elastic.out(1,0.3)", stagger: T(0.08), delay: T(0.15) });
+    var cards = $$(".rp-card", root);
+    if (g && cards.length && !RM.matches) {
+      g.fromTo(cards, { opacity: 0, y: 12 },
+        { opacity: 1, y: 0, duration: T(0.6), ease: "power3.out", stagger: T(0.1), delay: T(0.1), clearProps: "transform,opacity" });
     }
     if (!dataEl || !svg) return;
     var data;

@@ -17,6 +17,56 @@
     });
   }
 
+  /* "What is your club's goal?": a tablist over one pane per goal. Server-rendered with the tablist hidden and
+     every pane shown, so without JS all three goals read in order; boot unhides the switch and shows one pane. */
+  function goalSelect(btn, focus) {
+    var list = btn.closest(".tr-seg"); if (!list) return;
+    var card = list.closest(".tr-goal");
+    $$('[role="tab"]', list).forEach(function (b) {
+      var on = b === btn;
+      b.setAttribute("aria-selected", on ? "true" : "false");
+      b.tabIndex = on ? 0 : -1;
+      var pane = card && card.querySelector("#" + b.getAttribute("aria-controls"));
+      if (pane) pane.hidden = !on;
+    });
+    if (focus) btn.focus();
+    var pane = card && card.querySelector("#" + btn.getAttribute("aria-controls"));
+    if (pane && G && !(RM && RM.matches)) G.fromTo(pane, { opacity: 0, y: 6 }, { opacity: 1, y: 0, duration: T(0.3), ease: "power2.out", clearProps: "transform,opacity" });
+  }
+
+  function goalBoot() {
+    $$(".tr-goal .tr-seg").forEach(function (list) {
+      var sel = list.querySelector('[aria-selected="true"]') || list.querySelector('[role="tab"]');
+      list.hidden = false;
+      if (sel) {
+        var card = list.closest(".tr-goal");
+        $$('[role="tab"]', list).forEach(function (b) {
+          var pane = card && card.querySelector("#" + b.getAttribute("aria-controls"));
+          if (pane) pane.hidden = b !== sel;
+        });
+      }
+    });
+  }
+
   /* ------------------------------------------------------------ the shell's hook points (js/shell.js) */
-  TDA.on("boot", backtestIntro);
+  TDA.on("boot", function () { goalBoot(); backtestIntro(); });
+  TDA.on("click", function (e) {
+    var btn = e.target.closest && e.target.closest('.tr-seg [role="tab"]');
+    if (!btn) return;
+    goalSelect(btn, false);
+    return true;
+  });
+  TDA.on("keydown", function (e) {
+    var btn = e.target.closest && e.target.closest('.tr-seg [role="tab"]');
+    if (!btn) return;
+    var tabs = $$('[role="tab"]', btn.closest(".tr-seg")), i = tabs.indexOf(btn), j = -1;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") j = (i + 1) % tabs.length;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") j = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === "Home") j = 0;
+    else if (e.key === "End") j = tabs.length - 1;
+    if (j < 0) return;
+    e.preventDefault();
+    goalSelect(tabs[j], true);
+    return true;
+  });
 })();

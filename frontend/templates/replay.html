@@ -5,9 +5,9 @@
 {#- Context: backend/api/replay.py (module docstring lists the keys). Every story number comes from one row of
     reports/backtest_cases.parquet or from dated player_valuations rows in the pinned snapshot (stories.py);
     the headline strip prints reports/backtest.json. Nothing here computes a verdict. -#}
+{%- block page_css %}<link rel="stylesheet" href="{{ static_url | default('/static') }}/replay.css">{% endblock -%}
+{%- block page_js %}<script src="{{ static_url | default('/static') }}/js/replay.js" defer></script>{% endblock -%}
 {%- block main %}
-<link rel="stylesheet" href="{{ static_url }}/replay.css">
-<script src="{{ static_url }}/js/replay.js" defer></script>
 {%- set _mo = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] -%}
 {%- macro d(x) -%}{%- set s = m.date(x) -%}{%- if s == "n/a" -%}n/a{%- else -%}{{ s[8:10]|int }} {{ _mo[s[5:7]|int - 1] }} {{ s[:4] }}{%- endif -%}{%- endmacro -%}
 {%- macro sp(x, digits=0) -%}{%- if x is none -%}n/a{%- else -%}{{ "+" if x >= 0 else "−" }}{{ ("%." ~ digits ~ "f")|format((x * 100)|abs) }}%{%- endif -%}{%- endmacro -%}
@@ -139,15 +139,19 @@
     {%- endif %}
   </header>
 
-  {#- The two shirts on one rail. Shirt number: the summer, so both read as the same window. -#}
-  <div class="rp-rail{{ ' is-same' if s.same_player else '' }}">
-    <span class="rp-rail-bar" aria-hidden="true"></span>
-    <section class="rp-hanger rp-club" aria-labelledby="rpClubH">
-      <div class="rp-peg" aria-hidden="true"><span class="peg-dot"></span><span class="peg-hook"></span></div>
-      {{ m.shirt(surname(c.name), s.year % 100, "shirt rp-shirt") }}
+  {#- The two players as a card pair: the club's signing and the agent's pick, each with its photo (context.photo_view,
+      display only) or initials, the photo credits under the pair. -#}
+  {%- set phs = photos if (photos is defined and photos) else {"club": none, "agent": none} %}
+  {%- macro avatar(ph, name) -%}
+  <span class="ph-pt rp-ph" aria-hidden="true"><span class="ph-ini">{{ ph.initials if ph else (name or "")[:1] }}</span>
+    {%- if ph and ph.shown %}<img src="{{ ph.src_small or ph.src }}" alt="" width="72" height="90" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}</span>
+  {%- endmacro %}
+  <div class="rp-pair{{ ' is-same' if s.same_player else '' }}">
+    <section class="rp-card rp-club" aria-labelledby="rpClubH">
+      <div class="rp-card-top">{{ avatar(phs.club, c.name) }}<div class="rp-card-id">
       <h3 id="rpClubH" class="rp-who-lbl"><span class="rp-key club" aria-hidden="true"></span>What the club did</h3>
       <p class="rp-nm">{{ c.name }}</p>
-      <p class="rp-from muted">{% if c.club_then %}From {{ c.club_then }}{% endif %}</p>
+      <p class="rp-from muted">{% if c.club_then %}From {{ c.club_then }}{% endif %}</p></div></div>
       <dl class="rp-facts">
         <div><dt>{{ "Paid" if s.fee_eur is not none else "Fee" }}</dt><dd>{{ m.fee(s.fee_eur) }}</dd></div>
         <div><dt>Our price estimate</dt><dd>{{ m.money(c.price_eur) }}{{ m.cite(none, (), "Proxied price of " ~ c.name, ("proxy", "actual_price_eur in " ~ cases_src ~ ": value before " ~ m.date(s.as_of) ~ " times the fee/value ratio fitted on paid transfers before it."), dprov) }}</dd></div>
@@ -156,13 +160,12 @@
     <div class="rp-mid"{% if not s.same_player %} aria-hidden="true"{% endif %}>
       {%- if s.same_player %}<p class="rp-same"><b>Same player.</b> The agent picked the same player as the club.</p>{% else %}<span class="rp-vs">vs</span>{% endif %}
     </div>
-    <section class="rp-hanger rp-agent" aria-labelledby="rpAgentH">
-      <div class="rp-peg" aria-hidden="true"><span class="peg-dot"></span><span class="peg-hook"></span></div>
+    <section class="rp-card rp-agent" aria-labelledby="rpAgentH">
       {%- if a %}
-      {{ m.shirt(surname(a.name), s.year % 100, "shirt rp-shirt") }}
+      <div class="rp-card-top">{{ avatar(phs.agent, a.name) }}<div class="rp-card-id">
       <h3 id="rpAgentH" class="rp-who-lbl"><span class="rp-key agent" aria-hidden="true"></span>What the agent picked</h3>
       <p class="rp-nm">{{ a.name }}</p>
-      <p class="rp-from muted">{% if a.club_then %}At {{ a.club_then }}{% endif %}{% if s.n_affordable %}, one of {{ m.int(s.n_affordable) }} {{ s.sub_position|lower }}s the budget could buy{% endif %}</p>
+      <p class="rp-from muted">{% if a.club_then %}At {{ a.club_then }}{% endif %}{% if s.n_affordable %}, one of {{ m.int(s.n_affordable) }} {{ s.sub_position|lower }}s the budget could buy{% endif %}</p></div></div>
       <dl class="rp-facts">
         <div><dt>Our price estimate</dt><dd>{{ m.money(a.price_eur) }}{{ m.cite(none, (), "Proxied price of " ~ a.name, ("proxy", "agent_price_eur in " ~ cases_src ~ ", " ~ rowkey ~ ": the pool's price on " ~ m.date(s.as_of) ~ ", within the budget."), dprov) }}</dd></div>
         <div><dt class="hd">Chance to beat a typical player {{ m.q("Chance to beat a typical player", "On " ~ asof ~ " the agent gave this player a " ~ m.pct(a.p_beat) ~ " chance of growing in value more than the middle " ~ s.sub_position|lower ~ " over the next two years. It was worked out from earlier summers only.", cases_src ~ ", agent_p_beat, " ~ rowkey,
@@ -182,6 +185,11 @@
       {%- endif %}
     </section>
   </div>
+  {%- set shown = [] %}
+  {%- for side, who in (("club", c), ("agent", a)) %}{% set ph = phs[side] %}{% if who and ph and ph.shown and not (side == "agent" and s.same_player) %}{% set _ = shown.append((who.name, ph)) %}{% endif %}{% endfor %}
+  {%- if shown %}
+  <p class="rp-credits">{% for name, ph in shown %}{{ name }}: {% if ph.source == "api_football" %}{{ ph.credit or "Photo: API-Football" }}{% else %}{{ ph.credit }}, {{ ph.when_text_lc }}{% endif %}{{ "; " if not loop.last else "." }}{% endfor %}</p>
+  {%- endif %}
 
   <p class="rp-honest">{{ m.icon("warn") }}<span><b>Affordable is not the same as available:</b> the agent's pick was within budget on price; whether his club would sell is not modelled. Wages, injuries and the player's wishes are not modelled either.</span></p>
 

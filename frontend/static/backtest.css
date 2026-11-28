@@ -1,15 +1,10 @@
-/* Backtest page (backtest.html): rules moved out of app.css unchanged. Tokens only: colours come from
-   app.css. */
+/* Track record page (backtest.html). Tokens only: colours come from app.css. The tr- prefix keeps these
+   rules off app.css's .card and .bars. */
 .work-row{display:flex;justify-content:flex-start;margin-top:18px}
 .legend .lg-club{background:var(--club)}
 .legend .lg-hatch{background:var(--hatch);border:1px solid var(--line);border-radius:3px}
 
 /* backtest */
-.bt-top{display:grid;grid-template-columns:minmax(280px,.9fr) 1.6fr;gap:22px}
-.bt-hero{padding:26px}
-.bt-hero .fig{font-size:clamp(72px,7vw,104px);line-height:1;color:var(--mark)}
-.bt-hero p{font-size:17px;font-weight:600;margin-top:10px;max-width:30ch}
-.bt-hero .vs{margin-top:18px;padding-top:16px;border-top:1px solid var(--line);font-size:14px;color:var(--muted);font-weight:400}
 .wstrip{width:100%;height:auto;display:block}
 .wstrip .g{stroke:var(--line-2)}
 .wstrip .t{fill:var(--muted);font-size:12px}
@@ -23,9 +18,75 @@ table.nums.ivt td:first-child{white-space:normal}
 table.nums.ivt td:first-child .small{font-weight:400}
 .bt-empty{padding:28px 26px}
 .bt-empty pre{margin-top:10px;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:13px;background:var(--ground);border:1px solid var(--line-2);border-radius:8px;padding:10px 12px;display:inline-block}
-@media (max-width:1100px){
-  .bt-top{grid-template-columns:1fr}
-}
 @media (max-width:760px){
   .wstrip.wide{display:none}.wstrip.narrow{display:block}
 }
+
+/* Track record layout: the mockup's cards, grids and segmented switch */
+.tr-head{margin-bottom:18px}
+.tr-sub{color:var(--ink-3);margin-top:2px;font-size:15px;max-width:70ch}
+.tr-head .src-note{margin-top:6px}
+.tr-card{padding:20px}
+.tr-g3,.tr-g2,.tr-g4{display:grid;gap:16px}
+.tr-g3{grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr))}
+.tr-g2{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);margin-top:16px;align-items:start}
+.tr-g4{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));margin-top:12px}
+.tr-label{font-size:13px;font-weight:600;color:var(--ink-3);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tr-big{font-size:32px;font-weight:800;letter-spacing:-.02em;margin-top:6px;line-height:1.1;font-variant-numeric:tabular-nums}
+.tr-big.tr-mid{font-size:24px}
+.tr-brand{color:var(--brand)}
+.tr-small{font-size:13px;color:var(--ink-3);margin-top:4px}
+.tr-small b{color:var(--ink-2)}
+.tr-tile .vs{margin-top:6px}
+.panel h2.hd.tr-h2{margin:0;font-size:16px;font-weight:700;line-height:1.5;letter-spacing:normal}
+.tr-p{margin-top:8px;font-size:14.5px;color:var(--ink-2);max-width:66ch}
+.tr-p b{color:var(--ink)}
+.tr-h3{font-size:15px;margin-bottom:10px;display:flex;align-items:center;gap:6px}
+.tr-fixed,.tr-weak,.tr-g2+.windows{margin-top:16px}
+.tr-fx .tr-small{display:flex;align-items:flex-start;gap:4px}
+.tr-card.bars{padding:20px}
+.tr-card.bars #bars{margin-top:14px}
+.tr-card .bar-row{grid-template-columns:minmax(120px,170px) 1fr 56px}
+
+/* details.more from the mockup: a dashed rule and a brand summary with a chevron */
+.tr-more{margin-top:14px;border-top:1px dashed var(--line);padding-top:10px}
+.tr-more summary{list-style:none;cursor:pointer;color:var(--brand);font-weight:700;font-size:14px;display:inline-flex;align-items:center;gap:6px;min-height:32px}
+.tr-more summary::-webkit-details-marker{display:none}
+.tr-more summary::after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-2px);transition:transform .2s}
+.tr-more[open] summary::after{transform:rotate(-135deg)}
+.tr-more summary:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:6px}
+.tr-more-body{color:var(--ink-2);font-size:14px;margin-top:8px}
+.tr-more-body .kv{margin-top:4px;grid-template-columns:150px 1fr}
+.tr-more-body .sweep{margin-top:4px}
+.tr-more-body table.nums{font-size:13.5px}
+.tr-more-body .tr-scroll{overflow-x:auto}
+
+/* What is your club's goal: a three-way switch. Without JS the tablist stays hidden and every pane shows. */
+.tr-seg{display:inline-flex;gap:4px;background:var(--chip);border-radius:12px;padding:4px;margin:12px 0 4px;flex-wrap:wrap;max-width:100%}
+.tr-seg button{border:0;background:transparent;font:inherit;font-size:14px;font-weight:600;color:var(--ink-2);padding:8px 14px;border-radius:9px;cursor:pointer;min-height:40px}
+.tr-seg button:hover{color:var(--ink)}
+.tr-seg button[aria-selected="true"]{background:var(--surface);color:var(--brand);box-shadow:var(--card-shadow)}
+.tr-seg button:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.tr-goal-pane{border-radius:12px;padding:14px;margin-top:10px;background:var(--brand-soft)}
+.tr-goal-pane.is-theirs{background:var(--warn-soft)}
+.tr-goal-pane.is-theirs>.tr-label{color:var(--warn)}
+.tr-goal-pane.is-ours>.tr-label{color:var(--brand-ink)}
+.tr-goal-pane[hidden]{display:none}
+.tr-goal-pane .tr-small{color:var(--ink-2)}
+
+@media (max-width:1100px){
+  .tr-g2{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+  .tr-card{padding:16px}
+  .tr-big{font-size:28px}
+  .tr-card .bar-row{grid-template-columns:minmax(0,1fr) 56px;row-gap:4px}
+  .tr-card .bar-row .nm{grid-column:1/-1}
+  .tr-card .bar-row .tr{grid-column:1}
+  .tr-card .bar-row .verdict{grid-column:1/-1;margin-top:0}
+  .tr-more-body .kv{grid-template-columns:1fr}
+  .tr-seg{display:flex}
+  .tr-seg button{flex:1 1 auto}
+}
+.tr-more-body table.nums td:first-child{white-space:normal;min-width:8.5em;max-width:16em}
+.tr-more-body table.nums .src-note{display:block;font-weight:400;margin-top:4px}

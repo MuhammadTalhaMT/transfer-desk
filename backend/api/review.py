@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi import Path as FPath
 from fastapi.responses import HTMLResponse
 
-from backend.api import context as cx
+from backend.api import backtest_view
 from backend.api.routes import _ID_MAX, _render, base_ctx, decision_date, get_db
 
 log = logging.getLogger(__name__)
@@ -40,6 +40,7 @@ def player_profile(request: Request, player_id: int = FPath(ge=1, le=_ID_MAX),
     finally:
         cur.close()
     ctx["came_from"] = profile.came_from(con, run_id, as_of)
+    ctx["forecast"] = profile.forecast_view(con, run_id, player_id, as_of)
     return _render(request, "player.html", base_ctx(con, "player") | ctx)
 
 
@@ -49,9 +50,9 @@ def player_profile(request: Request, player_id: int = FPath(ge=1, le=_ID_MAX),
 @router.get("/backtest", response_class=HTMLResponse)
 def backtest(request: Request, con=Depends(get_db)):
     base = base_ctx(con, "backtest")
-    ctx = cx.backtest_context(request.app.state.cfg.backtest_path, base["data_version"])
+    ctx = backtest_view.track_record(request.app.state.cfg.backtest_path, base["data_version"])
     try:
         return _render(request, "backtest.html", base | ctx)
     except Exception:  # a report value of an unexpected type: show the "could not be read" state, never a 500
         log.exception("rendering %s failed", request.app.state.cfg.backtest_path)
-        return _render(request, "backtest.html", base | cx.backtest_empty(unreadable=True))
+        return _render(request, "backtest.html", base | backtest_view.empty(unreadable=True))

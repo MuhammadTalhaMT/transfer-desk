@@ -241,3 +241,33 @@ def test_story_without_a_fee_says_none_was_recorded(tmp_path):
         name = rows.iloc[0]["name"]
         t = _text(c.get("/replay", params={"player": name, "part": "results"}).text)
         assert "no fee recorded (free, loan or undisclosed)" in t
+
+
+# ---------------------------------------------------------------- the card pair (wave 2 restyle)
+
+
+def _pair(html: str) -> str:
+    return html.split('<div class="rp-pair', 1)[1].split('<p class="rp-honest">', 1)[0]
+
+
+def test_story_shows_a_card_pair_with_both_players_photos(client, featured, monkeypatch):
+    """The two players sit on a card pair, each with photo_view's picture (or initials) and a credit that names its
+    real source: never "None"."""
+    from backend.data.photos import api_football_ids
+
+    mbappe = next(f for f in featured if f["year"] == 2018)
+    head = api_football_ids.ApiImage("player", 342229, 278, "name")
+    monkeypatch.setattr(api_football_ids, "headshot_for", lambda pid: head if int(pid) == 342229 else None)
+    html = client.get("/replay", params={"story": mbappe["key"]}).text
+    pair = _pair(html)
+    assert pair.count('<section class="rp-card ') == 2 and "rp-shirt" not in html
+    assert pair.count('class="ph-pt rp-ph"') == 2  # a picture slot on each card, initials under any image
+    assert not re.search(r"\bNone\b", _text(pair))
+    assert 'id="rpClubH"' in pair and 'id="rpAgentH"' in pair
+
+
+def test_page_sheets_load_in_the_page_blocks(client):
+    html = client.get("/replay").text
+    head = html.split("</head>", 1)[0]
+    assert "/replay.css" in head  # page_css block, not inside <main>
+    assert "/js/replay.js" not in html.split("<main", 1)[1]

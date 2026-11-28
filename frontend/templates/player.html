@@ -14,7 +14,7 @@
 <article class="pf" aria-labelledby="pfName">
 {%- set ph = photo if photo is defined else none -%}
 <header class="pf-head{{ ' pf-ph' if ph else '' }}">
-  {{ m.shirt(p.surname, "", "shirt pf-shirt") }}
+  {%- if not (ph and ph.shown) %}{{ m.shirt(p.surname, "", "shirt pf-shirt") }}{% endif %}
   <div class="pf-who">
     <h1 id="pfName">{{ p.name }}</h1>
     <p class="pf-tag">{{ p.sub_position or "Position not recorded" }}
@@ -33,13 +33,16 @@
       {%- if cf %} <a href="{{ cf.href }}">Back to the answer</a>{% else %} <a href="/">Ask a question</a>{% endif %}</p>
   </div>
   {%- if ph %}
-  {#- The photo: the player's Wikidata image (P18) on Wikimedia Commons, open licence only, display only (it never
-      feeds the model), its date stated against the as-of date (backend/data/photos). The initials sit under the
-      image, so a failed load shows them, never a broken image. -#}
+  {#- The photo (context.photo_view): the API-Football headshot when the pinned id map holds him, credited
+      "Photo: API-Football" (the provider's current image, no date, author or licence), else his Wikidata image
+      (P18) on Wikimedia Commons, open licence only, its date stated against the as-of date (backend/data/photos).
+      Display only: it never feeds the model. The initials sit under the image, so a failed load shows them. -#}
   <figure class="ph-card">
     <span class="ph-pt"><span class="ph-ini" aria-hidden="true">{{ ph.initials }}</span>
       {%- if ph.shown %}<img src="{{ ph.src }}" alt="{{ ph.alt }}" width="250" height="312" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% else %}<span class="sr">{{ ph.alt }}: not shown, {{ ph.reason_text }}.</span>{% endif %}</span>
-    {%- if ph.shown %}
+    {%- if ph.shown and ph.source == "api_football" %}
+    <figcaption>{{ ph.credit or "Photo: API-Football" }}.</figcaption>
+    {%- elif ph.shown %}
     <figcaption>Photo: {% if ph.author != ph.author_full %}<span title="{{ ph.author_full }}">{{ ph.author }}</span>{% else %}{{ ph.author }}{% endif %}, <a href="{{ ph.licence_url }}" rel="license noopener" target="_blank">{{ ph.licence }}</a>, <a href="{{ ph.commons_url }}" rel="noopener" target="_blank">Wikimedia Commons</a>. {{ ph.when_text }}.</figcaption>
     {%- else %}
     <figcaption>No photo: {{ ph.reason_text }}.</figcaption>
@@ -105,6 +108,40 @@
     <p class="pf-none">No valuation of {{ p.surname }} is dated before {{ d }}.{{ m.cite(C.valuations, ("player_valuations",), "Valuations of " ~ p.name, none, prov) }}</p>
     {%- endif %}
   </section>
+
+  {%- set fc = forecast if forecast is defined else none %}
+  {%- if fc %}
+  {#- The value forecast fan: read from the stored answer the page was opened from (profile.forecast_view), the same
+      numbers as that answer's card. Only with ?run_id=, and never for an answer decided after the panel clock. -#}
+  {%- set fprov = {"as_of": fc.run_as_of, "data_version": fc.data_version, "model_bundle": fc.model_bundle if fc.shown else none, "solver": none} %}
+  <section class="pf-sec pf-fc" id="pfForecast" aria-labelledby="pfFc">
+    <h2 id="pfFc">Value forecast {{ m.q("Value forecast", "What the answer " ~ m.catno("R", fc.run_id) ~ " expected " ~ p.surname ~ " to be worth " ~ fc.horizon_months ~ " months after its date: the middle line is the median, and 8 times in 10 the value should land inside the shaded range.", "stored solution of run " ~ fc.run_id ~ ", as of " ~ (fc.run_as_of_label or "n/a"),
+      expert=[{"f": "value at +" ~ fc.horizon_months ~ " months = today × exp(q);  q10, q50, q90 of 24-month log growth"},
+              "today = ev_eur / exp(growth_q50), the value the model started from; the median is ev_eur; the range is today × exp(growth_q10) to today × exp(growth_q90), as on the answer's card (context.solution_view).",
+              "Quantile model with conformal intervals, trained on outcomes realised before the answer's date. The backtest measures how often the 80% range held (Track record)."]) }}</h2>
+    {%- if fc.shown %}
+    {%- set g = fc.svg %}
+    <p class="pf-lead">In the answer {{ m.catno("R", fc.run_id) }} ({{ fc.role }}), as of {{ fc.run_as_of_label }}: about <b>{{ m.money(fc.q50) }}</b> in {{ fc.horizon_months }} months, 8 times in 10 between {{ m.money(fc.q10) }} and {{ m.money(fc.q90) }}.{{ m.cite(none, (), "Value forecast of " ~ p.name, ("model", "Stored with run " ~ fc.run_id ~ ": ev_eur and growth_q10, growth_q50, growth_q90 for this player, as the answer's card shows them. Nothing is rescored when this page opens."), fprov) }}</p>
+    <svg class="pf-fan" viewBox="0 0 {{ g.w }} {{ g.h }}" role="img" aria-label="Value forecast for {{ p.name }}: {{ m.money(fc.now) }} on {{ fc.run_as_of_label }}, median {{ m.money(fc.q50) }} after {{ fc.horizon_months }} months, 80% range {{ m.money(fc.q10) }} to {{ m.money(fc.q90) }}.">
+      <line class="pf-fan-base" x1="{{ g.x0 }}" x2="{{ g.x1 }}" y1="{{ g.base }}" y2="{{ g.base }}"/>
+      <path class="pf-fan-band" d="{{ g.band }}"/>
+      <line class="pf-fan-edge" x1="{{ g.x0 }}" y1="{{ g.y_now }}" x2="{{ g.x1 }}" y2="{{ g.y90 }}"/>
+      <line class="pf-fan-edge" x1="{{ g.x0 }}" y1="{{ g.y_now }}" x2="{{ g.x1 }}" y2="{{ g.y10 }}"/>
+      <line class="pf-fan-mid" x1="{{ g.x0 }}" y1="{{ g.y_now }}" x2="{{ g.x1 }}" y2="{{ g.y50 }}"/>
+      <circle class="pf-fan-dot" cx="{{ g.x0 }}" cy="{{ g.y_now }}" r="5"><title>{{ fc.run_as_of_label }}: {{ m.money(fc.now) }}</title></circle>
+      <circle class="pf-fan-dot" cx="{{ g.x1 }}" cy="{{ g.y50 }}" r="5"><title>Median after {{ fc.horizon_months }} months: {{ m.money(fc.q50) }}</title></circle>
+      <text class="pf-fan-t" x="{{ g.x1 + 10 }}" y="{{ g.lab90 + 4 }}">High {{ m.money(fc.q90) }}</text>
+      <text class="pf-fan-t pf-fan-m" x="{{ g.x1 + 10 }}" y="{{ g.lab50 + 4 }}">Median {{ m.money(fc.q50) }}</text>
+      <text class="pf-fan-t" x="{{ g.x1 + 10 }}" y="{{ g.lab10 + 4 }}">Low {{ m.money(fc.q10) }}</text>
+      <text class="pf-fan-t" x="{{ g.x0 }}" y="{{ g.base + 20 }}">{{ fc.run_as_of_label }}, {{ m.money(fc.now) }}</text>
+      <text class="pf-fan-t" x="{{ g.x1 }}" y="{{ g.base + 20 }}" text-anchor="end">+{{ fc.horizon_months }} months</text>
+    </svg>
+    <p class="pf-cap">A forecast, not data: the line above ends on {{ d }} and this one starts at the answer's own date. Low and high are the 10th and 90th percentiles.{% if fc.price_eur %} Its price in that answer: {{ m.money(fc.price_eur) }}.{% endif %}</p>
+    {%- else %}
+    <p class="pf-none">No forecast for {{ p.surname }} here: {{ fc.reason_text }}.</p>
+    {%- endif %}
+  </section>
+  {%- endif %}
 
   <section class="pf-sec" aria-labelledby="pfSeasons">
     <h2 id="pfSeasons">By season {{ m.q("By season", "Appearances, minutes, goals, assists and cards in each season, from his appearances dated before " ~ d ~ ", all recorded competitions.", "appearances and games, as of " ~ d, expert=["Grouped by games.season of each appearance; only rows with date < " ~ d ~ ".", "A season with no recorded appearance is not listed: the snapshot covers some competitions only, so a missing season is a gap in the data, not proof he did not play.", "The season " ~ d ~ " falls in is marked so far."]) }}</h2>

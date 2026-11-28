@@ -1,5 +1,5 @@
-/* Replay a real transfer (/replay). The Dressing Room world (frontend/DESIGN.md): two shirts on one peg rail,
-   the clock in Graduate as the page's one big figure, the agent in --mark (navy, cream in dark), the club's
+/* Replay a real transfer (/replay), in the teal idiom: the club's signing and the agent's pick as a card pair with
+   their photos (context.photo_view), the clock as the page's one big figure, the agent in --mark, the club's
    signing in --club. Tokens come from app.css; nothing here defines a colour. */
 
 .rp{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
@@ -53,24 +53,27 @@
 .rp-b-fee b{color:var(--ink);white-space:nowrap}
 .rp-pitch{max-width:210px;margin:0}
 
-/* two shirts on one rail */
-.rp-rail{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 160px minmax(0,1fr);margin-top:26px;padding-top:0}
-.rp-rail-bar{position:absolute;left:-14px;right:-14px;top:9px;height:4px;border-radius:2px;background:var(--rail)}
-.rp-hanger{display:flex;flex-direction:column;align-items:center;text-align:center;min-width:0}
-.rp-peg{display:flex;flex-direction:column;align-items:center}
-.rp .rp-shirt{width:132px;margin-top:-1px;filter:var(--shirt-shadow)}
-.rp-who-lbl{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;font-weight:700;color:var(--muted);letter-spacing:.02em}
+/* the card pair: what the club did, what the agent picked */
+.rp-pair{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 56px minmax(0,1fr);align-items:stretch;margin-top:22px}
+.rp-pair.is-same{grid-template-columns:minmax(0,1fr) 170px minmax(0,1fr)}
+/* a flat well inside the story card (the article is the card): page ground, no border, no shadow */
+.rp-card{display:flex;flex-direction:column;min-width:0;background:var(--ground);border-radius:var(--r);padding:18px 20px}
+.rp-card-top{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center}
+.rp-card-id{min-width:0}
+.rp .rp-ph{--w:72px;--r:14px}
+.rp-credits{font-size:12px;color:var(--muted);margin-top:10px}
+.rp-who-lbl{display:flex;align-items:center;gap:8px;margin-top:0;font-size:13px;font-weight:700;color:var(--muted);letter-spacing:.02em}
 .rp-key{display:inline-block;width:16px;height:4px;border-radius:2px;flex:none}
 .rp-key.club{background:var(--club)}
 .rp-key.agent{background:var(--mark)}
 .rp-nm{font-size:23px;font-weight:700;letter-spacing:-.01em;line-height:1.25;margin-top:2px}
 .rp-from{font-size:14px;margin-top:2px;max-width:38ch}
-.rp-facts{display:grid;gap:0;margin-top:12px;width:100%;max-width:380px;text-align:left}
+.rp-facts{display:grid;gap:0;margin-top:14px;width:100%;text-align:left}
 .rp-facts>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;min-height:40px;border-top:1px solid var(--line-2)}
 .rp-facts dt{font-size:14px;color:var(--muted);font-weight:500;gap:2px}
 .rp-facts dd{font-size:16px;font-weight:600;text-align:right;white-space:nowrap}
-.rp-mid{display:flex;align-items:flex-start;justify-content:center;padding-top:96px}
-.rp-vs{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--ground);border:1px solid var(--line);font-weight:700;font-size:13px;color:var(--muted)}
+.rp-mid{display:flex;align-items:center;justify-content:center;padding:0 6px}
+.rp-vs{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--chip);border:1px solid var(--line);font-weight:700;font-size:13px;color:var(--muted)}
 .rp-same{font-size:14px;text-align:center;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .rp-same b{display:block;font-size:15px}
 
@@ -95,14 +98,14 @@
 
 /* chart marks (drawn by replay.js) */
 .rp-svg .grid line{stroke:var(--line-2);stroke-width:1}
-.rp-svg text.tick{fill:var(--muted);stroke:none;font:500 12px "Schibsted Grotesk",system-ui,sans-serif}
+.rp-svg text.tick{fill:var(--muted);stroke:none;font:500 12px "Plus Jakarta Sans",system-ui,sans-serif}
 .rp-svg .base{stroke:var(--rail);stroke-width:1}
 .rp-svg .known{fill:var(--hatch)}
-.rp-svg .unknown-t{fill:var(--faint);font:600 13px "Schibsted Grotesk",system-ui,sans-serif}
+.rp-svg .unknown-t{fill:var(--faint);font:600 13px "Plus Jakarta Sans",system-ui,sans-serif}
 .rp-svg .band{fill:var(--hatch)}
-.rp-svg .band-t{fill:var(--muted);font:500 11.5px "Schibsted Grotesk",system-ui,sans-serif}
+.rp-svg .band-t{fill:var(--muted);font:500 11.5px "Plus Jakarta Sans",system-ui,sans-serif}
 .rp-svg .now{stroke:var(--ink);stroke-width:1.5}
-.rp-svg .now-t{fill:var(--ink);font:700 12px "Schibsted Grotesk",system-ui,sans-serif}
+.rp-svg .now-t{fill:var(--ink);font:700 12px "Plus Jakarta Sans",system-ui,sans-serif}
 .rp-svg .ser{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
 .rp-svg .ser.club{stroke:var(--club)}
 .rp-svg .ser.agent{stroke:var(--mark)}
@@ -112,7 +115,7 @@
 .rp-svg .head{stroke:var(--panel);stroke-width:2.5}
 .rp-svg .head.club{fill:var(--club)}
 .rp-svg .head.agent{fill:var(--mark)}
-.rp-svg .lab{font:700 13px "Schibsted Grotesk",system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
+.rp-svg .lab{font:700 13px "Plus Jakarta Sans",system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
 .rp-svg .lab .sub{font-weight:500;fill:var(--muted)}
 .rp-svg .lab-bg{fill:var(--panel);opacity:.9}
 .rp-svg .xhair{stroke:var(--faint);stroke-width:1}
@@ -192,19 +195,14 @@
   .rp-pitch{display:none}
   .rp-budget{grid-template-columns:1fr}
   .rp-b-v{font-size:23px}
-  .rp-rail{grid-template-columns:minmax(0,1fr) minmax(0,1fr);row-gap:14px}
-  .rp-rail-bar{left:-16px;right:-16px}
-  .rp-mid{grid-column:1/-1;grid-row:2;padding-top:0}
+  .rp-pair,.rp-pair.is-same{grid-template-columns:minmax(0,1fr);row-gap:12px}
   .rp-mid:has(.rp-vs){display:none}
-  .rp-agent{grid-column:2;grid-row:1}
-  .rp .rp-shirt{width:96px}
+  .rp-card{padding:16px}
+  .rp .rp-ph{--w:56px;--r:12px}
   .rp-nm{font-size:17px}
   .rp-from{font-size:13px}
   .rp-facts dt{font-size:12.5px}
   .rp-facts dd{font-size:14px;white-space:normal}
-  .rp-facts>div{grid-template-columns:1fr;gap:0;padding:6px 0;text-align:center}
-  .rp-facts dd{text-align:center}
-  .rp-facts dt.hd{justify-content:center}
   .rp-svg{height:250px}
   .rp-out{grid-template-columns:1fr}
   .rp-o{padding:14px}
