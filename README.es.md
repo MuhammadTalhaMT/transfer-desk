@@ -38,7 +38,7 @@ uv run tda serve                     # panel at http://localhost:8000
 - **Sin clave**, sáltate el `export`. Todo el panel funciona: el lector sin conexión interpreta la petición con patrones y la explicación pasa a ser un resumen hecho con las cifras. Revisa sus etiquetas "Understood as", porque acierta menos (ver Resultados).
 - `uv run tda serve --demo` (después de `tda fetch`) abre una copia desechable de tres ejecuciones reales guardadas, con sus explicaciones, sin clave. Tu propio estado no se toca.
 - La clave se lee solo del shell; la app nunca carga un archivo `.env`. `uv run pytest -q` ejecuta los tests sin llamadas a la API.
-- **Tiempo.** El objetivo son 10 minutos. La única medición desde un clon limpio (2026-11-24) fue de unos 13.8 minutos, sobre todo `uv sync` con 7 min 10 s ([detalles](docs/details.md#quickstart-10-minute-target)).
+- **Tiempo.** El objetivo son 10 minutos. Desde un clon limpio con la caché de uv vacía (2026-11-28), la instalación, los modelos de 2022 y una primera respuesta del lector sin conexión tardaron unos 3.6 minutos. La pregunta en vivo con clave no se cronometró, y una conexión más lenta alarga sobre todo `uv sync`, que tardó 7 min 10 s el 2026-11-24 ([detalles](docs/details.md#quickstart-10-minute-target)).
 
 Después, en el panel (páginas en la barra lateral izquierda: Ask, Approvals, Track record, Replay, Activity):
 

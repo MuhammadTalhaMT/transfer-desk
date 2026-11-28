@@ -38,7 +38,7 @@ uv run tda serve                     # panel at http://localhost:8000
 - **Without a key**, skip the `export`. The whole panel works: the offline reader parses the request with patterns and the explanation becomes a summary from the figures. Check its "Understood as" chips, since it is less accurate (see Results).
 - `uv run tda serve --demo` (after `tda fetch`) opens a throwaway copy of three stored live runs with their explanations, no key needed. Your own state is not touched.
 - The key is read from the shell only; the app never loads a `.env` file. `uv run pytest -q` runs the tests with no API calls.
-- **Time.** The target is 10 minutes. The one fresh-clone timing (2026-11-24) was about 13.8 minutes, mostly `uv sync` at 7 min 10 s ([details](docs/details.md#quickstart-10-minute-target)).
+- **Time.** The target is 10 minutes. From a fresh clone with an empty uv cache (2026-11-28), setup plus the 2022 models and a first answer from the offline reader took about 3.6 minutes. The live ask with a key was not timed, and a slower connection mainly stretches `uv sync`, which took 7 min 10 s on 2026-11-24 ([details](docs/details.md#quickstart-10-minute-target)).
 
 Then, in the panel (pages in the left sidebar: Ask, Approvals, Track record, Replay, Activity):
 
