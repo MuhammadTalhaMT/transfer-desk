@@ -4,7 +4,9 @@
 
 Un club describe una necesidad de fichaje con sus propias palabras ("necesitamos un lateral izquierdo por menos de 3M EUR que encaje en LaLiga"); el agente la convierte en una optimización formal, la resuelve con un modelo de valor entrenado y un MILP sobre los datos disponibles a la fecha de la decisión, y explica la elección con una confianza calibrada y una fuente para cada cifra.
 
-**Resultado principal.** Sobre 6511 fichajes reales de verano de 2020 a 2023, los jugadores elegidos por el agente subieron una mediana de +53.8% en valor de mercado en dos años, frente a +33.3% de los jugadores que los clubes ficharon de verdad (crecimiento neto de la mediana de la temporada, sin contar los elegidos que salieron de las ligas cubiertas; [reports/backtest.md](reports/backtest.md), snapshot 2026-06-12, generado 2026-11-26). Esa ventaja es estrecha: en [Resultados](#resultados-sin-adornos) se ve dónde se mantiene y dónde es un empate.
+**Resultado principal.** Por cada euro de presupuesto, los jugadores elegidos por el agente crearon 0.38 EUR de valor de mercado en dos años; los que los clubes ficharon de verdad, 0.12 EUR. Es sobre 6511 fichajes reales de verano de 2020 a 2023, con el mismo presupuesto y el mismo modelo de precio en los dos lados, y un elegido que salió de las ligas cubiertas cuenta como valor cero (el agente gana por 0.26 EUR por euro de presupuesto, intervalo del 95% de 0.18 a 0.35; [reports/backtest.md](reports/backtest.md), sección "Value per budget euro", snapshot 2026-06-12, generado 2026-11-26). En crecimiento porcentual la ventaja es más estrecha, y jugador contra jugador está cerca de cara o cruz: en [Resultados](#resultados-sin-adornos) se ve dónde se mantiene y dónde es un empate.
+
+**Preparado para xTV.** El solver ordena a los jugadores según una previsión de valor (`ev_i` y `downside_i` en [milp.py](backend/solver/milp.py)) que lee como simples entradas. Usar el Expected Transfer Value de SoccerSolver es sustituir ese único modelo ([value.py](backend/models/value.py)); el solver, el backtest y el panel no cambian, y las mismas 6511 preguntas puntuarían las elecciones hechas con xTV.
 
 Entrega para el reto "AI Engineer, Agents" de SoccerSolver, opción 4.
 
@@ -45,7 +47,7 @@ Después, en el panel (páginas en la barra lateral izquierda: Ask, Approvals, T
 1. Abre el menú del reloj al pie de la barra lateral, elige `1 July 2022` en el selector de fecha y pulsa **Save**. Aparece la franja SIMULATED CLOCK y se entrenan los modelos de ese mes (de 40 a 100 s, `backend/api/warm.py`).
 2. En **Ask**, escribe `we need a left back under 3M EUR who fits LaLiga`. Obtienes la Spec interpretada, el problema formal, la elección y la alternativa, la confianza y las fuentes. Pulsa **Change this pick** para abrir el Transfer Agent y preguntar "¿y si el presupuesto es 5M?" o "¿por qué no X?".
 3. Pulsa **Reveal what happened by 2024-07-01** para ver el valor real del elegido 24 meses después.
-4. Pulsa **Watch this problem** y luego **+30 d** en el menú del reloj. Cuando cambia la elección, llega un borrador a **Approvals** para aprobarlo, editarlo o rechazarlo. **Activity** muestra los tokens, el coste y la traza.
+4. Pulsa **Watch this problem** y luego **+30 d** en el menú del reloj. Cuando cambia la elección, llega un borrador a **Approvals** para aprobarlo, editarlo o rechazarlo. **Activity** muestra los tokens, el coste y la traza. La elección de lateral izquierdo de arriba se mantiene 90 días, así que no aparece nada nuevo para ella. Para ver un cambio, pregunta `we need a right back under 5M EUR who fits LaLiga` y vigila esa: a +30 d su elección pasa de Jordan Teze a Yan Couto (resuelta de nuevo a 2022-07-31 con el Spec del lector sin clave, comprobado 2026-11-29; las otras 6 preguntas de prueba también cambian en 30 días).
 
 ## Resultados, sin adornos
 

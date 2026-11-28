@@ -4,7 +4,9 @@
 
 A club describes a recruitment need in plain words ("we need a left back under 3M EUR who fits LaLiga"); the agent turns it into a formal optimisation, solves it with a trained value model and a MILP on data as of the decision date, and explains the pick with a calibrated confidence and a source for every figure.
 
-**Headline.** On 6,511 real summer signings from 2020 to 2023, the agent's picks grew a median +53.8% in market value over two years, against +33.3% for the players the clubs actually signed (growth net of the season's median, picks that left the covered leagues excluded; [reports/backtest.md](reports/backtest.md), snapshot 2026-06-12, generated 2026-11-26). That lead is narrow: see [Results](#results-honest) for where it holds and where it is a tie.
+**Headline.** For every euro of budget, the agent's picks created EUR 0.38 of market value over two years; the players the clubs actually signed created EUR 0.12. That is on 6,511 real summer signings from 2020 to 2023, with the same budget and the same price model on both sides, and a pick that left the covered leagues counted as worth nothing (agent ahead by EUR 0.26 per budget euro, 95% interval 0.18 to 0.35; [reports/backtest.md](reports/backtest.md), section "Value per budget euro", snapshot 2026-06-12, generated 2026-11-26). On percentage growth the lead is narrower, and head to head it is close to a coin flip: see [Results](#results-honest) for where it holds and where it is a tie.
+
+**Built to take xTV.** The solver ranks players on a value forecast (`ev_i` and `downside_i` in [milp.py](backend/solver/milp.py)) that it reads as plain inputs. Swapping in SoccerSolver's Expected Transfer Value means replacing that one model ([value.py](backend/models/value.py)); the solver, the backtest and the panel stay as they are, and the same 6,511 questions would then score xTV-driven picks.
 
 Submission for SoccerSolver's "AI Engineer, Agents" challenge, option 4.
 
@@ -45,7 +47,7 @@ Then, in the panel (pages in the left sidebar: Ask, Approvals, Track record, Rep
 1. Open the clock menu at the foot of the sidebar, pick `1 July 2022` in the date picker and press **Save**. A SIMULATED CLOCK strip appears and that month's models train (40 to 100 s, `backend/api/warm.py`).
 2. On **Ask**, type `we need a left back under 3M EUR who fits LaLiga`. You get the parsed Spec, the formal problem, the pick and runner-up, the confidence and the sources. Press **Change this pick** to open the Transfer Agent and ask "what if the budget is 5M?" or "why not X?".
 3. Press **Reveal what happened by 2024-07-01** to see the pick's real value 24 months later.
-4. Press **Watch this problem**, then **+30 d** in the clock menu. When the pick changes, a draft lands in **Approvals** to approve, edit or reject. **Activity** shows tokens, cost and the trace.
+4. Press **Watch this problem**, then **+30 d** in the clock menu. When the pick changes, a draft lands in **Approvals** to approve, edit or reject. **Activity** shows tokens, cost and the trace. The left-back pick above holds for 90 days, so nothing new appears for it. To see a change, ask `we need a right back under 5M EUR who fits LaLiga` and watch that one: at +30 d its pick moves from Jordan Teze to Yan Couto (re-solved as of 2022-07-31 with the keyless reader's Spec, checked 2026-11-29; the 6 other test questions tried also change within 30 days).
 
 ## Results, honest
 
