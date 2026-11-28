@@ -426,6 +426,16 @@
 
 /* About him, the actions and the notes under them */
 .pc-whyband{margin-top:10px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);box-shadow:var(--card-shadow)}
+/* the two plain answers; the full band moves into "Show the details" (.ab-more) */
+.ab-simple .ab-v{font-size:17px;line-height:1.45;color:var(--ink-2);max-width:36ch;margin-bottom:12px}
+.ab-simple .ab-v strong{color:var(--ink);font-weight:800}
+.ab-simple .ab-s{font-size:13.5px;color:var(--muted);margin-top:2px}
+.dots.d10{grid-template-columns:repeat(10,1fr);gap:6px;max-width:220px;margin:4px 0 10px}
+.ab-more{border-top:0;margin-top:6px;padding-top:4px}
+.ab-more>.pc-whyband{margin-top:4px;box-shadow:none}
+.why.ab-simple .mn-key{display:none}
+.ab-simple .mn-svg{max-width:400px}
+@media (min-width:1101px){.pc-whyband.ab-simple:not(.n1){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .actions{align-items:center}
 .actions .btn-primary{height:48px}
 .act-note{margin-top:8px}

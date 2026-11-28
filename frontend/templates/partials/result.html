@@ -832,7 +832,37 @@
 {%- set ms = minutes_strip if minutes_strip is defined else none %}
 {%- set pick_sn = pick.surname if (pick.surname is defined and pick.surname) else none %}{# dict or Pydantic Pick alike #}
 <h2 class="sec-t">About {{ pick_sn or pick.name }}</h2>
-<div class="why pc-whyband {{ 'n1' if not has_settle else '' }}" id="why">
+{#- Two plain answers first (does he play, will he settle in), each with one small picture; everything else about
+    them sits in "Show the details" below, unchanged. -#}
+{%- set _pm = pick.prev_minutes if (pick.prev_minutes is defined and pick.prev_minutes is not none) else none %}
+<div class="why pc-whyband ab-simple {{ 'n1' if not has_settle else 'n2' }}" id="why">
+  <section aria-labelledby="ab1"><h3 id="ab1">Does {{ pick_sn or "he" }} play?</h3>
+    {%- if _pm is not none %}
+    <p class="ab-v"><strong>{{ "Yes" if _pm >= 900 else "Not much" }}</strong>: about {{ (_pm / 90)|round|int }} full games in the last 12 months.{{ m.cite(none, (), "Minutes of " ~ pick.name, ("data", m.int(_pm) ~ " minutes in all recorded competitions in the 365 days before " ~ as_of ~ ", summed from appearances dated before it; full games = minutes / 90."), prov) }}</p>
+    {%- else %}
+    <p class="ab-v">{{ pick.sub_position }}, the slot you asked for.</p>
+    {%- endif %}
+    {%- if ms %}{{ m.minutes_strip(ms) }}
+    <p class="ab-s">Each bar is one month. The dashed line is {{ ms.ref.matches }} full games in a month.</p>{% endif %}
+  </section>
+  {%- if has_settle %}
+  {%- set _to = settle.to or "the new league" %}
+  {%- set _n10 = (settle.rate * 10)|round|int %}
+  <section aria-labelledby="ab2"><h3 id="ab2">Will {{ pick_sn or "he" }} settle in{{ " " ~ settle.to if settle.to else "" }}?</h3>
+    {%- if settle.same %}
+    <p class="ab-v"><strong>He already plays there.</strong></p>
+    {%- else %}
+    <p class="ab-v"><strong>About {{ _n10 }} in 10</strong> chance he becomes a regular, judging by past moves{% if settle["from"] %} from {{ settle["from"] }} to {{ _to }}{% endif %}.{{ m.cite(none, (), "Estimate for this move", ("data", "Stored with the run: " ~ m.pct(settle.rate) ~ ", estimated from n = " ~ m.int(settle.n) ~ " past movers before " ~ as_of ~ " and pulled toward the league average when n is small, rounded to tenths. Regular = 900+ league minutes in the first season."), prov) }}</p>
+    <div class="dots d10" role="img" aria-label="About {{ _n10 }} in 10 chance he becomes a regular">{% for i in range(10) %}<i{% if i < _n10 %} class="on"{% endif %}></i>{% endfor %}</div>
+    {%- if settle.p0 is defined and settle.p0 is not none %}
+    <p class="ab-s">The average move into {{ _to }}: about {{ (settle.p0 * 10)|round|int }} in 10.</p>
+    {%- endif %}
+    {%- endif %}
+  </section>
+  {%- endif %}
+</div>
+<details class="pc-more ab-more"><summary>Show the details</summary>
+<div class="why pc-whyband {{ 'n1' if not has_settle else '' }}">
   <section aria-labelledby="w1"><h3 id="w1">Where {{ pick_sn or "he" }} plays {{ m.q("His minutes", "How much he played in the year before the decision date: the more regular his minutes, the surer the chance he plays.", "appearances before " ~ as_of,
           expert=["Minutes in all recorded competitions in the 365 days before " ~ as_of ~ ", summed from appearances dated before it (prev_minutes in backend/data/asof.py)."]) }}</h3>
     <p><strong>{{ pick.sub_position }}</strong>, the slot you asked for.{% if pick.foot is defined and pick.foot %} {{ pick.foot|capitalize }} foot.{% endif %}{% if pick.prev_minutes is defined and pick.prev_minutes is not none %} {{ m.int(pick.prev_minutes) }} minutes in the last 12 months before {{ as_of }}, all recorded competitions.{{ m.cite(none, (), "Minutes of " ~ pick.name, ("data", "Minutes in all recorded competitions in the 365 days before " ~ as_of ~ ", summed from appearances dated before it."), prov) }}{% endif %}</p>
@@ -844,7 +874,6 @@
                   ms.part_help,
                   "Reference: " ~ ms.ref.matches ~ " × 90 = " ~ ms.ref.minutes ~ " minutes, a fixed yardstick, not a figure from the data; cup and midweek games can push a month past it.",
                   "A month at 0 carries no reason: the snapshot has no injury or squad-list data."]) }}</h4>
-      {{ m.minutes_strip(ms) }}
       <p class="mn-cap">Minutes in {{ ms.played_whole }} of {{ ms.n_whole }} whole months{% if ms.part_cap %}; {{ ms.part_cap }}{% endif %}. Most: {{ ms.busiest.label }}, {{ m.int(ms.busiest.minutes) }}.{{ m.cite(none, (), "Minutes per month of " ~ pick.name, ("data", "appearances.minutes_played for this player dated " ~ ms.start ~ " to " ~ ms.end ~ ", summed by calendar month: the same rows as the " ~ m.int(ms.total) ~ " above, which they add up to."), prov) }}</p>
     </div>
     {%- endif %}
@@ -908,6 +937,7 @@
   </section>
   {%- endif %}
 </div>
+</details>
 {%- endif %}
 
 <div class="actions">

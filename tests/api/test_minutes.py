@@ -280,9 +280,10 @@ def page_w1(app_run) -> str:
     app = create_app(tmp / "app.db", warm=False, scheduler=False, backtest_path=tmp / "none.json")
     with TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
         html = client.get(f"/?run_id={run_id}").text
-    sec = re.search(r'<section aria-labelledby="w1">.*?</section>', html, re.S)
-    assert sec, "the where-he-plays section was not drawn"
-    return sec.group(0)
+    # The bars sit in the plain answer ("Does he play?", ab1); the sentence and the chart notes in the details (w1).
+    secs = [re.search(rf'<section aria-labelledby="{s}">.*?</section>', html, re.S) for s in ("ab1", "w1")]
+    assert all(secs), "the about sections were not drawn"
+    return "".join(s.group(0) for s in secs)
 
 
 def test_ask_page_bars_add_up_to_the_sentence(app_run):
