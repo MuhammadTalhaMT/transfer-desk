@@ -115,7 +115,7 @@ qualify row_number() over (partition by u.player_id order by u.d desc, u.src des
 def train_cohort_dates(test_as_of: date) -> list[date]:
     """1 July 2013 to 1 July T-3: the training cohorts of reports/features.json and reports/ea.json.
 
-    `score.cohort_dates` now stops at T-4 (commit 5144383 moved the calibration cohort to T-3 so its
+    `score.cohort_dates` now stops at T-4 (commit 29996da moved the calibration cohort to T-3 so its
     growth window is unclipped). The rank metric uses no calibration cohort, and a T-3 cohort's growth
     window ends before the test date, so T-3 stays a training cohort here, as in the EA test."""
     return [date(y, 7, 1) for y in range(2013, test_as_of.year - 2)]

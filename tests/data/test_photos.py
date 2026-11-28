@@ -197,15 +197,16 @@ def _key_tree(dst: Path, with_photos: bool) -> Path:
 
 
 # The cache keys photo code must not move. First measured on 26 Nov 2026 before any photo code existed; re-keyed
-# the same day after the calibration fix in 5144383 (the final backtest's checkpoints are filed under these), and on
-# 28 Nov 2026 after 80a5120 rewrote comments only, and the next commit fixed commit ids in comments and one report
-# sentence in backend/backtest/sweep.py. The keys hash raw source, comments included; no computation changed, so the
+# the same day after the calibration fix in 29996da (the final backtest's checkpoints are filed under these), and on
+# 28 Nov 2026 after 21a40ac rewrote comments only, and the next commit fixed commit ids in comments and one report
+# sentence in backend/backtest/sweep.py; source_tag moved again the same day when those commit ids were renumbered
+# (sweep tag 9d8225 became 7fc322). The keys hash raw source, comments included; no computation changed, so the
 # checkpoints under the old keys (95d49b6ccb78, 263c378b69ac, afadb238e327) hold the same results. A change here orphans the existing state/backtest and state/sweep checkpoints. Update only on a
 # deliberate re-key.
 BEFORE = {
     "source_hash": "9d05adc06d6f",
     "checkpoint_source": "9d05adc06d6fd60dd47b",
-    "source_tag": "9d05adc06d6fd60dd47b9d8225-fee_model",
+    "source_tag": "9d05adc06d6fd60dd47b7fc322-fee_model",
     "model_code_hash": "2608c9c09f66",
     "cohorts_source_hash": "189c900450bd",
     "pins_digest": "3632732871f5cb66f6807117fb70462f341f3d3db96ca49b6e16c6b43dd5a53c",
