@@ -33,8 +33,8 @@
         <dd{% if not c.budget_m %} class="off"{% endif %}>{% if c.budget_m %}EUR {{ c.budget_m }}M{% else %}not set{% endif %}</dd></div>
     </dl>
     <div class="sb-card-b">
-      <a class="sb-btn sb-btn-pri" href="/queue#club-h" data-club-open="edit" aria-label="Edit the club profile">Edit</a>
-      <a class="sb-btn" href="/queue#club-h" data-club-open="switch">Switch club</a>
+      <a class="sb-btn sb-btn-pri" href="/club" data-club-open="edit" aria-label="Edit the club profile">Edit</a>
+      <a class="sb-btn" href="/club" data-club-open="switch">Switch club</a>
     </div>
   </section>
   {%- else %}
@@ -48,9 +48,9 @@
       </div>
     </div>
     <div class="sb-card-b">
-      <a class="sb-btn sb-btn-pri" href="/queue#club-h" data-club-open="switch">Set your club</a>
+      <a class="sb-btn sb-btn-pri" href="/club" data-club-open="switch">Set your club</a>
     </div>
   </section>
   {%- endif %}
-  <a class="sb-crest-btn" href="/queue#club-h" data-club-open="edit" aria-label="Club profile: {{ _nm }}. Edit">{% if c.set %}{{ crest_tile() }}{% else %}<span class="crest is-empty" aria-hidden="true"></span>{% endif %}<span class="sb-tip" aria-hidden="true">{{ _nm }}</span></a>
+  <a class="sb-crest-btn" href="/club" data-club-open="edit" aria-label="Club profile: {{ _nm }}. Edit">{% if c.set %}{{ crest_tile() }}{% else %}<span class="crest is-empty" aria-hidden="true"></span>{% endif %}<span class="sb-tip" aria-hidden="true">{{ _nm }}</span></a>
 </div><!-- /sbClub -->

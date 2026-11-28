@@ -1,0 +1,12 @@
+{%- extends "base.html" -%}
+{%- import "partials/macros.html" as m -%}
+{%- set page = "club" -%}
+{%- block title %}Club profile · Transfer Decision Agent{% endblock -%}
+{%- block main %}
+{#- The club profile form on its own page (partials/club_profile.html, the same form as the sidebar's club drawer).
+    With JavaScript the sidebar's Edit and Switch club open the drawer instead; this page is where those links go
+    without it, and where a refused plain save comes back with the reason next to its field. Context: club. -#}
+<h1>Your club</h1>
+<p class="q-sub">Every question is read with this profile. The same form opens from the club card in the sidebar.</p>
+<div class="club-page">{% include "partials/club_profile.html" %}</div>
+{%- endblock %}

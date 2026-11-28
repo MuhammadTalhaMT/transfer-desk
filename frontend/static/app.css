@@ -429,7 +429,6 @@ details.lp pre{max-height:260px;overflow:auto;font-size:12px;background:var(--gr
 .side{padding:20px 22px}
 .side h3{display:flex;align-items:center;gap:4px;margin-bottom:8px}
 .side + .side{margin-top:18px}
-.side + #clubSection > .side{margin-top:18px}
 .watch{padding:12px 0;border-top:1px solid var(--line-2)}
 .watch:first-of-type{border-top:0}
 .memlist{list-style:none;padding:0;display:grid;gap:6px;margin-top:10px}

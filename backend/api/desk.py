@@ -65,11 +65,11 @@ def add_preference(
     Kind "own_club" takes `name` (the typed club) and `league`; "profile_positions" takes the `positions`
     checkboxes; the other profile defaults take `value`, and an empty one clears that default.
     A refused save stores nothing: HTMX (or a kind with no field in the club block) gets a 400 with the reason, a
-    plain form post gets the Queue page back (status 400) with the reason next to the field and the refused input
+    plain form post gets the /club page back (status 400) with the reason next to the field and the refused input
     kept in the field.
     From the sidebar's club drawer (HTMX with HX-Target cpBody) every outcome is a 200 drawer body
     (partials/club_panel.html): a refused save with the reason next to the field, a saved one with the sidebar
-    card out of band (and, on Queue, the page's own club profile section)."""
+    card out of band."""
     from backend.agent import memory
     from backend.api import clubs
 
@@ -88,14 +88,14 @@ def add_preference(
         draft = {"name": name, "league": league} if kind == memory.OWN_CLUB else positions if kind == repo.PROFILE_POSITIONS else value
         if _from_drawer(request) and kind in field_kinds:
             return _club_panel(request, con, errors={kind: msg}, draft={kind: draft})
-        if _is_htmx(request) or kind not in field_kinds:  # no field on Queue to show it next to
+        if _is_htmx(request) or kind not in field_kinds:  # no field on /club to show it next to
             raise HTTPException(400, msg) from None
-        return _queue_page(request, con, errors={kind: msg}, draft={kind: draft}, status_code=400)
+        return _club_page(request, con, errors={kind: msg}, draft={kind: draft}, status_code=400)
     if _from_drawer(request):
         return _club_panel(request, con, saved=True)
     if _is_htmx(request):
         return Response(status_code=200, headers={"HX-Refresh": "true"})
-    return RedirectResponse(request.headers.get("referer") or "/queue", status_code=303)
+    return RedirectResponse(request.headers.get("referer") or "/club", status_code=303)
 
 
 def _club(con, errors: dict | None = None, draft: dict | None = None) -> dict:
@@ -117,20 +117,12 @@ def _from_drawer(request: Request) -> bool:
 def _club_panel(request: Request, con, errors: dict | None = None, draft: dict | None = None,
                 saved: bool = False, removed: bool = False) -> HTMLResponse:  # fmt: skip
     """The club drawer's body (partials/club_panel.html). After a save or a removal it also carries the sidebar card
-    out of band, and on Queue the page's own club profile section, so neither shows the old profile. The page is the
-    one js/shell.js names in the X-Page header (body[data-page]); without it, the path of HX-Current-URL decides."""
-    from urllib.parse import urlsplit
-
-    page = request.headers.get("X-Page")
-    if page is None:
-        page = "queue" if urlsplit(request.headers.get("HX-Current-URL", "")).path == "/queue" else ""
-    on_queue = page == "queue"
+    out of band, so the card does not show the old profile."""
     changed = saved or removed
     card = cx.club_card(con)
     return _render(request, "partials/club_panel.html", {
         "club": _club(con, errors=errors, draft=draft), "saved": saved, "removed": removed, "static_url": "/static",
-        "club_card": card if changed else None, "queue_club": _club(con) if changed and on_queue else None,
-        "drawer_card": card,
+        "club_card": card if changed else None, "drawer_card": card,
     })  # fmt: skip
 
 
@@ -144,18 +136,22 @@ def club_card_partial(request: Request, con=Depends(get_db)):
 @router.get("/club/panel", response_class=HTMLResponse)
 def club_panel(request: Request, con=Depends(get_db)):
     """The club profile form for the sidebar's drawer, loaded when the drawer opens (partials/club_panel.html,
-    context `club` as on Queue). The same partial Queue includes, with ids prefixed "dr-"."""
+    context `club` as on /club). The same partial the /club page includes, with ids prefixed "dr-"."""
     return _club_panel(request, con)
 
 
-def _queue_page(request: Request, con, errors: dict, draft: dict, status_code: int) -> HTMLResponse:
-    """The Queue page with a refused club profile save shown next to its field (same context as `queue`)."""
-    from backend.api import proactive
+@router.get("/club", response_class=HTMLResponse)
+def club_page(request: Request, con=Depends(get_db)):
+    """The club profile form as a page (club.html): where the sidebar's Edit and Switch club links go without
+    JavaScript. With it they open the drawer instead."""
+    return _club_page(request, con)
 
-    return _render(request, "queue.html", base_ctx(con, "queue") | rv.approvals_view(con) | {
-        "watches": cx.watch_views(con), "club": _club(con, errors=errors, draft=draft),
-        "checks": proactive.watch_checks(con),
-    }, status_code=status_code)  # fmt: skip
+
+def _club_page(request: Request, con, errors: dict | None = None, draft: dict | None = None,
+               status_code: int = 200) -> HTMLResponse:  # fmt: skip
+    """The /club page, with a refused plain save shown next to its field when `errors` is given."""
+    return _render(request, "club.html", base_ctx(con, "club") | {"club": _club(con, errors=errors, draft=draft)},
+                   status_code=status_code)  # fmt: skip
 
 
 @router.post("/preferences/remove")
@@ -186,7 +182,7 @@ def remove_preference(request: Request, pref_id: int = FPath(ge=1, le=_ID_MAX), 
         return _club_panel(request, con, removed=was_active)
     if _is_htmx(request):
         return HTMLResponse("")
-    return RedirectResponse(request.headers.get("referer") or "/queue", status_code=303)
+    return RedirectResponse(request.headers.get("referer") or "/club", status_code=303)
 
 
 # ---------------------------------------------------------------- Queue
@@ -197,7 +193,7 @@ def queue(request: Request, con=Depends(get_db)):
     from backend.api import proactive
 
     return _render(request, "queue.html", base_ctx(con, "queue") | rv.approvals_view(con) | {
-        "watches": cx.watch_views(con), "club": _club(con), "checks": proactive.watch_checks(con),
+        "watches": cx.watch_views(con), "checks": proactive.watch_checks(con),
     })  # fmt: skip
 
 

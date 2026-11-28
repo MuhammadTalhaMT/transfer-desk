@@ -357,7 +357,7 @@ Watch dict:
 
 ## Club drawer: `partials/club_panel.html` (`GET /club/panel`, and the profile POSTs with `drawer=1`)
 
-Keys: `club` (as on Approvals, with `club_list`), `drawer_card` (`context.club_card`, always passed: the drawer head draws the current club, its crest with its credit as the title, else its initials), `club_card` (only when it changed) and `queue_club`. The drawer's ids are prefixed `dr-`.
+Keys: `club` (as on `/club`, with `club_list`), `drawer_card` (`context.club_card`, always passed: the drawer head draws the current club, its crest with its credit as the title, else its initials), `club_card` (only when it changed) and `queue_club`. The drawer's ids are prefixed `dr-`.
 - Club list: a search box (`#dr-club-q`, `data-club-filter`) and one radio per club in `#dr-club-id` (`role="radiogroup"`), grouped by league under sticky headings. Each club shows its crest (lazy) and "League · N players used in 2021/22" from `club_list`; "No club matches" shows when the filter matches nothing. One source note under the list covers the counts and the crests.
 - Non-EU places and Free squad places: −/+ steppers, an input bound to its own small form by `form=`, and a "No limit" / "Rule off" checkbox that empties or restores the value.
 - Every field saves on its own; `#cpErr`, `#cpStatus` and the per-field error ids are unchanged. js/shell.js opens and closes the drawer and fills `#cpStatus`; js/proactive.js runs the club filter and the steppers. The Approvals page's own copy of the form is unchanged.
@@ -555,8 +555,9 @@ Every run id, in a path, a query (`?run_id=`) or a form field (`/watches`), must
 | GET | `/runs/{id}/followup` | none | `partials/followup.html` with the conversation that run belongs to (`followup.chat_root`; see Transfer Agent column). 404 for an unknown run. |
 | POST | `/runs/{id}/followup` | `question` | `partials/followup.html`, answered on the posted run, the new follow-up last. Blocks while Claude picks tools (up to 240 s). Always 200 for a known run: a refused question comes back as `followup_issue` with nothing stored, a failed follow-up as its `issue`. 404 for an unknown run. |
 | POST | `/watches` | `run_id` | A short HTML note linking to Approvals ("See it in Approvals", HTMX), else a redirect to `/queue`. |
-| POST | `/preferences` | `kind`, `value` | `HX-Refresh: true`. 400 when the value is refused. From the club drawer (HTMX with `HX-Target: cpBody`) always a 200 `partials/club_panel.html`: a refused save with the reason under its field; a saved one with "Saved." and `#sbClub` out of band, plus the Approvals page's `#clubSection` out of band when the `X-Page` header is `queue` (without the header, when `HX-Current-URL` is `/queue`). |
+| POST | `/preferences` | `kind`, `value` | `HX-Refresh: true`. 400 when the value is refused. From the club drawer (HTMX with `HX-Target: cpBody`) always a 200 `partials/club_panel.html`: a refused save with the reason under its field; a saved one with "Saved." and `#sbClub` out of band. |
 | POST | `/preferences/{id}/remove` | none | An empty 200 body. From the club drawer: `partials/club_panel.html`, with "Removed." and the card (and the Approvals page's section) out of band when the id was active; a stale id gets the plain form back. |
+| GET | `/club` | none | `club.html`: the club profile form as a page (key `club`), where the sidebar's Edit and Switch club links go without JavaScript; a refused plain save to `/preferences` returns it with status 400 and the reason under its field. |
 | GET | `/club/panel` | none | `partials/club_panel.html`: the club profile form for the drawer (see Club drawer; ids prefixed `dr-`). |
 | GET | `/club/card` | none | `partials/club_card.html` alone (key `club_card`), for js/shell.js to redraw `#sbClub` after Back restores an older snapshot. |
 | GET | `/queue` | none | `queue.html` (Approvals) |

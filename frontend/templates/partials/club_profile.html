@@ -1,10 +1,10 @@
 {%- import "partials/macros.html" as m -%}
-{#- Club profile and remembered preferences: the one form, on Queue (queue.html) and in the sidebar's club drawer
-    (partials/club_panel.html). Key `club`: {line, league_id, leagues: [(id, label)],
+{#- Club profile and remembered preferences: the one form, in the sidebar's club drawer and on /club (club.html);
+    the drawer is partials/club_panel.html. Key `club`: {line, league_id, leagues: [(id, label)],
     club_id, club_name, club_groups: [{league_id, label, season, season_label, clubs: [(id, name)]}], club_season, club_listed,
     own_club_name, budget_m, positions, position_options, non_eu, squad_places, errors, draft,
     preferences: [{id, kind, text}]} (frontend/CONTEXT.md). The parser reads the club line with every question.
-    Optional `in_drawer`: ids get the prefix "dr-" (Approvals keeps its own ids, so both can be on one page) and
+    Optional `in_drawer`: ids get the prefix "dr-" (the /club page keeps its own ids, so both can be on one page) and
     each form also posts over HTMX into the drawer's body (#cpBody); every form still posts plainly without
     JavaScript. The drawer lays the same per-field forms out as the approved mock: the club as a filtered list
     with each club's crest and "N players used in <season>" (`club.club_list`, backend/api/clubs.py), steppers for
@@ -13,7 +13,7 @@
     hx-disabled-elt="find button" still finds its Save button. -#}
 {%- set in_drawer = in_drawer is defined and in_drawer %}
 {%- set P = "dr-" if in_drawer else "" %}
-{%- set hN = "h3" if in_drawer else "h4" %}{#- under the drawer's h2, or Queue's h3 -#}
+{%- set hN = "h3" if in_drawer else "h4" %}{#- under the drawer's h2, or the section's h3 on /club -#}
 {#- In the drawer a form's buttons are off while its request runs, so a double click sends one write. -#}
 {%- set hx = (' hx-post="/preferences" hx-target="#cpBody" hx-swap="innerHTML" hx-disabled-elt="find button"' if in_drawer else "")|safe %}
 {%- macro hx_rm(pid) %}{% if in_drawer %} hx-post="/preferences/{{ pid }}/remove" hx-target="#cpBody" hx-swap="innerHTML" hx-disabled-elt="find button"{% endif %}{% endmacro %}

@@ -225,12 +225,17 @@ def test_club_panel_returns_the_one_form_with_drawer_ids(env):
     assert 'aria-label="About: Non-EU places left"' in p  # the existing help leaf comes along
 
 
-def test_queue_still_shows_the_profile_form_once(env):
+def test_approvals_has_no_club_form_and_the_club_page_has_it_once(env):
+    """The club profile lives in the sidebar's drawer. Approvals no longer repeats it; /club holds it as plain posts
+    for a browser without JavaScript, which is where the sidebar's Edit and Switch club links go."""
     client, _ = env
     q = client.get("/queue").text
-    assert q.count('name="kind" value="profile_budget"') == 1
-    assert 'id="pf-budget"' in q and 'id="dr-pf-budget"' not in q
-    assert 'hx-target="#cpBody"' not in q  # Queue's forms stay plain posts
+    assert 'name="kind" value="profile_budget"' not in q and 'id="club-h"' not in q
+    c = client.get("/club").text
+    assert c.count('name="kind" value="profile_budget"') == 1
+    assert 'id="pf-budget"' in c and 'id="dr-pf-budget"' not in c
+    assert 'hx-target="#cpBody"' not in c  # the page's forms stay plain posts
+    assert 'href="/club" data-club-open="edit"' in sidebar(q)
 
 
 def test_a_drawer_save_updates_the_drawer_and_the_card(env):
@@ -243,16 +248,16 @@ def test_a_drawer_save_updates_the_drawer_and_the_card(env):
     oob = re.search(r'<div class="sb-club" id="sbClub" hx-swap-oob="true">', r.text)
     assert oob, "the sidebar card travels out of band"
     assert fact(card(r.text), "Default budget") == "EUR 4M"
-    assert 'id="clubSection"' not in r.text  # only Queue has the in-page copy to refresh
+    assert 'id="pf-budget"' not in r.text  # only the drawer's form comes back, never a page copy
 
 
-def test_a_drawer_save_on_queue_refreshes_the_in_page_form(env):
+def test_a_drawer_save_on_approvals_sends_only_the_drawer_and_the_card(env):
     client, con = env
     r = client.post("/preferences", data={"kind": "club", "value": "150"},
                     headers=DRAWER | {"HX-Current-URL": f"{ORIGIN}/queue"})  # fmt: skip
     assert r.status_code == 200 and memory.club_profile(db=con)["club_id"] == 150
-    sec = re.search(r'<div id="clubSection" hx-swap-oob="true">(.*?)<!-- /clubSection -->', r.text, re.S)
-    assert sec and 'id="pf-budget"' in sec.group(1) and 'id="dr-pf-budget"' not in sec.group(1)
+    assert 'id="dr-pf-budget"' in r.text and 'id="pf-budget"' not in r.text
+    assert r.text.count('hx-swap-oob="true"') == 1  # the sidebar card, nothing else
 
 
 def test_a_refused_drawer_save_shows_inline_and_saves_nothing(env):
@@ -277,7 +282,7 @@ def test_a_drawer_remove_updates_the_drawer_and_the_card(env):
 
 
 def test_plain_and_htmx_saves_keep_their_contract(env):
-    """Queue's own forms are unchanged: a plain post redirects, an HTMX post outside the drawer refreshes."""
+    """The /club page's own forms: a plain post redirects, an HTMX post outside the drawer refreshes."""
     client, con = env
     assert client.post("/preferences", data={"kind": "profile_budget", "value": "3"}, follow_redirects=False).status_code == 303
     r = client.post("/preferences", data={"kind": "profile_budget", "value": "3"}, headers=HX)
@@ -285,16 +290,13 @@ def test_plain_and_htmx_saves_keep_their_contract(env):
     assert client.post("/preferences", data={"kind": "profile_budget", "value": "abc"}, headers=HX).status_code == 400
 
 
-def test_a_drawer_save_names_its_page_for_the_queue_section(env):
-    """js/shell.js sends X-Page (body[data-page]): it decides, not the URL, which a refused plain save leaves at
-    /preferences while the page shown is Queue."""
-    client, _ = env
-    at_prefs = DRAWER | {"HX-Current-URL": f"{ORIGIN}/preferences"}
-    r = client.post("/preferences", data={"kind": "profile_budget", "value": "3"}, headers=at_prefs | {"X-Page": "queue"})
-    assert r.status_code == 200 and '<div id="clubSection" hx-swap-oob="true">' in r.text
-    r = client.post("/preferences", data={"kind": "profile_budget", "value": "4"},
-                    headers=DRAWER | {"HX-Current-URL": f"{ORIGIN}/queue", "X-Page": "ask"})  # fmt: skip
-    assert r.status_code == 200 and 'id="clubSection"' not in r.text
+def test_a_refused_plain_save_comes_back_on_the_club_page(env):
+    """Without JavaScript a refused save returns /club with the reason under the field and the input kept."""
+    client, con = env
+    r = client.post("/preferences", data={"kind": "profile_budget", "value": "900"}, follow_redirects=False)
+    assert r.status_code == 400 and "<title>Club profile" in r.text
+    assert 'id="pf-budget-err" role="alert"' in r.text and 'value="900"' in r.text
+    assert repo.PROFILE_BUDGET not in memory.profile_defaults(db=con)
 
 
 def test_a_drawer_remove_says_removed_and_a_stale_one_says_nothing(env):
@@ -338,7 +340,7 @@ def test_drawer_forms_turn_their_buttons_off_while_they_post(env):
     memory.add_preference(repo.PROFILE_BUDGET, "2", db=con)
     p = client.get("/club/panel").text
     assert p.count('hx-disabled-elt="find button"') == p.count("hx-post=") >= 6  # five saves and one forget
-    assert "hx-disabled-elt" not in client.get("/queue").text.split('id="club-h"', 1)[1].split("</section>", 1)[0]
+    assert "hx-disabled-elt" not in client.get("/club").text.split('id="club-h"', 1)[1].split("</section>", 1)[0]
 
 
 def test_drawer_has_message_slots_outside_its_swapped_body():

@@ -784,11 +784,6 @@
   /* Back and Forward restore the page as htmx saved it, which is mid-request: on Runs the clicked row still
      loading and marked over the old trace; on Ask the shirts lifted and dimmed and #why faded by the next ask.
      Put both back to rest. */
-  /* The drawer's requests name the page they come from, so a save on Queue also redraws Queue's own form. */
-  document.addEventListener("htmx:configRequest", function (e) {
-    var tg = e.detail && e.detail.target;
-    if (tg && tg.id === "cpBody") e.detail.headers["X-Page"] = document.body.getAttribute("data-page") || "";
-  });
   document.addEventListener("htmx:historyRestore", function () {
     if (run("historyRestore:early")) return; /* Ask: a snapshot taken mid-ask would poll again, so it reloads */
     /* The snapshot holds the sidebar as it was: the collapse button follows html[data-sb] again, and the club card

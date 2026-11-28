@@ -1,4 +1,4 @@
-"""Clubs listed in Queue > Club profile (backend/api/clubs.py): grouped by the league they play in for the season
+"""Clubs listed in Club profile (/club and the drawer) (backend/api/clubs.py): grouped by the league they play in for the season
 of the decision date, only for leagues whose players have minutes in the snapshot. Checked against real rows of
 the pinned snapshot: Elche played LaLiga 2022/23 and went down; Alavés and Granada came up for 2023/24."""
 

@@ -6,7 +6,7 @@
 {%- block page_js %}<script src="{{ static_url | default('/static') }}/js/queue.js" defer></script>{% endblock -%}
 {%- block main %}
 {#- Context: proposals (backend/api/runs_view.py approvals_view: proposal_card per proposal), counts, watches,
-    checks, club, pending_count. Waiting for you holds what still needs a person (pending, approved and not sent,
+    checks, pending_count. The club profile lives in the sidebar's club drawer. Waiting for you holds what still needs a person (pending, approved and not sent,
     stale); History holds what is decided for good (sent, rejected), newest first. -#}
 {%- set props = proposals if proposals is defined else [] %}
 {%- set waiting = props|selectattr("status", "in", ["pending", "approved", "stale"])|list %}
@@ -74,9 +74,6 @@
       </div>
       {%- endfor %}
     </section>
-    {#- Club profile and remembered preferences (partials/club_profile.html, the same form as the sidebar's club
-        drawer). A save from the drawer on this page sends this block again out of band. -#}
-    <div id="clubSection">{% include "partials/club_profile.html" %}</div><!-- /clubSection -->
   </aside>
 </div>
 {%- endblock %}
