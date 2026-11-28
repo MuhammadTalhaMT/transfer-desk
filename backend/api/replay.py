@@ -63,7 +63,10 @@ def replay(
 ):
     cfg = request.app.state.cfg
     cases_path = Path(cfg.backtest_path).parent / st.CASES_NAME
-    win = int(window) if window.strip().isdigit() else None
+    w = window.strip()
+    # A window is a year in ASCII digits: str.isdigit() also accepts "²", which int() rejects (a 500), and int()
+    # reads "٣" as 3. Anything else is no filter.
+    win = int(w) if w.isascii() and w.isdigit() and len(w) <= 4 else None
     filters = {"club": club.strip(), "player": player.strip(), "window": win, "position": position.strip()}
     ctx: dict = {
         "available": False, "cases_path": str(cases_path), "headline": st.headline(_report(cfg.backtest_path)),

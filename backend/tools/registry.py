@@ -17,7 +17,8 @@ backend/data, backend/models and config.py, and an unreadable cache file counts 
 key makes concurrent first requests wait for one training instead of each training. A test date before 2018-07-01
 leaves fewer than two training cohorts and raises `ToolError` with a plain message.
 
-Active snapshot: `duck()`, `data_version()` and `propose_action` use the active data_version, which is
+Active snapshot: `duck()` and `data_version()` use the active data_version (`propose_action` stamps its
+run's data_version, and the active one only for a proposal with no run), which is
 `meta.current_data_version` in the app's state database (`TDA_STATE_DB`, else `state/app.db`; written by the upstream trigger,
 `backend/scheduler/upstream.py`), falling back to the manifest's pinned version. A version the tracked
 `data/manifest.json` does not know is described in `state/upstream.json` (raw files and DuckDB path under
@@ -666,8 +667,22 @@ def _backtest_evidence(spec: Spec, report: dict, current_dv: str) -> ToolResult:
 
 
 def propose_action(run_id: int | None, kind: str, payload: dict, *, db: sqlite3.Connection) -> ToolResult:
-    """Queue a draft action for human approval. Nothing leaves the system until it is approved in the UI."""
-    pid = repo.insert_proposal(db, run_id, kind, payload, data_version())
+    """Queue a draft action for human approval. Nothing leaves the system until it is approved in the UI.
+
+    The proposal is stamped with its run's data_version, the snapshot its figures were computed on (as the MCP
+    server's `propose_action` does), so a run answered before an upstream switch is stale in the Queue and
+    cannot be approved. A run that records no data_version raises ToolError. Only a proposal with no run
+    (`run_id` None) takes the active snapshot."""
+    if run_id is None:
+        dv = data_version()
+    else:
+        run = repo.get_run(db, run_id)
+        if run is None:
+            raise ToolError(f"No run with id {run_id}.")
+        if not run.data_version:
+            raise ToolError(f"Run {run_id} does not record a data version, so a proposal cannot be checked for staleness.")
+        dv = run.data_version
+    pid = repo.insert_proposal(db, run_id, kind, payload, dv)
     return ToolResult({"proposal_id": pid, "status": "pending"}, [], 1)
 
 

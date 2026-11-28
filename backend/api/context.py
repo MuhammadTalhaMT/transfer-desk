@@ -248,7 +248,14 @@ def ask_context(con, run_id: int, *, reveal: Any = None, issues_from: Any = None
                        data_version=run.data_version)  # fmt: skip
     ctx["queued_proposal_id"] = ask_proposal_id(con, run.id) if ctx.get("source_run_id") else None
     ctx["rules"] = rules_view(con, run.id, spec, ctx["solution"], srow.payload)
+    ctx["reveal_ready"] = reveal_last_day(spec.as_of) <= registry.vocab().data_end
     return ctx
+
+
+def reveal_last_day(as_of: date) -> date:
+    """The last day of the outcome window a reveal reads (as_of + 640 to as_of + 820 days, `growth_window`), the
+    label p_beat_pool was calibrated on. A reveal needs the data to reach it (check_reveal, `reveal_ready`)."""
+    return growth_window(as_of, None)[1] - timedelta(days=1)
 
 
 def run_meta(run: repo.RunRow) -> dict:
@@ -2037,7 +2044,8 @@ def ask_display(spec: Spec, sol: dict, pool_points: list[dict] | None, payload: 
 
 
 def check_reveal(con, run_id: int, sim_clock: date, today: date, *, simulated: bool) -> tuple[Spec, Solution]:
-    """Raise RevealRefused unless the clock is in the past, the run has picks and the data covers +24 months."""
+    """Raise RevealRefused unless the clock is in the past, the run has picks and the data covers the whole
+    outcome window (to as_of + 820 days)."""
     if not simulated or sim_clock >= today:
         raise RevealRefused(
             f"Reveal needs the clock in the past; it is {sim_clock.isoformat()}. Set the clock to a past "
@@ -2049,11 +2057,12 @@ def check_reveal(con, run_id: int, sim_clock: date, today: date, *, simulated: b
         raise RevealRefused(f"There is no run R-{run_id:04d} to reveal.") from None
     if spec is None or srow is None or run.status != "ok" or not srow.solution.picks:
         raise RevealRefused(f"Run R-{run_id:04d} has no pick to reveal (status {run.status}).")
-    outcome = add_years(spec.as_of, 2)
+    # The whole outcome window must be in the data, not only as_of + 2 years (reveal_last_day).
+    last_day = reveal_last_day(spec.as_of)
     data_end = registry.vocab().data_end
-    if data_end < outcome:
+    if data_end < last_day:
         raise RevealRefused(
-            f"The outcome date {outcome.isoformat()} is after the snapshot's last valuation "
+            f"The outcome window ends on {last_day.isoformat()}, after the snapshot's last valuation "
             f"({data_end.isoformat()}), so there is nothing to reveal yet."
         )
     return spec, srow.solution

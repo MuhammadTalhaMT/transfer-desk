@@ -1482,8 +1482,18 @@ def _drift(before: Spec, after: Spec) -> list[str]:
     added = [p for p in a.exclude_player_ids if p not in b.exclude_player_ids]
     if added:
         out.append(f"{len(added)} more player{'s' if len(added) != 1 else ''} excluded")
+    dropped = [p for p in b.exclude_player_ids if p not in a.exclude_player_ids]
+    if dropped:
+        out.append(f"{len(dropped)} player{'s' if len(dropped) != 1 else ''} no longer excluded")
+    if a.max_non_eu != b.max_non_eu:  # overrides are applied to both sides, so this is memory's change
+        out.append(f"non-EU cap {'none' if a.max_non_eu is None else a.max_non_eu} "
+                   f"(was {'none' if b.max_non_eu is None else b.max_non_eu})")  # fmt: skip
+    if a.squad_places_free != b.squad_places_free:
+        out.append(f"free squad places {'rule off' if a.squad_places_free is None else a.squad_places_free} "
+                   f"(was {'rule off' if b.squad_places_free is None else b.squad_places_free})")  # fmt: skip
     if a.age_max != b.age_max:
-        out.append(f"maximum age {a.age_max} (was {'none' if b.age_max is None else b.age_max})")
+        out.append(f"maximum age {'none' if a.age_max is None else a.age_max} "
+                   f"(was {'none' if b.age_max is None else b.age_max})")  # fmt: skip
     if a.target_league != b.target_league:
         out.append(f"target league {a.target_league} (was {b.target_league or 'none'})")
     if a.club_id != b.club_id:  # the club profile names another club (or none) since the source run
@@ -1495,6 +1505,24 @@ def _drift(before: Spec, after: Spec) -> list[str]:
     return out
 
 
+def _as_parsed(stored: Spec, src: repo.SolutionRow | None, run_id: int) -> Spec:
+    """The source run's Spec as parsed, before memory (`parsed_spec` in its stored solution), for a re-solve to
+    apply the memory active now to, once. It takes the stored Spec's status ("ok"): any question the parse asked
+    was answered by a profile default, and `validate` asks again for a gap that default no longer fills. A
+    solution with no readable `parsed_spec` (stored before the key existed) gives the stored Spec, which already
+    has the source run's memory in it."""
+    raw = src.payload.get("parsed_spec") if src is not None else None
+    if not raw:
+        return stored
+    try:
+        parsed = Spec.model_validate(raw)
+    except Exception:
+        log.exception("run %s: the stored parsed_spec is unreadable; re-solving from the stored Spec", run_id)
+        return stored
+    return parsed.model_copy(deep=True, update={"status": stored.status, "clarification_question": None,
+                                                "unsupported_reason": None})  # fmt: skip
+
+
 def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
     """Re-solve a stored run's Spec with changed constraints, with no LLM call, and store it as a new run.
 
@@ -1504,14 +1532,19 @@ def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
     written; an unknown run, or one with no stored Spec, raises KeyError; a
     source Spec that is not "ok" (it asked a question or was unsupported) raises ValueError. So does an override
     the pipeline would turn into a stored question: an empty age range (after memory's stated maximum age), or
-    the squad rule with no club in the club profile for the target league. Nothing is written then.
+    the squad rule with no club in the club profile for the target league, or any other gap `validate` would ask
+    about (a profile budget or position that answered the source parse and was removed since). Nothing is
+    written then.
 
-    The new run goes through `run_request` with a parse function that returns the stored Spec with the
-    override applied and no usage, so no parse call is made or billed. Memory is applied again, as for a
-    watch re-solve (`apply` is idempotent): a player rejected since the source run stays out. The
-    override is noted in the Spec's assumptions, and the same note says when memory changed the other
-    constraints since the source run or the data snapshot differs from the one the source run used. Nothing is parsed, so the stored `parsed_spec` is the
-    source Spec with the override, before memory is applied again. The stored solution carries `source_run_id`, `overrides` and
+    The new run goes through `run_request` with a parse function that returns the source run's Spec as parsed
+    (its stored `parsed_spec`, before memory; `_as_parsed`) with the override applied and no usage, so no parse
+    call is made or billed. The pipeline applies the memory active now to it once, as for a watch re-solve: a
+    player rejected since the source run stays out, and a preference or profile default removed since no
+    longer applies. The override is noted in the Spec's assumptions, and the same note says when memory changed
+    the other constraints since the source run or the data snapshot differs from the one the source run used.
+    The stored `parsed_spec` of the new run is that un-baked Spec with the override, so a re-solve of it, or a
+    watch made from it, also starts before memory. A source solution stored before `parsed_spec` existed is
+    re-solved from its stored Spec. The stored solution carries `source_run_id`, `overrides` and
     `explanation_requested: False`, and the decision log gets a `resolve_run` row before the data tools.
 
     The explanation is not written: it is stored as "unavailable" with `NOT_REQUESTED_ISSUE`, so the run
@@ -1536,12 +1569,25 @@ def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
         def places_text(v: int | None) -> str:
             return "rule off" if v is None else f"{v} free registration place{'s' if v != 1 else ''}"
 
-        c0 = spec.constraints
+        # The re-solve starts from the source run's Spec as parsed, before memory, and the pipeline applies the
+        # memory active now to it once, so a preference removed since the source run no longer applies.
+        try:
+            src = repo.latest_solution_for_spec(db, run.spec_id)
+        except Exception:
+            log.exception("run %s: reading the source run's solution failed", run_id)
+            src = None
+        base = _as_parsed(spec, src, run_id)
+
+        c0 = spec.constraints  # what the source run solved: the "(was ...)" side of each note
         cov, wov = _split(ov)
         merged = c0.model_copy(update=cov)
         w0, w1 = spec.weights, spec.weights.model_copy(update=wov)
-        if merged.age_min is not None and merged.age_max is not None and merged.age_min > merged.age_max:
-            raise ValueError(f"the age range {merged.age_min} to {merged.age_max} is empty")
+        asked = base.constraints.model_copy(update=cov)  # the override on the as-parsed Spec, before memory
+        if asked.age_min is not None and asked.age_max is not None and asked.age_min > asked.age_max:
+            raise ValueError(f"the age range {asked.age_min} to {asked.age_max} is empty")
+        # The age range this re-solve will use, with the stated maximum age active now (not the source run's).
+        ages = agent_memory.apply(base.model_copy(deep=True, update={
+            "constraints": asked.model_copy(update={"club_id": None})}), db=db).constraints  # fmt: skip
         tail = f" on a re-solve of run R-{run_id:04d}; no new parse."
         notes = []
         if "max_non_eu" in ov:
@@ -1550,7 +1596,7 @@ def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
             notes.append(f"{SQUAD_NOTE_PREFIX}{places_text(ov['squad_places_free'])} "
                          f"(was {places_text(c0.squad_places_free)}){tail}")  # fmt: skip
         if "age_min" in ov or "age_max" in ov:
-            notes.append(f"{AGE_NOTE_PREFIX}{_age_text(merged.age_min, merged.age_max)} "
+            notes.append(f"{AGE_NOTE_PREFIX}{_age_text(ages.age_min, ages.age_max)} "
                          f"(was {_age_text(c0.age_min, c0.age_max)}){tail}")  # fmt: skip
         if "foot" in ov:
             notes.append(f"{FOOT_NOTE_PREFIX}{_foot_text(merged.foot)} (was {_foot_text(c0.foot)}){tail}")
@@ -1566,11 +1612,12 @@ def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
                 return ", ".join(f"{k} {getattr(w, k):g}" for k in ("lam", "kappa", "theta"))
 
             notes.append(f"{WEIGHTS_NOTE_PREFIX}{wtext(w1)} (was {wtext(w0)}){tail}")
-        # Memory is applied again in the pipeline; say so when that changes more than the override.
-        # The pipeline strips club_id before memory, so compare against the club the profile names now. The
-        # comparison starts from the overridden constraints, so the override itself never reads as drift.
+        # What the pipeline will solve: the override on the as-parsed Spec, memory applied (club_id stripped
+        # first, as the pipeline does), then validated. Compared with the source run's Spec plus the override, so
+        # the override itself never reads as drift; the club compares against the one the profile names now.
         pre = spec.model_copy(deep=True, update={"constraints": merged, "weights": w1})
-        bare = pre.model_copy(deep=True, update={"constraints": merged.model_copy(update={"club_id": None})})
+        trial = _with_overrides(base, ov, notes)  # the notes carry the switch lines memory reads
+        bare = trial.model_copy(deep=True, update={"constraints": trial.constraints.model_copy(update={"club_id": None})})
         after = agent_memory.apply(bare, db=db)
         a = after.constraints
         # Refuse here what the pipeline would turn into a stored question, so a refused re-solve changes nothing.
@@ -1580,7 +1627,11 @@ def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
         if a.squad_places_free is not None and a.club_id is None:
             raise ValueError("the squad rule reads your club's squad, and the club profile names no club in "
                              f"{a.target_league or 'this league'}; set the club in the club profile first")  # fmt: skip
-        changed = _drift(pre, after)
+        checked = validate(after, registry.vocab())
+        if checked.status != "ok":  # e.g. the profile budget that answered the source parse was removed since
+            why = checked.clarification_question or checked.unsupported_reason or checked.status
+            raise ValueError(f"the problem now needs an answer before it can be solved (\"{why}\")")
+        changed = _drift(pre, checked)
         if changed:
             notes[-1] += f" Memory changed since run R-{run_id:04d}: {', '.join(changed)}, so the pool differs too."
         try:
@@ -1590,19 +1641,18 @@ def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
         if run.data_version and dv_now and dv_now != run.data_version:
             notes[-1] += (f" The data snapshot changed since run R-{run_id:04d} ({run.data_version} to {dv_now}), "
                           "so values and prices may differ too.")
-        target = _with_overrides(spec, ov, notes)
+        # Stored by the pipeline as this run's `parsed_spec`: un-baked, so a re-solve of it or a watch made from it
+        # also applies only the memory active at its own solve.
+        target = _with_overrides(base, ov, notes)
 
         def same_spec(text: str, a: date, mem: list[str]):
             return target.model_copy(deep=True), None  # no usage: no parse row, nothing billed
 
         link: dict = {"source_run_id": run_id, "overrides": ov}
         reader: dict | None = None
-        try:  # carry the reader label: the re-solve reuses the source run's Spec, read by the same reader
-            src = repo.latest_solution_for_spec(db, run.spec_id)
-            if src is not None and src.payload.get("reader"):
-                reader = {"reader": src.payload["reader"], "reader_reason": src.payload.get("reader_reason")}
-        except Exception:
-            log.exception("run %s: reading the source run's reader failed", run_id)
+        # carry the reader label: the re-solve reuses the source run's Spec, read by the same reader
+        if src is not None and src.payload.get("reader"):
+            reader = {"reader": src.payload["reader"], "reader_reason": src.payload.get("reader_reason")}
         return run_request(target.source_text, target.as_of, "user", parse=same_spec, explain=_no_explain, db=db,
                            explain_when=lambda sol: NOT_REQUESTED, link=link, reader=reader)  # fmt: skip
     finally:

@@ -47,10 +47,12 @@
 {%- set _st = static_url if (static_url is defined and static_url) else "/static" -%}
 {%- set steps = steps if steps is defined else none -%}
 {%- import "partials/steps.html" as stp -%}
-{#- Reveal is offered only when the clock is in the past and the run is stored. -#}
+{#- Reveal is offered only when the clock is in the past, the run is stored and the data reaches the end of its
+    outcome window (reveal_ready, the same rule POST /reveal checks). -#}
 {%- set _sim = sim_clock if sim_clock is defined else none -%}
 {%- set _today = ((today() if today is callable else today) if today is defined else none) -%}
-{%- set reveal_open = run_id is not none and _sim is not none and _today is not none and m.date(_sim) < m.date(_today) -%}
+{%- set _rready = reveal_ready if reveal_ready is defined else true -%}
+{%- set reveal_open = _rready and run_id is not none and _sim is not none and _today is not none and m.date(_sim) < m.date(_today) -%}
 <div id="result" class="result" data-run="{{ run_id if run_id is not none else '' }}">
 
 {%- if error %}
