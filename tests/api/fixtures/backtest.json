@@ -3879,6 +3879,3560 @@
      "ece": 0.11762337232407186
     }
    }
-  }
+  },
+  "windows": [
+   {
+    "as_of": "2018-07-01",
+    "positions": {
+     "sign_one": {
+      "Attacking Midfield": {
+       "questions": 103,
+       "agent": {
+        "beat_n": 95,
+        "beats": 90,
+        "valued": 95,
+        "left": 8,
+        "growth": 1.023809523809524
+       },
+       "actual": {
+        "beat_n": 99,
+        "beats": 60,
+        "valued": 99,
+        "left": 4,
+        "growth": 0.1607142857142858
+       },
+       "max_mv": {
+        "beat_n": 91,
+        "beats": 20,
+        "valued": 91,
+        "left": 12,
+        "growth": -0.36507936507936506
+       },
+       "youngest": {
+        "beat_n": 68,
+        "beats": 24,
+        "valued": 68,
+        "left": 35,
+        "growth": -0.37499999999999994
+       },
+       "age_curve": {
+        "beat_n": 24,
+        "beats": 24,
+        "valued": 24,
+        "left": 79,
+        "growth": 13.464285714285717
+       },
+       "most_minutes": {
+        "beat_n": 56,
+        "beats": 33,
+        "valued": 56,
+        "left": 47,
+        "growth": 0.3714285714285715
+       }
+      },
+      "Central Midfield": {
+       "questions": 140,
+       "agent": {
+        "beat_n": 137,
+        "beats": 116,
+        "valued": 137,
+        "left": 2,
+        "growth": 2.333333333333334
+       },
+       "actual": {
+        "beat_n": 132,
+        "beats": 87,
+        "valued": 132,
+        "left": 7,
+        "growth": 0.4754222271266351
+       },
+       "max_mv": {
+        "beat_n": 122,
+        "beats": 26,
+        "valued": 122,
+        "left": 17,
+        "growth": -0.3469387755102041
+       },
+       "youngest": {
+        "beat_n": 122,
+        "beats": 122,
+        "valued": 122,
+        "left": 17,
+        "growth": 0.42857142857142866
+       },
+       "age_curve": {
+        "beat_n": 117,
+        "beats": 116,
+        "valued": 117,
+        "left": 22,
+        "growth": 4.714285714285714
+       },
+       "most_minutes": {
+        "beat_n": 135,
+        "beats": 76,
+        "valued": 135,
+        "left": 4,
+        "growth": 5.233766233766233
+       }
+      },
+      "Centre-Back": {
+       "questions": 232,
+       "agent": {
+        "beat_n": 218,
+        "beats": 171,
+        "valued": 218,
+        "left": 14,
+        "growth": 2.4285714285714284
+       },
+       "actual": {
+        "beat_n": 218,
+        "beats": 150,
+        "valued": 218,
+        "left": 14,
+        "growth": 0.5356681425330572
+       },
+       "max_mv": {
+        "beat_n": 215,
+        "beats": 69,
+        "valued": 215,
+        "left": 17,
+        "growth": -0.3142857142857142
+       },
+       "youngest": {
+        "beat_n": 167,
+        "beats": 163,
+        "valued": 167,
+        "left": 65,
+        "growth": 1.142857142857143
+       },
+       "age_curve": {
+        "beat_n": 223,
+        "beats": 222,
+        "valued": 223,
+        "left": 9,
+        "growth": 0.8367346938775512
+       },
+       "most_minutes": {
+        "beat_n": 120,
+        "beats": 8,
+        "valued": 120,
+        "left": 112,
+        "growth": -0.23809523809523808
+       }
+      },
+      "Centre-Forward": {
+       "questions": 204,
+       "agent": {
+        "beat_n": 198,
+        "beats": 129,
+        "valued": 198,
+        "left": 2,
+        "growth": 0.42857142857142866
+       },
+       "actual": {
+        "beat_n": 182,
+        "beats": 105,
+        "valued": 182,
+        "left": 18,
+        "growth": 0.22448979591836737
+       },
+       "max_mv": {
+        "beat_n": 172,
+        "beats": 29,
+        "valued": 172,
+        "left": 28,
+        "growth": -0.37499999999999994
+       },
+       "youngest": {
+        "beat_n": 199,
+        "beats": 177,
+        "valued": 199,
+        "left": 1,
+        "growth": 0.142857142857143
+       },
+       "age_curve": {
+        "beat_n": 194,
+        "beats": 39,
+        "valued": 194,
+        "left": 6,
+        "growth": -0.5714285714285715
+       },
+       "most_minutes": {
+        "beat_n": 193,
+        "beats": 124,
+        "valued": 193,
+        "left": 7,
+        "growth": 0.142857142857143
+       }
+      },
+      "Defensive Midfield": {
+       "questions": 112,
+       "agent": {
+        "beat_n": 101,
+        "beats": 61,
+        "valued": 101,
+        "left": 11,
+        "growth": 0.142857142857143
+       },
+       "actual": {
+        "beat_n": 107,
+        "beats": 73,
+        "valued": 107,
+        "left": 5,
+        "growth": 0.3492063492063493
+       },
+       "max_mv": {
+        "beat_n": 87,
+        "beats": 22,
+        "valued": 87,
+        "left": 25,
+        "growth": -0.3142857142857142
+       },
+       "youngest": {
+        "beat_n": 24,
+        "beats": 24,
+        "valued": 24,
+        "left": 88,
+        "growth": 0.7857142857142857
+       },
+       "age_curve": {
+        "beat_n": 109,
+        "beats": 109,
+        "valued": 109,
+        "left": 3,
+        "growth": 2.6734693877551026
+       },
+       "most_minutes": {
+        "beat_n": 106,
+        "beats": 8,
+        "valued": 106,
+        "left": 6,
+        "growth": -0.5714285714285715
+       }
+      },
+      "Goalkeeper": {
+       "questions": 122,
+       "agent": {
+        "beat_n": 114,
+        "beats": 51,
+        "valued": 114,
+        "left": 6,
+        "growth": -0.09963474280052194
+       },
+       "actual": {
+        "beat_n": 118,
+        "beats": 90,
+        "valued": 118,
+        "left": 2,
+        "growth": 0.7857142857142857
+       },
+       "max_mv": {
+        "beat_n": 82,
+        "beats": 29,
+        "valued": 82,
+        "left": 38,
+        "growth": -0.08571428571428562
+       },
+       "youngest": {
+        "beat_n": 109,
+        "beats": 106,
+        "valued": 109,
+        "left": 11,
+        "growth": 1.8571428571428577
+       },
+       "age_curve": {
+        "beat_n": 107,
+        "beats": 106,
+        "valued": 107,
+        "left": 12,
+        "growth": 1.8571428571428577
+       },
+       "most_minutes": {
+        "beat_n": 96,
+        "beats": 85,
+        "valued": 96,
+        "left": 24,
+        "growth": 0.142857142857143
+       }
+      },
+      "Left Midfield": {
+       "questions": 11,
+       "agent": {
+        "beat_n": 4,
+        "beats": 3,
+        "valued": 4,
+        "left": 7,
+        "growth": 0.1904761904761906
+       },
+       "actual": {
+        "beat_n": 11,
+        "beats": 9,
+        "valued": 11,
+        "left": 0,
+        "growth": 1.3809523809523812
+       },
+       "max_mv": {
+        "beat_n": 11,
+        "beats": 1,
+        "valued": 11,
+        "left": 0,
+        "growth": -0.4285714285714285
+       },
+       "youngest": {
+        "beat_n": 10,
+        "beats": 10,
+        "valued": 10,
+        "left": 1,
+        "growth": 0.1904761904761906
+       },
+       "age_curve": {
+        "beat_n": 10,
+        "beats": 10,
+        "valued": 10,
+        "left": 1,
+        "growth": 0.1904761904761906
+       },
+       "most_minutes": {
+        "beat_n": 8,
+        "beats": 0,
+        "valued": 8,
+        "left": 3,
+        "growth": -0.4285714285714285
+       }
+      },
+      "Left Winger": {
+       "questions": 100,
+       "agent": {
+        "beat_n": 85,
+        "beats": 50,
+        "valued": 85,
+        "left": 15,
+        "growth": 0.30612244897959184
+       },
+       "actual": {
+        "beat_n": 97,
+        "beats": 69,
+        "valued": 97,
+        "left": 3,
+        "growth": 0.9047619047619047
+       },
+       "max_mv": {
+        "beat_n": 92,
+        "beats": 12,
+        "valued": 92,
+        "left": 8,
+        "growth": -0.23809523809523808
+       },
+       "youngest": {
+        "beat_n": 89,
+        "beats": 89,
+        "valued": 89,
+        "left": 11,
+        "growth": 1.8571428571428577
+       },
+       "age_curve": {
+        "beat_n": 63,
+        "beats": 4,
+        "valued": 63,
+        "left": 36,
+        "growth": -0.1836734693877551
+       },
+       "most_minutes": {
+        "beat_n": 96,
+        "beats": 80,
+        "valued": 96,
+        "left": 4,
+        "growth": 2.516483516483517
+       }
+      },
+      "Left-Back": {
+       "questions": 90,
+       "agent": {
+        "beat_n": 87,
+        "beats": 55,
+        "valued": 87,
+        "left": 3,
+        "growth": 0.7142857142857143
+       },
+       "actual": {
+        "beat_n": 86,
+        "beats": 62,
+        "valued": 86,
+        "left": 4,
+        "growth": 0.5410282570588392
+       },
+       "max_mv": {
+        "beat_n": 85,
+        "beats": 18,
+        "valued": 85,
+        "left": 5,
+        "growth": -0.28571428571428564
+       },
+       "youngest": {
+        "beat_n": 86,
+        "beats": 79,
+        "valued": 86,
+        "left": 4,
+        "growth": 0.7261904761904763
+       },
+       "age_curve": {
+        "beat_n": 64,
+        "beats": 57,
+        "valued": 64,
+        "left": 26,
+        "growth": 0.7261904761904763
+       },
+       "most_minutes": {
+        "beat_n": 86,
+        "beats": 29,
+        "valued": 86,
+        "left": 4,
+        "growth": -0.14285714285714282
+       }
+      },
+      "Right Midfield": {
+       "questions": 4,
+       "agent": {
+        "beat_n": 3,
+        "beats": 3,
+        "valued": 3,
+        "left": 1,
+        "growth": -0.14285714285714282
+       },
+       "actual": {
+        "beat_n": 4,
+        "beats": 4,
+        "valued": 4,
+        "left": 0,
+        "growth": 0.5430334996209192
+       },
+       "max_mv": {
+        "beat_n": 3,
+        "beats": 3,
+        "valued": 3,
+        "left": 1,
+        "growth": -0.08571428571428562
+       },
+       "youngest": {
+        "beat_n": 0,
+        "beats": 0,
+        "valued": 0,
+        "left": 4,
+        "growth": null
+       },
+       "age_curve": {
+        "beat_n": 0,
+        "beats": 0,
+        "valued": 0,
+        "left": 3,
+        "growth": null
+       },
+       "most_minutes": {
+        "beat_n": 3,
+        "beats": 2,
+        "valued": 3,
+        "left": 1,
+        "growth": -0.08571428571428562
+       }
+      },
+      "Right Winger": {
+       "questions": 81,
+       "agent": {
+        "beat_n": 76,
+        "beats": 56,
+        "valued": 76,
+        "left": 5,
+        "growth": 1.2652141919202629
+       },
+       "actual": {
+        "beat_n": 75,
+        "beats": 46,
+        "valued": 75,
+        "left": 6,
+        "growth": 0.25000000000000006
+       },
+       "max_mv": {
+        "beat_n": 71,
+        "beats": 25,
+        "valued": 71,
+        "left": 10,
+        "growth": -0.28571428571428564
+       },
+       "youngest": {
+        "beat_n": 75,
+        "beats": 65,
+        "valued": 75,
+        "left": 6,
+        "growth": 1.5
+       },
+       "age_curve": {
+        "beat_n": 79,
+        "beats": 71,
+        "valued": 79,
+        "left": 1,
+        "growth": 1.5
+       },
+       "most_minutes": {
+        "beat_n": 72,
+        "beats": 67,
+        "valued": 72,
+        "left": 9,
+        "growth": 0.03896103896103906
+       }
+      },
+      "Right-Back": {
+       "questions": 82,
+       "agent": {
+        "beat_n": 82,
+        "beats": 70,
+        "valued": 82,
+        "left": 0,
+        "growth": 0.42857142857142866
+       },
+       "actual": {
+        "beat_n": 78,
+        "beats": 48,
+        "valued": 78,
+        "left": 4,
+        "growth": 0.3333333333333334
+       },
+       "max_mv": {
+        "beat_n": 73,
+        "beats": 18,
+        "valued": 73,
+        "left": 9,
+        "growth": -0.23809523809523808
+       },
+       "youngest": {
+        "beat_n": 82,
+        "beats": 82,
+        "valued": 82,
+        "left": 0,
+        "growth": 5.122448979591836
+       },
+       "age_curve": {
+        "beat_n": 82,
+        "beats": 82,
+        "valued": 82,
+        "left": 0,
+        "growth": 8.571428571428575
+       },
+       "most_minutes": {
+        "beat_n": 80,
+        "beats": 31,
+        "valued": 80,
+        "left": 2,
+        "growth": -0.04761904761904761
+       }
+      },
+      "Second Striker": {
+       "questions": 13,
+       "agent": {
+        "beat_n": 12,
+        "beats": 8,
+        "valued": 12,
+        "left": 1,
+        "growth": 0.142857142857143
+       },
+       "actual": {
+        "beat_n": 13,
+        "beats": 12,
+        "valued": 13,
+        "left": 0,
+        "growth": 0.9047619047619047
+       },
+       "max_mv": {
+        "beat_n": 13,
+        "beats": 2,
+        "valued": 13,
+        "left": 0,
+        "growth": -0.14285714285714282
+       },
+       "youngest": {
+        "beat_n": 7,
+        "beats": 7,
+        "valued": 7,
+        "left": 6,
+        "growth": 0.142857142857143
+       },
+       "age_curve": {
+        "beat_n": 0,
+        "beats": 0,
+        "valued": 0,
+        "left": 13,
+        "growth": null
+       },
+       "most_minutes": {
+        "beat_n": 10,
+        "beats": 0,
+        "valued": 10,
+        "left": 3,
+        "growth": -0.10714285714285711
+       }
+      }
+     }
+    }
+   },
+   {
+    "as_of": "2019-07-01",
+    "positions": {
+     "sign_one": {
+      "Attacking Midfield": {
+       "questions": 100,
+       "agent": {
+        "beat_n": 85,
+        "beats": 61,
+        "valued": 85,
+        "left": 14,
+        "growth": 0.6363636363636362
+       },
+       "actual": {
+        "beat_n": 91,
+        "beats": 55,
+        "valued": 91,
+        "left": 8,
+        "growth": 0.3257575757575758
+       },
+       "max_mv": {
+        "beat_n": 79,
+        "beats": 19,
+        "valued": 79,
+        "left": 20,
+        "growth": -0.3636363636363636
+       },
+       "youngest": {
+        "beat_n": 72,
+        "beats": 68,
+        "valued": 72,
+        "left": 27,
+        "growth": 17.18181818181818
+       },
+       "age_curve": {
+        "beat_n": 72,
+        "beats": 51,
+        "valued": 72,
+        "left": 26,
+        "growth": 2.535353535353535
+       },
+       "most_minutes": {
+        "beat_n": 73,
+        "beats": 37,
+        "valued": 73,
+        "left": 26,
+        "growth": 0.19318181818181823
+       }
+      },
+      "Central Midfield": {
+       "questions": 162,
+       "agent": {
+        "beat_n": 155,
+        "beats": 120,
+        "valued": 155,
+        "left": 7,
+        "growth": 1.2537878787878791
+       },
+       "actual": {
+        "beat_n": 153,
+        "beats": 105,
+        "valued": 153,
+        "left": 9,
+        "growth": 0.48484848484848486
+       },
+       "max_mv": {
+        "beat_n": 141,
+        "beats": 11,
+        "valued": 141,
+        "left": 21,
+        "growth": -0.3636363636363636
+       },
+       "youngest": {
+        "beat_n": 156,
+        "beats": 155,
+        "valued": 156,
+        "left": 6,
+        "growth": 6.15909090909091
+       },
+       "age_curve": {
+        "beat_n": 156,
+        "beats": 156,
+        "valued": 156,
+        "left": 6,
+        "growth": 78.5454545454545
+       },
+       "most_minutes": {
+        "beat_n": 144,
+        "beats": 61,
+        "valued": 144,
+        "left": 18,
+        "growth": -0.4696969696969697
+       }
+      },
+      "Centre-Back": {
+       "questions": 248,
+       "agent": {
+        "beat_n": 225,
+        "beats": 178,
+        "valued": 225,
+        "left": 23,
+        "growth": 1.121212121212121
+       },
+       "actual": {
+        "beat_n": 231,
+        "beats": 159,
+        "valued": 231,
+        "left": 17,
+        "growth": 0.5025252525252525
+       },
+       "max_mv": {
+        "beat_n": 207,
+        "beats": 56,
+        "valued": 207,
+        "left": 41,
+        "growth": -0.3636363636363636
+       },
+       "youngest": {
+        "beat_n": 244,
+        "beats": 217,
+        "valued": 244,
+        "left": 4,
+        "growth": 0.9886363636363636
+       },
+       "age_curve": {
+        "beat_n": 228,
+        "beats": 107,
+        "valued": 228,
+        "left": 20,
+        "growth": -0.045454545454545484
+       },
+       "most_minutes": {
+        "beat_n": 121,
+        "beats": 103,
+        "valued": 121,
+        "left": 127,
+        "growth": 0.2727272727272728
+       }
+      },
+      "Centre-Forward": {
+       "questions": 218,
+       "agent": {
+        "beat_n": 200,
+        "beats": 131,
+        "valued": 200,
+        "left": 18,
+        "growth": 0.39204545454545453
+       },
+       "actual": {
+        "beat_n": 207,
+        "beats": 130,
+        "valued": 207,
+        "left": 11,
+        "growth": 0.3636363636363636
+       },
+       "max_mv": {
+        "beat_n": 170,
+        "beats": 55,
+        "valued": 170,
+        "left": 48,
+        "growth": -0.3636363636363636
+       },
+       "youngest": {
+        "beat_n": 50,
+        "beats": 50,
+        "valued": 50,
+        "left": 168,
+        "growth": 3.960530626404847
+       },
+       "age_curve": {
+        "beat_n": 59,
+        "beats": 57,
+        "valued": 59,
+        "left": 159,
+        "growth": 5.186868686868688
+       },
+       "most_minutes": {
+        "beat_n": 99,
+        "beats": 89,
+        "valued": 99,
+        "left": 119,
+        "growth": 0.9886363636363636
+       }
+      },
+      "Defensive Midfield": {
+       "questions": 112,
+       "agent": {
+        "beat_n": 100,
+        "beats": 85,
+        "valued": 100,
+        "left": 11,
+        "growth": 0.39204545454545453
+       },
+       "actual": {
+        "beat_n": 105,
+        "beats": 72,
+        "valued": 105,
+        "left": 6,
+        "growth": 0.5909090909090909
+       },
+       "max_mv": {
+        "beat_n": 79,
+        "beats": 12,
+        "valued": 79,
+        "left": 32,
+        "growth": -0.3636363636363636
+       },
+       "youngest": {
+        "beat_n": 87,
+        "beats": 87,
+        "valued": 87,
+        "left": 24,
+        "growth": 3.971590909090909
+       },
+       "age_curve": {
+        "beat_n": 108,
+        "beats": 108,
+        "valued": 108,
+        "left": 3,
+        "growth": 1.6515151515151518
+       },
+       "most_minutes": {
+        "beat_n": 92,
+        "beats": 82,
+        "valued": 92,
+        "left": 19,
+        "growth": 4.568181818181819
+       }
+      },
+      "Goalkeeper": {
+       "questions": 129,
+       "agent": {
+        "beat_n": 96,
+        "beats": 82,
+        "valued": 96,
+        "left": 33,
+        "growth": 0.9441230221024777
+       },
+       "actual": {
+        "beat_n": 122,
+        "beats": 88,
+        "valued": 122,
+        "left": 7,
+        "growth": 0.6430838438455708
+       },
+       "max_mv": {
+        "beat_n": 106,
+        "beats": 34,
+        "valued": 106,
+        "left": 23,
+        "growth": -0.37026515151515155
+       },
+       "youngest": {
+        "beat_n": 126,
+        "beats": 124,
+        "valued": 126,
+        "left": 3,
+        "growth": 9.606060606060607
+       },
+       "age_curve": {
+        "beat_n": 114,
+        "beats": 112,
+        "valued": 114,
+        "left": 14,
+        "growth": 9.606060606060607
+       },
+       "most_minutes": {
+        "beat_n": 99,
+        "beats": 56,
+        "valued": 99,
+        "left": 30,
+        "growth": 0.2727272727272728
+       }
+      },
+      "Left Midfield": {
+       "questions": 6,
+       "agent": {
+        "beat_n": 6,
+        "beats": 5,
+        "valued": 6,
+        "left": 0,
+        "growth": 0.590909090909091
+       },
+       "actual": {
+        "beat_n": 6,
+        "beats": 6,
+        "valued": 6,
+        "left": 0,
+        "growth": 1.145181380564861
+       },
+       "max_mv": {
+        "beat_n": 6,
+        "beats": 2,
+        "valued": 6,
+        "left": 0,
+        "growth": -0.6022727272727272
+       },
+       "youngest": {
+        "beat_n": 5,
+        "beats": 5,
+        "valued": 5,
+        "left": 1,
+        "growth": 6.424242424242424
+       },
+       "age_curve": {
+        "beat_n": 5,
+        "beats": 5,
+        "valued": 5,
+        "left": 1,
+        "growth": 6.424242424242424
+       },
+       "most_minutes": {
+        "beat_n": 6,
+        "beats": 1,
+        "valued": 6,
+        "left": 0,
+        "growth": -0.6022727272727272
+       }
+      },
+      "Left Winger": {
+       "questions": 109,
+       "agent": {
+        "beat_n": 101,
+        "beats": 76,
+        "valued": 101,
+        "left": 8,
+        "growth": 1.2727272727272727
+       },
+       "actual": {
+        "beat_n": 97,
+        "beats": 61,
+        "valued": 97,
+        "left": 12,
+        "growth": 0.49732620320855614
+       },
+       "max_mv": {
+        "beat_n": 90,
+        "beats": 18,
+        "valued": 90,
+        "left": 19,
+        "growth": -0.2840909090909091
+       },
+       "youngest": {
+        "beat_n": 108,
+        "beats": 106,
+        "valued": 108,
+        "left": 1,
+        "growth": 4.833333333333334
+       },
+       "age_curve": {
+        "beat_n": 97,
+        "beats": 95,
+        "valued": 97,
+        "left": 12,
+        "growth": 4.833333333333334
+       },
+       "most_minutes": {
+        "beat_n": 108,
+        "beats": 43,
+        "valued": 108,
+        "left": 1,
+        "growth": -0.10511363636363631
+       }
+      },
+      "Left-Back": {
+       "questions": 111,
+       "agent": {
+        "beat_n": 92,
+        "beats": 70,
+        "valued": 92,
+        "left": 19,
+        "growth": 1.3810547006743263
+       },
+       "actual": {
+        "beat_n": 108,
+        "beats": 75,
+        "valued": 108,
+        "left": 3,
+        "growth": 0.8181818181818181
+       },
+       "max_mv": {
+        "beat_n": 87,
+        "beats": 32,
+        "valued": 87,
+        "left": 24,
+        "growth": -0.20454545454545453
+       },
+       "youngest": {
+        "beat_n": 92,
+        "beats": 80,
+        "valued": 92,
+        "left": 19,
+        "growth": 1.121212121212121
+       },
+       "age_curve": {
+        "beat_n": 84,
+        "beats": 82,
+        "valued": 84,
+        "left": 27,
+        "growth": 1.121212121212121
+       },
+       "most_minutes": {
+        "beat_n": 92,
+        "beats": 18,
+        "valued": 92,
+        "left": 19,
+        "growth": -0.3636363636363636
+       }
+      },
+      "Right Midfield": {
+       "questions": 10,
+       "agent": {
+        "beat_n": 9,
+        "beats": 6,
+        "valued": 9,
+        "left": 1,
+        "growth": 3.0909090909090917
+       },
+       "actual": {
+        "beat_n": 10,
+        "beats": 7,
+        "valued": 10,
+        "left": 0,
+        "growth": 1.1105794120443455
+       },
+       "max_mv": {
+        "beat_n": 10,
+        "beats": 4,
+        "valued": 10,
+        "left": 0,
+        "growth": -0.17845807807721462
+       },
+       "youngest": {
+        "beat_n": 1,
+        "beats": 1,
+        "valued": 1,
+        "left": 9,
+        "growth": 1.3863636363636365
+       },
+       "age_curve": {
+        "beat_n": 1,
+        "beats": 1,
+        "valued": 1,
+        "left": 9,
+        "growth": 1.3863636363636365
+       },
+       "most_minutes": {
+        "beat_n": 10,
+        "beats": 9,
+        "valued": 10,
+        "left": 0,
+        "growth": 0.19318181818181823
+       }
+      },
+      "Right Winger": {
+       "questions": 94,
+       "agent": {
+        "beat_n": 87,
+        "beats": 37,
+        "valued": 87,
+        "left": 7,
+        "growth": 0.06060606060606055
+       },
+       "actual": {
+        "beat_n": 88,
+        "beats": 60,
+        "valued": 88,
+        "left": 6,
+        "growth": 0.48815918792145396
+       },
+       "max_mv": {
+        "beat_n": 77,
+        "beats": 19,
+        "valued": 77,
+        "left": 17,
+        "growth": -0.26136363636363635
+       },
+       "youngest": {
+        "beat_n": 88,
+        "beats": 88,
+        "valued": 88,
+        "left": 6,
+        "growth": 28.829545454545457
+       },
+       "age_curve": {
+        "beat_n": 89,
+        "beats": 89,
+        "valued": 89,
+        "left": 5,
+        "growth": 28.829545454545457
+       },
+       "most_minutes": {
+        "beat_n": 88,
+        "beats": 58,
+        "valued": 88,
+        "left": 6,
+        "growth": 0.5909090909090909
+       }
+      },
+      "Right-Back": {
+       "questions": 121,
+       "agent": {
+        "beat_n": 106,
+        "beats": 87,
+        "valued": 106,
+        "left": 15,
+        "growth": 0.8039213484531299
+       },
+       "actual": {
+        "beat_n": 112,
+        "beats": 81,
+        "valued": 112,
+        "left": 9,
+        "growth": 0.5909090909090909
+       },
+       "max_mv": {
+        "beat_n": 116,
+        "beats": 11,
+        "valued": 116,
+        "left": 5,
+        "growth": -0.3636363636363636
+       },
+       "youngest": {
+        "beat_n": 66,
+        "beats": 52,
+        "valued": 66,
+        "left": 55,
+        "growth": 2.1818181818181817
+       },
+       "age_curve": {
+        "beat_n": 70,
+        "beats": 70,
+        "valued": 70,
+        "left": 51,
+        "growth": 2.1818181818181817
+       },
+       "most_minutes": {
+        "beat_n": 95,
+        "beats": 72,
+        "valued": 95,
+        "left": 26,
+        "growth": 5.363636363636363
+       }
+      },
+      "Second Striker": {
+       "questions": 11,
+       "agent": {
+        "beat_n": 11,
+        "beats": 8,
+        "valued": 11,
+        "left": 0,
+        "growth": 0.2373737373737374
+       },
+       "actual": {
+        "beat_n": 8,
+        "beats": 2,
+        "valued": 8,
+        "left": 3,
+        "growth": -0.30234021191486304
+       },
+       "max_mv": {
+        "beat_n": 11,
+        "beats": 2,
+        "valued": 11,
+        "left": 0,
+        "growth": -0.2657342657342657
+       },
+       "youngest": {
+        "beat_n": 10,
+        "beats": 10,
+        "valued": 10,
+        "left": 1,
+        "growth": 1.5454545454545456
+       },
+       "age_curve": {
+        "beat_n": 10,
+        "beats": 10,
+        "valued": 10,
+        "left": 1,
+        "growth": 1.5454545454545456
+       },
+       "most_minutes": {
+        "beat_n": 10,
+        "beats": 5,
+        "valued": 10,
+        "left": 1,
+        "growth": -0.14554475256658575
+       }
+      }
+     }
+    }
+   },
+   {
+    "as_of": "2020-07-01",
+    "positions": {
+     "sign_one": {
+      "Attacking Midfield": {
+       "questions": 96,
+       "agent": {
+        "beat_n": 93,
+        "beats": 80,
+        "valued": 93,
+        "left": 0,
+        "growth": 0.3333333333333333
+       },
+       "actual": {
+        "beat_n": 92,
+        "beats": 60,
+        "valued": 92,
+        "left": 1,
+        "growth": 0.44196818782900027
+       },
+       "max_mv": {
+        "beat_n": 87,
+        "beats": 7,
+        "valued": 87,
+        "left": 6,
+        "growth": -0.5416666666666667
+       },
+       "youngest": {
+        "beat_n": 93,
+        "beats": 83,
+        "valued": 93,
+        "left": 0,
+        "growth": 2.2820512820512824
+       },
+       "age_curve": {
+        "beat_n": 93,
+        "beats": 91,
+        "valued": 93,
+        "left": 0,
+        "growth": 2.2820512820512824
+       },
+       "most_minutes": {
+        "beat_n": 85,
+        "beats": 54,
+        "valued": 85,
+        "left": 8,
+        "growth": 0.12280701754385955
+       }
+      },
+      "Central Midfield": {
+       "questions": 105,
+       "agent": {
+        "beat_n": 101,
+        "beats": 79,
+        "valued": 101,
+        "left": 4,
+        "growth": 1.0512820512820513
+       },
+       "actual": {
+        "beat_n": 104,
+        "beats": 62,
+        "valued": 104,
+        "left": 1,
+        "growth": 0.4322297480788657
+       },
+       "max_mv": {
+        "beat_n": 94,
+        "beats": 30,
+        "valued": 94,
+        "left": 11,
+        "growth": -0.49363031645816674
+       },
+       "youngest": {
+        "beat_n": 105,
+        "beats": 67,
+        "valued": 105,
+        "left": 0,
+        "growth": 1.0512820512820513
+       },
+       "age_curve": {
+        "beat_n": 105,
+        "beats": 104,
+        "valued": 105,
+        "left": 0,
+        "growth": 5.666666666666667
+       },
+       "most_minutes": {
+        "beat_n": 14,
+        "beats": 10,
+        "valued": 14,
+        "left": 91,
+        "growth": 0.16666666666666663
+       }
+      },
+      "Centre-Back": {
+       "questions": 195,
+       "agent": {
+        "beat_n": 192,
+        "beats": 175,
+        "valued": 192,
+        "left": 2,
+        "growth": 7.421052631578946
+       },
+       "actual": {
+        "beat_n": 188,
+        "beats": 127,
+        "valued": 188,
+        "left": 6,
+        "growth": 0.41007237174807853
+       },
+       "max_mv": {
+        "beat_n": 179,
+        "beats": 26,
+        "valued": 179,
+        "left": 15,
+        "growth": -0.4285714285714286
+       },
+       "youngest": {
+        "beat_n": 194,
+        "beats": 170,
+        "valued": 194,
+        "left": 0,
+        "growth": 2.1999999999999993
+       },
+       "age_curve": {
+        "beat_n": 194,
+        "beats": 192,
+        "valued": 194,
+        "left": 0,
+        "growth": 2.1999999999999993
+       },
+       "most_minutes": {
+        "beat_n": 186,
+        "beats": 158,
+        "valued": 186,
+        "left": 8,
+        "growth": 0.3333333333333333
+       }
+      },
+      "Centre-Forward": {
+       "questions": 188,
+       "agent": {
+        "beat_n": 129,
+        "beats": 77,
+        "valued": 129,
+        "left": 58,
+        "growth": 0.4814814814814815
+       },
+       "actual": {
+        "beat_n": 185,
+        "beats": 132,
+        "valued": 185,
+        "left": 2,
+        "growth": 0.45454545454545436
+       },
+       "max_mv": {
+        "beat_n": 168,
+        "beats": 41,
+        "valued": 168,
+        "left": 19,
+        "growth": -0.44152812227773935
+       },
+       "youngest": {
+        "beat_n": 171,
+        "beats": 76,
+        "valued": 171,
+        "left": 16,
+        "growth": -0.11111111111111119
+       },
+       "age_curve": {
+        "beat_n": 141,
+        "beats": 40,
+        "valued": 141,
+        "left": 46,
+        "growth": -0.3333333333333333
+       },
+       "most_minutes": {
+        "beat_n": 185,
+        "beats": 94,
+        "valued": 185,
+        "left": 2,
+        "growth": 0.3333333333333333
+       }
+      },
+      "Defensive Midfield": {
+       "questions": 89,
+       "agent": {
+        "beat_n": 84,
+        "beats": 50,
+        "valued": 84,
+        "left": 4,
+        "growth": 0.1858541225631422
+       },
+       "actual": {
+        "beat_n": 86,
+        "beats": 49,
+        "valued": 86,
+        "left": 2,
+        "growth": 0.24034734589208454
+       },
+       "max_mv": {
+        "beat_n": 71,
+        "beats": 12,
+        "valued": 71,
+        "left": 17,
+        "growth": -0.393939393939394
+       },
+       "youngest": {
+        "beat_n": 85,
+        "beats": 61,
+        "valued": 85,
+        "left": 3,
+        "growth": 0.7435897435897435
+       },
+       "age_curve": {
+        "beat_n": 86,
+        "beats": 85,
+        "valued": 86,
+        "left": 2,
+        "growth": 0.3333333333333333
+       },
+       "most_minutes": {
+        "beat_n": 79,
+        "beats": 74,
+        "valued": 79,
+        "left": 9,
+        "growth": 0.5
+       }
+      },
+      "Goalkeeper": {
+       "questions": 134,
+       "agent": {
+        "beat_n": 125,
+        "beats": 95,
+        "valued": 125,
+        "left": 5,
+        "growth": 0.3333333333333333
+       },
+       "actual": {
+        "beat_n": 126,
+        "beats": 97,
+        "valued": 126,
+        "left": 4,
+        "growth": 0.3679711361135387
+       },
+       "max_mv": {
+        "beat_n": 121,
+        "beats": 62,
+        "valued": 121,
+        "left": 9,
+        "growth": -0.04761904761904761
+       },
+       "youngest": {
+        "beat_n": 125,
+        "beats": 125,
+        "valued": 125,
+        "left": 5,
+        "growth": 25.66666666666666
+       },
+       "age_curve": {
+        "beat_n": 125,
+        "beats": 125,
+        "valued": 125,
+        "left": 0,
+        "growth": 25.66666666666666
+       },
+       "most_minutes": {
+        "beat_n": 108,
+        "beats": 38,
+        "valued": 108,
+        "left": 22,
+        "growth": -0.11111111111111119
+       }
+      },
+      "Left Midfield": {
+       "questions": 4,
+       "agent": {
+        "beat_n": 4,
+        "beats": 2,
+        "valued": 4,
+        "left": 0,
+        "growth": 0.18065210538049425
+       },
+       "actual": {
+        "beat_n": 4,
+        "beats": 3,
+        "valued": 4,
+        "left": 0,
+        "growth": 1.2771001702132443
+       },
+       "max_mv": {
+        "beat_n": 4,
+        "beats": 2,
+        "valued": 4,
+        "left": 0,
+        "growth": 0.0459527207369815
+       },
+       "youngest": {
+        "beat_n": 4,
+        "beats": 0,
+        "valued": 4,
+        "left": 0,
+        "growth": -0.11111111111111119
+       },
+       "age_curve": {
+        "beat_n": 4,
+        "beats": 0,
+        "valued": 4,
+        "left": 0,
+        "growth": -0.11111111111111119
+       },
+       "most_minutes": {
+        "beat_n": 4,
+        "beats": 3,
+        "valued": 4,
+        "left": 0,
+        "growth": 0.14285714285714277
+       }
+      },
+      "Left Winger": {
+       "questions": 90,
+       "agent": {
+        "beat_n": 90,
+        "beats": 55,
+        "valued": 90,
+        "left": 0,
+        "growth": 0.38888888888888895
+       },
+       "actual": {
+        "beat_n": 90,
+        "beats": 47,
+        "valued": 90,
+        "left": 0,
+        "growth": 0.24999999999999994
+       },
+       "max_mv": {
+        "beat_n": 89,
+        "beats": 32,
+        "valued": 89,
+        "left": 1,
+        "growth": -0.1666666666666667
+       },
+       "youngest": {
+        "beat_n": 90,
+        "beats": 60,
+        "valued": 90,
+        "left": 0,
+        "growth": 0.7777777777777777
+       },
+       "age_curve": {
+        "beat_n": 90,
+        "beats": 64,
+        "valued": 90,
+        "left": 0,
+        "growth": 1.0317460317460314
+       },
+       "most_minutes": {
+        "beat_n": 90,
+        "beats": 33,
+        "valued": 90,
+        "left": 0,
+        "growth": -0.04761904761904761
+       }
+      },
+      "Left-Back": {
+       "questions": 107,
+       "agent": {
+        "beat_n": 101,
+        "beats": 67,
+        "valued": 101,
+        "left": 6,
+        "growth": 0.23456790123456786
+       },
+       "actual": {
+        "beat_n": 104,
+        "beats": 68,
+        "valued": 104,
+        "left": 3,
+        "growth": 0.5
+       },
+       "max_mv": {
+        "beat_n": 100,
+        "beats": 8,
+        "valued": 100,
+        "left": 7,
+        "growth": -0.3333333333333333
+       },
+       "youngest": {
+        "beat_n": 107,
+        "beats": 105,
+        "valued": 107,
+        "left": 0,
+        "growth": 1.1333333333333333
+       },
+       "age_curve": {
+        "beat_n": 107,
+        "beats": 106,
+        "valued": 107,
+        "left": 0,
+        "growth": 0.5384615384615382
+       },
+       "most_minutes": {
+        "beat_n": 107,
+        "beats": 9,
+        "valued": 107,
+        "left": 0,
+        "growth": -0.75
+       }
+      },
+      "Right Midfield": {
+       "questions": 14,
+       "agent": {
+        "beat_n": 14,
+        "beats": 14,
+        "valued": 14,
+        "left": 0,
+        "growth": 0.8181818181818181
+       },
+       "actual": {
+        "beat_n": 14,
+        "beats": 9,
+        "valued": 14,
+        "left": 0,
+        "growth": 0.9069251784911845
+       },
+       "max_mv": {
+        "beat_n": 14,
+        "beats": 6,
+        "valued": 14,
+        "left": 0,
+        "growth": -0.051787997041654
+       },
+       "youngest": {
+        "beat_n": 14,
+        "beats": 14,
+        "valued": 14,
+        "left": 0,
+        "growth": 2.4285714285714284
+       },
+       "age_curve": {
+        "beat_n": 14,
+        "beats": 14,
+        "valued": 14,
+        "left": 0,
+        "growth": 1.0512820512820513
+       },
+       "most_minutes": {
+        "beat_n": 14,
+        "beats": 13,
+        "valued": 14,
+        "left": 0,
+        "growth": 0.24999999999999994
+       }
+      },
+      "Right Winger": {
+       "questions": 77,
+       "agent": {
+        "beat_n": 77,
+        "beats": 62,
+        "valued": 77,
+        "left": 0,
+        "growth": 0.6666666666666667
+       },
+       "actual": {
+        "beat_n": 77,
+        "beats": 46,
+        "valued": 77,
+        "left": 0,
+        "growth": 0.2952380952380952
+       },
+       "max_mv": {
+        "beat_n": 73,
+        "beats": 9,
+        "valued": 73,
+        "left": 4,
+        "growth": -0.4102564102564103
+       },
+       "youngest": {
+        "beat_n": 62,
+        "beats": 56,
+        "valued": 62,
+        "left": 15,
+        "growth": 3.4444444444444455
+       },
+       "age_curve": {
+        "beat_n": 72,
+        "beats": 70,
+        "valued": 72,
+        "left": 5,
+        "growth": 3.9382716049382704
+       },
+       "most_minutes": {
+        "beat_n": 77,
+        "beats": 59,
+        "valued": 77,
+        "left": 0,
+        "growth": 0.3333333333333333
+       }
+      },
+      "Right-Back": {
+       "questions": 103,
+       "agent": {
+        "beat_n": 102,
+        "beats": 89,
+        "valued": 102,
+        "left": 1,
+        "growth": 0.9393939393939393
+       },
+       "actual": {
+        "beat_n": 102,
+        "beats": 68,
+        "valued": 102,
+        "left": 1,
+        "growth": 0.6228816518671588
+       },
+       "max_mv": {
+        "beat_n": 87,
+        "beats": 6,
+        "valued": 87,
+        "left": 16,
+        "growth": -0.4666666666666666
+       },
+       "youngest": {
+        "beat_n": 102,
+        "beats": 102,
+        "valued": 102,
+        "left": 1,
+        "growth": 7.333333333333333
+       },
+       "age_curve": {
+        "beat_n": 102,
+        "beats": 102,
+        "valued": 102,
+        "left": 1,
+        "growth": 7.333333333333333
+       },
+       "most_minutes": {
+        "beat_n": 85,
+        "beats": 73,
+        "valued": 85,
+        "left": 18,
+        "growth": 1.1818181818181819
+       }
+      },
+      "Second Striker": {
+       "questions": 7,
+       "agent": {
+        "beat_n": 5,
+        "beats": 5,
+        "valued": 5,
+        "left": 2,
+        "growth": 0.1594202898550724
+       },
+       "actual": {
+        "beat_n": 7,
+        "beats": 3,
+        "valued": 7,
+        "left": 0,
+        "growth": -0.24999999999999997
+       },
+       "max_mv": {
+        "beat_n": 4,
+        "beats": 0,
+        "valued": 4,
+        "left": 3,
+        "growth": -0.5833333333333334
+       },
+       "youngest": {
+        "beat_n": 7,
+        "beats": 7,
+        "valued": 7,
+        "left": 0,
+        "growth": 0.1594202898550724
+       },
+       "age_curve": {
+        "beat_n": 7,
+        "beats": 7,
+        "valued": 7,
+        "left": 0,
+        "growth": 0.1594202898550724
+       },
+       "most_minutes": {
+        "beat_n": 7,
+        "beats": 7,
+        "valued": 7,
+        "left": 0,
+        "growth": 1.4615384615384615
+       }
+      }
+     }
+    }
+   },
+   {
+    "as_of": "2021-07-01",
+    "positions": {
+     "sign_one": {
+      "Attacking Midfield": {
+       "questions": 88,
+       "agent": {
+        "beat_n": 83,
+        "beats": 56,
+        "valued": 83,
+        "left": 3,
+        "growth": 0.2500000000000001
+       },
+       "actual": {
+        "beat_n": 84,
+        "beats": 56,
+        "valued": 84,
+        "left": 2,
+        "growth": 0.5000000000000001
+       },
+       "max_mv": {
+        "beat_n": 77,
+        "beats": 17,
+        "valued": 77,
+        "left": 9,
+        "growth": -0.3999999999999999
+       },
+       "youngest": {
+        "beat_n": 85,
+        "beats": 68,
+        "valued": 85,
+        "left": 1,
+        "growth": 1.1
+       },
+       "age_curve": {
+        "beat_n": 85,
+        "beats": 68,
+        "valued": 85,
+        "left": 1,
+        "growth": 1.1
+       },
+       "most_minutes": {
+        "beat_n": 83,
+        "beats": 8,
+        "valued": 83,
+        "left": 3,
+        "growth": -0.24999999999999994
+       }
+      },
+      "Central Midfield": {
+       "questions": 175,
+       "agent": {
+        "beat_n": 173,
+        "beats": 129,
+        "valued": 173,
+        "left": 2,
+        "growth": 0.5000000000000001
+       },
+       "actual": {
+        "beat_n": 175,
+        "beats": 104,
+        "valued": 175,
+        "left": 0,
+        "growth": 0.3333333333333333
+       },
+       "max_mv": {
+        "beat_n": 159,
+        "beats": 23,
+        "valued": 159,
+        "left": 16,
+        "growth": -0.3999999999999999
+       },
+       "youngest": {
+        "beat_n": 174,
+        "beats": 126,
+        "valued": 174,
+        "left": 1,
+        "growth": 0.6035674514745464
+       },
+       "age_curve": {
+        "beat_n": 175,
+        "beats": 89,
+        "valued": 175,
+        "left": 0,
+        "growth": 0.7142857142857143
+       },
+       "most_minutes": {
+        "beat_n": 175,
+        "beats": 52,
+        "valued": 175,
+        "left": 0,
+        "growth": -0.09999999999999998
+       }
+      },
+      "Centre-Back": {
+       "questions": 273,
+       "agent": {
+        "beat_n": 259,
+        "beats": 198,
+        "valued": 259,
+        "left": 14,
+        "growth": 1.0
+       },
+       "actual": {
+        "beat_n": 269,
+        "beats": 189,
+        "valued": 269,
+        "left": 4,
+        "growth": 0.5000000000000001
+       },
+       "max_mv": {
+        "beat_n": 233,
+        "beats": 55,
+        "valued": 233,
+        "left": 40,
+        "growth": -0.43749999999999994
+       },
+       "youngest": {
+        "beat_n": 253,
+        "beats": 244,
+        "valued": 253,
+        "left": 20,
+        "growth": 0.5000000000000001
+       },
+       "age_curve": {
+        "beat_n": 219,
+        "beats": 197,
+        "valued": 219,
+        "left": 54,
+        "growth": 0.5000000000000001
+       },
+       "most_minutes": {
+        "beat_n": 239,
+        "beats": 163,
+        "valued": 239,
+        "left": 34,
+        "growth": 0.5000000000000001
+       }
+      },
+      "Centre-Forward": {
+       "questions": 228,
+       "agent": {
+        "beat_n": 223,
+        "beats": 200,
+        "valued": 223,
+        "left": 4,
+        "growth": 0.5000000000000001
+       },
+       "actual": {
+        "beat_n": 224,
+        "beats": 136,
+        "valued": 224,
+        "left": 3,
+        "growth": 0.2500000000000001
+       },
+       "max_mv": {
+        "beat_n": 209,
+        "beats": 21,
+        "valued": 209,
+        "left": 18,
+        "growth": -0.3999999999999999
+       },
+       "youngest": {
+        "beat_n": 225,
+        "beats": 215,
+        "valued": 225,
+        "left": 2,
+        "growth": 0.3500000000000001
+       },
+       "age_curve": {
+        "beat_n": 225,
+        "beats": 209,
+        "valued": 225,
+        "left": 2,
+        "growth": 0.3500000000000001
+       },
+       "most_minutes": {
+        "beat_n": 226,
+        "beats": 0,
+        "valued": 226,
+        "left": 1,
+        "growth": -0.24999999999999994
+       }
+      },
+      "Defensive Midfield": {
+       "questions": 112,
+       "agent": {
+        "beat_n": 108,
+        "beats": 97,
+        "valued": 108,
+        "left": 0,
+        "growth": 0.8
+       },
+       "actual": {
+        "beat_n": 107,
+        "beats": 80,
+        "valued": 107,
+        "left": 1,
+        "growth": 0.6500000000000002
+       },
+       "max_mv": {
+        "beat_n": 97,
+        "beats": 26,
+        "valued": 97,
+        "left": 11,
+        "growth": -0.29687499999999994
+       },
+       "youngest": {
+        "beat_n": 108,
+        "beats": 106,
+        "valued": 108,
+        "left": 0,
+        "growth": 1.0
+       },
+       "age_curve": {
+        "beat_n": 108,
+        "beats": 107,
+        "valued": 108,
+        "left": 0,
+        "growth": 1.0
+       },
+       "most_minutes": {
+        "beat_n": 108,
+        "beats": 36,
+        "valued": 108,
+        "left": 0,
+        "growth": -0.3478260869565217
+       }
+      },
+      "Goalkeeper": {
+       "questions": 151,
+       "agent": {
+        "beat_n": 142,
+        "beats": 91,
+        "valued": 142,
+        "left": 9,
+        "growth": 0.5000000000000001
+       },
+       "actual": {
+        "beat_n": 149,
+        "beats": 102,
+        "valued": 149,
+        "left": 2,
+        "growth": 0.5000000000000001
+       },
+       "max_mv": {
+        "beat_n": 138,
+        "beats": 26,
+        "valued": 138,
+        "left": 13,
+        "growth": -0.24999999999999994
+       },
+       "youngest": {
+        "beat_n": 151,
+        "beats": 124,
+        "valued": 151,
+        "left": 0,
+        "growth": 0.8
+       },
+       "age_curve": {
+        "beat_n": 149,
+        "beats": 133,
+        "valued": 149,
+        "left": 2,
+        "growth": 0.8750000000000001
+       },
+       "most_minutes": {
+        "beat_n": 151,
+        "beats": 36,
+        "valued": 151,
+        "left": 0,
+        "growth": -0.625
+       }
+      },
+      "Left Midfield": {
+       "questions": 11,
+       "agent": {
+        "beat_n": 10,
+        "beats": 9,
+        "valued": 10,
+        "left": 0,
+        "growth": 0.12500000000000008
+       },
+       "actual": {
+        "beat_n": 10,
+        "beats": 7,
+        "valued": 10,
+        "left": 0,
+        "growth": 0.27279220613578564
+       },
+       "max_mv": {
+        "beat_n": 10,
+        "beats": 5,
+        "valued": 10,
+        "left": 0,
+        "growth": -0.13397459621556132
+       },
+       "youngest": {
+        "beat_n": 10,
+        "beats": 6,
+        "valued": 10,
+        "left": 0,
+        "growth": 0.12500000000000008
+       },
+       "age_curve": {
+        "beat_n": 10,
+        "beats": 6,
+        "valued": 10,
+        "left": 0,
+        "growth": 0.12500000000000008
+       },
+       "most_minutes": {
+        "beat_n": 9,
+        "beats": 5,
+        "valued": 9,
+        "left": 1,
+        "growth": 0.12500000000000008
+       }
+      },
+      "Left Winger": {
+       "questions": 119,
+       "agent": {
+        "beat_n": 115,
+        "beats": 67,
+        "valued": 115,
+        "left": 1,
+        "growth": 0.5000000000000001
+       },
+       "actual": {
+        "beat_n": 115,
+        "beats": 70,
+        "valued": 115,
+        "left": 1,
+        "growth": 0.31250000000000006
+       },
+       "max_mv": {
+        "beat_n": 112,
+        "beats": 33,
+        "valued": 112,
+        "left": 4,
+        "growth": -0.24999999999999994
+       },
+       "youngest": {
+        "beat_n": 115,
+        "beats": 91,
+        "valued": 115,
+        "left": 1,
+        "growth": 0.5000000000000001
+       },
+       "age_curve": {
+        "beat_n": 109,
+        "beats": 108,
+        "valued": 109,
+        "left": 7,
+        "growth": 0.5000000000000001
+       },
+       "most_minutes": {
+        "beat_n": 116,
+        "beats": 8,
+        "valued": 116,
+        "left": 0,
+        "growth": -0.45833333333333326
+       }
+      },
+      "Left-Back": {
+       "questions": 125,
+       "agent": {
+        "beat_n": 124,
+        "beats": 63,
+        "valued": 124,
+        "left": 1,
+        "growth": 0.3480755514093758
+       },
+       "actual": {
+        "beat_n": 123,
+        "beats": 70,
+        "valued": 123,
+        "left": 2,
+        "growth": 0.3500000000000001
+       },
+       "max_mv": {
+        "beat_n": 118,
+        "beats": 19,
+        "valued": 118,
+        "left": 7,
+        "growth": -0.35714285714285715
+       },
+       "youngest": {
+        "beat_n": 125,
+        "beats": 55,
+        "valued": 125,
+        "left": 0,
+        "growth": 0.04999999999999999
+       },
+       "age_curve": {
+        "beat_n": 124,
+        "beats": 47,
+        "valued": 124,
+        "left": 1,
+        "growth": -0.43749999999999994
+       },
+       "most_minutes": {
+        "beat_n": 123,
+        "beats": 35,
+        "valued": 123,
+        "left": 2,
+        "growth": -0.24999999999999994
+       }
+      },
+      "Right Midfield": {
+       "questions": 12,
+       "agent": {
+        "beat_n": 10,
+        "beats": 8,
+        "valued": 10,
+        "left": 1,
+        "growth": 0.5000000000000001
+       },
+       "actual": {
+        "beat_n": 11,
+        "beats": 6,
+        "valued": 11,
+        "left": 0,
+        "growth": 0.2500000000000001
+       },
+       "max_mv": {
+        "beat_n": 10,
+        "beats": 4,
+        "valued": 10,
+        "left": 1,
+        "growth": -0.24999999999999994
+       },
+       "youngest": {
+        "beat_n": 10,
+        "beats": 10,
+        "valued": 10,
+        "left": 1,
+        "growth": 0.5000000000000001
+       },
+       "age_curve": {
+        "beat_n": 10,
+        "beats": 10,
+        "valued": 10,
+        "left": 1,
+        "growth": 0.5000000000000001
+       },
+       "most_minutes": {
+        "beat_n": 10,
+        "beats": 5,
+        "valued": 10,
+        "left": 1,
+        "growth": 0.22474487139158908
+       }
+      },
+      "Right Winger": {
+       "questions": 100,
+       "agent": {
+        "beat_n": 99,
+        "beats": 62,
+        "valued": 99,
+        "left": 0,
+        "growth": 0.31250000000000006
+       },
+       "actual": {
+        "beat_n": 97,
+        "beats": 58,
+        "valued": 97,
+        "left": 2,
+        "growth": 0.28571428571428575
+       },
+       "max_mv": {
+        "beat_n": 93,
+        "beats": 16,
+        "valued": 93,
+        "left": 6,
+        "growth": -0.3999999999999999
+       },
+       "youngest": {
+        "beat_n": 99,
+        "beats": 98,
+        "valued": 99,
+        "left": 0,
+        "growth": 1.5
+       },
+       "age_curve": {
+        "beat_n": 99,
+        "beats": 79,
+        "valued": 99,
+        "left": 0,
+        "growth": 1.5
+       },
+       "most_minutes": {
+        "beat_n": 99,
+        "beats": 14,
+        "valued": 99,
+        "left": 0,
+        "growth": -0.3999999999999999
+       }
+      },
+      "Right-Back": {
+       "questions": 106,
+       "agent": {
+        "beat_n": 100,
+        "beats": 80,
+        "valued": 100,
+        "left": 6,
+        "growth": 0.5000000000000001
+       },
+       "actual": {
+        "beat_n": 104,
+        "beats": 62,
+        "valued": 104,
+        "left": 2,
+        "growth": 0.28571428571428575
+       },
+       "max_mv": {
+        "beat_n": 88,
+        "beats": 13,
+        "valued": 88,
+        "left": 18,
+        "growth": -0.3999999999999999
+       },
+       "youngest": {
+        "beat_n": 106,
+        "beats": 100,
+        "valued": 106,
+        "left": 0,
+        "growth": 2.0000000000000004
+       },
+       "age_curve": {
+        "beat_n": 102,
+        "beats": 86,
+        "valued": 102,
+        "left": 4,
+        "growth": 3.5000000000000004
+       },
+       "most_minutes": {
+        "beat_n": 83,
+        "beats": 59,
+        "valued": 83,
+        "left": 23,
+        "growth": 0.20000000000000012
+       }
+      },
+      "Second Striker": {
+       "questions": 9,
+       "agent": {
+        "beat_n": 8,
+        "beats": 5,
+        "valued": 8,
+        "left": 0,
+        "growth": 0.44337567297406455
+       },
+       "actual": {
+        "beat_n": 8,
+        "beats": 4,
+        "valued": 8,
+        "left": 0,
+        "growth": -0.2604900271125479
+       },
+       "max_mv": {
+        "beat_n": 7,
+        "beats": 3,
+        "valued": 7,
+        "left": 1,
+        "growth": -0.3749999999999999
+       },
+       "youngest": {
+        "beat_n": 8,
+        "beats": 8,
+        "valued": 8,
+        "left": 0,
+        "growth": 0.6875
+       },
+       "age_curve": {
+        "beat_n": 8,
+        "beats": 8,
+        "valued": 8,
+        "left": 0,
+        "growth": 0.666666666666667
+       },
+       "most_minutes": {
+        "beat_n": 8,
+        "beats": 3,
+        "valued": 8,
+        "left": 0,
+        "growth": -0.3876275643042054
+       }
+      }
+     }
+    }
+   },
+   {
+    "as_of": "2022-07-01",
+    "positions": {
+     "sign_one": {
+      "Attacking Midfield": {
+       "questions": 136,
+       "agent": {
+        "beat_n": 122,
+        "beats": 102,
+        "valued": 122,
+        "left": 10,
+        "growth": 1.1333333333333333
+       },
+       "actual": {
+        "beat_n": 123,
+        "beats": 73,
+        "valued": 123,
+        "left": 9,
+        "growth": 0.1851851851851851
+       },
+       "max_mv": {
+        "beat_n": 87,
+        "beats": 26,
+        "valued": 87,
+        "left": 45,
+        "growth": -0.393939393939394
+       },
+       "youngest": {
+        "beat_n": 123,
+        "beats": 99,
+        "valued": 123,
+        "left": 9,
+        "growth": 0.0
+       },
+       "age_curve": {
+        "beat_n": 125,
+        "beats": 21,
+        "valued": 125,
+        "left": 7,
+        "growth": -0.06666666666666675
+       },
+       "most_minutes": {
+        "beat_n": 100,
+        "beats": 56,
+        "valued": 100,
+        "left": 32,
+        "growth": 0.9047619047619047
+       }
+      },
+      "Central Midfield": {
+       "questions": 203,
+       "agent": {
+        "beat_n": 161,
+        "beats": 84,
+        "valued": 161,
+        "left": 35,
+        "growth": 0.11111111111111112
+       },
+       "actual": {
+        "beat_n": 182,
+        "beats": 111,
+        "valued": 182,
+        "left": 14,
+        "growth": 0.3333333333333333
+       },
+       "max_mv": {
+        "beat_n": 162,
+        "beats": 21,
+        "valued": 162,
+        "left": 34,
+        "growth": -0.43656383018098893
+       },
+       "youngest": {
+        "beat_n": 57,
+        "beats": 17,
+        "valued": 57,
+        "left": 139,
+        "growth": -0.3333333333333333
+       },
+       "age_curve": {
+        "beat_n": 47,
+        "beats": 17,
+        "valued": 47,
+        "left": 149,
+        "growth": -0.3333333333333333
+       },
+       "most_minutes": {
+        "beat_n": 169,
+        "beats": 29,
+        "valued": 169,
+        "left": 27,
+        "growth": -0.20000000000000004
+       }
+      },
+      "Centre-Back": {
+       "questions": 310,
+       "agent": {
+        "beat_n": 255,
+        "beats": 212,
+        "valued": 255,
+        "left": 53,
+        "growth": 1.6666666666666665
+       },
+       "actual": {
+        "beat_n": 296,
+        "beats": 198,
+        "valued": 296,
+        "left": 12,
+        "growth": 0.5396007178390021
+       },
+       "max_mv": {
+        "beat_n": 246,
+        "beats": 40,
+        "valued": 246,
+        "left": 62,
+        "growth": -0.23809523809523817
+       },
+       "youngest": {
+        "beat_n": 207,
+        "beats": 206,
+        "valued": 207,
+        "left": 101,
+        "growth": 3.000000000000001
+       },
+       "age_curve": {
+        "beat_n": 206,
+        "beats": 206,
+        "valued": 206,
+        "left": 101,
+        "growth": 3.000000000000001
+       },
+       "most_minutes": {
+        "beat_n": 242,
+        "beats": 11,
+        "valued": 242,
+        "left": 66,
+        "growth": -0.8333333333333334
+       }
+      },
+      "Centre-Forward": {
+       "questions": 283,
+       "agent": {
+        "beat_n": 254,
+        "beats": 213,
+        "valued": 254,
+        "left": 25,
+        "growth": 1.1333333333333333
+       },
+       "actual": {
+        "beat_n": 259,
+        "beats": 153,
+        "valued": 259,
+        "left": 20,
+        "growth": 0.16666666666666663
+       },
+       "max_mv": {
+        "beat_n": 191,
+        "beats": 34,
+        "valued": 191,
+        "left": 88,
+        "growth": -0.4666666666666666
+       },
+       "youngest": {
+        "beat_n": 243,
+        "beats": 242,
+        "valued": 243,
+        "left": 36,
+        "growth": 16.777777777777775
+       },
+       "age_curve": {
+        "beat_n": 246,
+        "beats": 245,
+        "valued": 246,
+        "left": 33,
+        "growth": 16.777777777777775
+       },
+       "most_minutes": {
+        "beat_n": 270,
+        "beats": 43,
+        "valued": 270,
+        "left": 9,
+        "growth": -0.1666666666666667
+       }
+      },
+      "Defensive Midfield": {
+       "questions": 170,
+       "agent": {
+        "beat_n": 152,
+        "beats": 134,
+        "valued": 152,
+        "left": 16,
+        "growth": 1.0
+       },
+       "actual": {
+        "beat_n": 156,
+        "beats": 91,
+        "valued": 156,
+        "left": 12,
+        "growth": 0.3333333333333333
+       },
+       "max_mv": {
+        "beat_n": 128,
+        "beats": 49,
+        "valued": 128,
+        "left": 40,
+        "growth": -0.13933703417612964
+       },
+       "youngest": {
+        "beat_n": 142,
+        "beats": 139,
+        "valued": 142,
+        "left": 26,
+        "growth": 1.4999999999999998
+       },
+       "age_curve": {
+        "beat_n": 71,
+        "beats": 67,
+        "valued": 71,
+        "left": 97,
+        "growth": 1.0
+       },
+       "most_minutes": {
+        "beat_n": 126,
+        "beats": 79,
+        "valued": 126,
+        "left": 42,
+        "growth": 0.3333333333333333
+       }
+      },
+      "Goalkeeper": {
+       "questions": 170,
+       "agent": {
+        "beat_n": 105,
+        "beats": 63,
+        "valued": 105,
+        "left": 63,
+        "growth": 0.14285714285714277
+       },
+       "actual": {
+        "beat_n": 159,
+        "beats": 100,
+        "valued": 159,
+        "left": 9,
+        "growth": 0.3333333333333333
+       },
+       "max_mv": {
+        "beat_n": 137,
+        "beats": 40,
+        "valued": 137,
+        "left": 31,
+        "growth": -0.3333333333333333
+       },
+       "youngest": {
+        "beat_n": 96,
+        "beats": 93,
+        "valued": 96,
+        "left": 72,
+        "growth": 0.3333333333333333
+       },
+       "age_curve": {
+        "beat_n": 83,
+        "beats": 56,
+        "valued": 83,
+        "left": 85,
+        "growth": 0.3333333333333333
+       },
+       "most_minutes": {
+        "beat_n": 15,
+        "beats": 5,
+        "valued": 15,
+        "left": 153,
+        "growth": -0.20000000000000004
+       }
+      },
+      "Left Midfield": {
+       "questions": 13,
+       "agent": {
+        "beat_n": 9,
+        "beats": 6,
+        "valued": 9,
+        "left": 3,
+        "growth": 0.16666666666666663
+       },
+       "actual": {
+        "beat_n": 11,
+        "beats": 5,
+        "valued": 11,
+        "left": 1,
+        "growth": -0.3333333333333333
+       },
+       "max_mv": {
+        "beat_n": 10,
+        "beats": 5,
+        "valued": 10,
+        "left": 2,
+        "growth": -0.2697032566597785
+       },
+       "youngest": {
+        "beat_n": 10,
+        "beats": 10,
+        "valued": 10,
+        "left": 2,
+        "growth": 0.16666666666666663
+       },
+       "age_curve": {
+        "beat_n": 10,
+        "beats": 10,
+        "valued": 10,
+        "left": 2,
+        "growth": 0.16666666666666663
+       },
+       "most_minutes": {
+        "beat_n": 6,
+        "beats": 1,
+        "valued": 6,
+        "left": 6,
+        "growth": -0.5
+       }
+      },
+      "Left Winger": {
+       "questions": 148,
+       "agent": {
+        "beat_n": 129,
+        "beats": 68,
+        "valued": 129,
+        "left": 16,
+        "growth": 0.21212121212121207
+       },
+       "actual": {
+        "beat_n": 135,
+        "beats": 87,
+        "valued": 135,
+        "left": 10,
+        "growth": 0.3333333333333333
+       },
+       "max_mv": {
+        "beat_n": 71,
+        "beats": 14,
+        "valued": 71,
+        "left": 74,
+        "growth": -0.1666666666666667
+       },
+       "youngest": {
+        "beat_n": 127,
+        "beats": 98,
+        "valued": 127,
+        "left": 18,
+        "growth": 1.0
+       },
+       "age_curve": {
+        "beat_n": 120,
+        "beats": 104,
+        "valued": 120,
+        "left": 25,
+        "growth": 1.0
+       },
+       "most_minutes": {
+        "beat_n": 118,
+        "beats": 4,
+        "valued": 118,
+        "left": 27,
+        "growth": 0.09090909090909094
+       }
+      },
+      "Left-Back": {
+       "questions": 147,
+       "agent": {
+        "beat_n": 137,
+        "beats": 80,
+        "valued": 137,
+        "left": 8,
+        "growth": 0.3333333333333333
+       },
+       "actual": {
+        "beat_n": 138,
+        "beats": 91,
+        "valued": 138,
+        "left": 7,
+        "growth": 0.37198868114007066
+       },
+       "max_mv": {
+        "beat_n": 92,
+        "beats": 10,
+        "valued": 92,
+        "left": 53,
+        "growth": -0.3468027352578192
+       },
+       "youngest": {
+        "beat_n": 135,
+        "beats": 134,
+        "valued": 135,
+        "left": 10,
+        "growth": 1.1052631578947367
+       },
+       "age_curve": {
+        "beat_n": 134,
+        "beats": 134,
+        "valued": 134,
+        "left": 11,
+        "growth": 0.4814814814814815
+       },
+       "most_minutes": {
+        "beat_n": 78,
+        "beats": 0,
+        "valued": 78,
+        "left": 67,
+        "growth": -0.37777777777777777
+       }
+      },
+      "Right Midfield": {
+       "questions": 16,
+       "agent": {
+        "beat_n": 13,
+        "beats": 8,
+        "valued": 13,
+        "left": 2,
+        "growth": 0.3333333333333333
+       },
+       "actual": {
+        "beat_n": 15,
+        "beats": 9,
+        "valued": 15,
+        "left": 0,
+        "growth": 0.3333333333333333
+       },
+       "max_mv": {
+        "beat_n": 15,
+        "beats": 2,
+        "valued": 15,
+        "left": 0,
+        "growth": -0.25925925925925924
+       },
+       "youngest": {
+        "beat_n": 15,
+        "beats": 14,
+        "valued": 15,
+        "left": 0,
+        "growth": 3.4444444444444455
+       },
+       "age_curve": {
+        "beat_n": 15,
+        "beats": 14,
+        "valued": 15,
+        "left": 0,
+        "growth": 3.4444444444444455
+       },
+       "most_minutes": {
+        "beat_n": 10,
+        "beats": 0,
+        "valued": 10,
+        "left": 5,
+        "growth": -0.49148661906901736
+       }
+      },
+      "Right Winger": {
+       "questions": 126,
+       "agent": {
+        "beat_n": 120,
+        "beats": 86,
+        "valued": 120,
+        "left": 4,
+        "growth": 0.5104573749303493
+       },
+       "actual": {
+        "beat_n": 116,
+        "beats": 72,
+        "valued": 116,
+        "left": 8,
+        "growth": 0.4253932901995967
+       },
+       "max_mv": {
+        "beat_n": 85,
+        "beats": 17,
+        "valued": 85,
+        "left": 39,
+        "growth": -0.4285714285714286
+       },
+       "youngest": {
+        "beat_n": 124,
+        "beats": 115,
+        "valued": 124,
+        "left": 0,
+        "growth": 1.0
+       },
+       "age_curve": {
+        "beat_n": 124,
+        "beats": 114,
+        "valued": 124,
+        "left": 0,
+        "growth": 1.0
+       },
+       "most_minutes": {
+        "beat_n": 118,
+        "beats": 27,
+        "valued": 118,
+        "left": 6,
+        "growth": -0.5555555555555556
+       }
+      },
+      "Right-Back": {
+       "questions": 142,
+       "agent": {
+        "beat_n": 127,
+        "beats": 113,
+        "valued": 127,
+        "left": 12,
+        "growth": 0.4476190476190475
+       },
+       "actual": {
+        "beat_n": 133,
+        "beats": 85,
+        "valued": 133,
+        "left": 6,
+        "growth": 0.19999999999999998
+       },
+       "max_mv": {
+        "beat_n": 121,
+        "beats": 32,
+        "valued": 121,
+        "left": 18,
+        "growth": -0.20000000000000004
+       },
+       "youngest": {
+        "beat_n": 81,
+        "beats": 81,
+        "valued": 81,
+        "left": 58,
+        "growth": 3.4444444444444455
+       },
+       "age_curve": {
+        "beat_n": 95,
+        "beats": 95,
+        "valued": 95,
+        "left": 44,
+        "growth": 3.4444444444444455
+       },
+       "most_minutes": {
+        "beat_n": 92,
+        "beats": 48,
+        "valued": 92,
+        "left": 47,
+        "growth": 0.3333333333333333
+       }
+      },
+      "Second Striker": {
+       "questions": 10,
+       "agent": {
+        "beat_n": 7,
+        "beats": 6,
+        "valued": 7,
+        "left": 2,
+        "growth": 1.0606060606060606
+       },
+       "actual": {
+        "beat_n": 9,
+        "beats": 5,
+        "valued": 9,
+        "left": 0,
+        "growth": -0.04761904761904761
+       },
+       "max_mv": {
+        "beat_n": 7,
+        "beats": 3,
+        "valued": 7,
+        "left": 2,
+        "growth": -0.4
+       },
+       "youngest": {
+        "beat_n": 6,
+        "beats": 6,
+        "valued": 6,
+        "left": 3,
+        "growth": 3.9418617701561702
+       },
+       "age_curve": {
+        "beat_n": 6,
+        "beats": 6,
+        "valued": 6,
+        "left": 3,
+        "growth": 3.9418617701561702
+       },
+       "most_minutes": {
+        "beat_n": 6,
+        "beats": 3,
+        "valued": 6,
+        "left": 3,
+        "growth": 0.31297590377954904
+       }
+      }
+     }
+    }
+   },
+   {
+    "as_of": "2023-07-01",
+    "positions": {
+     "sign_one": {
+      "Attacking Midfield": {
+       "questions": 143,
+       "agent": {
+        "beat_n": 121,
+        "beats": 84,
+        "valued": 121,
+        "left": 18,
+        "growth": 0.19999999999999998
+       },
+       "actual": {
+        "beat_n": 120,
+        "beats": 76,
+        "valued": 120,
+        "left": 19,
+        "growth": 0.3333333333333333
+       },
+       "max_mv": {
+        "beat_n": 96,
+        "beats": 12,
+        "valued": 96,
+        "left": 43,
+        "growth": -0.4666666666666666
+       },
+       "youngest": {
+        "beat_n": 97,
+        "beats": 84,
+        "valued": 97,
+        "left": 42,
+        "growth": 3.000000000000001
+       },
+       "age_curve": {
+        "beat_n": 86,
+        "beats": 86,
+        "valued": 86,
+        "left": 53,
+        "growth": 4.333333333333334
+       },
+       "most_minutes": {
+        "beat_n": 113,
+        "beats": 8,
+        "valued": 113,
+        "left": 26,
+        "growth": -0.3333333333333333
+       }
+      },
+      "Central Midfield": {
+       "questions": 240,
+       "agent": {
+        "beat_n": 190,
+        "beats": 119,
+        "valued": 190,
+        "left": 49,
+        "growth": 0.3333333333333333
+       },
+       "actual": {
+        "beat_n": 190,
+        "beats": 120,
+        "valued": 190,
+        "left": 49,
+        "growth": 0.3333333333333333
+       },
+       "max_mv": {
+        "beat_n": 138,
+        "beats": 5,
+        "valued": 138,
+        "left": 101,
+        "growth": -0.4666666666666666
+       },
+       "youngest": {
+        "beat_n": 190,
+        "beats": 33,
+        "valued": 190,
+        "left": 49,
+        "growth": -0.3333333333333333
+       },
+       "age_curve": {
+        "beat_n": 196,
+        "beats": 52,
+        "valued": 196,
+        "left": 43,
+        "growth": -0.3333333333333333
+       },
+       "most_minutes": {
+        "beat_n": 180,
+        "beats": 22,
+        "valued": 180,
+        "left": 59,
+        "growth": -0.20000000000000004
+       }
+      },
+      "Centre-Back": {
+       "questions": 299,
+       "agent": {
+        "beat_n": 204,
+        "beats": 140,
+        "valued": 204,
+        "left": 92,
+        "growth": 0.6666666666666667
+       },
+       "actual": {
+        "beat_n": 226,
+        "beats": 138,
+        "valued": 226,
+        "left": 70,
+        "growth": 0.3333333333333333
+       },
+       "max_mv": {
+        "beat_n": 231,
+        "beats": 35,
+        "valued": 231,
+        "left": 65,
+        "growth": -0.3333333333333333
+       },
+       "youngest": {
+        "beat_n": 174,
+        "beats": 167,
+        "valued": 174,
+        "left": 122,
+        "growth": 3.761904761904762
+       },
+       "age_curve": {
+        "beat_n": 234,
+        "beats": 234,
+        "valued": 234,
+        "left": 62,
+        "growth": 0.7777777777777777
+       },
+       "most_minutes": {
+        "beat_n": 244,
+        "beats": 107,
+        "valued": 244,
+        "left": 52,
+        "growth": -0.3333333333333333
+       }
+      },
+      "Centre-Forward": {
+       "questions": 301,
+       "agent": {
+        "beat_n": 227,
+        "beats": 169,
+        "valued": 227,
+        "left": 70,
+        "growth": 0.3333333333333333
+       },
+       "actual": {
+        "beat_n": 228,
+        "beats": 147,
+        "valued": 228,
+        "left": 69,
+        "growth": 0.3333333333333333
+       },
+       "max_mv": {
+        "beat_n": 229,
+        "beats": 42,
+        "valued": 229,
+        "left": 68,
+        "growth": -0.3333333333333333
+       },
+       "youngest": {
+        "beat_n": 216,
+        "beats": 207,
+        "valued": 216,
+        "left": 81,
+        "growth": 1.6666666666666665
+       },
+       "age_curve": {
+        "beat_n": 205,
+        "beats": 204,
+        "valued": 205,
+        "left": 92,
+        "growth": 1.6666666666666665
+       },
+       "most_minutes": {
+        "beat_n": 212,
+        "beats": 12,
+        "valued": 212,
+        "left": 85,
+        "growth": -0.5294117647058824
+       }
+      },
+      "Defensive Midfield": {
+       "questions": 168,
+       "agent": {
+        "beat_n": 157,
+        "beats": 91,
+        "valued": 157,
+        "left": 10,
+        "growth": 0.4358974358974358
+       },
+       "actual": {
+        "beat_n": 140,
+        "beats": 89,
+        "valued": 140,
+        "left": 27,
+        "growth": 0.3333333333333333
+       },
+       "max_mv": {
+        "beat_n": 133,
+        "beats": 22,
+        "valued": 133,
+        "left": 34,
+        "growth": -0.3333333333333333
+       },
+       "youngest": {
+        "beat_n": 159,
+        "beats": 159,
+        "valued": 159,
+        "left": 8,
+        "growth": 0.6666666666666667
+       },
+       "age_curve": {
+        "beat_n": 155,
+        "beats": 155,
+        "valued": 155,
+        "left": 9,
+        "growth": 2.1111111111111116
+       },
+       "most_minutes": {
+        "beat_n": 128,
+        "beats": 23,
+        "valued": 128,
+        "left": 39,
+        "growth": 0.0
+       }
+      },
+      "Goalkeeper": {
+       "questions": 193,
+       "agent": {
+        "beat_n": 174,
+        "beats": 119,
+        "valued": 174,
+        "left": 18,
+        "growth": 0.11111111111111112
+       },
+       "actual": {
+        "beat_n": 152,
+        "beats": 119,
+        "valued": 152,
+        "left": 40,
+        "growth": 0.3333333333333333
+       },
+       "max_mv": {
+        "beat_n": 143,
+        "beats": 37,
+        "valued": 143,
+        "left": 49,
+        "growth": -0.3333333333333333
+       },
+       "youngest": {
+        "beat_n": 191,
+        "beats": 189,
+        "valued": 191,
+        "left": 1,
+        "growth": 0.3333333333333333
+       },
+       "age_curve": {
+        "beat_n": 192,
+        "beats": 191,
+        "valued": 192,
+        "left": 0,
+        "growth": 0.46666666666666673
+       },
+       "most_minutes": {
+        "beat_n": 152,
+        "beats": 64,
+        "valued": 152,
+        "left": 40,
+        "growth": -0.4152946537953139
+       }
+      },
+      "Left Midfield": {
+       "questions": 6,
+       "agent": {
+        "beat_n": 6,
+        "beats": 6,
+        "valued": 6,
+        "left": 0,
+        "growth": 0.073435314532551
+       },
+       "actual": {
+        "beat_n": 6,
+        "beats": 6,
+        "valued": 6,
+        "left": 0,
+        "growth": 2.442651863295481
+       },
+       "max_mv": {
+        "beat_n": 4,
+        "beats": 1,
+        "valued": 4,
+        "left": 2,
+        "growth": -0.3827866001516324
+       },
+       "youngest": {
+        "beat_n": 6,
+        "beats": 6,
+        "valued": 6,
+        "left": 0,
+        "growth": 0.9626135258506326
+       },
+       "age_curve": {
+        "beat_n": 6,
+        "beats": 6,
+        "valued": 6,
+        "left": 0,
+        "growth": 0.9626135258506326
+       },
+       "most_minutes": {
+        "beat_n": 6,
+        "beats": 3,
+        "valued": 6,
+        "left": 0,
+        "growth": -0.13933703417612955
+       }
+      },
+      "Left Winger": {
+       "questions": 155,
+       "agent": {
+        "beat_n": 134,
+        "beats": 97,
+        "valued": 134,
+        "left": 21,
+        "growth": 0.80534186769688
+       },
+       "actual": {
+        "beat_n": 120,
+        "beats": 78,
+        "valued": 120,
+        "left": 35,
+        "growth": 0.5999999999999999
+       },
+       "max_mv": {
+        "beat_n": 85,
+        "beats": 8,
+        "valued": 85,
+        "left": 70,
+        "growth": -0.5733333333333334
+       },
+       "youngest": {
+        "beat_n": 70,
+        "beats": 54,
+        "valued": 70,
+        "left": 85,
+        "growth": 0.7777777777777777
+       },
+       "age_curve": {
+        "beat_n": 78,
+        "beats": 62,
+        "valued": 78,
+        "left": 77,
+        "growth": 0.9047619047619047
+       },
+       "most_minutes": {
+        "beat_n": 126,
+        "beats": 13,
+        "valued": 126,
+        "left": 29,
+        "growth": -0.1271284390560305
+       }
+      },
+      "Left-Back": {
+       "questions": 164,
+       "agent": {
+        "beat_n": 133,
+        "beats": 75,
+        "valued": 133,
+        "left": 28,
+        "growth": 0.3333333333333333
+       },
+       "actual": {
+        "beat_n": 125,
+        "beats": 74,
+        "valued": 125,
+        "left": 36,
+        "growth": 0.3333333333333333
+       },
+       "max_mv": {
+        "beat_n": 90,
+        "beats": 6,
+        "valued": 90,
+        "left": 71,
+        "growth": -0.5555555555555556
+       },
+       "youngest": {
+        "beat_n": 128,
+        "beats": 21,
+        "valued": 128,
+        "left": 33,
+        "growth": -0.6666666666666666
+       },
+       "age_curve": {
+        "beat_n": 109,
+        "beats": 22,
+        "valued": 109,
+        "left": 52,
+        "growth": -0.6666666666666666
+       },
+       "most_minutes": {
+        "beat_n": 110,
+        "beats": 7,
+        "valued": 110,
+        "left": 51,
+        "growth": -0.47222222222222227
+       }
+      },
+      "Right Midfield": {
+       "questions": 23,
+       "agent": {
+        "beat_n": 23,
+        "beats": 9,
+        "valued": 23,
+        "left": 0,
+        "growth": -0.20000000000000004
+       },
+       "actual": {
+        "beat_n": 20,
+        "beats": 13,
+        "valued": 20,
+        "left": 3,
+        "growth": 0.5641486011760029
+       },
+       "max_mv": {
+        "beat_n": 21,
+        "beats": 14,
+        "valued": 21,
+        "left": 2,
+        "growth": 0.19999999999999998
+       },
+       "youngest": {
+        "beat_n": 20,
+        "beats": 13,
+        "valued": 20,
+        "left": 3,
+        "growth": 3.4444444444444455
+       },
+       "age_curve": {
+        "beat_n": 20,
+        "beats": 20,
+        "valued": 20,
+        "left": 3,
+        "growth": 3.4444444444444455
+       },
+       "most_minutes": {
+        "beat_n": 18,
+        "beats": 3,
+        "valued": 18,
+        "left": 5,
+        "growth": -0.4666666666666666
+       }
+      },
+      "Right Winger": {
+       "questions": 166,
+       "agent": {
+        "beat_n": 134,
+        "beats": 78,
+        "valued": 134,
+        "left": 29,
+        "growth": 0.5084944665313014
+       },
+       "actual": {
+        "beat_n": 124,
+        "beats": 79,
+        "valued": 124,
+        "left": 39,
+        "growth": 0.6480441082434807
+       },
+       "max_mv": {
+        "beat_n": 98,
+        "beats": 4,
+        "valued": 98,
+        "left": 65,
+        "growth": -0.5
+       },
+       "youngest": {
+        "beat_n": 132,
+        "beats": 116,
+        "valued": 132,
+        "left": 31,
+        "growth": 1.6666666666666665
+       },
+       "age_curve": {
+        "beat_n": 135,
+        "beats": 124,
+        "valued": 135,
+        "left": 28,
+        "growth": 1.6666666666666665
+       },
+       "most_minutes": {
+        "beat_n": 102,
+        "beats": 26,
+        "valued": 102,
+        "left": 61,
+        "growth": -0.4666666666666666
+       }
+      },
+      "Right-Back": {
+       "questions": 126,
+       "agent": {
+        "beat_n": 104,
+        "beats": 46,
+        "valued": 104,
+        "left": 19,
+        "growth": -0.09333333333333331
+       },
+       "actual": {
+        "beat_n": 101,
+        "beats": 68,
+        "valued": 101,
+        "left": 22,
+        "growth": 0.7142857142857145
+       },
+       "max_mv": {
+        "beat_n": 98,
+        "beats": 25,
+        "valued": 98,
+        "left": 25,
+        "growth": -0.3333333333333333
+       },
+       "youngest": {
+        "beat_n": 109,
+        "beats": 89,
+        "valued": 109,
+        "left": 14,
+        "growth": 0.7777777777777777
+       },
+       "age_curve": {
+        "beat_n": 105,
+        "beats": 89,
+        "valued": 105,
+        "left": 18,
+        "growth": 0.7777777777777777
+       },
+       "most_minutes": {
+        "beat_n": 123,
+        "beats": 51,
+        "valued": 123,
+        "left": 0,
+        "growth": -0.04761904761904761
+       }
+      },
+      "Second Striker": {
+       "questions": 17,
+       "agent": {
+        "beat_n": 9,
+        "beats": 5,
+        "valued": 9,
+        "left": 7,
+        "growth": -0.25925925925925924
+       },
+       "actual": {
+        "beat_n": 13,
+        "beats": 7,
+        "valued": 13,
+        "left": 3,
+        "growth": -0.25925925925925924
+       },
+       "max_mv": {
+        "beat_n": 9,
+        "beats": 5,
+        "valued": 9,
+        "left": 7,
+        "growth": -0.3333333333333333
+       },
+       "youngest": {
+        "beat_n": 12,
+        "beats": 12,
+        "valued": 12,
+        "left": 4,
+        "growth": 2.1999999999999993
+       },
+       "age_curve": {
+        "beat_n": 12,
+        "beats": 12,
+        "valued": 12,
+        "left": 4,
+        "growth": 2.1999999999999993
+       },
+       "most_minutes": {
+        "beat_n": 12,
+        "beats": 8,
+        "valued": 12,
+        "left": 4,
+        "growth": -0.20000000000000004
+       }
+      }
+     }
+    }
+   }
+  ]
  }
 }

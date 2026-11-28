@@ -1801,14 +1801,6 @@ def day_label(v: Any) -> str | None:
     return f"{d.day} {_MONTHS[d.month - 1]} {d.year}"
 
 
-def _years_text(v: Any) -> str | None:
-    if isinstance(v, str) and v.strip():
-        return v.strip()
-    if isinstance(v, (list, tuple)) and len(v) == 2 and all(_count(y) is not None for y in v):
-        return f"{_count(v[0])} to {_count(v[1])}"
-    return None
-
-
 def _read_report(report_path: Path | None) -> dict | None:
     """reports/backtest.json as a dict, or None when absent, unreadable or not an object."""
     if report_path is None:
@@ -1820,33 +1812,38 @@ def _read_report(report_path: Path | None) -> dict | None:
     return raw if isinstance(raw, dict) else None
 
 
-def record_view(report: dict | None, payload: dict, position: str | None) -> dict | None:
-    """One record line for a position: reports/backtest.json headline.sign_one.by_position.<position> (the
-    headline years) with its denominators, else the run's own stored backtest_spec result.
+def record_view(report: dict | None, payload: dict, position: str | None, as_of: date | None = None,
+                data_version: str | None = None) -> dict | None:  # fmt: skip
+    """One record line for a position: the windows of reports/backtest.json whose outcomes were known on the
+    run's `as_of` (`registry.known_windows`, the same filter and pooling the agent's backtest_spec used, so the
+    line and the explanation quote one figure), with its denominators; else the run's own stored backtest_spec
+    result. Never the report's headline: its years can resolve after a replayed decision date.
 
-    From the report: `n` questions, `valued` picks still in the data at +24 months (the beat rate's denominator),
-    `left` = n - valued, `agent` and `actual` beat rates, `actual_valued`, `years`, `generated` and its
-    `label` ("25 Nov 2026"), `data_version`, `source`, `from_report` True. From the stored run: `n`, `agent`,
-    `actual`, `generated`, `label`, `data_version`, `source`, `from_report` False, and no denominators (the tool
-    does not store them)."""
+    The report is read only when it is on the run's `data_version` (backtest_spec refuses another snapshot).
+    From the report: `n` questions, `valued` picks still in the data at +24 months (the beat rate's
+    denominator), `left` = n - valued, `agent` and `actual` beat rates, `actual_valued`, `years` of the
+    windows, `generated` and its `label` ("25 Nov 2026"), `data_version`, `source`, `from_report` True. From the
+    stored run: `n`, `agent`, `actual`, `generated`, `label`, `data_version`, `source`, `from_report` False, and
+    no denominators (runs before the tool stored them)."""
     if not position:
         return None
-    key = position.lower().replace("-", "_").replace(" ", "_")
     base = {"position": position, "noun": pos_noun(position), "plural": pos_noun(position, True)}
-    if report is not None:
-        row = _get(report, "headline", "sign_one", "by_position", key)
-        agent, actual = _num(_get(row, "agent", "beat_rate")), _num(_get(row, "actual", "beat_rate"))
-        n = _count(_get(row, "questions")) or _count(_get(row, "agent", "n"))
-        valued = _count(_get(row, "agent", "valued"))
+    dv = (report.get("data_version") or _get(report, "report", "data_version")) if report is not None else None
+    if report is not None and as_of is not None and (data_version is None or dv == data_version):
+        try:
+            row = registry.position_record(registry.known_windows(report, as_of), position)
+        except (KeyError, TypeError, ValueError):  # the report's shape is the backtest's; never fail a page on it
+            row = None
+        agent, actual = _num(_get(row, "agent_beat_rate")), _num(_get(row, "actual_beat_rate"))
+        n, valued = _count(_get(row, "questions")), _count(_get(row, "agent_valued"))
         if agent is not None and actual is not None and n and valued is not None and 0 < valued <= n:
             gen = _get(report, "report", "generated") or report.get("generated")
-            years = _years_text(_get(report, "report", "headline_years")) or _years_text(_get(report, "panel", "headline_years"))
             return base | {
                 "n": n, "valued": valued, "left": n - valued, "agent": agent, "actual": actual,
-                "actual_valued": _count(_get(row, "actual", "valued")), "years": years,
-                "generated": gen, "label": day_label(gen), "from_report": True,
-                "data_version": report.get("data_version") or _get(report, "report", "data_version"),
-                "source": f"reports/backtest.json headline.sign_one.by_position.{key}",
+                "actual_valued": _count(_get(row, "actual_valued")) or None, "years": row["years"],
+                "generated": gen, "label": day_label(gen), "from_report": True, "data_version": dv,
+                "source": f"reports/backtest.json, sign_one {position} questions in the {row['years']} windows, "
+                          f"outcomes known by {as_of.isoformat()}",
             }  # fmt: skip
     bt = payload.get("backtest") if isinstance(payload.get("backtest"), dict) else {}
     row = _get(bt, "positions", position)
@@ -1981,7 +1978,7 @@ def ask_display(spec: Spec, sol: dict, pool_points: list[dict] | None, payload: 
     pool_label = _and([pos_noun(p, True) for p in positions]) if positions else "players"
     view = payload.get("view") if isinstance(payload.get("view"), dict) else {}
     report = _read_report(report_path)
-    records = [r for r in (record_view(report, payload, p) for p in (positions if squad else positions[:1])) if r]
+    records = [r for r in (record_view(report, payload, p, spec.as_of, data_version) for p in (positions if squad else positions[:1])) if r]
     return {
         "rails": rails_view(spec, sol),
         "verdict": verdict_view(spec, sol),

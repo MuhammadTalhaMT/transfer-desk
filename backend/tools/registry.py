@@ -547,6 +547,38 @@ def _rate(aggs: list[dict], strategy: str) -> float | None:
     return float(k / n) if n else None
 
 
+def known_windows(report: dict, as_of: date) -> list[dict]:
+    """The backtest windows of `reports/backtest.json` whose whole outcome window closed on or before `as_of`
+    (as_of + 821 days, `growth_window`), oldest first. The one as-of filter for every reader of the report: the
+    agent's `backtest_spec` and the answer card's record line, so the two never quote different windows."""
+    body = report.get("report") or {}
+    out = []
+    for w in body.get("windows") or []:
+        w_as_of = date.fromisoformat(str(w["as_of"])[:10])
+        if growth_window(w_as_of, None)[1] <= as_of:
+            out.append(w)
+    return sorted(out, key=lambda w: str(w["as_of"])[:10])
+
+
+def position_record(windows: list[dict], position: str) -> dict | None:
+    """Pooled sign_one record for one position over `windows` (from `known_windows`): questions asked, the
+    agent's and the actual signings' beat rates (beats over labelled questions), and the picks still valued
+    (`agent_valued`, `actual_valued`). None when no window has the position. Per-question rows live in
+    reports/backtest_cases.parquet."""
+    aggs = [a for w in windows if (a := ((w.get("positions") or {}).get("sign_one") or {}).get(position))]
+    if not aggs:
+        return None
+    first, last = str(windows[0]["as_of"])[:4], str(windows[-1]["as_of"])[:4]
+    return {
+        "questions": sum(int(a.get("questions") or 0) for a in aggs),
+        "agent_beat_rate": _rate(aggs, "agent"),
+        "actual_beat_rate": _rate(aggs, "actual"),
+        "agent_valued": sum(int((a.get("agent") or {}).get("valued") or 0) for a in aggs),
+        "actual_valued": sum(int((a.get("actual") or {}).get("valued") or 0) for a in aggs),
+        "years": first if first == last else f"{first} to {last}",
+    }
+
+
 def _unavailable(reason: str) -> ToolResult:
     return ToolResult({"available": False, "reason": reason}, [], 0)
 
@@ -593,11 +625,9 @@ def _backtest_evidence(spec: Spec, report: dict, current_dv: str) -> ToolResult:
         return _unavailable(f"backtest.json was built on snapshot {dv}, the app runs {current_dv}; re-run `uv run tda backtest`")
     windows = body.get("windows") or []
     known = []
-    for w in windows:
+    for w in known_windows(report, spec.as_of):
         w_as_of = date.fromisoformat(str(w["as_of"])[:10])
-        outcome = growth_window(w_as_of, None)[1]  # first day every outcome valuation is in the past
-        if outcome <= spec.as_of:
-            known.append((w_as_of, outcome, w))
+        known.append((w_as_of, growth_window(w_as_of, None)[1], w))  # first day every outcome valuation is in the past
     if not known:
         first = min((date.fromisoformat(str(w["as_of"])[:10]) for w in windows), default=None)
         when = f" The earliest window, {first.isoformat()}, resolves on {growth_window(first, None)[1].isoformat()}." if first else ""
@@ -617,14 +647,8 @@ def _backtest_evidence(spec: Spec, report: dict, current_dv: str) -> ToolResult:
     by_pos = {}
     if sign_one:
         for pos in positions:
-            # per-window aggregates; per-question rows live in reports/backtest_cases.parquet
-            aggs = [a for _, _, w in known if (a := ((w.get("positions") or {}).get("sign_one") or {}).get(pos))]
-            if aggs:
-                by_pos[pos] = {
-                    "questions": sum(int(a.get("questions") or 0) for a in aggs),
-                    "agent_beat_rate": _rate(aggs, "agent"),
-                    "actual_beat_rate": _rate(aggs, "actual"),
-                }
+            if (row := position_record([w for _, _, w in known], pos)) is not None:
+                by_pos[pos] = row
     evaluated_through = max(o for _, o, _ in known)
     out = {
         "available": True,

@@ -661,18 +661,21 @@ def test_squad_labels_follow_each_picks_own_position(squad_env):
     assert deals.count('<div class="deal-panel"') == 2
     for pos in order:
         assert f"<h4>{pos}</h4>" in deals, pos
-    # one record line per position, each from that position's headline row
+    # one record line per position, each from that position's windows known on the run's date
+    from backend.tools import registry
+
     raw = json.loads(REPORT.read_text(encoding="utf-8"))
+    known = registry.known_windows(raw, AS_OF)
     lines = re.findall(r'<p class="record">(.*?)</p>', html, re.S)
     assert len(lines) == 2
     for line, pos in zip(lines, order):
-        key, noun = pos.lower().replace("-", "_"), pos.lower()
-        row = raw["headline"]["sign_one"]["by_position"][key]
-        assert line.startswith(f"{pos}: <b>Our picks beat the typical {noun} {100 * row['agent']['beat_rate']:.0f}% of the time.</b>")
+        noun = pos.lower()
+        row = registry.position_record(known, pos)
+        assert line.startswith(f"{pos}: <b>Our picks beat the typical {noun} {100 * row['agent_beat_rate']:.0f}% of the time.</b>")
         details = re.search(r'data-b="([^"]*)"', line).group(1)  # the counts sit behind the line's "?"
         assert f"{pos}, asked as a one-player question." in details
         assert f"{row['questions']:,} past {noun} questions" in details
-        assert f"in {100 * row['agent']['beat_rate']:.0f}% of the {row['agent']['valued']:,} picks still in the data" in details
+        assert f"in {100 * row['agent_beat_rate']:.0f}% of the {row['agent_valued']:,} picks still in the data" in details
 
 
 def test_squad_sensitivity_counts_the_solvers_own_changed_flags(squad_env):
@@ -770,22 +773,51 @@ def test_sign_one_verdict_and_hangers_cite_their_sources(env):
 def test_record_line_names_its_denominator_and_backtest_date(env):
     html = env["client"].get(f"/?run_id={env['run'].id}").text
     raw = json.loads(REPORT.read_text(encoding="utf-8"))
-    row = raw["headline"]["sign_one"]["by_position"]["left_back"]
-    n, valued = row["questions"], row["agent"]["valued"]
+    # the windows known on the run's date, pooled as the agent's backtest_spec pools them; not the headline
+    row = registry.position_record(registry.known_windows(raw, AS_OF), "Left-Back")
+    n, valued, rate = row["questions"], row["agent_valued"], row["agent_beat_rate"]
     line = re.search(r'<p class="record">(.*?)</p>', html, re.S).group(1)
     # one plain line on the card ...
-    assert f"<b>Our picks beat the typical left-back {100 * row['agent']['beat_rate']:.0f}% of the time.</b>" in line
+    assert f"<b>Our picks beat the typical left-back {100 * rate:.0f}% of the time.</b>" in line
     assert "Clubs&#39; real signings did " in line or "Clubs' real signings did " in line
     # ... and the denominator, the backtest date and the data version behind its "?"
     details = re.search(r'data-b="([^"]*)"', line).group(1)
     assert "Backtest of 25 Nov 2026" in details and raw["data_version"] in details
-    assert (f"beat the median left-back in {100 * row['agent']['beat_rate']:.0f}% of the {valued:,} picks still in the data "
+    assert (f"beat the median left-back in {100 * rate:.0f}% of the {valued:,} picks still in the data "
             f"({n - valued:,} of {n:,} left the covered leagues)") in details  # fmt: skip
-    assert "headline.sign_one.by_position.left_back" in line
+    assert f"left-back questions, {row['years']}." in details and "outcomes known by 2022-07-01" in line
+
+
+def test_record_line_uses_only_windows_resolved_by_the_decision_date():
+    """A 1 July 2022 decision may cite only backtest windows whose 24-month outcomes were in by then (2018 and
+    2019); the headline's 2020 to 2023 windows resolve after it, so the card must never show them."""
+    from backend.api import context as cx
+    from backend.models.cohorts import growth_window
+    from backend.tools import registry
+
+    raw = json.loads(REPORT.read_text(encoding="utf-8"))
+    known = registry.known_windows(raw, AS_OF)
+    assert [w["as_of"][:4] for w in known] == ["2018", "2019"]
+    assert all(growth_window(date.fromisoformat(w["as_of"][:10]), None)[1] <= AS_OF for w in known)
+    r = cx.record_view(raw, {}, "Left-Back", AS_OF, raw["data_version"])
+    assert r["from_report"] and r["years"] == "2018 to 2019"
+    assert r["agent"] != raw["headline"]["sign_one"]["by_position"]["left_back"]["agent"]["beat_rate"]
+    # the explanation's figure: the same pooling backtest_spec stores with the run
+    spec = Spec(problem_type="sign_one", as_of=AS_OF, source_text="x",
+                constraints=Constraints(budget_eur=3_000_000, slots=[PositionSlot(position="Left-Back")]))  # fmt: skip
+    res = registry._backtest_evidence(spec, raw, raw["data_version"])
+    tool = res.data["positions"]["Left-Back"]
+    assert (r["n"], r["agent"], r["actual"]) == (tool["questions"], tool["agent_beat_rate"], tool["actual_beat_rate"])
+    # another snapshot: the report is not read, the run's stored figure is
+    stored = {"backtest": {"generated": "2026-11-01", "data_version": "old",
+                           "positions": {"Left-Back": {"questions": 9, "agent_beat_rate": 0.5, "actual_beat_rate": 0.4}}}}  # fmt: skip
+    assert cx.record_view(raw, stored, "Left-Back", AS_OF, "old")["from_report"] is False
 
 
 def test_record_note_when_the_report_is_newer_than_the_explanation(squad_env, tmp_path):
     import os
+    from backend.tools import registry
+
     import time
 
     from backend.api import context as cx
@@ -815,11 +847,15 @@ def test_record_note_when_the_report_is_newer_than_the_explanation(squad_env, tm
 def test_record_view_reads_denominators_and_falls_back_without_them():
     from backend.api import context as cx
 
-    rep = {"data_version": "dv", "report": {"generated": "2026-11-05", "headline_years": [2020, 2021, 2023]},
-           "headline": {"sign_one": {"by_position": {"left_back": {"questions": 230, "agent": {"beat_rate": 0.865, "valued": 207},
-                                                                    "actual": {"beat_rate": 0.75, "valued": 225}}}}}}  # fmt: skip
-    r = cx.record_view(rep, {}, "Left-Back")
-    assert (r["n"], r["valued"], r["left"], r["label"], r["years"]) == (230, 207, 23, "5 Nov 2026", None)  # no raw list
+    agg = {"questions": 115, "agent": {"beat_n": 100, "beats": 86, "valued": 100}, "actual": {"beat_n": 110, "beats": 80, "valued": 110}}
+    rep = {"data_version": "dv", "report": {"generated": "2026-11-05", "windows": [
+        {"as_of": "2018-07-01", "positions": {"sign_one": {"Left-Back": agg}}},
+        {"as_of": "2019-07-01", "positions": {"sign_one": {"Left-Back": agg}}},
+        {"as_of": "2021-07-01", "positions": {"sign_one": {"Left-Back": {**agg, "questions": 999}}}}]}}  # fmt: skip
+    r = cx.record_view(rep, {}, "Left-Back", AS_OF, "dv")  # 2021 resolves after 1 July 2022: left out
+    assert (r["n"], r["valued"], r["left"], r["label"], r["years"]) == (230, 200, 30, "5 Nov 2026", "2018 to 2019")
+    assert r["agent"] == pytest.approx(172 / 200) and r["actual_valued"] == 220
+    assert cx.record_view(rep, {}, "Left-Back") is None  # no date, no stored figure: nothing to show
     stored = {"backtest": {"generated": "2026-11-01", "data_version": "dv",
                            "positions": {"Left-Back": {"questions": 333, "agent_beat_rate": 0.84, "actual_beat_rate": 0.77}}}}  # fmt: skip
     f = cx.record_view(None, stored, "Left-Back")

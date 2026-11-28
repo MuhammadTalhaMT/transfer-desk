@@ -512,7 +512,8 @@ def test_backtest_uses_only_windows_resolved_before_as_of(tmp_path):
     assert [w["as_of"] for w in out["windows"]] == ["2018-07-01", "2019-07-01"]
     assert all(w["outcome_date"] <= AS_OF.isoformat() for w in out["windows"])
     assert out["outcomes_through"] == "2021-09-29" and "headline" not in out
-    assert out["positions"]["Left-Back"] == {"questions": 4, "agent_beat_rate": 1.0, "actual_beat_rate": pytest.approx(1 / 2)}
+    assert out["positions"]["Left-Back"] == {"questions": 4, "agent_beat_rate": 1.0, "actual_beat_rate": pytest.approx(1 / 2),
+                                             "agent_valued": 0, "actual_valued": 0, "years": "2018 to 2019"}  # no "valued" in these cases
     assert out["positions"]["Left-Back"]["actual_beat_rate"] is not None
     assert all(w["agent"]["beat_rate"] == 0.6 and w["actual"]["beat_rate"] == 0.5 for w in out["windows"])
     assert res.citations[0].data_version == dv and "2021-09-29" in res.citations[0].key
