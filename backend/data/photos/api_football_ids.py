@@ -25,7 +25,8 @@ never changes what a model sees).
   (`given_name_evidence`: Brandon Thomas-Asante against Thomas Marijnissen, Diego Martinez against Juan Gabriel
   Patino Martinez). Checked by hand on 28 Nov 2026: of 1,797 weak matches, 104 dropped, most of them a different
   player, about 25 the right one under a nickname or a transliteration the checks miss (Makis for Serafeim, Al-Dawsari
-  for Al Dossary); one wrong pair seen is kept (Hyun-ju Lee against Han-Bin Lee).
+  for Al Dossary). Wrong pairs found by eye that pass these checks are listed in `HAND_REJECTED` (Transfermarkt
+  id) and never shown: Hyun-ju Lee against Han-Bin Lee (same surname and initial).
 - Clubs: the matcher maps each API (league, season, team) to the Transfermarkt club most of its matched players
   appeared for in that league-season ("players"), else by club name tokens ("name"). It can only do that where the
   snapshot holds the same league-season, and for 17 of the 31 leagues the snapshot holds only its last two seasons
@@ -72,6 +73,9 @@ PHOTO_CREDIT = "Photo: API-Football"
 CREST_CREDIT = "Crest: API-Football"
 PLAYER_METHODS = ("name", "club")
 TEAM_METHODS = ("players", "transfers", "name")  # strongest first
+# Player matches checked by eye and found to be another player: Transfermarkt id to the reason. Dropped when the
+# map is built and again when it is read, so the pinned file needs no rebuild for a new entry.
+HAND_REJECTED = {709166: "Hyun-ju Lee (born 2003-02-07) matched to Han-Bin Lee's API-Football headshot"}
 MIN_TRANSFER_VOTES = 3
 SURNAME_RATIO = 0.75
 GIVEN_RATIO = 0.5
@@ -162,7 +166,8 @@ def drop_weak(players: pd.DataFrame, ent: pd.DataFrame, tm: pd.DataFrame, keys: 
 def player_rows(players: pd.DataFrame) -> list[list[str]]:
     """Rows for the matched players of `match.match_players` (api_player_id, player_id, method)."""
     m = players[players["player_id"].notna() & players["method"].isin(PLAYER_METHODS)]
-    return [["player", str(int(p)), str(int(a)), str(meth)] for a, p, meth in zip(m["api_player_id"], m["player_id"], m["method"])]
+    return [["player", str(int(p)), str(int(a)), str(meth)] for a, p, meth in zip(m["api_player_id"], m["player_id"], m["method"])
+            if int(p) not in HAND_REJECTED]  # fmt: skip
 
 
 def transfer_votes(ent: pd.DataFrame, players: pd.DataFrame, teams: pd.DataFrame, transfers: pd.DataFrame) -> pd.DataFrame:
@@ -304,6 +309,8 @@ def read(path: Path) -> dict[tuple[str, int], ApiImage]:
         try:
             img = ApiImage(kind=r["kind"], tm_id=int(r["tm_id"]), api_id=int(r["api_id"]), method=r.get("method") or "")
         except (KeyError, TypeError, ValueError):
+            continue
+        if img.kind == "player" and img.tm_id in HAND_REJECTED:
             continue
         if img.kind in ("player", "team"):
             out[(img.kind, img.tm_id)] = img

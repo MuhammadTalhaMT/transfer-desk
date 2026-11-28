@@ -109,6 +109,18 @@ def test_player_rows_keep_only_matched_players():
     assert afi.player_rows(p) == [["player", "11", "1", "name"], ["player", "13", "3", "club"]]
 
 
+def test_hand_rejected_players_are_never_written_or_read(tmp_path):
+    bad = next(iter(afi.HAND_REJECTED))
+    p = pd.DataFrame(dict(api_player_id=[1, 2], player_id=pd.array([bad, 13], dtype="Int64"),
+                          method=["name", "name"], score=[2.0, 2.0]))  # fmt: skip
+    assert afi.player_rows(p) == [["player", "13", "2", "name"]]
+    f = tmp_path / "m.csv.gz"
+    afi.write([["player", str(bad), "358436", "name"], ["player", "13", "2", "name"]], f)
+    assert ("player", bad) not in afi.read(f)
+    assert ("player", 13) in afi.read(f)
+    assert afi.headshot_for(709166) is None  # Hyun-ju Lee: the shipped map's row for him is ignored
+
+
 # ---- the file
 
 
