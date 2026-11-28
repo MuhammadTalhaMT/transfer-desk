@@ -204,7 +204,7 @@ def test_the_pick_has_one_disclosure(env):
     card = html.split('class="hanger pick"', 1)[1].split("</article>", 1)[0]
     assert re.findall(r'<details class="pc-more"><summary>([^<]+)</summary>', card) == ["Why him, and how we know"]
     assert "How stable is the pick?" not in html and 'id="runSummary"' in card
-    assert "Not checked: wages, contract length, release clause and injuries." in html
+    assert "Not weighed in the pick: wages, contract length, release clause and injury history." in html
 
 
 def test_replay_offers_the_reveal_under_the_pick_and_drops_the_repeated_date(env):

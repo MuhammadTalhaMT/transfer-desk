@@ -826,7 +826,7 @@
               "Intervals: cluster bootstrap over questions that share a player (backend/backtest/run.py, stats.py)."]) }}</p></li>
         {%- endfor %}
       </ul>
-      {%- if first_rail %}<p class="record-note small muted">Not checked: wages, contract length, release clause and injuries. Our data has none of them, so ask the selling club.</p>{% endif %}
+      {%- if first_rail %}<p class="record-note small muted">Not weighed in the pick: wages, contract length, release clause and injury history. His <a href="/players/{{ h.player_id }}{{ _run_q }}">player report</a> shows his injury record; ask the selling club for the contract terms.</p>{% endif %}
       {%- if _recs and record_stale and explanation is defined and explanation %}
       <p class="record-note small muted">The explanation below was written against an earlier backtest, so its figures can differ from the line above.</p>
       {%- endif %}
