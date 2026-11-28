@@ -715,6 +715,23 @@ def test_close_call_carries_the_other_players_id():
     assert (close["name"], close["pid"], close["n"], close["total"]) == ("Akbunar", 9, 2, 4)
 
 
+def test_close_call_states_every_changed_cell_first():
+    """The explanation quotes the changed cells ("changes in 3 of 4"); the card must say the same count, then how
+    many of them go to the leading alternative, so the two never read as different numbers."""
+    from backend.api import context as cx
+
+    a = {"player_id": 1, "surname": "Pick", "sub_position": "Right Winger"}
+    cells = [{"lam": 0.0, "kappa": 0.0, "top_pick_id": 9, "top_pick_name": "Halil Akbunar", "changed": True},
+             {"lam": 1.0, "kappa": 0.0, "top_pick_id": 9, "top_pick_name": "Halil Akbunar", "changed": True},
+             {"lam": 2.0, "kappa": 0.0, "top_pick_id": 7, "top_pick_name": "C D", "changed": True},
+             {"lam": 0.0, "kappa": 0.5, "top_pick_id": 1, "top_pick_name": "A Pick", "changed": False}]  # fmt: skip
+    v = cx.verdict_view(pdf_spec(AS_OF), {"picks": [a], "runner_up": None, "sensitivity": cells})
+    assert v["close"]["changed"] == 3 and v["sens_keep"] == 1
+    assert v["close"]["lead"] == "The pick changes in 3 of 4 tested weightings, 2 of them to Akbunar"
+    one = cx.verdict_view(pdf_spec(AS_OF), {"picks": [a], "runner_up": None, "sensitivity": [cells[0], cells[1], cells[3]]})
+    assert one["close"]["lead"] == "The pick changes to Akbunar in 2 of 3 tested weightings"
+
+
 def test_close_call_name_opens_his_summary(env):
     html = env["client"].get(f"/?run_id={env['run'].id}").text
     chip = re.search(r'<span class="tag warn">Close call with (.*?)</span>', html)
@@ -772,6 +789,8 @@ def test_sign_one_verdict_and_hangers_cite_their_sources(env):
 
 def test_record_line_names_its_denominator_and_backtest_date(env):
     html = env["client"].get(f"/?run_id={env['run'].id}").text
+    from backend.tools import registry
+
     raw = json.loads(REPORT.read_text(encoding="utf-8"))
     # the windows known on the run's date, pooled as the agent's backtest_spec pools them; not the headline
     row = registry.position_record(registry.known_windows(raw, AS_OF), "Left-Back")
@@ -816,8 +835,6 @@ def test_record_line_uses_only_windows_resolved_by_the_decision_date():
 
 def test_record_note_when_the_report_is_newer_than_the_explanation(squad_env, tmp_path):
     import os
-    from backend.tools import registry
-
     import time
 
     from backend.api import context as cx

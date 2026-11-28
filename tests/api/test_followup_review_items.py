@@ -102,6 +102,24 @@ def test_score_view_off_is_unchanged():
     assert not cx.score_view(_spec(False), {"picks": [_pick(True)]})["ok"]
 
 
+@pytest.mark.parametrize("price_left", [False, True])
+def test_score_plain_parts_add_up_from_the_headline_gain(price_left):
+    """The headline quotes value minus fee; the charts plot the score. The plain parts must take one to the other."""
+    s = cx.score_view(_spec(price_left), {"picks": [_pick(price_left)]})
+    assert s["ok"] and s["gain"] == pytest.approx(s["full_ev"] - s["price"])
+    assert s["gain"] + s["minutes"] - s["downside"] - (s["leaving"] or 0) == pytest.approx(s["total"])
+
+
+def test_score_help_shows_the_pick_sum(env):
+    app, con, run = env["client"].app, env["con"], env["run"]
+    ctx = cx.ask_context(con, run.id)
+    ctx["score"] = cx.score_view(_spec(False), {"picks": [_pick(False)]})
+    html = app.state.templates.get_template("partials/result.html").render(**ctx)
+    # 2.00M gain, 0.5 x 0.6 x 2.00M = 600k minutes, 0.5 x 1.00M = 500k risk: 2.10M
+    assert "EUR 2.00M more than he costs, plus EUR 600k for minutes, minus EUR 500k for risk, makes a score of EUR 2.10M." in html
+    assert "Best score" not in html and "worth what you pay" not in html
+
+
 def test_result_card_prints_the_leaving_line(env):
     app, con, run = env["client"].app, env["con"], env["run"]
     ctx = cx.ask_context(con, run.id)

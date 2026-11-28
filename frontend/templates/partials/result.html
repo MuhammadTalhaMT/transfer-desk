@@ -276,6 +276,14 @@
 {%- set w_lam, w_kap = spec.weights.lam, spec.weights.kappa -%}
 {%- set w_theta = (spec.weights.theta|default(0)) or 0 -%}
 {%- set obj_f = "c_i = ev_i − price_i + λ·p_fit_i·price_i − κ·downside_i" -%}
+{#- The score in plain words, said once and shown on every chart that plots it. With the pick's own parts (score_view)
+    when they add up, so the step from the headline's gain to the charts' score is on the page. -#}
+{%- set score_def = "The score is his value in two years minus the fee, plus a bonus for the minutes he is likely to play, minus a charge for the value he could lose. It is what the solver maximises." -%}
+{%- set score_why = score_def -%}
+{%- if score is defined and score and score.ok and pick -%}
+{%- set _sn = (pick.surname if (pick.surname is defined and pick.surname) else pick.name) -%}
+{%- set score_why = score_def ~ " For " ~ _sn ~ ": " ~ m.money(score.gain) ~ " more than he costs, plus " ~ m.money(score.minutes) ~ " for minutes" ~ ((", minus " ~ m.money(score.leaving) ~ " for the chance he leaves") if score.leaving is not none else "") ~ ((", minus " ~ m.money(score.downside) ~ " for risk") if score.downside > 0.5 else ", with no risk charge at this run's weights") ~ ", makes a score of " ~ m.money(score.total) ~ "." -%}
+{%- endif -%}
 {%- set gns = namespace(l=[], k=[]) -%}
 {%- if sens %}{% for r in sens.rows %}{% set gns.l = gns.l + ["%g"|format(r.lam)] %}{% endfor %}{% for k in sens.kappas %}{% set gns.k = gns.k + ["%g"|format(k)] %}{% endfor %}{% endif -%}
 {%- set grid_txt = ("λ in {" ~ gns.l|join(", ") ~ "} by κ in {" ~ gns.k|join(", ") ~ "}") if sens else "the solver's λ by κ grid (LAM_GRID, KAPPA_GRID in backend/solver/milp.py)" -%}
@@ -401,7 +409,7 @@
   {%- for t in L.xt %}<line class="tk" x1="{{ t.x }}" x2="{{ t.x }}" y1="{{ L.mt + L.ph }}" y2="{{ L.mt + L.ph + 4 }}"/><text class="axt" x="{{ t.x }}" y="{{ L.mt + L.ph + 18 }}" text-anchor="middle">{{ t.t }}</text>{% endfor %}
   <text class="axt ttl" x="{{ L.ml + L.pw / 2 }}" y="{{ L.h - 4 }}" text-anchor="middle">Price, EUR (log scale)</text>
   <text class="axt ttl" text-anchor="middle" transform="translate(13 {{ L.mt + L.ph / 2 }}) rotate(-90)">Score, EUR</text>
-  {%- if L.zero is not none %}<line class="zero" x1="{{ L.ml }}" x2="{{ L.ml + L.pw }}" y1="{{ L.zero }}" y2="{{ L.zero }}"/>{% if L.w > 400 %}<text class="zl" x="{{ L.ml + 6 }}" y="{{ L.zero + 15 }}">score 0: worth what you pay</text>{% endif %}{% endif %}
+  {%- if L.zero is not none %}<line class="zero" x1="{{ L.ml }}" x2="{{ L.ml + L.pw }}" y1="{{ L.zero }}" y2="{{ L.zero }}"/>{% if L.w > 400 %}<text class="zl" x="{{ L.ml + 6 }}" y="{{ L.zero + 15 }}">score 0: adds no value</text>{% endif %}{% endif %}
   {%- if L.band %}<rect class="beyond" x="{{ L.band.x }}" y="{{ L.mt }}" width="{{ L.band.w }}" height="{{ L.ph }}"/><line class="cap" x1="{{ L.band.x }}" x2="{{ L.band.x }}" y1="{{ L.mt }}" y2="{{ L.mt + L.ph }}"/><text class="axt" x="{{ L.band.x - 5 }}" y="{{ L.mt + L.ph - 6 }}" text-anchor="end">{{ L.cap_t }}</text>{% endif %}
   {%- if L.beyond %}<rect class="beyond" x="{{ L.beyond.x }}" y="{{ L.mt }}" width="{{ L.beyond.w }}" height="{{ L.ph }}"/>{% endif %}
   <line class="bud" x1="{{ L.bud_x }}" x2="{{ L.bud_x }}" y1="{{ L.mt }}" y2="{{ L.mt + L.ph }}"/><text class="axt" x="{{ L.bud_x - 5 }}" y="{{ L.mt - 9 }}" text-anchor="end">{{ L.bud_t }}</text>
@@ -485,18 +493,18 @@
 {%- set mc = money_curve %}
 {%- set _ask_step = mc.steps[mc.asked] if mc.asked is not none else mc.steps[0] %}
 <section class="panel chart pc-box" id="money" aria-labelledby="money-h">
-  <h3 id="money-h">What more budget buys {{ m.q("What more budget buys", "We solved the same question again at other budgets, changing nothing else. Each step is the best score the solver can reach with that much money; a flat stretch means more money buys the same answer.", mc.n ~ " re-solves of this run's question, only the budget changed (tool call budget_curve)", "How was this made?",
+  <h3 id="money-h">What more budget buys {{ m.q("What more budget buys", "We solved the same question again at other budgets, changing nothing else. Each step is the best score the solver can reach with that much money; a flat stretch means more money buys the same answer. " ~ score_why, mc.n ~ " re-solves of this run's question, only the budget changed (tool call budget_curve)", "How was this made?",
       expert=["Each point re-solves the same Spec (as of " ~ as_of ~ ", λ " ~ w_lam ~ ", κ " ~ w_kap ~ ", the same rules and pool) with only the budget changed, from " ~ m.money(mc.lo) ~ " to " ~ m.money(mc.hi) ~ ".",
               {"f": "y(B) = max Σ c_i·x_i  subject to  Σ price_i·x_i ≤ B"},
               "The line steps: a budget between two points buys at least what the lower point buys. Drag across the chart or use the arrow keys to read each step."]) }}</h3>
   {%- if mc.lede %}<p class="ch-lede">{{ lede(mc.lede) }}</p>{% endif %}
   <div class="plot" data-chart="money">
     {%- for sz in ("w", "m", "n") %}{% set L = mc.sizes[sz] %}
-    <svg class="csvg sz-{{ sz }}" viewBox="0 0 {{ L.w }} {{ L.h }}" tabindex="0" role="img" aria-label="Best score at each of {{ mc.n }} budgets from {{ m.money(mc.lo) }} to {{ m.money(mc.hi) }}. Arrow keys move between budgets.">
+    <svg class="csvg sz-{{ sz }}" viewBox="0 0 {{ L.w }} {{ L.h }}" tabindex="0" role="img" aria-label="Score at each of {{ mc.n }} budgets from {{ m.money(mc.lo) }} to {{ m.money(mc.hi) }}. Arrow keys move between budgets.">
       {%- for t in L.yt %}<line class="gr" x1="{{ L.ml }}" x2="{{ L.ml + L.pw }}" y1="{{ t.y }}" y2="{{ t.y }}"/><text class="axt" x="{{ L.ml - 8 }}" y="{{ t.y + 4 }}" text-anchor="end">{{ t.t }}</text>{% endfor %}
       {%- for t in L.xt %}<text class="axt" x="{{ t.x }}" y="{{ L.mt + L.ph + 18 }}" text-anchor="middle">{{ t.t }}</text>{% endfor %}
       <text class="axt ttl" x="{{ L.ml + L.pw / 2 }}" y="{{ L.h - 4 }}" text-anchor="middle">Budget, EUR</text>
-      <text class="axt ttl" text-anchor="middle" transform="translate(13 {{ L.mt + L.ph / 2 }}) rotate(-90)">Best score, EUR</text>
+      <text class="axt ttl" text-anchor="middle" transform="translate(13 {{ L.mt + L.ph / 2 }}) rotate(-90)">Score, EUR</text>
       {%- if L.zero is not none %}<line class="zero" x1="{{ L.ml }}" x2="{{ L.ml + L.pw }}" y1="{{ L.zero }}" y2="{{ L.zero }}"/>{% endif %}
       {%- if L.bud_x is not none %}<line class="bud" x1="{{ L.bud_x }}" x2="{{ L.bud_x }}" y1="{{ L.mt }}" y2="{{ L.mt + L.ph }}"/><text class="axt" x="{{ L.bud_x - 5 }}" y="{{ L.mt - 14 }}" text-anchor="end">Your budget</text>{% endif %}
       <path class="stepl" d="{{ L.path }}"/>
@@ -522,7 +530,7 @@
   {%- endif %}
   <details class="pc-more"><summary>Read the chart</summary>
   <ol class="steps-l" aria-label="Each budget and what it buys">
-    {%- for s in mc.steps %}<li class="{{ 'cur' if s.asked else '' }}"{% if s.pid is not none %} data-pid="{{ s.pid }}"{% endif %} data-i="{{ s.i }}" tabindex="0" title="{{ s.full }}"><span>{{ s.budget }}{% if s.asked %}, your budget{% endif %}</span><b>{{ s.names }}</b><span>Best score {{ s.score }}</span></li>{% endfor %}
+    {%- for s in mc.steps %}<li class="{{ 'cur' if s.asked else '' }}"{% if s.pid is not none %} data-pid="{{ s.pid }}"{% endif %} data-i="{{ s.i }}" tabindex="0" title="{{ s.full }}"><span>{{ s.budget }}{% if s.asked %}, your budget{% endif %}</span><b>{{ s.names }}</b><span>Score {{ s.score }}</span></li>{% endfor %}
   </ol>
   </details>
 </section>
@@ -651,7 +659,7 @@
       <p class="pc-rk-h">{{ m.icon("warn") }}Before you decide</p>
       <ul>
         {%- if _close %}
-        <li><b>It is a close call.</b> {{ _close.n }} of {{ _close.total }} tested weightings pick {{ _close.name }} instead {{ m.q("Close call", "The ranking depends on how much the club values playing time against downside risk. We re-solved the same question with " ~ verdict.sens_total ~ " settings of those two weights: " ~ verdict.pick ~ " stays first in " ~ verdict.sens_keep ~ ", " ~ _close.split ~ ". The Track record page shows which setting has worked best on past seasons.", "Sensitivity grid of this run, " ~ verdict.sens_total ~ " re-solves", "What is a close call?",
+        <li><b>It is a close call.</b> {{ _close.lead }}. {{ m.q("Close call", "The ranking depends on how much the club values playing time against downside risk. We re-solved the same question with " ~ verdict.sens_total ~ " settings of those two weights: " ~ verdict.pick ~ " stays first in " ~ verdict.sens_keep ~ ", " ~ _close.split ~ ". The Track record page shows which setting has worked best on past seasons.", "Sensitivity grid of this run, " ~ verdict.sens_total ~ " re-solves", "What is a close call?",
           expert=[{"f": obj_f},
                   "Re-solved at " ~ grid_txt ~ ", " ~ verdict.sens_total ~ " cells: the cell at this run's weights reuses this solve, every other cell is a full MILP re-solve. A cell goes against the pick when the solver's changed flag says its selected set differs from the one at this run's weights.",
                   "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ ". The default λ 0.5, κ 0.5 was chosen on the 2018 and 2019 summers (reports/sweep.md)."]) }}</li>
@@ -744,7 +752,7 @@
     {%- if verdict and first_rail and (verdict.close or verdict.sens_total) %}
     <details class="pc-more"><summary>How stable is the pick?</summary>
       {%- if verdict.close %}
-      <p class="close">Close call: {{ verdict.close.n }} of {{ verdict.close.total }} tested weightings pick {{ verdict.close.name }}, so {{ verdict.pick }} stays first in {{ verdict.sens_keep }}. Change how much playing time and downside risk count and the answer can change.</p>
+      <p class="close">Close call. {{ verdict.close.lead }}; {{ verdict.pick }} stays first in {{ verdict.sens_keep }}. Change how much playing time and downside risk count and the answer can change.</p>
       {%- else %}
       <p class="close">Holds in {{ verdict.sens_keep }} of {{ verdict.sens_total }} tested weightings {{ m.q("Holds across weightings", "We re-solved the same question with " ~ verdict.sens_total ~ " settings of the playing-time and downside weights; " ~ verdict.pick ~ " is first in " ~ verdict.sens_keep ~ " of them.", "Sensitivity grid of this run",
           expert=[{"f": obj_f},
@@ -768,7 +776,7 @@
 {%- if deals %}
 {%- set dl = deals %}
 <section class="panel chart deals" id="deals" aria-labelledby="deals-h">
-  <div class="ch-h"><h3 id="deals-h">{% if dl.squad %}Every candidate: price against score{% else %}All {{ m.int(dl.panels[0].n) }} {{ dl.panels[0].plural }}: price against score{% endif %} {{ m.q("Price against score", "Each dot is one player in the pool. Further right costs more; higher is a better deal on the solver's score: his value in two years, minus the fee, plus a bonus for minutes he is likely to play, minus a charge for the value he could lose. Above the 0 line he is worth more than he costs. The highest dot you can afford wins unless another rule of the question rules him out.", "score_eur of every pool player, stored with this run; models and data as of " ~ as_of, "What is the score?",
+  <div class="ch-h"><h3 id="deals-h">{% if dl.squad %}Every candidate: price against score{% else %}All {{ m.int(dl.panels[0].n) }} {{ dl.panels[0].plural }}: price against score{% endif %} {{ m.q("Price against score", "Each dot is one player in the pool. Further right costs more; higher is a better deal on the solver's score. " ~ score_why ~ " Above the 0 line the deal adds value. The highest dot you can afford wins unless another rule of the question rules him out.", "score_eur of every pool player, stored with this run; models and data as of " ~ as_of, "What is the score?",
       expert=[{"f": obj_f},
               "downside_i = ev_i − value low end = mv·(exp(q50) − exp(min(q10 − Q, q50))) (backend/models/score.py). Minutes bonus: λ·p_fit_i·price_i. Risk: κ·downside_i.",
               "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ ". y is score_eur, the exact coefficient the MILP maximised (_coef in backend/solver/milp.py, times (1 − p_left) on EV when price_left is on); x is price_eur on a log scale, cut just past the budget, with over-budget players in the strip on the right unless shown.",

@@ -867,7 +867,13 @@ def verdict_view(spec: Spec, sol: dict) -> dict | None:
                 counts[nm] = counts.get(nm, 0) + 1
                 ids.setdefault(nm, c.get("top_pick_id"))
             top = max(counts.items(), key=lambda kv: kv[1])
-            out["close"] = {"n": top[1], "total": len(sens), "name": surname(top[0]), "full": top[0], "pid": ids.get(top[0]),
+            # one sentence for every place that states the count: the changed cells first (the figure the
+            # explanation quotes), then how many of them go to the leading alternative
+            lead = (f"The pick changes to {surname(top[0])} in {top[1]} of {len(sens)} tested weightings"
+                    if top[1] == len(other) else
+                    f"The pick changes in {len(other)} of {len(sens)} tested weightings, {top[1]} of them to {surname(top[0])}")  # fmt: skip
+            out["close"] = {"n": top[1], "changed": len(other), "total": len(sens), "name": surname(top[0]), "full": top[0],
+                            "pid": ids.get(top[0]), "lead": lead,
                             "split": ", ".join(f"{surname(k)} in {v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1]))}  # fmt: skip
     return out
 
@@ -942,8 +948,11 @@ def score_view(spec: Spec, sol: dict) -> dict | None:
     total = ev - fee_risk - down
     stored = float(p["objective_contrib"])
     ok = abs(total - stored) <= max(1000.0, abs(stored) * 0.005)
+    # the same sum in plain parts: the gain the headline quotes (full value minus fee), the minutes bonus, and
+    # what the risk charge and the chance of leaving take off; gain + minutes - downside - leaving == total
     return {"ok": ok, "total": stored, "ev": ev, "price": price, "fit": fit, "lo": lo, "lam": lam, "kappa": kappa,
-            "fee_risk": fee_risk, "downside": down, "leaving": leaving, "full_ev": full_ev}  # fmt: skip
+            "fee_risk": fee_risk, "downside": down, "leaving": leaving, "full_ev": full_ev,
+            "gain": full_ev - price, "minutes": lam * fit * price}  # fmt: skip
 
 
 def pitch_view(position: str | None, name: str) -> dict | None:
