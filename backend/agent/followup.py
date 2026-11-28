@@ -1394,6 +1394,90 @@ def _dur(ms: Any) -> str:
     return f"{ms} ms" if ms < 1000 else f"{ms / 1000:.1f} s"
 
 
+_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z\"'(])")
+
+
+def lead_and_details(paras: list[str]) -> tuple[str | None, list[str]]:
+    """The answer's first sentence (the bubble's lead) and the rest, paragraph by paragraph. A full stop inside a
+    figure ("EUR 2.5M", "R-0012.") does not split: a sentence ends only before a capital, a quote or a bracket."""
+    if not paras:
+        return None, []
+    head, *rest = _SENTENCE.split(paras[0], maxsplit=1)
+    return head.strip(), [p for p in [*(r.strip() for r in rest), *paras[1:]] if p]
+
+
+def last_resolve_run(steps: list[dict] | None) -> int | None:
+    """The run of the last successful `resolve_with` step of a stored follow-up, or None."""
+    for s in reversed(steps or []):
+        if s.get("name") == "resolve_with" and s.get("ok", True) and isinstance(s.get("run_id"), int):
+            return s["run_id"]
+    return None
+
+
+def chat_root(con, run_id: int) -> int:
+    """The run a conversation is keyed to. A re-solve that a follow-up on run R made (a `resolve_with` step whose
+    run is `run_id`) belongs to R's conversation, so the chat stays on R while the card shows the re-solve. Any
+    other run, a rules-panel re-solve included, is its own root."""
+    run = repo.get_run(con, run_id)
+    srow = repo.latest_solution_for_spec(con, run.spec_id) if run is not None and run.spec_id else None
+    src = srow.payload.get("source_run_id") if srow is not None and isinstance(srow.payload, dict) else None
+    if isinstance(src, int) and not isinstance(src, bool):
+        for f in repo.list_followups(con, src):
+            if any(s.get("name") == "resolve_with" and s.get("run_id") == run_id for s in f.steps or []):
+                return src
+    return run_id
+
+
+def _budget_words(eur: float) -> str:
+    m = f"{eur / 1e6:.2f}".rstrip("0").rstrip(".")
+    return f"EUR {m} million"
+
+
+def followup_suggestions(spec: Spec | None, solution: Any, budget_curve: list[dict] | None, *, offline: bool,
+                         asked: tuple[str, ...] | list[str] = ()) -> list[dict]:  # fmt: skip
+    """Suggested questions for the chat, from the stored run: [{label, question, tool}], best first.
+
+    - "Cheaper option": the largest budget on the stored budget curve below the asked one at which the solver
+      picks someone else (resolve_with at that budget). Left out when no lower step changes the pick.
+    - "Why not <runner-up>?" (why_not) and "Compare top 2" (compare_players, the pick and the runner-up by name).
+    - "How did <pick> do last season?" (player_history) and "Someone older is fine" (resolve_with with age_max
+      three years higher; only when the run has an age ceiling).
+    With `offline` (no Claude key) only the ones the offline reader answers stay: budget, compare and why not.
+    A question already asked on this run is left out (same words, ignoring case and spaces)."""
+    if spec is None or solution is None or not getattr(solution, "picks", None):
+        return []
+    c = spec.constraints
+    pick = solution.picks[0]
+    ru = getattr(solution, "runner_up", None)
+    out: list[dict] = []
+    budget = c.budget_eur
+    if budget:
+        mine = {p.player_id for p in solution.picks}
+        lower = []
+        for pt in budget_curve or []:
+            b = pt.get("budget_eur") if isinstance(pt, dict) else None
+            ids = {q.get("player_id") for q in pt.get("picks") or [] if isinstance(q, dict)} if isinstance(pt, dict) else set()
+            if isinstance(b, (int, float)) and 0 < b < budget and ids and ids != mine:
+                lower.append(float(b))
+        if lower:
+            out.append({"label": "Cheaper option", "question": f"Could we do it for {_budget_words(max(lower))}?",
+                        "tool": "resolve_with"})  # fmt: skip
+    if ru is not None:
+        out.append({"label": f"Why not {ru.name}?", "question": f"Why not {ru.name}?", "tool": "why_not"})
+        if spec.problem_type == "sign_one":
+            out.append({"label": "Compare top 2", "question": f"Compare {pick.name} and {ru.name}",
+                        "tool": "compare_players"})  # fmt: skip
+    if not offline:
+        out.append({"label": "How did he do last season?", "question": f"How did {pick.name} do last season?",
+                    "tool": "player_history"})  # fmt: skip
+        if c.age_max is not None:
+            up = c.age_max + 3
+            out.append({"label": "Someone older is fine", "question": f"Someone older is fine: what if he can be up to {up}?",
+                        "tool": "resolve_with"})  # fmt: skip
+    seen = {" ".join(str(q).lower().split()) for q in asked}
+    return [s for s in out if " ".join(s["question"].lower().split()) not in seen]
+
+
 def followup_view(con, row: repo.FollowupRow, data_note: str | None = None) -> dict:
     """One stored follow-up as partials/followup.html shows it (frontend/CONTEXT.md, Follow-up)."""
     run = repo.get_run(con, row.run_id)
@@ -1407,9 +1491,13 @@ def followup_view(con, row: repo.FollowupRow, data_note: str | None = None) -> d
             "ok": bool(s.get("ok", True)), "run_id": s.get("run_id"),
         })  # fmt: skip
     answer = row.answer if row.status == "ok" else None
+    paras = [p.strip() for p in (answer or "").split("\n") if p.strip()]
+    lead, details = lead_and_details(paras)
     return {
         "id": row.id, "run_id": row.run_id, "question": row.question, "status": row.status,
-        "answer_paras": [p.strip() for p in (answer or "").split("\n") if p.strip()],
+        "answer_paras": paras, "lead": lead, "details": details,
+        "reader": row.reader, "model": run.model if run else None,
+        "duration": _dur(run.latency_ms) if run else "", "resolve_run_id": last_resolve_run(row.steps),
         "issue": None if row.status == "ok" else (row.error or STATUS_TEXT.get(row.status) or STATUS_TEXT["error"]),
         "offline": row.reader == "offline", "offline_note": OFFLINE_NOTE, "steps": steps,
         "cost_usd": float(run.cost_usd or 0.0) if run else 0.0,

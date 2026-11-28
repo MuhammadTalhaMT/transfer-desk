@@ -1,2 +1,16 @@
-{#- Placeholder for the agent's entry point on the pick card, included at the end of the first hanger in
-    partials/result.html (inside article.hanger.pick). Empty for now; it renders nothing. -#}
+{#- The agent's entry point on the pick card, included at the end of the pick card in partials/result.html (inside
+    the first hanger). Needs run_id (the run on the card). js/chat.js reads data-card-run, shows the strip while the
+    column is closed (or on a phone), and moves the Before/After panel (#agBaSlot) and the Undo bar (#agUndoSlot) to
+    the top of the card when the chat fills them from the conversation (partials/revision.html templates). -#}
+{%- import "partials/chat_macros.html" as cm -%}
+{%- if run_id is defined and run_id is not none %}
+<div class="ag-entry" id="agEntry" data-card-run="{{ run_id }}">
+  <div class="ag-slot" id="agBaSlot" hidden></div>
+  <div class="ag-slot" id="agUndoSlot" hidden></div>
+  <div class="ag-strip">
+    {{ cm.mark() }}
+    <p><b>Not sure about him?</b> Transfer Agent re-runs the pick with a new budget, age or league, and shows what changes.</p>
+    <a class="btn ag-revise" href="#followup" data-ag-open aria-controls="agCol">Change this pick</a>
+  </div>
+</div>
+{%- endif %}

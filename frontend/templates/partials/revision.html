@@ -1,0 +1,110 @@
+{#- Before/After of a re-solve, for the chat (imported by partials/followup.html). The data is
+    backend/api/revision.py revision_view: two stored runs, the conversation's root and the run the follow-up's last
+    successful resolve_with stored. Nothing here calls a tool; every figure keeps its stored citation.
+
+    use_attrs(rv): the "Use this pick" request: GET /?run_id=<new run>, only #result is taken from the page and swapped
+    in, and the URL is pushed, so reload and Back work. Never POST /resolve (that would store a duplicate run).
+    actions(rv): the bubble's buttons. templates(rv): two <template>s js/chat.js copies onto the pick card, the
+    Before/After panel (shown while the card shows the root run) and the Undo bar (shown while it shows the new run). -#}
+{%- import "partials/macros.html" as m -%}
+{%- import "partials/chat_macros.html" as cm -%}
+
+{%- macro use_attrs(run_id) -%}
+hx-get="/?run_id={{ run_id }}" hx-select="#result" hx-target="#result" hx-swap="outerHTML" hx-push-url="true"
+{%- endmacro %}
+
+{%- macro send(rv, cls="btn btn-ghost btn-sm") -%}
+{%- if rv.after_proposal_id %}
+<p class="ag-sent"><span>In Approvals as P-{{ "%04d"|format(rv.after_proposal_id) }}.</span> <a href="/queue">Review in Approvals</a></p>
+{%- else %}
+<button type="button" class="{{ cls }}" hx-post="/runs/{{ rv.after_run }}/queue" hx-target="this" hx-swap="outerHTML" hx-disabled-elt="this" data-ag-send>Send for approval</button>
+{%- endif %}
+{%- endmacro %}
+
+{%- macro usable(rv) -%}{{ "1" if rv and rv.kind != "none" and not rv.same else "" }}{%- endmacro %}
+
+{%- macro actions(rv) -%}
+{%- if rv and rv.kind == "none" %}
+<p class="ag-rnote">The re-solve picked nobody, so there is nothing to use. <a href="/?run_id={{ rv.after_run }}">Open {{ m.catno("R", rv.after_run) }}</a></p>
+{%- elif rv and rv.same %}
+<p class="ag-rnote">Same pick as before: {{ rv.after.names }}. The card stays as it is. <a href="/?run_id={{ rv.after_run }}">Open {{ m.catno("R", rv.after_run) }}</a></p>
+{%- elif rv %}
+{%- set nm = rv.after.players[0].surname if rv.kind == "one" else "this pick" %}
+<div class="ag-racts" data-after-run="{{ rv.after_run }}">
+  <button type="button" class="btn btn-primary btn-sm" {{ use_attrs(rv.after_run) }} data-ag-use="{{ rv.after_run }}">Use {{ nm }}</button>
+  <button type="button" class="btn btn-ghost btn-sm" data-ag-preview="{{ rv.after_run }}" aria-controls="agBa">Show on the card</button>
+  {{ send(rv) }}
+</div>
+{%- endif %}
+{%- endmacro %}
+
+{#- One tile: the old value struck through, then the new one with its source mark. -#}
+{%- macro tile(t, rv, fmt, label, cite_html) -%}
+<div class="ag-bt{{ ' ag-chg' if t.changed else '' }}">
+  <dt>{{ label }}{% if t.changed %}<span class="sr">, changed</span>{% endif %}</dt>
+  <dd>{%- if t.changed %}<s class="ag-old"><span class="sr">was </span>{{ fmt(t.before) }}</s>{{ m.icon("arrow", "ag-arr") }}<span class="sr">now </span>{% endif %}<b>{{ fmt(t.after) }}</b>{{ cite_html }}</dd>
+</div>
+{%- endmacro %}
+
+{%- macro txt(v) -%}{{ v if v is not none else "n/a" }}{%- endmacro %}
+{%- macro age(v) -%}{{ v|int if v is not none else "n/a" }}{%- endmacro %}
+
+{%- macro face(p, cls) -%}
+<span class="ag-face {{ cls }}"><span class="ag-ini" aria-hidden="true">{{ p.photo.initials }}</span>{% if p.photo.shown %}<img src="{{ p.photo.src_small }}" alt="" width="48" height="60" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}</span>
+{%- endmacro %}
+
+{%- macro templates(rv) -%}
+{%- if rv and rv.kind != "none" and not rv.same %}
+{%- set pa, pb = rv.prov_after, rv.prov_before %}
+{%- set src_note = " The struck figure is the same field of " ~ m.catno("R", rv.before_run) ~ "'s pick." %}
+<template class="ag-tpl-ba" data-after-run="{{ rv.after_run }}" data-before-run="{{ rv.before_run }}">
+<section class="ag-ba" id="agBa" aria-labelledby="agBaH" data-after-run="{{ rv.after_run }}" tabindex="-1">
+  <div class="ag-ba-top">
+    <div class="ag-ba-t">
+      <h3 id="agBaH">Before and after: {{ rv.before.names }} to {{ rv.after.names }}</h3>
+      <p>{{ m.catno("R", rv.after_run) }} re-solved {{ m.catno("R", rv.before_run) }}{% if rv.change %} with {{ rv.change }}{% endif %}. Changed figures are marked. Nothing changes until you choose.</p>
+    </div>
+    <div class="ag-ba-acts">
+      <button type="button" class="btn btn-primary btn-sm" {{ use_attrs(rv.after_run) }} data-ag-use="{{ rv.after_run }}">Use {{ rv.after.players[0].surname if rv.kind == "one" else "this pick" }}</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-ag-keep>Keep {{ rv.before.players[0].surname if rv.before.players|length == 1 else "this pick" }}</button>
+    </div>
+  </div>
+  {%- if rv.kind == "one" %}
+  {%- set x, y = rv.before.players[0], rv.after.players[0] %}
+  <div class="ag-ba-who">
+    {{ face(x, "ag-face-old") }}<span class="ag-wn"><span class="sr">From </span>{{ x.name }}</span>
+    {{ m.icon("arrow", "ag-arr") }}
+    {{ face(y, "ag-face-new") }}<span class="ag-wn ag-wn-new"><span class="sr">to </span><a href="/players/{{ y.player_id }}?run_id={{ rv.after_run }}">{{ y.name }}</a>{% if y.position %}<span class="ag-wsub">{{ y.position }}{% if y.league %}, {{ y.league }}{% endif %}</span>{% endif %}</span>
+  </div>
+  {%- set t = rv.tiles %}
+  <dl class="ag-ba-grid">
+    {{ tile(t[0], rv, m.money, "Price", m.cite(y.citations, ("player_valuations",), "Price of " ~ y.name, ("proxy", "Latest market value before " ~ m.date(pa.as_of) ~ " times the fee/value ratio fitted on fee-paid transfers before that date." ~ src_note), pa)) }}
+    {{ tile(t[1], rv, m.money, "Value in 2 years", m.cite(y.citations, ("player_valuations",), "Value in 2 years of " ~ y.name, ("model", "Median (q50) of the value model's 24-month growth forecast, applied to his latest market value before " ~ m.date(pa.as_of) ~ "." ~ (" 80% range " ~ m.money(y.lo) ~ " to " ~ m.money(y.hi) ~ "." if y.lo is not none and y.hi is not none else "") ~ src_note), pa)) }}
+    {{ tile(t[2], rv, m.pct, "Chance to beat the pool", m.cite(none, (), "Chance to beat the pool, " ~ y.name, ("model", "Beat-pool classifier: the chance his market value grows more over 24 months than the median of the position pool, scored on data before " ~ m.date(pa.as_of) ~ "." ~ src_note), pa)) }}
+    {{ tile(t[3], rv, m.pct, "Plays regularly", m.cite(none, (), "Plays regularly, " ~ y.name, ("model", "Fit classifier: the chance he plays the run's minutes threshold or more in the league next season, scored on data before " ~ m.date(pa.as_of) ~ "." ~ src_note), pa)) }}
+    {{ tile(t[4], rv, age, "Age", m.cite(y.citations, ("players",), "Age of " ~ y.name, ("data", "Age in completed years on " ~ m.date(pa.as_of) ~ ", from the date of birth." ~ src_note), pa)) }}
+    {{ tile(t[5], rv, txt, "Club", m.cite(y.citations, ("players", "transfers"), "Club of " ~ y.name, ("data", "Club on " ~ m.date(pa.as_of) ~ ": the latest transfer or appearance dated before it." ~ src_note), pa)) }}
+  </dl>
+  {%- if y.photo.shown and y.photo.credit %}<p class="ag-credit">{{ y.photo.credit }}{% if y.photo.source == "wikimedia" and y.photo.when == "after" %}{{ " (uploaded after this date)" if y.photo.uploaded_only else " (taken after this date)" }}{% endif %}</p>{% endif %}
+  {%- else %}
+  <p class="ag-ba-names"><span class="sr">From </span><s class="ag-old">{{ rv.before.names }}</s>{{ m.icon("arrow", "ag-arr") }}<span class="sr">to </span><b>{{ rv.after.names }}</b></p>
+  <dl class="ag-ba-grid">
+    {%- for t in rv.tiles %}
+    {{ tile(t, rv, m.money, t.label, m.cite(none, (), t.label ~ ", " ~ m.catno("R", rv.after_run), ("solver" if loop.first else "model", "Sum over the picks of " ~ m.catno("R", rv.after_run) ~ " of each pick's " ~ ("proxied price" if loop.first else "24-month value forecast (q50)") ~ "." ~ src_note), pa)) }}
+    {%- endfor %}
+  </dl>
+  {%- endif %}
+</section>
+</template>
+<template class="ag-tpl-undo" data-after-run="{{ rv.after_run }}" data-before-run="{{ rv.before_run }}">
+<div class="ag-undo" role="status" data-after-run="{{ rv.after_run }}">
+  {{ cm.mark() }}
+  <p><b>Changed by Transfer Agent.</b> This card shows {{ m.catno("R", rv.after_run) }} ({{ rv.after.names }}) instead of {{ m.catno("R", rv.before_run) }} ({{ rv.before.names }}). Undo brings the card back; a draft already sent for approval stays in Approvals.</p>
+  <div class="ag-undo-acts">
+    {{ send(rv, "btn btn-ghost btn-sm ag-on-dark") }}
+    <button type="button" class="btn btn-sm ag-undo-b" {{ use_attrs(rv.before_run) }} data-ag-undo="{{ rv.before_run }}">Undo: back to {{ rv.before.players[0].surname if rv.before.players|length == 1 else m.catno("R", rv.before_run) }}</button>
+  </div>
+</div>
+</template>
+{%- endif %}
+{%- endmacro %}

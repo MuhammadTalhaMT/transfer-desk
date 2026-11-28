@@ -1,8 +1,30 @@
-{#- The follow-up slot, a seam for the chat column. Included twice: by partials/result.html under the answer
-    (fu_slot "result") and by ask.html's {% block aside %} (fu_slot "aside", the desktop third column in base.html).
-    Today it renders the follow-up box under the answer only, on the condition result.html used before, so the
-    HTMX answer fragment still carries #followup; the aside gets nothing, so no third column opens. Moving the box
-    to the aside means: render it for "aside" (needs run_id, spec and solution in the page context) and drop it
-    for "result". -#}
+{#- The Transfer Agent chat column. Included twice, chosen with fu_slot:
+    - "aside" (ask.html's {% block aside %}, the third column of base.html): the column shell, always, so an answer
+      that arrives over HTMX on an empty Ask page has a column to open. Header, resizer, close button, an empty
+      body (#agBody) and the phone pill. js/chat.js and chat.css load in ask.html's page_css and page_js blocks, so
+      the first paint already has the column's grid. The column starts closed.
+    - "result" (partials/result.html, under the answer): the conversation section (partials/followup.html) for the
+      run on the card, without its follow-ups. It travels with every #result swap, so the HTMX answer carries it;
+      js/chat.js moves it into #agBody and loads the conversation (GET /runs/{run_id}/followup), or drops it when
+      the column already holds that run's conversation (after "Use this pick" or Undo). Without JavaScript it stays
+      under the answer and the column never opens.
+    Needs run_id, spec and solution for "result"; nothing for "aside". -#}
+{%- import "partials/chat_macros.html" as cm -%}
 {%- set _slot = fu_slot if fu_slot is defined else "result" -%}
 {%- if _slot == "result" and run_id is defined and run_id is not none and spec and spec.status == "ok" and solution %}{% include "partials/followup.html" %}{% endif -%}
+{%- if _slot == "aside" %}
+<div class="ag ag-col" id="agCol" aria-labelledby="agTitle" data-chat-run="">
+  <div class="ag-rsz" id="agRsz" role="separator" aria-orientation="vertical" aria-controls="agCol" aria-label="Resize the Transfer Agent panel" tabindex="0" title="Drag to resize. Arrow keys change it, double-click resets it."><i aria-hidden="true"></i></div>
+  <div class="ag-in">
+    <div class="ag-head">
+      {{ cm.mark() }}
+      <div class="ag-ht"><h2 id="agTitle">Transfer Agent</h2><p>Changes this pick when you ask.</p></div>
+      <button type="button" class="ag-x" id="agClose" aria-label="Close the Transfer Agent panel"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="ag-body" id="agBody">
+      <div class="ag-none">{{ cm.mark("ag-amark ag-empty-mark") }}<p><b>Nothing to change yet.</b> Ask a question on the left. Once there is a pick, Transfer Agent can re-run it with a new budget, age or league.</p></div>
+    </div>
+  </div>
+</div>
+<button type="button" class="ag-pill" id="agPill" aria-controls="agCol" aria-expanded="false" hidden>{{ cm.mark() }}<span>Ask Transfer Agent</span></button>
+{%- endif %}

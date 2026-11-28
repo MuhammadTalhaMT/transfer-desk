@@ -1,74 +1,110 @@
-{#- "Ask a follow-up" under the Ask answer. Included by result.html (form only; the list loads from
-    GET /runs/{run_id}/followup); returned on its own by GET and POST /runs/{run_id}/followup (HTMX swaps
-    #followup). Context (frontend/CONTEXT.md, Follow-up): run_id, followups (list, oldest first),
-    followup_question, followup_issue, followup_max_chars, followup_offline (no Claude key: the offline
-    reader answers; result.html passes explain_offline_now, the same test).
-    Each follow-up: question, status, answer_paras, issue, offline, offline_note, steps [{name, label,
-    input_text, summary, duration, ok, run_id}], cost_usd, run_id (the follow-up's own run), data_note. -#}
+{#- The Transfer Agent conversation (the chat column's body). Rendered three ways:
+    - inside the Ask answer by partials/followup_column.html (fu_slot "result"), with no follow-ups loaded
+      (`followups` undefined): the form, plus data-lazy. js/chat.js moves this section into the column and loads
+      the conversation with GET /runs/{card run}/followup; without JavaScript it stays under the answer.
+    - on its own by GET and POST /runs/{run_id}/followup (backend/api/chat.py), with `chat` (revision.chat_view).
+    Context (frontend/CONTEXT.md, Follow-up): run_id (the conversation's root run), card_run_id (the run asked
+    about), followups (oldest first), followup_question, followup_issue, followup_max_chars, followup_offline (no
+    Claude key: the offline reader answers; result.html passes explain_offline_now, the same test), chat {root,
+    card_run, suggestions [{label, question, tool}], about {run_id, pick, as_of_label, proposal_id}, clock_note}.
+    Each follow-up: question, status, answer_paras, lead, details, issue, offline, offline_note, reader, model,
+    duration, steps [{name, label, input_text, summary, duration, ok, run_id}], cost_usd, run_id (the follow-up's own
+    run), data_note, revision (revision.revision_view or None). -#}
 {%- import "partials/macros.html" as m -%}
+{%- import "partials/chat_macros.html" as cm -%}
+{%- import "partials/revision.html" as rvm -%}
 {%- set _run = run_id if run_id is defined else none -%}
+{%- set _card = card_run_id if card_run_id is defined else _run -%}
 {%- set _items = followups if followups is defined else none -%}
+{%- set _chat = chat if chat is defined else none -%}
 {%- set _q = followup_question if followup_question is defined and followup_question else "" -%}
 {%- set _issue = followup_issue if followup_issue is defined else none -%}
 {%- set _max = followup_max_chars if followup_max_chars is defined else 600 -%}
 {%- set _off = followup_offline if followup_offline is defined else (explain_offline_now if explain_offline_now is defined else false) -%}
 {%- if _run is not none %}
-<section id="followup" class="panel words followup" aria-labelledby="fu-h">
+<section id="followup" class="followup ag-chat" aria-labelledby="fu-h" data-chat-run="{{ _run }}" data-card-run="{{ _card }}" data-offline="{{ '1' if _off else '0' }}"{% if _items is none %} data-lazy="1"{% endif %}>
+  <div class="ag-about">
   {%- if _off %}
-  <h3 id="fu-h">Ask a follow-up {{ m.q("Ask a follow-up", "No Claude key is set, so the offline reader answers. It picks one tool from the wording: a budget figure re-solves this question at that budget, \"compare A and B\" or \"A vs B\" lists the players side by side, \"why not A\" says what kept a player out. It lists that tool's figures and nothing else. The decision above never changes; a re-solve is stored as a new run. Set ANTHROPIC_API_KEY for other questions.", "followup run (model offline-rules, no cost), its tool calls listed in Runs",
+  <h3 id="fu-h" class="ag-about-h">Ask a follow-up {{ m.q("Ask a follow-up", "No Claude key is set, so the offline reader answers. It picks one tool from the wording: a budget figure re-solves this question at that budget, \"compare A and B\" or \"A vs B\" lists the players side by side, \"why not A\" says what kept a player out. It lists that tool's figures and nothing else. The decision on the card never changes until you choose; a re-solve is stored as a new run. Set ANTHROPIC_API_KEY for other questions.", "followup run (model offline-rules, no cost), its tool calls listed in Activity",
       expert=["backend/agent/followup.py route_offline: why not, then compare or vs, then a money figure; anything else gets the list of what it handles.",
               "The summary goes through the same figure check as Claude's answers (llm.ungrounded_in_shown)."]) }}</h3>
   {%- else %}
-  <h3 id="fu-h">Ask a follow-up {{ m.q("Ask a follow-up", "Claude reads your question and picks tools: re-solve with a change, compare players, why a player was not picked, a player's history, the budget curve, the backtest. It writes the answer only from what those tools return. The decision above never changes; a re-solve is stored as a new run.", "followup run, its tool calls listed in Runs",
+  <h3 id="fu-h" class="ag-about-h">Ask a follow-up {{ m.q("Ask a follow-up", "Claude reads your question and picks tools: re-solve with a change, compare players, why a player was not picked, a player's history, the budget curve, the backtest. It writes the answer only from what those tools return. The decision on the card never changes until you choose; a re-solve is stored as a new run.", "followup run, its tool calls listed in Activity",
       expert=["backend/agent/followup.py: a manual tool-use loop of at most 6 model requests (5 rounds of tool calls, then the answer), at most 8 tool calls and 3 re-solves, scoped to this run's stored problem and decision date.",
               "Every figure in the answer is checked against the tool results (llm.ungrounded_in_shown). An unsupported figure gets one rewrite; if it stays, the answer is not shown.",
               "Without a Claude key the offline reader picks one tool from the wording (a budget figure, compare, why not) and lists its figures."]) }}</h3>
   {%- endif %}
+  {%- if _chat %}
+  <p class="ag-about-run">About <a href="/runs/{{ _chat.about.run_id }}">{{ m.catno("R", _chat.about.run_id) }}</a>{% if _chat.about.pick %}: {{ _chat.about.pick }}{% endif %}{% if _chat.about.as_of_label %}, decided as of {{ _chat.about.as_of_label }}{% endif %}.
+    {%- if _chat.about.proposal_id %} <span class="ag-about-q">In Approvals as P-{{ "%04d"|format(_chat.about.proposal_id) }}. <a href="/queue">Review in Approvals</a></span>{% endif %}</p>
+  {%- if _chat.clock_note %}<p class="ag-line ag-clock" role="note">{{ m.icon("cal", "ag-li") }}<span>{{ _chat.clock_note }}</span></p>{% endif %}
+  {%- endif %}
+  </div>
   {%- if _items is none %}
-  <div id="fu-list" class="fu-list"></div>
-  <div id="fu-load" hx-get="/runs/{{ _run }}/followup" hx-trigger="load" hx-select="#fu-list" hx-target="#fu-list" hx-swap="outerHTML" hidden></div>
+  <div id="fu-list" class="fu-list ag-log" data-src="/runs/{{ _card }}/followup"></div>
   {%- else %}
-  <div id="fu-list" class="fu-list">
+  <div id="fu-list" class="fu-list ag-log" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation">
+  {%- if not _items %}
+    <div class="ag-empty">{{ cm.mark("ag-amark ag-empty-mark") }}<p><b>Change anything about this pick.</b> Ask for a cheaper player, compare the top two, or ask why someone was left out. The card changes only when you choose.</p></div>
+  {%- endif %}
   {%- for f in _items %}
-    <article class="fu-item{{ ' fu-failed' if f.issue else '' }}">
-      <p class="fu-q"><span class="muted">You asked</span> {{ f.question }}</p>
-      {%- if f.issue %}
-      <p class="fu-issue" role="status">{{ f.issue }}</p>
-      {%- else %}
-      <div class="prose">{% for para in f.answer_paras %}<p>{{ para }}</p>{% endfor %}</div>
-      {%- endif %}
-      {%- if f.data_note %}<p class="fine">{{ f.data_note }}</p>{% endif %}
-      {%- if f.offline %}<p class="fine">{{ f.offline_note }}</p>{% endif %}
-      <details class="fu-how">
-        <summary>How this was answered: {{ f.steps|length }} tool call{{ "" if f.steps|length == 1 else "s" }}, ${{ "%.4f"|format(f.cost_usd) }}</summary>
-        {%- if f.steps %}
-        <ol class="fu-steps">
-          {%- for s in f.steps %}
-          <li class="{{ '' if s.ok else 'fail' }}"><b>{{ s.label }}</b> <span>{{ s.input_text }}</span>{% if s.duration %} <span class="muted">{{ s.duration }}</span>{% endif %}{% if not s.ok %} <span class="fu-bad">failed</span>{% endif %}
-            {%- if s.summary %}<br><span class="muted small">{{ s.summary }}</span>{% endif %}
-            {%- if s.run_id %}<br><a href="/?run_id={{ s.run_id }}">Open the re-solve, {{ m.catno("R", s.run_id) }}</a>{% endif %}</li>
-          {%- endfor %}
-        </ol>
-        {%- else %}
-        <p class="muted small">No tool was needed{{ "" if f.issue else ": the answer quotes no figures" }}.</p>
-        {%- endif %}
-        <p class="fine">Every figure in the answer comes from these tool results. Cost and every call: <a href="/runs/{{ f.run_id }}">{{ m.catno("R", f.run_id) }} in Runs</a>.</p>
-      </details>
+    {%- set rv = f.revision if f.revision is defined else none %}
+    <article class="fu-item ag-turn{{ ' fu-failed' if f.issue else '' }}"{% if rv %} data-after-run="{{ rv.after_run }}" data-usable="{{ rvm.usable(rv) }}"{% endif %} aria-label="Question {{ loop.index }}">
+      <div class="ag-uq"><p class="fu-q"><span class="sr">You asked: </span>{{ f.question }}</p></div>
+      <div class="ag-ai">
+        <span class="ag-ai-av">{{ cm.mark() }}</span>
+        <div class="ag-ai-body">
+          {%- if f.issue %}
+          <p class="fu-issue ag-lead" role="status">{{ f.issue }}</p>
+          {%- else %}
+          {%- set _lead = f.lead if f.lead is defined else none %}
+          {%- set _det = f.details if f.details is defined else f.answer_paras %}
+          <div class="prose ag-ans">{% if _lead %}<p class="ag-lead">{{ _lead }}</p>{% endif %}{% for para in _det %}<p>{{ para }}</p>{% endfor %}</div>
+          {%- endif %}
+          {%- if f.data_note %}<p class="fine ag-line">{{ f.data_note }}</p>{% endif %}
+          {%- if f.offline %}<p class="fine ag-line">{{ f.offline_note }}</p>{% endif %}
+          {%- if rv %}{{ rvm.actions(rv) }}{{ rvm.templates(rv) }}{% endif %}
+          <details class="fu-how">
+            <summary>How this was answered: {{ f.steps|length }} tool call{{ "" if f.steps|length == 1 else "s" }}, ${{ "%.4f"|format(f.cost_usd) }}</summary>
+            {%- if f.steps %}
+            <ol class="fu-steps">
+              {%- for s in f.steps %}
+              <li class="{{ '' if s.ok else 'fail' }}"><b>{{ s.label }}</b> <span>{{ s.input_text }}</span>{% if s.duration %} <span class="muted">{{ s.duration }}</span>{% endif %}{% if not s.ok %} <span class="fu-bad">failed</span>{% endif %}
+                {%- if s.summary %}<br><span class="muted small">{{ s.summary }}</span>{% endif %}
+                {%- if s.run_id %}<br><a href="/?run_id={{ s.run_id }}">Open the re-solve, {{ m.catno("R", s.run_id) }}</a>{% endif %}</li>
+              {%- endfor %}
+            </ol>
+            {%- else %}
+            <p class="muted small">No tool was needed{{ "" if f.issue else ": the answer quotes no figures" }}.</p>
+            {%- endif %}
+            <p class="fine">Every figure in the answer comes from these tool results.</p>
+          </details>
+          {%- set _rd = (f.reader if f.reader is defined else ("offline" if f.offline else "claude")) %}
+          <p class="ag-rmeta">{{ "Offline reader" if _rd == "offline" else ("Claude" ~ (" (" ~ f.model ~ ")" if f.model is defined and f.model else "")) }}{% if f.duration is defined and f.duration %}, {{ f.duration }}{% endif %}, ${{ "%.4f"|format(f.cost_usd) }}. <a href="/runs/{{ f.run_id }}">{{ m.catno("R", f.run_id) }} in Activity</a></p>
+        </div>
+      </div>
     </article>
   {%- endfor %}
   </div>
   {%- endif %}
-  <form class="free fu-form" hx-post="/runs/{{ _run }}/followup" hx-target="#followup" hx-swap="outerHTML" hx-disabled-elt="find button">
-    <label class="field-label" for="fu-input">Your question about this answer</label>
-    <input class="input" id="fu-input" name="question" maxlength="{{ _max }}" required autocomplete="off" value="{{ _q }}"
-           placeholder="{{ 'What if the budget is 5M? Compare A and B. Why not A?' if _off else 'What if the budget is 5M? Why not the runner-up? How did he do last season?' }}"{% if _issue %} aria-invalid="true" aria-describedby="fu-err"{% endif %}>
-    <button type="submit" class="btn btn-primary"><span class="lbl">Ask</span><span class="spin" aria-hidden="true"></span></button>
-    {%- if _issue %}<p id="fu-err" class="fu-issue" role="alert">{{ _issue }}</p>{% endif %}
-  </form>
-  {%- if _off %}
-  <p class="fine">No Claude key is set: the offline reader answers budget, compare and why-not questions with no model call and no cost. Logged in Runs as its own run.</p>
-  {%- else %}
-  <p class="fine">Claude picks the tools; it usually takes under a minute, at most four. Billed and logged in Runs as its own run.</p>
-  {%- endif %}
+  <div class="ag-dock">
+    {%- if _chat and _chat.suggestions %}
+    <div class="ag-sugg" role="group" aria-label="Suggested questions">
+      {%- for s in _chat.suggestions %}<button type="button" data-q="{{ s.question }}" title="Asks: {{ s.question }}">{{ s.label }}</button>{% endfor %}
+    </div>
+    {%- endif %}
+    <form class="free fu-form ag-form" hx-post="/runs/{{ _run }}/followup" hx-target="#followup" hx-swap="outerHTML" hx-sync="this:drop" hx-disabled-elt="find button">
+      <label class="sr" for="fu-input">Your question about this answer</label>
+      <input class="input" id="fu-input" name="question" maxlength="{{ _max }}" required autocomplete="off" value="{{ _q }}"
+             placeholder="{{ 'Cheaper option? Compare A and B? Why not A?' if _off else 'Ask about this pick' }}"{% if _issue %} aria-invalid="true" aria-describedby="fu-err"{% endif %}>
+      <button type="submit" class="ag-send" aria-label="Send the question"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span class="spin" aria-hidden="true"></span></button>
+      {%- if _issue %}<p id="fu-err" class="fu-issue" role="alert">{{ _issue }}</p>{% endif %}
+    </form>
+    {%- if _off %}
+    <p class="fine ag-note">No Claude key is set: the offline reader answers budget, compare and why-not questions with no model call and no cost. Logged in Activity as its own run.</p>
+    {%- else %}
+    <p class="fine ag-note">Claude picks the tools; it usually takes under a minute, at most four. Billed and logged in Activity as its own run.</p>
+    {%- endif %}
+  </div>
 </section>
 {%- endif %}

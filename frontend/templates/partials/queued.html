@@ -1,0 +1,5 @@
+{#- The answer of an HTMX POST /runs/{run_id}/queue (backend/api/chat.py): replaces the chat's "Send for approval"
+    button with where the draft now is, and sends the Approvals badge again out of band (badge.html, oob_badge).
+    Context: queued {proposal_id, run_id, new, text}, pending_count, oob_badge. -#}
+<p class="ag-sent" role="status"><span>{{ "Sent for approval as" if queued.new else "Already in Approvals as" }} P-{{ "%04d"|format(queued.proposal_id) }}.</span> <a href="/queue">Review in Approvals</a></p>
+{% include "partials/badge.html" %}
