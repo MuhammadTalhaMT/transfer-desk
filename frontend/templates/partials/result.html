@@ -857,7 +857,8 @@
 {#- Two plain answers first (does he play, will he settle in), each with one small picture; everything else about
     them sits in "Show the details" below, unchanged. -#}
 {%- set _pm = pick.prev_minutes if (pick.prev_minutes is defined and pick.prev_minutes is not none) else none %}
-<div class="why pc-whyband ab-simple {{ 'n1' if not has_settle else 'n2' }}" id="why">
+{%- set no_route = (not has_settle) and settle and (not settle.same) and settle.rate is not none and settle.n == 0 -%}
+<div class="why pc-whyband ab-simple {{ 'n2' if (has_settle or no_route) else 'n1' }}" id="why">
   <section aria-labelledby="ab1"><h3 id="ab1">Does {{ pick_sn or "he" }} play?</h3>
     {%- if _pm is not none %}
     <p class="ab-v"><strong>{{ "Yes" if _pm >= 900 else "Not much" }}</strong>: about {{ (_pm / 90)|round|int }} full games in the last 12 months.{{ m.cite(none, (), "Minutes of " ~ pick.name, ("data", m.int(_pm) ~ " minutes in all recorded competitions in the 365 days before " ~ as_of ~ ", summed from appearances dated before it; full games = minutes / 90."), prov) }}</p>
@@ -880,6 +881,16 @@
     <p class="ab-s">The average move into {{ _to }}: about {{ (settle.p0 * 10)|round|int }} in 10.</p>
     {%- endif %}
     {%- endif %}
+  </section>
+  {%- elif no_route %}
+  {#- No past movers on his route (n = 0, often a league the snapshot does not cover): the stored rate is then the
+      league average for every move in (adaptation.shrunk_lookup returns p0), so say that, and say it is not his. -#}
+  {%- set _to = settle.to or "the new league" %}
+  {%- set _a10 = (settle.rate * 10)|round|int %}
+  <section aria-labelledby="ab2"><h3 id="ab2">Will {{ pick_sn or "he" }} settle in{{ " " ~ settle.to if settle.to else "" }}?</h3>
+    <p class="ab-v"><strong>No record for his route</strong>: our data has no past moves from {{ settle["from"] or "his league" }} to {{ _to }}.{{ m.cite(none, (), "Moves into " ~ _to, ("data", "Stored with the run: n = 0 past movers from " ~ (settle["from"] or "his current league, which the snapshot does not cover,") ~ " to " ~ _to ~ " before " ~ as_of ~ ". The " ~ m.pct(settle.rate) ~ " shown is the league average for every move into " ~ _to ~ " before that date (adaptation prior, backend/data/adaptation.py)."), prov) }}</p>
+    <div class="dots d10" role="img" aria-label="On average about {{ _a10 }} in 10 players who move to {{ _to }} become regulars">{% for i in range(10) %}<i{% if i < _a10 %} class="on"{% endif %}></i>{% endfor %}</div>
+    <p class="ab-s">On average, about {{ _a10 }} in 10 players who move to {{ _to }} become regulars. This is the league's figure, not his.</p>
   </section>
   {%- endif %}
 </div>

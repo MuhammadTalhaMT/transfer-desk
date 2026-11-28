@@ -120,6 +120,23 @@ def test_score_help_shows_the_pick_sum(env):
     assert "Best score" not in html and "worth what you pay" not in html
 
 
+def test_about_card_says_when_his_route_has_no_past_movers(env):
+    """With no movers from his league (n = 0) the stored rate is the league's average for every move in; the card
+    shows that as the league's figure in the second half instead of leaving it empty."""
+    app, con, run = env["client"].app, env["con"], env["run"]
+    ctx = cx.ask_context(con, run.id)
+    ctx["settle"] = cx.settle_view({"adaptation_rate": 0.6417, "adaptation_n": 0, "league_id": None}, "Eredivisie", "NL1")
+    html = app.state.templates.get_template("partials/result.html").render(**ctx)
+    band = re.search(r'<div class="why pc-whyband ab-simple (n\d)" id="why">(.*?)</div>\s*<details', html, re.S)
+    assert band and band.group(1) == "n2"
+    assert "No record for his route</strong>: our data has no past moves from his league to Eredivisie." in band.group(2)
+    assert "On average, about 6 in 10 players who move to Eredivisie become regulars. This is the league&#39;s figure, not his." in band.group(2) \
+        or "On average, about 6 in 10 players who move to Eredivisie become regulars. This is the league's figure, not his." in band.group(2)
+    ctx["settle"] = cx.settle_view({"adaptation_rate": None, "adaptation_n": 0, "league_id": "NL1"}, "Eredivisie", "NL1")
+    html = app.state.templates.get_template("partials/result.html").render(**ctx)
+    assert "No record for his route" not in html  # he already plays there: nothing to settle into
+
+
 def test_result_card_prints_the_leaving_line(env):
     app, con, run = env["client"].app, env["con"], env["run"]
     ctx = cx.ask_context(con, run.id)
