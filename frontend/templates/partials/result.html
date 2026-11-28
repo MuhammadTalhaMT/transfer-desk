@@ -550,6 +550,9 @@
 {%- set _bd = _badges.get(h.player_id|string) -%}
 {%- set _gain = h.ev_eur - h.price_eur -%}
 {%- set _close = verdict.close if (verdict and first_rail and spec.problem_type == "sign_one") else none -%}
+{#- The close-call player opens his summary when he has one (any shortlist player does); otherwise his report. -#}
+{%- set _cns = namespace(pm=false) -%}
+{%- if _close and _close.pid is defined and _close.pid is not none %}{% for _rl in rails %}{% for _a in _rl.hangers %}{% if _a.player_id|string == _close.pid|string %}{% set _cns.pm = true %}{% endif %}{% endfor %}{% endfor %}{% endif -%}
 <div class="rail-wrap">
   <h2 class="sec-t rail-label">{{ rl.label if rl.label else "Our pick" }}</h2>
   <article class="hanger pick" data-flip-id="p-{{ h.player_id }}" data-pid="{{ h.player_id }}" aria-label="Rank 1, {{ h.name }}">
@@ -577,7 +580,7 @@
         <div class="cl tagline">{% if h.get("age") is not none %}Age {{ h.age }} · {% endif %}{{ h.sub_position }} · {{ h.get("club_name") or "Club not on record" }}{% if lg %} · {% if h.get("league_flag") %}<span class="fl-nw">{{ m.flag(h.get("league_flag"), _st) }}{{ lg }}</span>{% else %}{{ lg }}{% endif %}{% endif %}{% if h.get("foot") %} · {{ h.foot|capitalize }} foot{% endif %}{% if not _bd %}{% if cz %} · {{ cz }}{% endif %}{% if "is_eu" in h %}, {{ "counts as EU" if h.is_eu is true else ("non-EU" if h.is_eu is false else "EU status unknown") }}{% endif %}{% endif %}{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Club, age, foot and citizenship of " ~ h.name, ("data", "Club on " ~ as_of ~ ": the latest transfer or appearance dated before it. Age in completed years on that date, from the date of birth. Foot from the player row." ~ cz_from), prov) }}</div>
         <div class="pc-tags">
           <span class="tag good">{{ m.icon("check") }}Recommended</span>
-          {%- if _close %}<span class="tag warn">Close call with {{ _close.name }}</span>{% endif %}
+          {%- if _close %}<span class="tag warn">Close call with {% if _cns.pm %}<button type="button" class="pm-open tag-who" data-pm="{{ _close.pid }}" aria-label="Open the summary for {{ _close.full }}">{{ _close.name }}</button>{% elif _close.pid is defined and _close.pid is not none %}<a class="tag-who" href="/players/{{ _close.pid }}{{ _run_q }}">{{ _close.name }}</a>{% else %}{{ _close.name }}{% endif %}</span>{% endif %}
           {%- if _bd %}<span class="tag-c"><span class="eu-badge {{ _bd.kind }}">{{ m.flag(_bd.get("flag"), _st) }}{{ _bd.text }}</span>{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Citizenship of " ~ h.name, ("data", "Citizenships from the player row plus Wikidata's recorded citizenships, both present-day values; the one shown is the one that decides." ~ cz_from ~ " Counts as EU on " ~ as_of ~ " when any is EU, EEA or Swiss, or, for a LaLiga target, a Cotonou (ACP) state's, by backend/data/eu.py; a missing citizenship counts as non-EU, as the solver counts it." ~ (" Places counted against this run's non-EU cap of " ~ cap ~ "." if cap is not none else " This run sets no non-EU cap.")), prov) }}</span>{% endif %}
           {%- if budget and h.price_eur <= budget %}<span class="tag">{{ "Fits the shared budget" if spec.problem_type == "squad_fill" else "Fits budget" }}</span>{% endif %}
           {%- set _fls = (((rigor.get("flags") or []) if rigor else []) | selectattr("player_id", "equalto", h.player_id) | list) or ([h.avail_flag] if h.get("avail_flag") else []) %}

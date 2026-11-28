@@ -697,6 +697,31 @@ def test_sens_view_uses_changed_even_when_the_top_pick_is_the_same():
     assert cx.sens_view(old, 1.0, 0.5)["rows"][0]["cells"][0]["cls"] == "r"
 
 
+def test_close_call_carries_the_other_players_id():
+    from backend.api import context as cx
+
+    a = {"player_id": 1, "surname": "Pick", "sub_position": "Right Winger"}
+    sol = {"picks": [a], "runner_up": None,
+           "sensitivity": [{"lam": 0.0, "kappa": 0.0, "top_pick_id": 9, "top_pick_name": "Halil Akbunar", "changed": True},
+                           {"lam": 1.0, "kappa": 0.0, "top_pick_id": 9, "top_pick_name": "Halil Akbunar", "changed": True},
+                           {"lam": 2.0, "kappa": 0.0, "top_pick_id": 7, "top_pick_name": "C D", "changed": True},
+                           {"lam": 0.0, "kappa": 0.5, "top_pick_id": 1, "top_pick_name": "A Pick", "changed": False}]}  # fmt: skip
+    close = cx.verdict_view(pdf_spec(AS_OF), sol)["close"]
+    assert (close["name"], close["pid"], close["n"], close["total"]) == ("Akbunar", 9, 2, 4)
+
+
+def test_close_call_name_opens_his_summary(env):
+    html = env["client"].get(f"/?run_id={env['run'].id}").text
+    chip = re.search(r'<span class="tag warn">Close call with (.*?)</span>', html)
+    if chip is None:
+        pytest.skip("this run's pick holds in every tested weighting, so there is no close-call chip")
+    btn = re.search(r'<button type="button" class="pm-open tag-who" data-pm="(\d+)"', chip.group(1))
+    link = re.search(r'<a class="tag-who" href="/players/(\d+)', chip.group(1))
+    assert btn or link
+    if btn:  # a button only when the summary it opens is on the page
+        assert f'<template class="pm-data" data-pid="{btn.group(1)}">' in html
+
+
 def test_squad_budget_ghost_sits_at_the_total_with_him_in_place():
     from backend.api import context as cx
 

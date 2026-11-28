@@ -318,6 +318,9 @@
 .tag svg{width:12px;height:12px}
 .tag.good{background:var(--good-soft);color:var(--good)}
 .tag.warn{background:var(--warn-soft);color:var(--warn)}
+.tag .tag-who{border:0;background:transparent;padding:0;margin:0;font:inherit;font-weight:800;color:inherit;cursor:pointer;text-decoration:underline dotted;text-decoration-thickness:1.5px;text-underline-offset:3px;border-radius:3px}
+.tag .tag-who:hover{text-decoration-style:solid}
+.tag .tag-who:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .pc-tags .eu-badge{min-height:29px;border-radius:99px}
 .pc-tags .tag-c{display:inline-flex;align-items:center;gap:2px;max-width:100%}
 .pc-tags .avail-flag summary{list-style:none;cursor:pointer}

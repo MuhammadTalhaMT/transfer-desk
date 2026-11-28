@@ -861,10 +861,13 @@ def verdict_view(spec: Spec, sol: dict) -> dict | None:
         out["sens_keep"] = len(sens) - len(other)
         if other:
             counts: dict[str, int] = {}
+            ids: dict[str, Any] = {}
             for c in other:
-                counts[c.get("top_pick_name") or "another player"] = counts.get(c.get("top_pick_name") or "another player", 0) + 1
+                nm = c.get("top_pick_name") or "another player"
+                counts[nm] = counts.get(nm, 0) + 1
+                ids.setdefault(nm, c.get("top_pick_id"))
             top = max(counts.items(), key=lambda kv: kv[1])
-            out["close"] = {"n": top[1], "total": len(sens), "name": surname(top[0]), "full": top[0],
+            out["close"] = {"n": top[1], "total": len(sens), "name": surname(top[0]), "full": top[0], "pid": ids.get(top[0]),
                             "split": ", ".join(f"{surname(k)} in {v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1]))}  # fmt: skip
     return out
 
