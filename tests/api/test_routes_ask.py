@@ -734,7 +734,7 @@ def test_close_call_states_every_changed_cell_first():
 
 def test_close_call_name_opens_his_summary(env):
     html = env["client"].get(f"/?run_id={env['run'].id}").text
-    chip = re.search(r'<span class="tag warn">Close call with (.*?)</span>', html)
+    chip = re.search(r'<span class="tag warn">Close call(?: with |: other settings pick )(.*?)</span>', html)
     if chip is None:
         pytest.skip("this run's pick holds in every tested weighting, so there is no close-call chip")
     btn = re.search(r'<button type="button" class="pm-open tag-who" data-pm="(\d+)"', chip.group(1))

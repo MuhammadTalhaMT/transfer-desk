@@ -275,7 +275,7 @@
 
   /* ------------------------------------------------------------ date picker */
   var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  /* The picker holds a pending date (pend): a day, a quick step (-1 month, +1 month, +1 year) or "Latest data" only
+  /* The picker holds a pending date (pend): a day, a quick step (-1 year, -1 month, +1 month, +1 year) or "Latest data" only
      moves it, and Save posts it through the clock form. Cancel, Esc or a click outside leave the clock as it was. */
   var dpOpen = false, viewM = null, pend = null;
   function parseISO(s) { if (!s) return null; var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
@@ -303,7 +303,7 @@
     var endLbl = B.end ? "Data ends " + B.end.getDate() + " " + MONTHS[B.end.getMonth()].slice(0, 3) + " " + B.end.getFullYear() : "Latest data: today";
     dp.innerHTML = '<div class="dp-h"><button type="button" aria-label="Previous month" data-dp="prev"><svg aria-hidden="true"><use href="#i-l"/></svg></button><span>' + MONTHS[mo] + " " + y +
       '</span><button type="button" aria-label="Next month" data-dp="next"' + (thisM >= lastM ? " disabled" : "") + '><svg aria-hidden="true"><use href="#i-r"/></svg></button></div><div class="dp-g">' + g +
-      '</div><div class="dp-q" role="group" aria-label="Move the date">' + step("m-1", "-1 month") + step("m+1", "+1 month") + step("y+1", "+1 year") +
+      '</div><div class="dp-q" role="group" aria-label="Move the date">' + step("y-1", "-1 year") + step("m-1", "-1 month") + step("m+1", "+1 month") + step("y+1", "+1 year") +
       '</div><div class="dp-f"><span>' + endLbl + '</span><button type="button" data-dp="latest">Latest data</button></div>' +
       '<p class="dp-sel" aria-live="polite">New date: <b>' + dlbl(pend) + "</b>" + (same ? " (no change)" : "") + "</p>" +
       '<div class="dp-a"><button type="button" class="btn btn-ghost btn-sm" data-dp="cancel">Cancel</button><button type="button" class="btn btn-primary btn-sm" data-dp="save"' + (same ? " disabled" : "") + ">Save</button></div>";
@@ -313,7 +313,7 @@
      day where it can and lands on the month's last day where it cannot (31 Jan + 1 month is 28 or 29 Feb). */
   function dpStep(k) {
     if (!pend) return null;
-    var B = dpBounds(), y = pend.getFullYear(), mo = pend.getMonth() + (k === "m-1" ? -1 : k === "m+1" ? 1 : 12);
+    var B = dpBounds(), y = pend.getFullYear(), mo = pend.getMonth() + ({ "y-1": -12, "m-1": -1, "m+1": 1 }[k] || 12);
     var last = new Date(y, mo + 1, 0).getDate(), to = new Date(y, mo, Math.min(pend.getDate(), last));
     return to > B.max ? null : to;
   }
@@ -632,7 +632,7 @@
       if (k === "prev") { viewM = new Date(viewM.getFullYear(), viewM.getMonth() - 1, 1); slideDp(-1); }
       else if (k === "next") { viewM = new Date(viewM.getFullYear(), viewM.getMonth() + 1, 1); slideDp(1); }
       else if (k === "latest") { var B = dpBounds(); dpSet(B.end && B.end < B.today ? B.end : B.today, "latest"); }
-      else if (k === "m-1" || k === "m+1" || k === "y+1") { var st = dpStep(k); if (st) dpSet(st, k); }
+      else if (k === "y-1" || k === "m-1" || k === "m+1" || k === "y+1") { var st = dpStep(k); if (st) dpSet(st, k); }
       else if (k === "cancel") closeDp(true);
       else if (k === "save" && pend) pickDate(iso(pend));
       return;

@@ -180,6 +180,21 @@ def test_a_pick_that_keeps_first_place_in_under_half_the_settings_is_the_leading
     assert "Leading pick" not in html and "Recommended" in html
 
 
+def test_close_call_chip_names_the_runner_up_or_says_other_settings_pick_him(env):
+    """The chip and the "A or B?" table must not name two players as the one rival: "Close call with X" only when X
+    is the runner-up in the table, otherwise "Close call: other settings pick X"."""
+    app, con, run = env["client"].app, env["con"], env["run"]
+    ctx = cx.ask_context(con, run.id)
+    tpl = app.state.templates.get_template("partials/result.html")
+    close = ctx["verdict"]["close"]
+    ru = ctx["rails"][0]["hangers"][1]
+    chip = lambda html: re.search(r'<span class="tag warn">(Close call[^<]*)<', html).group(1)  # noqa: E731
+    ctx["verdict"] = dict(ctx["verdict"], close=dict(close, pid=ru["player_id"]))
+    assert chip(tpl.render(**ctx)) == "Close call with "
+    ctx["verdict"] = dict(ctx["verdict"], close=dict(close, pid=-1))
+    assert chip(tpl.render(**ctx)) == "Close call: other settings pick "
+
+
 def test_one_signing_reads_top_to_bottom(env):
     """Pick, him against the runner-up, About him, what more budget buys, the whole pool folded, the agent's words,
     then the actions."""
