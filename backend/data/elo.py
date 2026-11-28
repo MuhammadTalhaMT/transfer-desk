@@ -37,7 +37,7 @@ a = 10^(d / 800), d = r_home + H - r_away,
 nu = 0 gives the plain Elo logistic. nu is fitted by maximum likelihood on the scoring window.
 
 The grid is scored on games dated 2013-07-01 to 2017-12-31 (2012/13 is burn-in and is not
-scored), starting from the brief's K 20 and home advantage 60. K, home advantage and the no-league
+scored), starting from K 20 and home advantage 60. K, home advantage and the no-league
 gap are judged by mean log loss of the three-way outcome on all games; the league K is judged by
 log loss on cross-league games only, since shifting a whole league leaves domestic predictions
 unchanged. Decision rule, set before the first grid was run: a parameter leaves its incumbent value
@@ -64,7 +64,7 @@ from backend.data.duck import data_version_of
 # 2018 to 2023 it is within 0.001 of the grid optimum on all games and better on cross-league games.
 # Gap 300 and league K 25 were carried over from an earlier grid optimum at K 40, before league
 # membership was made causal; out of sample at K 20 gap 300 is still the best of 100 to 400.
-# Home advantage 60 is the brief's value and the grid keeps it.
+# Home advantage 60 is the starting value and the grid keeps it.
 K = 20.0
 HOME_ADV = 60.0
 NO_LEAGUE_GAP = 300.0

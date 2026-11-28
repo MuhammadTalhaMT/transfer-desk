@@ -37,7 +37,7 @@ def test_dry_run_cannot_write_the_report():
 
 
 def test_single_run_discipline(tmp_path, monkeypatch):
-    """Review I6: one real run to reports/tactical.json; a later one is post hoc, in its own file."""
+    """One real run to reports/tactical.json; a later one is post hoc, in its own file."""
     report = tmp_path / "tactical.json"
     monkeypatch.setattr(tt, "REPORT", report)
     assert tt.output_path("test", None, None) == report
@@ -66,7 +66,7 @@ def test_main_refuses_a_second_run_before_reading_data(tmp_path, monkeypatch):
 
 
 def test_post_hoc_is_refused_before_a_first_result_exists(tmp_path, monkeypatch):
-    """Review r1 N2: --post-hoc only once reports/tactical.json holds the pre-registered result."""
+    """--post-hoc only once reports/tactical.json holds the pre-registered result."""
     report = tmp_path / "tactical.json"
     monkeypatch.setattr(tt, "REPORT", report)
     with pytest.raises(SystemExit, match="Run without --post-hoc"):
@@ -79,7 +79,7 @@ def test_post_hoc_is_refused_before_a_first_result_exists(tmp_path, monkeypatch)
 
 
 def test_out_check_ignores_case(tmp_path, monkeypatch):
-    """Review r1 m4: on a case-insensitive disk reports/Tactical.json is reports/tactical.json."""
+    """On a case-insensitive disk reports/Tactical.json is reports/tactical.json."""
     monkeypatch.setattr(tt, "REPORT", tmp_path / "tactical.json")
     with pytest.raises(SystemExit):
         tt.output_path("dry-run", str(tmp_path / "Tactical.json"), None)
@@ -102,7 +102,7 @@ def _stub_run(monkeypatch, tmp_path, events):
 
 
 def test_the_record_is_written_before_any_result_is_shown(tmp_path, monkeypatch):
-    """Review r1 N1: the report exists before the table and the decision are printed."""
+    """The report exists before the table and the decision are printed."""
     events: list = []
     report = _stub_run(monkeypatch, tmp_path, events)
     assert tt.main([]) == 0
@@ -112,7 +112,7 @@ def test_the_record_is_written_before_any_result_is_shown(tmp_path, monkeypatch)
 
 
 def test_the_record_is_created_exclusively(tmp_path, monkeypatch):
-    """Review r1 N1: a report that appears during the run (a second run racing) is not overwritten, and no
+    """A report that appears during the run (a second run racing) is not overwritten, and no
     result is shown."""
     events: list = []
     report = _stub_run(monkeypatch, tmp_path, events)

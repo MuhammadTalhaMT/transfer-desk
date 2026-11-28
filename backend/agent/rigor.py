@@ -57,10 +57,10 @@ OBJECTIVE_PRICE_LEFT = (
     "- kappa * downside_eur_i), x_i binary (p_left_i missing counts as 0)"
 )
 
-# Availability (agentfix item 4). The invasion of Ukraine began on 24 February 2022. On 7 March 2022 FIFA adopted a
+# Availability. The invasion of Ukraine began on 24 February 2022. On 7 March 2022 FIFA adopted a
 # temporary rule (Annexe 7 to the Regulations on the Status and Transfer of Players) that let foreign players and
 # coaches suspend their contracts with clubs in Russia and Ukraine (FIFA media release, 7 March 2022,
-# AVAILABILITY_URL). The copy says only that, the date and the source (review I-3). No end date is coded on purpose:
+# AVAILABILITY_URL). The copy says only that, the date and the source. No end date is coded on purpose:
 # the release set one for that season and FIFA changed the rule in later decisions this code does not track, so the
 # flag shows for every as_of from 24 February 2022 and asks the user to check whether the rule still applies on
 # that date. The flag changes no score.
@@ -202,7 +202,7 @@ SQUAD_OBJECTIVE = (
 )
 LALIGA_NON_EU_CAP = 3  # commonly cited per squad; sources conflict (Goal 2022: five registered, three per matchday)
 # Leagues whose non-EU rule the club-rules data holds (the LaLiga hint on the Ask page, api/context.py eu_hint):
-# only these get the no-cap "is a non-EU place free?" question (review I-5).
+# only these get the no-cap "is a non-EU place free?" question.
 NON_EU_QUOTAS = {"ES1": ("LaLiga", LALIGA_NON_EU_CAP)}
 
 SQUAD_ASSUMPTIONS = [
@@ -446,8 +446,8 @@ def _open_questions(spec: Spec, solution: Solution | None, pool: pd.DataFrame | 
                              f"{cap}. Confirm his passports: an EU one frees a non-EU place.")  # fmt: skip
         elif ("is_eu" in by_id.columns and spec.constraints.target_league in NON_EU_QUOTAS
               and not _waives_non_eu(spec.source_text)):
-            # item 3: no cap stated, but a non-EU pick still needs a free place, in a league with a known non-EU
-            # rule, unless the question said nationality does not matter (review I-5, M1)
+            # no cap stated, but a non-EU pick still needs a free place, in a league with a known non-EU rule,
+            # unless the question said nationality does not matter
             league = NON_EU_QUOTAS[spec.constraints.target_league][0]
             for p in solution.picks:
                 if p.player_id not in by_id.index:

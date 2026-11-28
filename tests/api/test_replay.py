@@ -243,7 +243,7 @@ def test_story_without_a_fee_says_none_was_recorded(tmp_path):
         assert "no fee recorded (free, loan or undisclosed)" in t
 
 
-# ---------------------------------------------------------------- the card pair (wave 2 restyle)
+# ---------------------------------------------------------------- the card pair
 
 
 def _pair(html: str) -> str:

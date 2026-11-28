@@ -190,7 +190,7 @@ def test_update_rule_by_hand(tiny):
     g2 = _ratings(tiny, date(2015, 8, 3))
     assert g2[1] == pytest.approx(r1, abs=1e-9) and g2[5] == pytest.approx(r5, abs=1e-9)
 
-    # Game 3, DK1: new club 6 enters at the DK1 mean of rated clubs 1 and 2 (no longer 1500); it loses at home.
+    # Game 3, DK1: new club 6 enters at the DK1 mean of rated clubs 1 and 2 (not a flat 1500); it loses at home.
     r6 = (r1 + r2) / 2
     assert r6 != pytest.approx(1500, abs=1.0)
     step3 = 20 * (0 - _e(r6 + 60 - r2))

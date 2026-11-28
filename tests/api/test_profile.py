@@ -88,7 +88,7 @@ def _first_seen_after(on: date) -> int:
     return int(row[0])
 
 
-# ---------------------------------------------------------------- the brief's three
+# ---------------------------------------------------------------- renders without a key, 404s, as-of dating
 
 
 def test_page_renders_without_an_api_key(live):

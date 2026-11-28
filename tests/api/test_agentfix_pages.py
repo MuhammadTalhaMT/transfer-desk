@@ -1,5 +1,5 @@
-"""Pages for the agentfix brief: the infeasible status on the Ask and Runs pages, the availability flag on the pick
-card, out-of-range ids (review M9), a failing API-Football block (review M8), and the demo database
+"""Answer-quality pages: the infeasible status on the Ask and Runs pages, the availability flag on the pick
+card, out-of-range ids, a failing API-Football block, and the demo database
 (`demo/demo_state.db`, `tda serve --demo`).
 
 Data and models are real; the LLM is faked by injected parse/explain callables. No test calls an API or binds a port.
@@ -83,7 +83,7 @@ def runs(tmp_path_factory):
         yield {"client": client, "broke": broke, "ru": ru}
 
 
-# ---------------------------------------------------------------- item 2: the infeasible status
+# ---------------------------------------------------------------- the infeasible status
 
 
 def test_runs_page_shows_infeasible_plainly(runs):
@@ -101,7 +101,7 @@ def test_ask_page_keeps_the_diagnosis_of_an_infeasible_run(runs):
     assert runs["broke"].solution_json["deciding_constraint"].split(".")[0][:40] in r.text.replace("&#39;", "'")
 
 
-# ---------------------------------------------------------------- item 4: the availability flag
+# ---------------------------------------------------------------- the availability flag
 
 
 def test_pick_card_flags_a_club_in_russia(runs):
@@ -118,7 +118,7 @@ def test_pick_card_flags_a_club_in_russia(runs):
     assert any("7 March 2022" in q for q in res.rigor["open_questions"])
 
 
-# ---------------------------------------------------------------- M9: ids out of range
+# ---------------------------------------------------------------- ids out of range
 
 
 @pytest.mark.parametrize("big", BIG)
@@ -146,12 +146,12 @@ def test_out_of_range_run_id_query_on_the_profile_is_422(runs, big):
 @pytest.mark.parametrize("big", BIG)
 @pytest.mark.parametrize("path", ["/proposals/{}/approve", "/proposals/{}/reject", "/preferences/{}/remove"])
 def test_out_of_range_action_ids_are_422(runs, path, big):
-    """The approval queue's action routes are bounded like the run-id routes (fix-round review N-1)."""
+    """The approval queue's action routes are bounded like the run-id routes."""
     r = runs["client"].post(path.format(big), headers={"Origin": ORIGIN})
     assert r.status_code == 422
 
 
-# ---------------------------------------------------------------- M8: the API-Football block never 500s
+# ---------------------------------------------------------------- the API-Football block never 500s
 
 
 @pytest.mark.parametrize("exc", [OSError("read-only file system"), TypeError("'bool' object is not subscriptable")])
@@ -174,7 +174,7 @@ def test_profile_survives_an_errors_field_of_an_odd_shape(runs, monkeypatch):
     assert "fake-key-for-tests-0000" not in r.text
 
 
-# ---------------------------------------------------------------- item 7: the demo database
+# ---------------------------------------------------------------- the demo database
 
 
 def _build_script():
@@ -290,11 +290,11 @@ def test_serve_demo_serves_a_scratch_copy_and_leaves_the_seed_alone(tmp_path, mo
 
     assert state_db_path() == scratch.db and registry.state_db_path() == scratch.db
     assert scratch.db.resolve() != Path(settings.state_db).resolve()
-    monkeypatch.setenv("TDA_NO_SCHEDULER", "")  # the default a reviewer's shell has: only demo_app may turn it off
+    monkeypatch.setenv("TDA_NO_SCHEDULER", "")  # the default of a plain shell: only demo_app may turn it off
     app = cli.demo_app(scratch)
     assert app.state.cfg.db_path == scratch.db and app.state.cfg.outbox_dir == scratch.outbox
     with TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
-        # review I-7: no scheduler, so the upstream job never writes the user's own state/ folder
+        # no scheduler, so the upstream job never writes the user's own state/ folder
         assert app.state.scheduler is None
         r = client.get("/runs")
         assert r.status_code == 200 and all(f"R-000{i}" in r.text for i in (1, 2, 3))
@@ -326,14 +326,14 @@ def test_serve_demo_refuses_reload_and_hands_uvicorn_the_app(tmp_path, monkeypat
     ((app, kw),) = calls
     assert not isinstance(app, str) and kw["port"] == 8765 and kw.get("reload") in (None, False)
     assert Path(app.state.cfg.db_path).parent.parent == tmp_path
-    assert not Path(app.state.cfg.db_path).parent.exists()  # review minor 7: the copy goes when the server stops
+    assert not Path(app.state.cfg.db_path).parent.exists()  # the copy goes when the server stops
     assert app.state.cfg.db_path != SEED and SEED.is_file()
     help_text = runner.invoke(cli.app, ["serve", "--help"]).output
     assert "--demo" in help_text and "demo_state.db" in help_text
 
 
 def test_demo_env_is_restored_after_a_demo_test(tmp_path):
-    """Review minor 3: checked inside one test, not by test order. After monkeypatch undoes, neither variable is left
+    """Checked inside one test, not by test order. After monkeypatch undoes, neither variable is left
     pointing at the scratch copy."""
     before = {k: os.environ.get(k) for k in ("TDA_STATE_DB", "TDA_OUTBOX_DIR")}
     from backend import cli

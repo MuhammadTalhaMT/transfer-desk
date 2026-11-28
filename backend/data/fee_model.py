@@ -10,8 +10,8 @@ Features (`FEATURES`), all knowable at the transfer date:
 - seller_league, buyer_league: the as-of league of the selling and buying club.
 - seller_strength, buyer_strength: the as-of club strength (mean value of the club's valued players).
 - sub_position: `players.sub_position` (assumed stable over a career, as in the pool).
-- contract_years_left: NaN until the EA FC source lands (plan Task 8). The column exists so the
-  model's inputs do not change shape when it does. A feature with fewer than two distinct values in the training rows
+- contract_years_left: always NaN here; the EA FC contract year (backend/data/ea.py) is not joined onto the
+  training rows. The column exists so the model's inputs keep their shape if it is. A feature with fewer than two distinct values in the training rows
   is left out of that fit (`FeeModel.columns`), since it cannot be split on.
 League and strength come from `asof.club_strength_as_of`, the pool's own definitions. A training
 fee reads them at 1 July of its season (July to June), which is on or before the transfer date
@@ -188,7 +188,7 @@ def _fit(con: duckdb.DuckDBPyConnection, as_of: date, cache: bool) -> FeeModel:
     categories = {c: sorted(f[c].dropna().astype(str).unique().tolist()) for c in CATEGORICAL_FEATURES}
     shell = FeeModel(as_of, None, categories, 0.0, 0.0, 0.0, len(f), f["transfer_date"].max())  # type: ignore[arg-type]
     x = shell.design(f)
-    # a feature with fewer than two values in training (contract_years_left until the EA source) cannot be binned
+    # a feature with fewer than two values in training (contract_years_left, always NaN) cannot be binned
     x = x[[c for c in x.columns if x[c].nunique() > 1]]
     mask = [c in CATEGORICAL_FEATURES for c in x.columns]
     reg = HistGradientBoostingRegressor(categorical_features=mask, **HGB_PARAMS).fit(x, y)

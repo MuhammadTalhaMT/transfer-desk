@@ -133,7 +133,7 @@ def test_every_switch_is_on_the_page(env):
 def test_laliga_hint_marks_three_without_changing_the_button_label(env):
     html = env["client"].get(f"/?run_id={env['run'].id}").text
     eu = seg(html, "euSeg")
-    assert labels(eu) == ["No cap"] + [str(i) for i in range(11)]  # 0 to repo.MAX_NON_EU (review M6)
+    assert labels(eu) == ["No cap"] + [str(i) for i in range(11)]  # 0 to repo.MAX_NON_EU
     three = re.search(r"<button[^>]*>3</button>", eu).group(0)
     assert 'data-hint="laliga"' in three and 'aria-describedby="euHint"' in three
     hint = html.split('id="euHint"', 1)[1].split("</p>", 1)[0]
@@ -162,7 +162,7 @@ def test_pick_card_badge_matches_his_citizenship(env):
         assert d["citizenship"] in badge and "no cap set" in badge
     else:
         assert "Citizenship not recorded, counted as non-EU" in badge
-    # the tagline no longer repeats the citizenship the badge carries
+    # the tagline does not repeat the citizenship the badge carries
     tagline = card.split('class="cl tagline"', 1)[1].split("</div>", 1)[0]
     assert ", EU status unknown" not in tagline and ", non-EU" not in tagline
 
@@ -380,7 +380,7 @@ def test_a_rule_post_keeps_the_non_eu_cap(env):
     assert resolve(env, capped, {"foot": "right"}).status_code == 200
     s = spec_of(con, newest(env))
     assert (s.constraints.max_non_eu, s.constraints.foot) == (1, "right")
-    # the cap-only post with an empty value still means no cap (the old form contract)
+    # a cap-only post with an empty value means no cap
     assert resolve(env, capped, {"max_non_eu": ""}).status_code == 200
     assert spec_of(con, newest(env)).constraints.max_non_eu is None
 
@@ -464,7 +464,7 @@ def test_resolve_change_reads_age_from_the_merged_constraints():
 
 
 def test_beat_floor_help_says_squad_fill_holds_on_average(env):
-    """Review M6: for squad_fill the beat floor holds on average across the signings, not for each one."""
+    """For squad_fill the beat floor holds on average across the signings, not for each one."""
     from backend.agent.spec import Weights
 
     ctx = cx.ask_context(env["con"], env["run"].id, report_path=REPORT)
@@ -480,6 +480,6 @@ def test_beat_floor_help_says_squad_fill_holds_on_average(env):
 
 
 def test_method_constants_leave_theta_out_while_it_is_zero():
-    """Review M9: with the default theta 0 the weights serialise as before the floor (lam and kappa only)."""
+    """With the default theta 0 the weights serialise as lam and kappa only, so runs without a floor keep one form."""
     w = cx.method_constants()["weights"]
     assert "theta" not in w and {"lam", "kappa", "source"} <= set(w)

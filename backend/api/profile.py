@@ -353,13 +353,13 @@ def club_path(con: duckdb.DuckDBPyConnection, h: dict) -> list[dict]:
 
 # ---------------------------------------------------------------- the page
 
-# Ids above SQLite's and DuckDB's signed 64-bit range raise OverflowError / InvalidInputException in the binds
-# (review M9); routes bound their path and query ids with it, and `came_from` checks it too.
+# Ids above SQLite's and DuckDB's signed 64-bit range raise OverflowError / InvalidInputException in the binds;
+# routes bound their path and query ids with it, and `came_from` checks it too.
 MAX_ID = 2**63 - 1
 
 
 def api_football_block(name: str | None, birth: date | None, as_of: date) -> dict:
-    """`api_football.player_record`, which says it never raises, guarded anyway (review M8): its cache writes can
+    """`api_football.player_record`, which says it never raises, guarded anyway: its cache writes can
     raise OSError (an unwritable state/ folder, a full disk) and an `errors` field of an odd shape (`true`) can
     raise TypeError. Any exception becomes the block's own error status, so the page never 500s on it."""
     try:

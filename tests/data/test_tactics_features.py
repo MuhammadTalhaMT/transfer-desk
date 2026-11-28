@@ -42,7 +42,7 @@ def test_parts_and_columns():
     assert TAC_FEATURES == [c for p in TAC_PARTS.values() for c in p]
     assert all(c.startswith("tac_") for c in TAC_FEATURES)
     assert set(PART_FLAGS) == set(TAC_PARTS)
-    # review I5: these two are described, never model columns
+    # these two are described, never model columns
     assert not set(DESCRIPTION_ONLY) & set(TAC_FEATURES)
     assert TAC_PARTS["system"] == ["tac_system_familiarity"] and TAC_PARTS["manager"] == ["tac_manager_continuity"]
 
@@ -105,7 +105,7 @@ def _link_seasons(dst, seasons):
 @pytest.mark.skipif(not all((API_CACHE / str(LEAGUE) / str(y) / "page-1.json").exists() for y in (2016, 2017)),
                     reason="API-Football pages for the Premier League 2016 and 2017 not on disk")  # fmt: skip
 def test_a_later_season_page_leaves_2018_features_unchanged(con, some_players, tmp_path, monkeypatch):
-    """Review I1: a page of a later season, here a second API player claiming one of these players with a
+    """A page of a later season, here a second API player claiming one of these players with a
     higher-or-equal name score, must not change any feature at 1 July 2018, but does change the match where
     that season is usable."""
     cache = tmp_path / "players"

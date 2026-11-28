@@ -1,7 +1,7 @@
 """backtest_spec cites a window only once every outcome it was scored on is dated before the decision.
 
 A window's outcome is the latest valuation in [as_of + 640, as_of + 821) days (`growth_window`), so a
-window is knowable from as_of + 821 days, not from as_of + 24 months. Review finding A-I1.
+window is knowable from as_of + 821 days, not from as_of + 24 months.
 """
 
 from __future__ import annotations

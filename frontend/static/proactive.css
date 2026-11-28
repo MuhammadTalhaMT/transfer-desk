@@ -1,6 +1,6 @@
 /* Loaded on every page (base.html), so it holds three things:
    1. the desk primitives Approvals, Activity and run detail share (page heading, counter tiles, labels, player
-      avatars, the Details disclosure), to the approved teal mock;
+      avatars, the Details disclosure);
    2. the agent's proactive moment (backend/api/proactive.py, partials/proposal_row.html, js/proactive.js): the
       Approvals card a watch filed ("The agent noticed"), the toast after a clock advance that filed proposals,
       and the one-time badge pulse;

@@ -1,7 +1,7 @@
 """SQLite connection for app state (WAL mode so the scheduler and web app can share it).
 
 The database is `TDA_STATE_DB` when that variable is set (read at call time), else `settings.state_db`,
-so the web app, the six-hour job, the replay and `tda mcp` all open the same file (review B-I5).
+so the web app, the six-hour job, the replay and `tda mcp` all open the same file.
 """
 
 from __future__ import annotations

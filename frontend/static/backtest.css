@@ -22,7 +22,7 @@ table.nums.ivt td:first-child .small{font-weight:400}
   .wstrip.wide{display:none}.wstrip.narrow{display:block}
 }
 
-/* Track record layout: the mockup's cards, grids and segmented switch */
+/* Track record layout: cards, grids and the segmented switch */
 .tr-head{margin-bottom:18px}
 .tr-sub{color:var(--ink-3);margin-top:2px;font-size:15px;max-width:70ch}
 .tr-head .src-note{margin-top:6px}
@@ -48,7 +48,7 @@ table.nums.ivt td:first-child .small{font-weight:400}
 .tr-card.bars #bars{margin-top:14px}
 .tr-card .bar-row{grid-template-columns:minmax(120px,170px) 1fr 56px}
 
-/* details.more from the mockup: a dashed rule and a brand summary with a chevron */
+/* details.more: a dashed rule and a brand summary with a chevron */
 .tr-more{margin-top:14px;border-top:1px dashed var(--line);padding-top:10px}
 .tr-more summary{list-style:none;cursor:pointer;color:var(--brand);font-weight:700;font-size:14px;display:inline-flex;align-items:center;gap:6px;min-height:32px}
 .tr-more summary::-webkit-details-marker{display:none}

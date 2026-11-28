@@ -981,7 +981,7 @@ def _scrub(text: str, inp: Any) -> str:
 
 
 def _grounding_view(output: Any, inp: Any) -> Any:
-    """The tool output as the answer's figures are checked against it (review I2): the model still receives
+    """The tool output as the answer's figures are checked against it: the model still receives
     `output` whole, but a figure the model itself wrote into a tool input must not count as grounded. So the
     keys that echo the input (`asked`, `changes`) are dropped, and every string holds no input string or input
     number (an error that quotes the input keeps its real bounds, minus the echo). Nothing true is lost:

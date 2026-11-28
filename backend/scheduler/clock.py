@@ -44,7 +44,7 @@ def is_simulated(*, db: sqlite3.Connection | None = None) -> bool:
         return bool(repo.get_meta(con, KEY))
 
 
-def set(d: date, *, db: sqlite3.Connection | None = None) -> date:  # noqa: A001 (the brief names it clock.set)
+def set(d: date, *, db: sqlite3.Connection | None = None) -> date:  # noqa: A001 (read as clock.set at every call site)
     """Set the simulated clock. Raises ValueError outside [settings.data_start, today]."""
     start = date.fromisoformat(settings.data_start)
     if not start <= d <= date.today():

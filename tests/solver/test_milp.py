@@ -281,7 +281,7 @@ def test_exported_solution_roundtrips():
     assert sol.status == "optimal" and len(sol.picks) == 1
 
 
-# ---------------------------------------------------------------- deciding-constraint sentence (review A-I2)
+# ---------------------------------------------------------------- deciding-constraint sentence
 
 
 def _frame(pool: pd.DataFrame, rows: list[tuple]) -> pd.DataFrame:
@@ -309,7 +309,7 @@ def test_deciding_names_a_candidate_kept_out_by_two_constraints(pool):
 
 
 def test_deciding_names_a_used_max_over_29_quota(pool):
-    """The parked Task 6 case: the quota is used by OldBest, so OldSecond is kept out by max_over_29."""
+    """The quota is used by OldBest, so OldSecond is kept out by max_over_29."""
     rows = _frame(pool, [(1, "OldBest", 32, 1_000_000, 9_000_000), (2, "OldSecond", 31, 1_000_000, 8_000_000),
                          (3, "Young1", 22, 1_000_000, 3_000_000), (4, "Young2", 21, 1_000_000, 2_000_000)])  # fmt: skip
     sol = solve(spec("squad_fill", 10_000_000, (("Left-Back", 2),), max_over_29=1), rows)
@@ -346,7 +346,7 @@ def test_joint_block_names_binding_when_a_reshuffle_needs_one_relaxation(pool):
 
 
 def test_distinct_candidates_are_counted_once(pool):
-    """A candidate who outscores two picks at his position counts once (review A Minor 10)."""
+    """A candidate who outscores two picks at his position counts once."""
     rows = _frame(pool, [(1, "Dear", 24, 5_000_000, 30_000_000), (2, "P1", 24, 1_000_000, 4_000_000),
                          (3, "P2", 24, 1_000_000, 3_500_000), (4, "P3", 24, 1_000_000, 1_100_000)])  # fmt: skip
     sol = solve(spec("squad_fill", 2_000_000, (("Left-Back", 2),)), rows)

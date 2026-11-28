@@ -18,7 +18,7 @@ def test_result_hash_sees_a_difference_pandas_would_truncate():
     a = pd.Series(np.arange(200, dtype=float), index=range(200), name="style_similarity")
     b = a.copy()
     b.iloc[100] += 1.0
-    assert "..." in str(a) and str(a) == str(b)  # the old hash input could not tell them apart
+    assert "..." in str(a) and str(a) == str(b)  # a hash of str() could not tell them apart
     assert registry.result_hash(a) != registry.result_hash(b)
     assert registry.result_hash(a) == registry.result_hash(a.copy())
 

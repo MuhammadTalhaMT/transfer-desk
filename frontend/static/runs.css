@@ -1,5 +1,5 @@
-/* Activity and run detail (runs.html, run_detail.html, partials/trace.html), to the approved teal mock: the run
-   list as rows (a table underneath, so the in-place trace swap and its row states stay as they were), the trace
+/* Activity and run detail (runs.html, run_detail.html, partials/trace.html): the run
+   list as rows (a table underneath, which the in-place trace swap and its row states rely on), the trace
    as a timeline with its cost split, and run detail's request, pick, alternatives and approval cards. The
    heading, tile and avatar primitives are in proactive.css (loaded on every page). Tokens only. */
 

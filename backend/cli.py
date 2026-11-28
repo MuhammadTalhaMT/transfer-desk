@@ -221,7 +221,7 @@ def serve(
     try:
         uvicorn.run(demo_app(scratch), host=host, port=port, env_file=None)
     finally:
-        shutil.rmtree(scratch.db.parent, ignore_errors=True)  # review minor 7
+        shutil.rmtree(scratch.db.parent, ignore_errors=True)  # the scratch copy goes when the server stops
 
 
 DEMO_SEED = pathlib.Path(__file__).resolve().parent.parent / "demo" / "demo_state.db"
@@ -261,8 +261,8 @@ def demo_scratch(seed: "pathlib.Path | None" = None, parent: "pathlib.Path | Non
 
 def demo_app(scratch: DemoScratch):
     """The panel app on the scratch copy: the state database and the approvals outbox are passed explicitly, and the
-    registry and store resolve TDA_STATE_DB (set by `demo_scratch`) at call time, so they agree. No scheduler (review
-    I-7): its upstream job writes state/upstream.json and state/snapshots/ under the repo, not the copy."""
+    registry and store resolve TDA_STATE_DB (set by `demo_scratch`) at call time, so they agree. No scheduler: its
+    upstream job writes state/upstream.json and state/snapshots/ under the repo, not the copy."""
     from backend.api.app import create_app
     from backend.store import db as store_db
     from backend.tools import registry

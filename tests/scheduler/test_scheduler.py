@@ -121,8 +121,8 @@ def test_replay_creates_proposal_on_change(watched):
     con, first, wid = watched
     start = clock.get(db=con)
     counting = CountingExplain()
-    # 2022-07-01 to 2022-12-28: the pick moves from Oleg Reabciuk to Greg Taylor. Since the calibration fix in
-    # 3a69e45 the pick on 2023-07-01 is Reabciuk again, so a one-year step no longer shows a change.
+    # 2022-07-01 to 2022-12-28: the pick moves from Oleg Reabciuk to Greg Taylor. A one-year step shows no change:
+    # the pick on 2023-07-01 is Reabciuk again.
     ids = replay.advance(180, db=con, explain=counting)
     end = clock.get(db=con)
     assert counting.calls == 0  # the explanation waits until the run is opened (no call inside the advance)
@@ -150,12 +150,11 @@ def test_replay_creates_proposal_on_change(watched):
 
 
 def test_newer_answer_stales_older_draft(watched, tmp_path):
-    """I-5: a second change for the same watch makes its older pending draft stale and unapprovable."""
+    """A second change for the same watch makes its older pending draft stale and unapprovable."""
     con, _, wid = watched
     older = [p.id for p in repo.list_proposals(con, "pending") if p.payload.get("watch_id") == wid]
     assert older
-    # 2022-12-28 to 2023-01-12: the pick changes again, from Greg Taylor to Oleg Reabciuk (since the calibration
-    # fix in 3a69e45; before it this step was 2023-07-01 to 2023-07-16, Neto Borges to Emanuele Valeri).
+    # 2022-12-28 to 2023-01-12: the pick changes again, from Greg Taylor to Oleg Reabciuk.
     newer = replay.advance(15, db=con, explain=fake_explain)
     assert len(newer) == 1
     for pid in older:
@@ -167,7 +166,7 @@ def test_newer_answer_stales_older_draft(watched, tmp_path):
 
 
 def test_event_interval_matches_what_a_solve_can_see():
-    """M-1: a solve as of `end` reads date < end, so the interval is [start, end): a row dated exactly `end`
+    """A solve as of `end` reads date < end, so the interval is [start, end): a row dated exactly `end`
     belongs to the next advance (when it becomes visible), and a row dated exactly `start` (invisible to the
     solve at `start`) belongs to this one. Player 594227 has a valuation dated 2022-09-07."""
     d = date(2022, 9, 7)
@@ -250,7 +249,7 @@ def test_edit_then_approve_uses_edit(db, tmp_path):
 
 
 def test_orphan_outbox_file_is_not_reused(db, tmp_path):
-    """B-I1: a file left at outbox/<id>.md by an earlier state database (ids restart at 1) is replaced by
+    """A file left at outbox/<id>.md by an earlier state database (ids restart at 1) is replaced by
     this proposal's own text, never linked as its send."""
     out = tmp_path / "outbox"
     out.mkdir()
@@ -313,7 +312,7 @@ def test_stale_cannot_send(db, tmp_path):
 
 
 def test_stale_marking_never_overwrites_a_decision(db, tmp_path, monkeypatch):
-    """N-1: a marker that read a proposal as pending, then lost a race to approve or reject, leaves the
+    """A marker that read a proposal as pending, then lost a race to approve or reject, leaves the
     decision in place. Simulated by replaying the marker's earlier read after the decisions."""
     out = tmp_path / "outbox"
     current = registry.data_version()
@@ -374,7 +373,7 @@ def _race(db_path, pid, actions, out):
 
 
 def test_double_approve_race(tmp_path):
-    """I-1: two simultaneous approvals give one decision row, one file, and the same decision to both."""
+    """Two simultaneous approvals give one decision row, one file, and the same decision to both."""
     path = tmp_path / "app.db"
     con = connect(path)
     out = tmp_path / "outbox"
@@ -391,7 +390,7 @@ def test_double_approve_race(tmp_path):
 
 
 def test_approve_reject_race(tmp_path):
-    """I-1: approve and reject at once: exactly one wins, the other is told the proposal is closed."""
+    """Approve and reject at once: exactly one wins, the other is told the proposal is closed."""
     path = tmp_path / "app.db"
     con = connect(path)
     out = tmp_path / "outbox"
@@ -440,7 +439,7 @@ def test_outbox_file_is_written_after_the_decision(db, tmp_path, monkeypatch):
 
 
 def test_reject_multi_pick_excludes_only_named(db, tmp_path):
-    """M-6: a multi-pick rejection keeps the reason but excludes only the players the user names."""
+    """A multi-pick rejection keeps the reason but excludes only the players the user names."""
     cur = registry.duck()
     try:
         rows = cur.execute("select player_id, name from players where player_id in (594227, 805908) order by player_id").fetchall()
@@ -567,7 +566,7 @@ def test_upstream_network_error_is_recorded(db, manifest_copy, monkeypatch, upst
 
 
 def test_upstream_new_version_switches_and_resolves(manifest_copy, monkeypatch, upstream_sandbox, tmp_path):
-    """I-6 / C-1 / N-2: a new upstream version becomes the active snapshot, old drafts go stale, watches
+    """A new upstream version becomes the active snapshot, old drafts go stale, watches
     re-solve on it, a watch whose draft went stale gets a fresh proposal on the new version even with the
     same picks, and a second check sends HEAD requests only."""
     con = connect(tmp_path / "app.db")
@@ -605,7 +604,7 @@ def test_upstream_new_version_switches_and_resolves(manifest_copy, monkeypatch, 
     # stale with the version change, so it gets a fresh proposal (no model call) to re-confirm
     runs = [r for r in repo.list_runs(con, 100) if r.trigger == "schedule"]
     assert [(r.status, r.data_version) for r in runs] == [("ok", new)]
-    assert counting.calls == 0  # B-I6: same picks, re-confirmed on new data, no model call from the job
+    assert counting.calls == 0  # same picks, re-confirmed on new data, no model call from the job
     stored = repo.latest_solution_for_spec(con, runs[0].spec_id)
     assert stored.payload["explanation_check"] == "skipped"
     renewed = [p for p in repo.list_proposals(con, "pending") if p.payload.get("watch_id") == wid]
@@ -627,7 +626,7 @@ def test_upstream_new_version_switches_and_resolves(manifest_copy, monkeypatch, 
 
 
 def test_schedule_resolve_never_calls_the_model(tmp_path):
-    """B-I6: a background re-solve whose pick changed stores the answer with its explanation pending and
+    """A background re-solve whose pick changed stores the answer with its explanation pending and
     makes no model call; the explanation is made once, when someone opens the run (explain_run)."""
     from backend.agent import orchestrator
 
@@ -662,10 +661,10 @@ def test_scheduler_registers_upstream_job():
         stop_scheduler(sched)
 
 
-# ---- fix round 1: the outbox after the decision is recorded
+# ---- the outbox after the decision is recorded
 
 def test_any_post_claim_failure_keeps_the_decision_and_does_not_raise(db, tmp_path, monkeypatch):
-    """I-1: a ValueError or sqlite3.Error from the writer takes the outbox_error path, never an exception."""
+    """A ValueError or sqlite3.Error from the writer takes the outbox_error path, never an exception."""
     import sqlite3
 
     pid = _proposal(db, registry.data_version())
@@ -687,7 +686,7 @@ def test_any_post_claim_failure_keeps_the_decision_and_does_not_raise(db, tmp_pa
 
 
 def test_outbox_is_written_and_read_as_utf8(db, tmp_path, monkeypatch):
-    """I-1: the file's encoding does not depend on the locale (cp1252 on Windows)."""
+    """The file's encoding does not depend on the locale (cp1252 on Windows)."""
     seen = []
     real_fdopen = os.fdopen
     monkeypatch.setattr(os, "fdopen", lambda fd, mode="r", *a, **k: (seen.append(k.get("encoding")), real_fdopen(fd, mode, *a, **k))[1])
@@ -705,7 +704,7 @@ def test_outbox_is_written_and_read_as_utf8(db, tmp_path, monkeypatch):
 
 
 def test_repeat_approve_after_a_failed_write_retries_and_sends(db, tmp_path):
-    """I-2: the repeat finishes the send once the outbox works, and reports sent with the path."""
+    """The repeat finishes the send once the outbox works, and reports sent with the path."""
     blocked = tmp_path / "not-a-dir"
     blocked.write_text("a file where the outbox directory should be")
     pid = _proposal(db, registry.data_version())
@@ -717,7 +716,7 @@ def test_repeat_approve_after_a_failed_write_retries_and_sends(db, tmp_path):
 
 
 def test_loser_of_a_double_click_sees_sent_not_approved(db, tmp_path):
-    """I-2: the claim is made (winner still writing); the second approve finishes it instead of reporting approved."""
+    """The claim is made (winner still writing); the second approve finishes it instead of reporting approved."""
     pid = _proposal(db, registry.data_version())
     assert repo.claim_proposal(db, pid, "approve", "approved") is not None
     d = approvals.decide(pid, "approve", db=db, outbox_dir=tmp_path / "outbox")
@@ -725,7 +724,7 @@ def test_loser_of_a_double_click_sees_sent_not_approved(db, tmp_path):
 
 
 def test_move_to_sent_never_overwrites_a_concurrent_stale(db, tmp_path, monkeypatch):
-    """M-1: stale marked between the claim and the move stays stale, and no file is left for stale data."""
+    """Stale marked between the claim and the move stays stale, and no file is left for stale data."""
     pid = _proposal(db, registry.data_version())
     real = approvals._write_outbox
 
@@ -741,7 +740,7 @@ def test_move_to_sent_never_overwrites_a_concurrent_stale(db, tmp_path, monkeypa
 
 
 def test_send_never_overwrites_a_concurrent_stale(db, tmp_path, monkeypatch):
-    """M-1: the same for send()."""
+    """The same for send()."""
     pid = _proposal(db, registry.data_version())
     blocked = tmp_path / "not-a-dir"
     blocked.write_text("x")
@@ -760,7 +759,7 @@ def test_send_never_overwrites_a_concurrent_stale(db, tmp_path, monkeypatch):
 
 
 def test_fetch_new_closes_the_mkstemp_descriptor(tmp_path, monkeypatch):
-    """M-6 (Windows): the scratch manifest's descriptor is closed before the file is used and removed."""
+    """On Windows too, the scratch manifest's descriptor is closed before the file is used and removed."""
     import tempfile
 
     fds = []
@@ -785,10 +784,10 @@ def test_fetch_new_closes_the_mkstemp_descriptor(tmp_path, monkeypatch):
     assert not [f for f in tmp_path.iterdir() if f.name.startswith(".fetch-manifest-")]
 
 
-# ---- fix round 2
+# ---- a repeat approve on stale data
 
 def test_repeat_approve_after_a_failed_write_refuses_when_the_data_went_stale(db, tmp_path):
-    """N-1: the retry checks staleness first: StaleProposal, the proposal marked stale, no file written."""
+    """The retry checks staleness first: StaleProposal, the proposal marked stale, no file written."""
     blocked = tmp_path / "not-a-dir"
     blocked.write_text("a file where the outbox directory should be")
     pid = _proposal(db, registry.data_version())

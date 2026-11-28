@@ -509,7 +509,7 @@ def test_floor_decision_rule():
     assert sw.floor_decision({"2018": up, "2019": down}, ok) == "not_adopted"
     assert sw.floor_decision({"2018": up, "2019": {"metrics": {}}}, ok) == "not_adopted"
     assert sw.floor_decision({"2018": up}, ok) == "not_adopted"  # a tune year with no comparison
-    # review M7: only the option outcome talks of an option; not adopted says the floor stays off
+    # only the option outcome talks of an option; not adopted says the floor stays off
     assert [k for k, v in sw.FLOOR_DECISION_TEXT.items() if "option" in v] == ["option"]
     assert "theta 0" in sw.FLOOR_DECISION_TEXT["not_adopted"]
 
@@ -539,7 +539,7 @@ def test_floor_guards_per_year():
     assert sw.floor_guards_year(_cmp(min_hi=-0.001))["minutes_share"] is False
     assert sw.floor_guards_year(_cmp(min_hi=0.0))["minutes_share"] is True  # touching zero is not entirely below it
     assert not any(sw.floor_guards_year({"metrics": {}}).values())
-    # the review's case: 2018 n 300 at +1.5 points, 2019 n 100 at +3.5 points pools to +2.0 points, inside the margin;
+    # pooling can hide a breach: 2018 n 300 at +1.5 points, 2019 n 100 at +3.5 points pools to +2.0 points, inside the margin;
     # read per year, 2019 breaches it, so neither the default nor the option can follow
     g = sw.floor_guards({"2018": _cmp(0.015), "2019": _cmp(0.035)})
     assert math.isclose((300 * 0.015 + 100 * 0.035) / 400, 0.02)

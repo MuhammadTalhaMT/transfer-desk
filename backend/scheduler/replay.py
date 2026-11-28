@@ -24,7 +24,7 @@ data_version change included) nothing is explained (`run_request(explain_when=..
 the picks changed, both a replay step (trigger "event", the panel's "+30 d") and the background job
 (trigger "schedule") store the explanation as pending (`DEFER`), made once, when someone opens the run
 (`orchestrator.explain_run`), as on the Ask page. So neither the six-hour job nor a clock advance spends
-the API key on its own (review B-I6), and "+30 d" answers at once.
+the API key on its own, and "+30 d" answers at once.
 
 Setting the clock back does not touch watch state. Before a watch is compared at a date earlier than the
 answer it holds, `_baseline` reseeds it with a solve as of that date (no proposal, no model call), so a

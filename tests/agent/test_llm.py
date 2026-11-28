@@ -220,7 +220,7 @@ def test_explain_gives_up_on_repeated_invention(monkeypatch):
     assert ei.value.usage == Usage(settings.explain_model, 200, 100, 1800, 0)
 
 
-# ---- grounding: signs and written-out units (fix round 1)
+# ---- grounding: signs and written-out units
 
 def test_negative_values_need_matching_sign_or_direction_word():
     sol = {"value_created_eur": -1_200_000}
@@ -261,7 +261,7 @@ def test_club_profile_memory_goes_in_user_turn_not_system(monkeypatch):
     assert spec.applied_from_memory == ["Our club plays in LaLiga (ES1)"]
 
 
-# ---- grounding: spelled-out numbers and percent words; explain retry usage (Task 9 fix round 1)
+# ---- grounding: spelled-out numbers and percent words; explain retry usage
 
 def test_spelled_out_numbers_are_checked():
     sol = {"price_eur": 3_000_000, "p_fit": 0.678, "interval_level_pct": 80}
@@ -320,7 +320,7 @@ def test_explain_first_attempt_api_error_is_raw(monkeypatch):
         llm.explain(spec, {"fee_eur": 2_750_000})
 
 
-# ---- the explain call is bounded: one deadline over both attempts, no SDK retries (async-explain task)
+# ---- the explain call is bounded: one deadline over both attempts, no SDK retries
 
 
 class FakeClient:
@@ -354,7 +354,7 @@ def test_explain_sets_an_explicit_timeout_and_no_sdk_retries(monkeypatch):
     llm.explain(_spec(), {"fee_eur": 2_750_000})
     assert client.options == [{"max_retries": 0}]
     t = fake.calls[0]["timeout"]
-    assert 0 < t.read <= llm.EXPLAIN_TIMEOUT_S and t.connect <= 5.0  # connect bounded on its own (review M4)
+    assert 0 < t.read <= llm.EXPLAIN_TIMEOUT_S and t.connect <= 5.0  # connect bounded on its own
 
 
 def test_explain_timeout_on_first_attempt_is_raw(monkeypatch):
@@ -401,7 +401,7 @@ def test_explain_checks_the_text_the_page_shows(monkeypatch):
     assert text == "Fee 2.75M." and "12" in fake.calls[1]["messages"][-1]["content"]
 
 
-# ---- fix round 1 (review I2, I3): transient errors retry inside the deadline; bold figures are grounded
+# ---- transient errors retry inside the deadline; bold figures are grounded
 
 
 @pytest.fixture(autouse=True)
@@ -493,7 +493,7 @@ def test_bold_figures_cost_no_rewrite(monkeypatch):
     assert len(fake.calls) == 1 and "**41**" in text
 
 
-# ---- review B-I2: the parser validates against the active snapshot, not the pinned one
+# ---- the parser validates against the active snapshot, not the pinned one
 
 def test_parse_validates_against_the_active_snapshot_after_a_switch(monkeypatch):
     """After the upstream trigger switches to a snapshot with later valuations, a live-clock ask dated after
@@ -515,7 +515,7 @@ def test_parse_validates_against_the_active_snapshot_after_a_switch(monkeypatch)
     assert switched.data_end.isoformat() in fake.calls[0]["system"][0]["text"]
 
 
-# ---- review B-I4: parse-side text and the parsed budget are checked against the request
+# ---- parse-side text and the parsed budget are checked against the request
 
 def _parse_with(monkeypatch, text, memory=(), **fields):
     base = dict(problem_type="sign_one", slots=[{"position": "Left-Back"}], budget_eur=3_000_000,
@@ -608,7 +608,7 @@ def test_eval_case_budgets_all_pass_the_request_check():
                 assert llm.budget_in_request(budget, case["text"], case.get("memory", [])), (path.name, case["text"])
 
 
-# ---- review B-I3: unit-aware grounding, checked against a real payload and real explanation phrasing
+# ---- unit-aware grounding, checked against a real payload and real explanation phrasing
 
 FIXTURES = __import__("pathlib").Path(__file__).with_name("fixtures")
 
@@ -687,7 +687,7 @@ def test_every_payload_number_has_a_unit_class():
     assert missing == []
 
 
-# ---- re-review of the fix wave, items 1 to 4
+# ---- odds phrasings, counts and ages next to a budget, per-player squad budgets, season assumptions
 
 def test_odds_that_quote_two_payload_counts_pass():
     payload = {"settings_where_pick_changes": 5, "weight_settings_tested": 12, "p_fit": 0.2, "p_beat_pool": 0.9}

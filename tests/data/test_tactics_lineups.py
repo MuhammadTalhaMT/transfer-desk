@@ -122,7 +122,7 @@ def test_unknown_buyer_family_or_line_gives_nan(world):
 
 
 def test_history_keeps_his_own_two_latest_league_seasons():
-    """Review M4: a player who changed competition carries two league-seasons, not four."""
+    """A player who changed competition carries two league-seasons, not four."""
     ls = pd.DataFrame([
         dict(competition_id=c, season=y, first_date=pd.Timestamp(f"{y}-08-01"), last_date=pd.Timestamp(f"{y + 1}-05-{d}"))
         for c, d in (("NL1", 10), ("GB1", 20)) for y in (2016, 2017)])  # fmt: skip

@@ -2,7 +2,7 @@
    the current one, the club card and the clock and view menu. 248px wide, an icon rail of 76px when collapsed
    (html[data-sb="collapsed"], set before paint), a top bar with one scrolling row of pages at 900px and below.
    Colours come only from the --sb-* tokens (app.css, all three theme blocks) and the shared ones: teal for the
-   current page, amber for the Approvals count, red for the clock dot. The look is the approved teal mockup's `.side`.
+   current page, amber for the Approvals count, red for the clock dot.
    A page that fills {% block aside %} (base.html; only Ask, with the Transfer Agent chat column) gets
    .shell.has-aside, whose grid is set below. */
 .shell{display:grid;grid-template-columns:var(--sb-w,248px) minmax(0,1fr);min-height:100vh;transition:grid-template-columns var(--sb-dur,0s) cubic-bezier(.2,.8,.2,1)}
@@ -91,7 +91,7 @@
 .sb-crest-btn{display:none;position:relative;text-decoration:none;color:var(--sb-ink);border-radius:10px}
 
 .hmenu-at{position:relative}
-/* the decision-date button (the mockup's .dbtn): "Decision date" over the date in bold, a chevron; it opens the
+/* the decision-date button: "Decision date" over the date in bold, a chevron; it opens the
    clock and view menu (the date picker, +30 d, Use latest data, the theme) */
 .mbtn{position:relative;width:100%;min-height:48px;padding:6px 8px 6px 12px;display:flex;align-items:center;gap:10px;border:0;border-radius:10px;background:transparent;color:var(--sb-muted);font-weight:600;font-size:12.5px;white-space:nowrap;text-align:left;transition:background .15s}
 .mbtn:hover,.mbtn[aria-expanded="true"]{background:var(--sb-hover);color:var(--sb-ink)}

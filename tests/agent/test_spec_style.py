@@ -180,7 +180,7 @@ def test_check_parsed_keeps_only_a_name_in_the_request(vocab):
     assert kept.constraints.similar_to_name == "Jordi Alba" and kept.constraints.similar_to is None
     dropped = llm.check_parsed(lb(text=text, similar_to_name="Marcelo", similar_to=ALBA), [], vocab)
     assert dropped.constraints.similar_to_name is None and dropped.constraints.similar_to is None
-    assert llm.STYLE_ASKED_NOTE in dropped.assumptions  # the who question is open (agentfix review minor 9)
+    assert llm.STYLE_ASKED_NOTE in dropped.assumptions  # the who question is open
     assert dropped.status == "needs_clarification"
 
 

@@ -39,7 +39,7 @@ def test_case_file_shape():
     assert used == set(fu.TOOL_NAMES)  # every tool is exercised
     assert any(c["expected"].get("tools") == [] for c in cases)  # and a question no tool answers
     tags = {c["tag"] for c in cases}
-    assert {"ambiguous-name", "bait-difference", "wages-with-figure", "why-not-spend"} <= tags  # review I5
+    assert {"ambiguous-name", "bait-difference", "wages-with-figure", "why-not-spend"} <= tags  # the hard cases stay in the set
     for c in cases:
         for chk in c["expected"].get("checks") or []:
             assert chk["tool"] in fu.TOOL_NAMES and chk["path"] and "equals" in chk, c["tag"]

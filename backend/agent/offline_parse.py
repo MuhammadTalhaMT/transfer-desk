@@ -399,7 +399,7 @@ _STYLE_WORDS = re.compile(
     r"|\bbuild[\s-]?up\s+play\b|\bpositional(?:ly)?\b|\btechnical(?:ly)?\b|\bhard[\s-]working\b|\bwork\s+ethic\b"
     r"|\bheaders?\s+of\s+the\s+ball\b|\breads\s+the\s+game\b|\btarget\s+m[ae]n\b"
 )
-# The trait each style phrase names, for the assumption line (review: "presses high" is solved without it, not
+# The trait each style phrase names, for the assumption line ("presses high" is solved without the trait, not
 # refused). A phrase none of these names is quoted as written.
 _STYLE_TRAITS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"press"), "Pressing"),
@@ -410,7 +410,7 @@ _STYLE_TRAITS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"dribbl"), "Dribbling"),
 ]
 # Traits the EA FC file rates (backend/data/duck.py EA_ATTRIBUTES, and ea_players.work_rate), with the columns that
-# rate them. Their copy must not say "not measured" (review I-2): the shortlist only does not filter on words.
+# rate them. Their copy must not say "not measured": the shortlist only does not filter on words.
 # Pressing and leadership have no EA column (traits and tags are not loaded), so they are not measured.
 EA_RATED_TRAITS: dict[str, tuple[str, ...]] = {
     "Pace": ("movement_acceleration", "movement_sprint_speed"),
@@ -451,7 +451,7 @@ def style_notes(text: str) -> list[str]:
 def unread_items(text: str, vocab: Vocab) -> list[str]:
     """What the reader could not read in the request (its first segment), style words left aside: the clauses and
     names it would ask about. `llm.check_parsed` reads it before solving a refused request without its style words,
-    so a style word never hides another criterion (review I-1)."""
+    so a style word never hides another criterion."""
     first = (text or "").split(CLARIFY_MARKER)[0]
     return list(dict.fromkeys(_read(first, vocab).unread))
 
@@ -519,7 +519,7 @@ _CAP_ANSWER = re.compile(
 _NO_CAP_ANSWER = re.compile(r"^\s*(?:no\b|drop|skip|go\s+on|without|leave\s+it)", re.IGNORECASE)
 _COUNT_ANSWER = re.compile(r"^\s*(?:just\s+|only\s+)?(?P<n>\d|one|two|three|four|a\s+single|single)\b", re.IGNORECASE)
 # A record in past competitions is not a Spec filter; the competition name is read as a league and masked, so it is
-# asked about here instead of dropped (review I-1: "who is fast and has played in the Champions League").
+# asked about here instead of dropped (e.g. "who is fast and has played in the Champions League").
 _PAST_COMPETITION = re.compile(
     r"\b(?:has\s+|have\s+|with\s+)?(?:played|playing|plays|experience)\s+(?:in\s+)?(?:the\s+)?(?:champions\s+league"
     r"|europa(?:\s+conference)?\s+league|conference\s+league|european\s+(?:cups?|competitions?|football)|world\s+cups?"
@@ -897,7 +897,7 @@ def _read(text: str, vocab: Vocab, *, answer: bool = False) -> _Read:
             r.unread.append(_quote(norm[m.start():m.end()]))
         for m in _CLAUSE.finditer(masked):
             # the style words are masked already; in a clause that had one, its intensifiers ("a relentless work
-            # rate") are read with it, and every other word is still asked about (review I-1)
+            # rate") are read with it, and every other word is still asked about
             styled = bool(_STYLE_WORDS.search(low[m.start():m.end()]))
             words = re.findall(r"[a-z][a-z'-]*", m.group("rest"))
             odd = [w for w in words if w not in _BENIGN and len(w) > 2 and not (styled and w in _STYLE_FILLER)]

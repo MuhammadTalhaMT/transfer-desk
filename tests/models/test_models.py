@@ -36,7 +36,7 @@ def _score(bundle, con, pool, as_of=TEST_AS_OF):
 def test_train_window_no_leak(con):
     train, cal = training_cohorts(con, TEST_AS_OF)
     assert len(train) > 10_000 and len(cal) > 2_000
-    # calibration sits 3 years back at 24 months (calibration_offset_years, 3a69e45), so its whole growth window
+    # calibration sits 3 years back at 24 months (calibration_offset_years), so its whole growth window
     # ends before the test date; training ends a year before that
     assert pd.to_datetime(train["as_of"]).max() <= pd.Timestamp(date(2018, 7, 1))
     assert set(pd.to_datetime(cal["as_of"]).dt.date) == {date(2019, 7, 1)}

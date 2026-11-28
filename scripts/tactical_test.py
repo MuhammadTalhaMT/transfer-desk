@@ -5,7 +5,7 @@ any outcome was read with these features).
 Run (from the repo root), once, after review:
     OMP_NUM_THREADS=4 env -u ANTHROPIC_API_KEY -u API_FOOTBALL_KEY uv run python scripts/tactical_test.py
 
-Single-run discipline (review I6): the test always reads 2018 and 2019 together (anything else is refused before
+Single-run discipline: the test always reads 2018 and 2019 together (anything else is refused before
 data is opened); it refuses to run when reports/tactical.json already exists; a later real run needs
 `--post-hoc "REASON"`, which writes reports/tactical-post-hoc-<UTC time>.json with the reason recorded, never
 over the first result; `--out` is refused in test mode. The base arm must reproduce reports/features.json
@@ -117,7 +117,7 @@ def check_years(years: list[int]) -> list[int]:
 
 
 def output_path(mode: str, out: str | None, post_hoc: str | None, now: datetime | None = None) -> Path:
-    """Where this run may write, or SystemExit (review I6)."""
+    """Where this run may write, or SystemExit."""
     if mode == "test":
         if out:
             raise SystemExit("--out is refused in test mode: the result goes to reports/tactical.json")
@@ -148,7 +148,7 @@ def tactics_code_hash() -> str:
 
 
 def git_head() -> str | None:
-    """The commit the run's code came from, and whether the tree had changes (review r1 m3)."""
+    """The commit the run's code came from, and whether the tree had changes."""
     import subprocess
 
     root = Path(__file__).resolve().parents[1]
@@ -449,7 +449,7 @@ def main(argv: list[str] | None = None) -> int:
         results, sizes = run_test(con, years, a.dry_run, check=check)
         out.update(sizes=sizes, results=results, decision=decision(results, years), frame_check=checks)
     out["seconds"] = round(time.perf_counter() - t_all, 1)
-    # Review r1 N1: the full record is serialised and written before any result is shown. In test mode (and
+    # The full record is serialised and written before any result is shown. In test mode (and
     # post hoc) the file is created exclusively, so an existing file, or a second run racing this one, fails here.
     write_record(out_path, json.dumps(_nulls(out), indent=1, default=_json_default, allow_nan=False),
                  exclusive=mode == "test")

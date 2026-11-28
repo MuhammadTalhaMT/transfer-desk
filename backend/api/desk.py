@@ -202,7 +202,7 @@ def queue(request: Request, con=Depends(get_db)):
 
 
 # A Send whose outbox write fails, as approvals._finish_send counts a failure (KeyError left out: UnknownProposal is
-# one, and is a 404): the proposal stays approved and the card says why, never a 500 (followup review Minor 8).
+# one, and is a 404): the proposal stays approved and the card says why, never a 500.
 _OUTBOX_ERRORS = (OSError, ValueError, TypeError, sqlite3.Error)
 
 

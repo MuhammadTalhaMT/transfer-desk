@@ -72,13 +72,13 @@ def test_memory_applies_exclusion(db, tmp_path):
     # the Spec as parsed (before memory) is kept, so a watch can re-apply memory later
     payload = repo.latest_solution_for_spec(db, repo.get_run(db, second.run_id).spec_id).payload
     assert payload["parsed_spec"]["constraints"]["exclude_player_ids"] == []
-    # the legacy wrapper is still harmless: apply is idempotent
+    # memory.parser applies memory before the pipeline does it again: harmless, apply is idempotent
     third = run_request(QUERY, AS_OF, parse=memory.parser(fake_parse, db=db), explain=fake_explain, db=db)
     assert third.solution.picks[0].player_id == second.solution.picks[0].player_id
 
 
 def test_removed_preference_reaches_watch(db):
-    """M-2: a watch saved while X was excluded gets X back once the exclusion is removed."""
+    """A watch saved while X was excluded gets X back once the exclusion is removed."""
     from backend.scheduler import clock, replay
 
     base = run_request(QUERY, AS_OF, parse=fake_parse, explain=fake_explain, db=db)

@@ -87,7 +87,7 @@ def test_left_share_direction_follows_the_verdict(v, word_sign_one, word_squad):
 
 
 def test_mixed_squad_verdicts_name_each_baseline():
-    """The I-1 shape: behind the actual squads on left share, tied with Youngest."""
+    """A mixed result: behind the actual squads on left share, tied with Youngest."""
     an = _analysis("tie", youngest_per_pick=12.6)
     an["headline"]["squad_fill"]["valued"]["diff"]["actual_signing"]["left_share"] = _diff("left_share", "behind")
     squad = _bullet(summary_lines(an), "- squad_fill (")
@@ -97,7 +97,7 @@ def test_mixed_squad_verdicts_name_each_baseline():
 
 
 def test_window_count_beside_a_tie_does_not_read_as_a_lead():
-    """m5: "above Youngest's in 4 of 4 headline windows" next to a tie must say the count is not a test."""
+    """"above Youngest's in 4 of 4 headline windows" next to a tie must say the count is not a test."""
     tie = _bullet(summary_lines(_analysis("tie", youngest_per_pick=4.0)), "- squad_fill against Youngest")
     assert "(tie)" in tie
     assert "1 of 1 headline windows" in tie

@@ -18,7 +18,7 @@ Parts (`TAC_PARTS`, the model columns), all read before as_of (see each module):
    passes per 90 over his position group's mean; it is his own and does not depend on the buyer, so it can be
    present when the rest of the part is not). Filled when style match is known. Without a cache on disk the
    part is NaN and described as not fetched.
-`DESCRIPTION_ONLY` columns, returned and described but never in a model arm (review I5): `club_family_share`
+`DESCRIPTION_ONLY` columns, returned and described but never in a model arm: `club_family_share`
 (share of the buyer's last completed season's games in its main family) and `new_manager_same_family` (for a
 new manager: 1 if his main family at his previous club is the club's, else 0; NaN when he is not new).
 
@@ -74,7 +74,7 @@ TAC_PARTS: dict[str, list[str]] = {
     "style": ["tac_style_match", "tac_team_pass_rel", "tac_player_pass_rel"],
 }
 TAC_FEATURES: list[str] = [c for cols in TAC_PARTS.values() for c in cols]
-# reported in the description and the coverage tables, never a model input (design addendum, review I5)
+# reported in the description and the coverage tables, never a model input (design addendum)
 DESCRIPTION_ONLY = ["club_family_share", "new_manager_same_family"]
 PART_KEY = {"system": "tac_system_familiarity", "role": "tac_role_familiarity",
             "manager": "tac_manager_continuity", "style": "tac_style_match"}  # fmt: skip

@@ -1,4 +1,4 @@
-"""`connect()` resolves the same state database as the panel: `TDA_STATE_DB` when set (review B-I5)."""
+"""`connect()` resolves the same state database as the panel: `TDA_STATE_DB` when set."""
 
 from __future__ import annotations
 

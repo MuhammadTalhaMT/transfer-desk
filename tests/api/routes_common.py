@@ -107,7 +107,7 @@ OFFLINE_LINE = "Read by the offline reader (pattern matching, no Claude key set)
 
 
 def _offline_app(tmp_path):
-    """The app as a reviewer runs it without a key: no injected parse or explain, so the defaults choose."""
+    """The app as a fresh clone runs it without a key: no injected parse or explain, so the defaults choose."""
     return create_app(tmp_path / "app.db", outbox_dir=tmp_path / "outbox", backtest_path=REPORT, warm=False,
                       scheduler=False)  # fmt: skip
 

@@ -226,8 +226,8 @@
 }
 
 /* ======================================================================================================
-   Wave 2: the Ask page in the teal idiom (the approved mockup). Tokens only; every colour pair is defined
-   for light and dark in app.css. The old shirt rail selectors above stay for pages that still use them.
+   The Ask page: head, request box, chips and result cards. Tokens only; every colour pair is defined
+   for light and dark in app.css. The shirt rail selectors above serve the pages that use the rail.
    ====================================================================================================== */
 
 /* the page head and the request box */

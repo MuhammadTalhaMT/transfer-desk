@@ -51,7 +51,7 @@ from tests.api.routes_common import (  # noqa: F401  (no_key and the env fixture
 )
 
 
-# ---------------------------------------------------------------- the brief's three
+# ---------------------------------------------------------------- ask, reveal in live mode, offline reader
 
 
 def test_ask_renders_shortlist(env):
@@ -93,7 +93,6 @@ def test_reveal_blocked_live(env):
         assert "clock in the past" in r.json()["detail"]
         page = client.get("/runs")
         # live mode: the snapshot ends before today, so the banner names the data end, not a set clock
-        # (review C-I2; before that fix this page showed no banner at all)
         assert "The clock is not set" in page.text
         assert "Outcomes after this date stay hidden" not in page.text
         assert 'class="mb-dot"' in page.text  # the strip shows, so the menu button's dot does too
@@ -255,7 +254,7 @@ def test_stored_run_page_never_rescores(env, monkeypatch):
     assert r.status_code == 200
     stored = repo.latest_solution_for_spec(env["con"], env["run"].spec_id).payload["view"]
     assert stored["pool_points"] and stored["model_bundle"].startswith("test_as_of=2022-07-01")
-    # a run that stored scores draws "Best deals" on the face in place of the old price-against-value scatter
+    # a run that stored scores draws "Best deals" on the face, not the price-against-value scatter
     assert 'id="deals"' in r.text and 'id="scatter"' not in r.text and stored["model_bundle"] in r.text
     pick = stored["players"][str(repo.latest_solution_for_spec(env["con"], env["run"].spec_id).solution.picks[0].player_id)]
     assert pick["club_name"] in r.text
@@ -385,7 +384,7 @@ def test_explain_timeout_shows_the_failure_card(deferred):
 
 
 def test_failure_card_retries_only_the_explanation(deferred):
-    """Fix round 1 (review I2): the failure card re-runs the explain step for this run, never the ask."""
+    """The failure card re-runs the explain step for this run, never the ask."""
     client, con, explain = deferred["client"], deferred["con"], deferred["explain"]
     explain.mode = "timeout"
     try:
@@ -430,7 +429,7 @@ def test_explain_is_a_guarded_write(deferred):
 
 
 def test_scatter_labels_stay_inside_the_plot():
-    """Review I2: "Runner-up Eduardo Quaresma" ran off the card at 390 px. The scatter is one viewBox that
+    """A long label such as "Runner-up Eduardo Quaresma" must not run off the card at 390 px. The scatter is one viewBox that
     scales with the card, so a label that fits the viewBox fits the phone: it flips sides at the edges."""
     from backend.api.context import scatter_view
 
@@ -486,7 +485,7 @@ def test_scatter_labels_cover_no_dot_and_no_label():
 
 
 def test_explain_request_failure_is_a_card_not_a_500(deferred, monkeypatch):
-    """Review M7: an unexpected error must still swap in (HTMX does not swap a 500), with the Retry."""
+    """An unexpected error must still swap in (HTMX does not swap a 500), with the Retry."""
     from backend.agent import orchestrator
 
     def boom(run_id, **kw):
@@ -538,7 +537,7 @@ def test_example_questions_ask_through_the_solve_form(env):
 
 
 def test_pending_explanation_carries_its_failure_card(deferred):
-    """Parked M7: a 4xx, 5xx or dead server on POST /explain must not leave the spinner up for good."""
+    """A 4xx, 5xx or dead server on POST /explain must not leave the spinner up for good."""
     con, run = deferred["con"], deferred["run"]
     tpl = deferred["client"].app.state.templates.get_template("partials/explain.html")
     html = tpl.render(explanation=None, explanation_blocks=None, explanation_check="pending",
@@ -552,7 +551,7 @@ def test_pending_explanation_carries_its_failure_card(deferred):
     assert "explain-fallback" in js and "htmx.process" in js
 
 
-# ---------------------------------------------------------------- Dressing Room port: new routes and blocks
+# ---------------------------------------------------------------- re-solve with a non-EU cap
 
 
 def test_resolve_with_a_non_eu_cap_renders_a_linked_run_without_a_model_call(env):
@@ -592,7 +591,7 @@ def test_resolve_refuses_bad_caps_and_unknown_runs(env):
     assert bare.post(f"/runs/{run.id}/resolve", data={"max_non_eu": "1"}, headers=HX).status_code == 403
 
 
-# ---------------------------------------------------------------- fix round: squad labels, citations, record line
+# ---------------------------------------------------------------- squad labels, citations, record line
 
 
 SQUAD_Q = "Fill a centre-back and a striker with 8M EUR, nobody over 27"
@@ -795,7 +794,7 @@ def test_record_view_reads_denominators_and_falls_back_without_them():
     assert f["from_report"] is False and f["valued"] is None and f["n"] == 333 and f["label"] == "1 Nov 2026"
 
 
-# ---------------------------------------------------------------- fix round: re-solve to Queue, cap control
+# ---------------------------------------------------------------- re-solve to Queue, cap control
 
 
 def test_resolved_run_files_its_own_shortlist_once(squad_env):
@@ -853,7 +852,7 @@ def test_settle_view_ignores_an_infinite_mover_count():
     assert cx.settle_view({"adaptation_rate": 0.5, "adaptation_n": 19, "league_id": "NL1"}, "LaLiga", "ES1")["n"] == 19
 
 
-# ---------------------------------------------------------------- the Ask URL keeps the run (Phase C)
+# ---------------------------------------------------------------- the Ask URL keeps the run
 
 
 def status_parse(text, as_of, mem):

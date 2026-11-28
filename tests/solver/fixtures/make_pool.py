@@ -1,7 +1,7 @@
 """Build the solver test fixture `pool_2022_lb.parquet` from the pinned raw CSVs.
 
-TEST-ONLY. This script exists because the data layer (Task 3) and the models
-(Task 5) are built in parallel with the solver. It must never feed product output.
+TEST-ONLY. It gives the solver tests a small fixed pool that does not depend on
+the data layer or the models. It must never feed product output.
 
 What is real (as of 2022-07-01, nothing on or after that date is read):
 - identity, sub_position, foot, height and date of birth from `players`

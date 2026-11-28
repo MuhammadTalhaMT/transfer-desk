@@ -1,6 +1,6 @@
-"""Fix round, web side: the re-solve label names what changed (I3), the follow-up box escapes what it prints,
-follow-up runs read well on the Runs page (Minor 1), the availability flag on every rail card (agentfix I-4),
-every run_id parameter is bounded (agentfix I-6), and Send survives any outbox write error (Minor 8)."""
+"""Follow-up pages, web side: the re-solve label names what changed, the follow-up box escapes what it prints,
+follow-up runs read well on the Runs page, the availability flag shows on every rail card, every run_id
+parameter is bounded, and Send survives any outbox write error."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from tests.api.test_followup import AS_OF, HX, env, no_key  # noqa: F401  (fixtu
 BIG = 2**63
 
 
-# ---------------------------------------------------------------- I3: what a re-solve changed
+# ---------------------------------------------------------------- what a re-solve changed
 
 
 def test_resolve_change_names_budget_league_and_weights():
@@ -56,7 +56,7 @@ def test_question_and_answer_are_escaped(env, monkeypatch):
     assert evil not in r.text and "&lt;script&gt;" in r.text
 
 
-# ---------------------------------------------------------------- Minor 1: follow-up runs on the Runs page
+# ---------------------------------------------------------------- follow-up runs on the Runs page
 
 
 def test_follow_up_runs_are_labelled_with_their_cost(env, monkeypatch):
@@ -78,7 +78,7 @@ def test_follow_up_runs_are_labelled_with_their_cost(env, monkeypatch):
     assert f"is a follow-up question on R-{run.id:04d}" in ask and "stored no problem" not in ask
 
 
-# ---------------------------------------------------------------- agentfix I-4: the flag on every rail card
+# ---------------------------------------------------------------- the availability flag on every rail card
 
 
 def _spec() -> Spec:
@@ -124,7 +124,7 @@ def test_the_rendered_rail_shows_the_flag_on_an_alternative(env, monkeypatch):
     assert "Test availability label" in card and "Flag text for the test." in card
 
 
-# ---------------------------------------------------------------- agentfix I-6: every run_id is bounded
+# ---------------------------------------------------------------- every run_id is bounded
 
 
 @pytest.mark.parametrize("method,url,data", [
@@ -146,7 +146,7 @@ def test_run_ids_past_64_bits_are_refused(env, method, url, data):
     assert r.status_code in (404, 422), (url, r.status_code)
 
 
-# ---------------------------------------------------------------- Minor 8: Send and any outbox write error
+# ---------------------------------------------------------------- Send and any outbox write error
 
 
 def test_send_survives_an_encoding_error(env, monkeypatch):

@@ -38,7 +38,7 @@ when the question left it empty and the ask is for the profile's league (or the 
   sweeper-keeper" the parse could not map is still asked), and their number fits the problem: one position for
   a single signing, two or more for a squad fill (otherwise the question of which position is still asked);
 - non-EU places when `max_non_eu` is None and the question does not say the cap is off ("nationality does not
-  matter", "no non-EU limit": `waives_non_eu_cap`; review M1), and free squad places when `squad_places_free` is
+  matter", "no non-EU limit": `waives_non_eu_cap`), and free squad places when `squad_places_free` is
   None, the club_id is set (a typed club never turns the squad rule on) and the question does not say squad
   places are no constraint (`waives_squad_places`). A waived default adds a line saying it was not applied.
 A re-solve's own switch for the non-EU cap or the squad places (its "... set to" note in the assumptions,
@@ -175,7 +175,7 @@ def _set_club(con: sqlite3.Connection, value: Any) -> int:
         raise ValueError(f"no league for club {cid}: give league_id (a competitions id such as ES1)")
     old = [p for p in repo.list_preferences(con, repo.CLUB_PROFILE)]
     if any(not isinstance(p.value, dict) or p.value.get("club_id") != cid for p in old):
-        repo.clear_preferences(con, repo.PROFILE_SQUAD_PLACES)  # free places belong to the old club (review M7)
+        repo.clear_preferences(con, repo.PROFILE_SQUAD_PLACES)  # free places belong to the old club
     for p in old:
         repo.deactivate_preference(con, p.id)
     return repo.add_preference(con, repo.CLUB_PROFILE, {
@@ -514,7 +514,7 @@ SQUAD_WAIVED_NOTE = "Free squad places {n} from your club profile were not appli
 
 
 def waives_non_eu_cap(text: str) -> bool:
-    """True when the question says the non-EU cap does not apply (review M1), so a profile cap stays out."""
+    """True when the question says the non-EU cap does not apply, so a profile cap stays out."""
     return bool(_NO_NON_EU_CAP.search(text or ""))
 
 

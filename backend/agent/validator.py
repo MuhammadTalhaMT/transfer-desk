@@ -176,7 +176,7 @@ def validate(spec: Spec, vocab: Vocab, con: duckdb.DuckDBPyConnection | None = N
 
 # Letters NFKD does not split into a base letter and an accent, folded by hand. Mirrors backend/data/ea.py
 # _FOLD (which name_tokens applies) plus the capitals, so the SQL pre-filter and the Python token check agree
-# (review I1: "Ødegaard", "Kadıoğlu", "Błaszczykowski"). tests/agent/test_agentfix.py pins the two tables.
+# (e.g. "Ødegaard", "Kadıoğlu", "Błaszczykowski"). tests/agent/test_agentfix.py pins the two tables.
 NAME_FOLDS: dict[str, str] = {
     "ø": "o", "Ø": "o", "æ": "ae", "Æ": "ae", "œ": "oe", "Œ": "oe", "ß": "ss", "ẞ": "ss", "ł": "l", "Ł": "l",
     "đ": "d", "Đ": "d", "ð": "d", "Ð": "d", "þ": "th", "Þ": "th", "ı": "i",

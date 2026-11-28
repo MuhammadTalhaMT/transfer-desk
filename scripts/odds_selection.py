@@ -17,7 +17,7 @@ Columns added per cohort as_of, for the player's as-of club:
 `elo_rel` is the existing rung 4 column (Elo minus one mean over every covered-league club, so it keeps the
 league level). It is rerun here so its row can be checked against reports/features.md.
 
-Rule (task 10): odds is added to rung 4's features only if it beats Elo alone: odds_rel arm minus Elo arm on
+Rule (set before the run): odds is added to rung 4's features only if it beats Elo alone: odds_rel arm minus Elo arm on
 under-22 rank skill above zero with the bootstrap interval above zero, in both 2018 and 2019. Judged against
 `elo_rel` (the column rung 4 would use); the same pair against `elo_lg` is reported beside it.
 """

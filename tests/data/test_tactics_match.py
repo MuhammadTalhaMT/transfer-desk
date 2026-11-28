@@ -100,14 +100,14 @@ def test_two_api_players_claiming_one_transfermarkt_player():
     clubs = pd.DataFrame([dict(player_id=11, club_id=100, competition_id="GB1", season=2018, minutes=1800)])
     players, _ = match_players(ent, tm, clubs, KEYS, NAMES)
     assert players["player_id"].isna().all() and set(players["method"]) == {"conflict"}
-    # a lower score loses the claim and says so (review M3)
+    # a lower score loses the claim and says so
     ent3 = pd.concat([ent.iloc[[0]], pd.DataFrame([_api(3, "Ødegaard", None, "Ødegaard", "1998-12-17", 52)])])
     got = match_players(ent3, tm, clubs, KEYS, NAMES)[0].set_index("api_player_id")
     assert got.loc[1, "player_id"] == 11 and got.loc[3, "method"] == "lost_claim"
 
 
 def test_a_candidate_who_never_played_in_his_league_seasons_is_rejected():
-    """Review M2: a shared surname and birth date with a player of another league is not a match."""
+    """A shared surname and birth date with a player of another league is not a match."""
     ent = pd.DataFrame([_api(1, "Wanderson", "Wanderson", "Souza Carneiro", "1987-02-23", 50)])
     tm = pd.DataFrame([_tm(21, "Leandro Souza", "Leandro", "Souza", "1987-02-23")])
     clubs = pd.DataFrame([dict(player_id=21, club_id=300, competition_id="PO1", season=2014, minutes=1800)])
@@ -119,7 +119,7 @@ def test_a_candidate_who_never_played_in_his_league_seasons_is_rejected():
 
 
 def test_team_clash_most_votes_wins_and_players_beat_a_name():
-    """Review M1: a second API team claiming the same club (by name or a few votes) no longer unmaps it."""
+    """A second API team claiming the same club (by name or a few votes) does not unmap it."""
     ent = pd.DataFrame(
         [_api(i, f"A{i} Big", f"A{i}", "Big", f"1990-01-{i:02d}", 50) for i in range(1, 6)]
         + [_api(10 + i, f"B{i} Small", f"B{i}", "Small", f"1991-01-{i:02d}", 51) for i in range(1, 3)]

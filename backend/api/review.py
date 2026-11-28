@@ -1,6 +1,5 @@
-"""Routes for review pages: the player profile and the backtest report (moved out of backend/api/routes.py
-unchanged). Each passes the context frontend/CONTEXT.md documents and holds no business logic; the plumbing lives in
-routes.py.
+"""Routes for review pages: the player profile and the backtest report. Each passes the context
+frontend/CONTEXT.md documents and holds no business logic; the plumbing lives in routes.py.
 """
 
 from __future__ import annotations

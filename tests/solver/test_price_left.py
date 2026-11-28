@@ -1,4 +1,4 @@
-"""Pricing the chance of leaving (`Weights.price_left`) and two solver review fixes (binding list W, floor_picks W).
+"""Pricing the chance of leaving (`Weights.price_left`), and where the solver takes W (binding list, floor_picks).
 
 Design and pre-registered test: docs/superpowers/specs/2026-11-26-left-and-calibration-design.md (Change 2). The pool
 is the solver fixture (fixtures/make_pool.py: real identities and prices, stand-in scores, p_left a documented
@@ -231,7 +231,7 @@ def test_departures_are_unchanged_by_the_option():
     assert milp._dep_coefs(p_off, 0.5, 0.0) == milp._dep_coefs(p_on, 0.5, 0.0)
 
 
-# ---------------------------------------------------------------- review fixes
+# ---------------------------------------------------------------- where W is taken
 
 
 def test_binding_list_takes_W_over_the_relaxed_problem():
@@ -249,7 +249,7 @@ def test_binding_list_takes_W_over_the_relaxed_problem():
     assert "budget" not in sol.binding_constraints
     pool_ = milp._prepare(s, df)
     fixed_w = milp._solve_once(pool_, 0.5, 0.0, relax=frozenset({"budget"}))
-    assert fixed_w.ids == [2]  # the old measurement would have called the budget binding
+    assert fixed_w.ids == [2]  # W fixed at the asked budget would call the budget binding
 
 
 def test_floor_picks_W_is_at_the_picks_position():

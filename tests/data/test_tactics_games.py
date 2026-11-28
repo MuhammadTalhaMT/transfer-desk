@@ -131,7 +131,7 @@ def _round_robin(comp, season, clubs, start, rounds=2, first_id=0, played=None):
 
 
 def test_serving_after_the_snapshot_end_uses_the_latest_full_season():
-    """Review I3: past the snapshot end a shrunk league keeps its latest season; an in-progress one does not."""
+    """Past the snapshot end a shrunk league keeps its latest season; an in-progress one does not."""
     rows = (
         _round_robin("FR1", 2024, [1, 2, 3, 4, 5, 6], "2024-08-10", first_id=0)          # 6 clubs, 10 games each
         + _round_robin("FR1", 2025, [1, 2, 3, 4], "2025-08-10", first_id=100)             # shrank to 4 clubs
@@ -210,7 +210,7 @@ def test_manager_continuity_and_new_manager_previous_family():
 
 
 def test_new_managers_previous_family_uses_all_his_games_there():
-    """Review M5: his games at the previous club before as_of, not only his last season there."""
+    """His games at the previous club before as_of, not only his last season there."""
     rows = []
     for i in range(6):  # 2018/19 at club 3: a back three
         rows.append(_game(i, "ES1", 2018, f"2018-09-{10 + i}", 3, 4, hf="3-5-2", hm="New", am="X"))

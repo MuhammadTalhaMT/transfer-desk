@@ -1,5 +1,5 @@
-"""Fix round on the follow-up loop (followup-review.md): ids pass the as-of test (I1), figures the model wrote
-into a tool input are not grounded (I2), shared names return candidates (I4), and the minors."""
+"""Edge cases of the follow-up loop: ids pass the as-of test, figures the model wrote into a tool input are not
+grounded, shared names return candidates, and smaller cases (router phrasings, caps, logging, billing, deadlines)."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def ctx_for(parent):
     return fu._Context(con, run.run_id, None)
 
 
-# ---------------------------------------------------------------- I1: an id is "known before" or refused
+# ---------------------------------------------------------------- an id is "known before" or refused
 
 
 def test_an_id_unknown_before_the_decision_date_is_refused_in_every_tool(parent):
@@ -51,7 +51,7 @@ def test_an_id_unknown_before_the_decision_date_is_refused_in_every_tool(parent)
         ctx.close()
 
 
-# ---------------------------------------------------------------- I2: no laundered figures
+# ---------------------------------------------------------------- no laundered figures
 
 
 def test_a_figure_written_into_a_player_name_is_not_grounded(parent):
@@ -99,7 +99,7 @@ def test_the_original_request_is_not_part_of_the_grounding(parent):
     assert run.spec.source_text in client.requests[0]["messages"][0]["content"]  # the model still reads it
 
 
-# ---------------------------------------------------------------- I4: a shared name returns candidates
+# ---------------------------------------------------------------- a shared name returns candidates
 
 
 def test_why_not_silva_asks_which_one(parent):
@@ -113,7 +113,7 @@ def test_why_not_silva_asks_which_one(parent):
     assert flags == {True, False}  # the in-pool Silva is listed, not chosen silently, beside others
 
 
-# ---------------------------------------------------------------- minors
+# ---------------------------------------------------------------- smaller cases
 
 
 @pytest.mark.parametrize("q,tool,inp", [

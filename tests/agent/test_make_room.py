@@ -215,8 +215,8 @@ def test_betis_full_squad_makes_room_with_one_departure(betis_run):
     sol = res.solution
     assert sol.status == "optimal" and len(sol.picks) == 1 and len(sol.outgoing) == 1
     out = sol.outgoing[0]
-    # pinned on the 2022-07-01 snapshot, the trained models and fee model prices (Betis as buyer and seller);
-    # re-pinned after the calibration fix in 3a69e45 (was Truffert at 12_244_000 with Borja Iglesias sold for 13_049_000)
+    # pinned on the 2022-07-01 snapshot, the trained models and fee model prices (Betis as buyer and seller); a
+    # change to calibration or the fee model moves these figures
     assert sol.picks[0].name == "Adrien Truffert" and round(sol.picks[0].price_eur, -3) == 10_966_000
     assert (out.name, out.mode, round(out.price_eur, -3)) == ("Loren Morón", "sell", 3_486_000)
     assert round(out.minutes_share, 3) == 0.001

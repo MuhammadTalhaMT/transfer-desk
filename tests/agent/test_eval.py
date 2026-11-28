@@ -37,7 +37,7 @@ def test_eval_set_shape():
             assert "source_leagues" in exp, c["text"]  # a spurious source league must cost a field
             assert exp.get("target_league"), c["text"]  # ok needs the club's league, from text or memory
     statuses = Counter(c["expected"]["status"] for c in cases)
-    # two style-in-words cases became ok (solved without the unmeasured trait, agentfix item 5)
+    # the two style-in-words cases are ok: solved without the unmeasured trait
     assert statuses == {"ok": 27, "needs_clarification": 4, "unsupported": 2}
     assert "\u2014" not in CASES.read_text(encoding="utf-8")
 
@@ -149,7 +149,7 @@ def test_run_survives_a_failing_case(monkeypatch, tmp_path):
     assert "Total estimated cost: $0.0120" in report  # 2 x (1000 x $4 + 100 x $20) / 1e6
 
 
-# ---- fix round 1: style reason scoring, billed failures counted
+# ---- style reason scoring, billed failures counted
 
 def test_style_cases_score_the_proxy_offer():
     for c in load_cases(CASES):
@@ -187,7 +187,7 @@ def test_run_counts_usage_from_failed_billed_calls(monkeypatch, tmp_path):
     assert "Total estimated cost: $0.0060" in report  # (1000 x $4 + 100 x $20) / 1e6
 
 
-# ---- source_leagues (controller follow-up)
+# ---- source_leagues
 
 def test_source_league_dev_cases():
     src = [c for c in load_cases(CASES) if c["tag"] == "source_league"]
@@ -220,7 +220,7 @@ def test_report_names_the_actual_cases_file(monkeypatch, tmp_path):
     assert "nl_to_spec.jsonl" not in report
 
 
-# ---- club-profile memory (controller ruling)
+# ---- club-profile memory
 
 def test_memory_dev_cases():
     mem = [c for c in load_cases(CASES) if c["tag"] == "memory"]
@@ -289,7 +289,7 @@ def test_run_offline_writes_one_section_per_set(tmp_path):
 
 
 def test_offline_rescore_appends_and_keeps_the_first_scores(tmp_path):
-    """A re-score after review fixes is appended under its own heading; the scored-once section stays as written,
+    """A re-score after later reader changes is appended under its own heading; the scored-once section stays as written,
     a second re-score is refused, and a plain run never overwrites an existing report."""
     import pytest
 

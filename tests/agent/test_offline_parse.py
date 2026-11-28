@@ -105,7 +105,7 @@ PHRASINGS = [
     ("A left back, 5M euros", [], {"target_league": None, "status": "needs_clarification"}),
     ("hello there", [], {"status": "needs_clarification"}),
     # out of scope and style
-    # a style described only in words is solved without it, with an assumption line (agentfix item 5)
+    # a style described only in words is solved without it, with an assumption line
     ("We need a striker who is good at pressing, budget 20M euros, Premier League.", [],
      {"target_league": "GB1", "status": "ok", "slots": [("Centre-Forward", 1)],
       "assumption": "Pressing is not measured in this data; the shortlist ignores it."}),
@@ -187,7 +187,7 @@ def test_spec_is_shaped_by_the_live_path(vocab):
 
 
 def test_style_in_words_is_solved_without_it_and_says_how_to_filter(vocab):
-    """A style trait the data does not measure no longer refuses the request: it is left out of the solve, named
+    """A style trait the data does not measure does not refuse the request: it is left out of the solve, named
     in an assumption line, and the reader says a named player ('plays like ...') is how to filter on style."""
     spec, _ = parse_offline("A progressive passer in central midfield for Serie A, up to 15M€.", AS_OF, [], vocab=vocab)
     assert spec.status == "ok" and spec.unsupported_reason is None
@@ -319,7 +319,7 @@ def test_selection_reads_the_environment_at_call_time(monkeypatch):
     assert offline_parse.reason() == "no_key"
 
 
-# --- Fix round 1 -------------------------------------------------------------------------------------------
+# --- harder phrasings: cost, club names, age caps, guards against silent drops -----------------------------
 
 
 def test_offline_usage_costs_zero_without_a_config_price_row():
@@ -339,7 +339,7 @@ def _slots(spec) -> list[tuple[str, int]]:
     return sorted((s.position, s.count) for s in spec.constraints.slots)
 
 
-# C1: a position word is a slot only when it names a signing. Club names and players the club lost are context.
+# A position word is a slot only when it names a signing. Club names and players the club lost are context.
 @pytest.mark.parametrize(("text", "expected"), [
     # an abbreviation inside a club name is not a position
     ("Need a left back like the one Sevilla FC... no, like the one Getafe CF sold us, 6m euros, LaLiga", LB),
@@ -375,7 +375,7 @@ def test_replacing_a_named_position_keeps_it(vocab):
     assert spec.status == "ok" and _slots(spec) == [("Right-Back", 1)]
 
 
-# C2: a cap on how many signings may be older is never a minimum age.
+# A cap on how many signings may be older is never a minimum age.
 @pytest.mark.parametrize(("text", "expected"), [
     ("Two centre-backs and a striker, 30m euros, LaLiga. At most one of them may be 30 or older.",
      {"max_over_29": 1, "age_min": None, "status": "ok"}),
@@ -396,7 +396,7 @@ def test_count_cap_other_age_asks_the_cap_question(vocab):
     assert "can cap only how many are in their thirties" in spec.clarification_question
 
 
-# I1 guard 1: a figure the reader did not use is asked about, and a restated answer is read.
+# Guard 1 against silent drops: a figure the reader did not use is asked about, and a restated answer is read.
 @pytest.mark.parametrize("text", [
     "A striker for LaLiga, 10m euros, 23-28 yrs",
     "A striker for LaLiga, 10m euros, ages 23 thru 28",
@@ -426,7 +426,7 @@ def test_years_and_formations_are_not_leftover_figures(vocab, text):
     assert _parse(vocab, text).status == "ok"
 
 
-# I1 guard 2: a place the reader cannot match to a league is asked about.
+# Guard 2: a place the reader cannot match to a league is asked about.
 def test_unmatched_source_place_asks(vocab):
     spec = _parse(vocab, "A left back currently at a club in Cyprus, 5m euros, LaLiga")
     assert spec.status == "needs_clarification", spec.model_dump(mode="json")
@@ -448,7 +448,7 @@ def test_unmatched_club_league_asks(vocab):
     assert spec.status == "needs_clarification" and spec.constraints.target_league is None
 
 
-# I1 guard 3: a stated total that disagrees with the positions read is asked about.
+# Guard 3: a stated total that disagrees with the positions read is asked about.
 def test_total_mismatch_asks_and_the_answer_fixes_it(vocab):
     first = "Two centre-backs and a holding six-type mid, 20m euros for the three, LaLiga"
     spec = _parse(vocab, first)
@@ -464,7 +464,7 @@ def test_total_that_agrees_solves(vocab):
     assert spec.status == "ok"
 
 
-# I1 guard 4: "like <Name>" the reader did not take as a style model is asked about.
+# Guard 4: "like <Name>" the reader did not take as a style model is asked about.
 def test_unresolved_like_name_asks(vocab):
     first = "A box-to-box 8 like Busquets for LaLiga, 10m euros"
     spec = _parse(vocab, first)
@@ -476,14 +476,14 @@ def test_would_like_is_not_a_style_model(vocab):
     assert _parse(vocab, "We would like a left back for LaLiga, 5m euros").status == "ok"
 
 
-# I1 guard 5: a league the request rules out is asked about, never used.
+# Guard 5: a league the request rules out is asked about, never used.
 def test_negated_league_asks(vocab):
     spec = _parse(vocab, "A striker, 10m euros, not from the Eredivisie, we play in LaLiga")
     assert spec.status == "needs_clarification", spec.model_dump(mode="json")
     assert "NL1" not in spec.constraints.source_leagues and spec.constraints.target_league != "NL1"
 
 
-# I2: an explicit German Bundesliga stays German.
+# An explicit German Bundesliga stays German.
 def test_german_bundesliga_is_never_flipped(vocab):
     spec = _parse(vocab, "We play in LaLiga; a striker from the German Bundesliga, no Austrian players, 10m euros")
     assert spec.constraints.source_leagues == ["L1"], spec.model_dump(mode="json")
@@ -499,7 +499,7 @@ def test_bare_bundesliga_with_austria_elsewhere_asks(vocab):
     assert spec.status == "needs_clarification" and spec.constraints.source_leagues == []
 
 
-# M2: "healthy" and "contract" decline only when they are about the player.
+# "healthy" and "contract" decline only when they are about the player.
 @pytest.mark.parametrize(("text", "status"), [
     ("We have a healthy budget of 10m euros for a left back, LaLiga", "ok"),
     ("A left back for LaLiga, 10m euros, the contract talks are mine", "ok"),
@@ -511,7 +511,7 @@ def test_scope_words_need_their_subject(vocab, text, status):
     assert _parse(vocab, text).status == status
 
 
-# M3: with no key, the reason is "no_key" whatever TDA_PARSER says.
+# With no key, the reason is "no_key" whatever TDA_PARSER says.
 @pytest.mark.parametrize(("env", "why"), [
     ({}, "no_key"),
     ({"TDA_PARSER": "offline"}, "no_key"),
@@ -521,7 +521,7 @@ def test_reason(env, why):
     assert offline_parse.reason(env) == why
 
 
-# Review round 2 of Fix round 1: no new silent drops.
+# An adjective before an abbreviation drops no slot.
 @pytest.mark.parametrize(("text", "expected"), [
     ("A Spanish CB and a striker, 20m euros, LaLiga", [("Centre-Back", 1), ("Centre-Forward", 1)]),
     ("Two Brazilian CBs, 20m euros, LaLiga", [("Centre-Back", 2)]),

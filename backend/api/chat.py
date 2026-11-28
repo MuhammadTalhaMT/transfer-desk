@@ -1,4 +1,4 @@
-"""Routes for the Transfer Agent chat column (the follow-up box, moved out of the Ask answer into the column) and
+"""Routes for the Transfer Agent chat column (the follow-up box beside the Ask answer) and
 for filing a run's shortlist in Approvals. Each passes the context frontend/CONTEXT.md documents and holds no
 business logic: the column's data comes from backend/api/revision.py (chat_view, revision_view) and
 backend/agent/followup.py; the plumbing (get_db, _render, base_ctx) lives in routes.py.

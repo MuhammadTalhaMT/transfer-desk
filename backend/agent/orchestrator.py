@@ -1358,7 +1358,7 @@ def _override(overrides: dict) -> dict:
         if key == "squad_places_free" and v is not None and v > MAX_SQUAD_PLACES:
             # The validator would turn this into a stored clarification run; refuse here so nothing is written.
             raise ValueError(f"squad_places_free must be at most {MAX_SQUAD_PLACES} (a whole squad list), not {v}")
-        if key == "max_non_eu" and v is not None and v > repo.MAX_NON_EU:  # M6: one cap range for every caller
+        if key == "max_non_eu" and v is not None and v > repo.MAX_NON_EU:  # one cap range for every caller
             raise ValueError(f"max_non_eu must be at most {repo.MAX_NON_EU}, not {v}")
         out[key] = v
     for key in ("age_min", "age_max"):
@@ -1566,7 +1566,7 @@ def resolve_run(run_id: int, overrides: dict, *, db=None) -> RunResult:
                 return ", ".join(f"{k} {getattr(w, k):g}" for k in ("lam", "kappa", "theta"))
 
             notes.append(f"{WEIGHTS_NOTE_PREFIX}{wtext(w1)} (was {wtext(w0)}){tail}")
-        # Memory is applied again in the pipeline; say so when that changes more than the override (review W1-5).
+        # Memory is applied again in the pipeline; say so when that changes more than the override.
         # The pipeline strips club_id before memory, so compare against the club the profile names now. The
         # comparison starts from the overridden constraints, so the override itself never reads as drift.
         pre = spec.model_copy(deep=True, update={"constraints": merged, "weights": w1})
@@ -1695,7 +1695,7 @@ def explain_run(run_id: int, *, explain: ExplainFn | None = None, db=None) -> Ex
         t0 = time.perf_counter()
         text, check, issue = None, "unavailable", NO_PAYLOAD
         try:
-            srow = repo.get_solution(db, srow.id) or srow  # re-read under the claim (review M1)
+            srow = repo.get_solution(db, srow.id) or srow  # re-read under the claim
             spec = repo.get_spec(db, run.spec_id)
             payload = srow.payload.get("solution_json")
             if spec is not None and payload is not None:

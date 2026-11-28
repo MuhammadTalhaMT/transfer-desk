@@ -59,7 +59,7 @@ def test_grounding_runs_on_the_shown_text():
 
 
 def test_numbered_list_keeps_the_models_first_number():
-    """Review M6: "3. a / 4. b" must not be renumbered 1, 2 by the browser."""
+    """"3. a / 4. b" must not be renumbered 1, 2 by the browser."""
     (b,) = prose.blocks("3. Third\n4. Fourth")
     assert b["kind"] == "ol" and b["start"] == 3
     (u,) = prose.blocks("- a\n- b")

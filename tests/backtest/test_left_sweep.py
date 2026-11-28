@@ -305,7 +305,7 @@ def test_floor_and_left_comparators_refuse_a_default_that_prices_leaving(monkeyp
         sw.left_comparator_weights()
 
 
-# ---------------------------------------------------------------- review minors: Step 0 file, missing p_left
+# ---------------------------------------------------------------- the Step 0 file, missing p_left
 
 
 def test_left_step0_counts_missing_p_left():

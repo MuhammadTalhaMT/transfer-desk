@@ -327,7 +327,7 @@ def _sign_one_frame(n: int = 200, players: int = 4) -> pd.DataFrame:
 
 
 def test_sign_one_differences_resample_the_baselines_reuse():
-    """N1: clustering on the agent's pick alone treats Youngest's 50 questions with one leaver as 50 draws;
+    """Clustering on the agent's pick alone treats Youngest's 50 questions with one leaver as 50 draws;
     the difference interval then excludes zero. Resampling the joint (agent pick, Youngest pick) groups,
     here four, lets the one leaver drop out of a resample, so the interval reaches zero: a tie."""
     df = _sign_one_frame()
@@ -343,7 +343,7 @@ def test_sign_one_differences_resample_the_baselines_reuse():
 
 
 def test_squad_differences_resample_players_shared_across_club_windows():
-    """N2: Youngest fills 40 club-windows from four players, one of whom left. Club-window clusters treat
+    """Youngest fills 40 club-windows from four players, one of whom left. Club-window clusters treat
     the 40 portfolios as independent and call the agent ahead on left share; resampling players as well
     lets the shared leaver drop out, so the interval reaches zero."""
     n = 40
@@ -368,7 +368,7 @@ def test_squad_differences_resample_players_shared_across_club_windows():
 
 
 def test_squad_multiway_resample_holds_its_size_under_the_null():
-    """N2, size check: 300 club-windows draw 3-player portfolios from shared pools at about the headline's reuse
+    """Size check of the player-and-club-window resample: 300 club-windows draw 3-player portfolios from shared pools at about the headline's reuse
     (agent 190 players, about 4.7 slots each; Youngest 100, about 9). Portfolio value is the mean of its players'
     effects and both pools have the same effect distribution, so there is no true difference. Club-window
     clusters alone exclude zero about half the time; the multiway resample stays under 5% (seeded)."""

@@ -338,7 +338,7 @@ def grounded_explain_any(spec, payload):
             f"{payload['deciding_constraint']}"), EXPLAIN_USAGE
 
 
-# ---- fix round 1: no run left running, degraded steps after the solver, backtest as-of, seasons, bundles
+# ---- no run left running, degraded steps after the solver, backtest as-of, seasons, bundles
 
 import json
 import threading
@@ -707,7 +707,7 @@ def test_explain_run_respects_a_claim_held_by_another_request(db):
 
 
 def test_a_stale_claim_ends_unavailable_without_a_new_call(db):
-    """Fix round 1 (review I1): a claim left by a dead request is never retaken and billed again."""
+    """A claim left by a dead request is never retaken and billed again."""
     res = _deferred(db)
     sid = repo.latest_solution_for_spec(db, repo.get_run(db, res.run_id).spec_id).id
     assert repo.claim_explanation(db, sid)
@@ -728,7 +728,7 @@ def test_explain_run_never_explains_a_skipped_watch_run(db):
 
 
 def test_a_failing_explain_when_hook_fails_closed(db):
-    """B Minor 5: a hook that raises never turns into a billed explain call."""
+    """A hook that raises never turns into a billed explain call."""
     def broken(sol):
         raise RuntimeError("hook bug")
 
@@ -848,7 +848,7 @@ def test_the_claim_is_committed_before_the_model_call(db):
 
 
 
-# ---- fix round 1 (review I1, I2): every exit is terminal and billed once; a slow holder cannot overwrite
+# ---- every exit is terminal and billed once; a slow holder cannot overwrite
 
 
 def _sid(db, run_id):
@@ -1114,7 +1114,7 @@ def test_resolve_unknown_or_unsolved_run(db):
         resolve_run(res.run_id, {"max_non_eu": 1}, db=db)
 
 
-# ---- unknown citizenship under a non-EU cap (review W1-7)
+# ---- unknown citizenship under a non-EU cap
 
 import pandas as pd
 
@@ -1138,7 +1138,7 @@ def test_unknown_citizenship_under_a_cap_is_an_open_question(citizenship):
     assert [h.split("'")[0] for h in hits] == ["Unknown Passport", "Unknown Runner"]
     assert all("counted as non-EU against the cap of 1" in h for h in hits)
     # no cap: no "counted against the cap" line; a pick with unknown citizenship still asks whether a non-EU place is
-    # free (agentfix item 3), and the runner-up is not asked about
+    # free, and the runner-up is not asked about
     uncapped = rigor._open_questions(pdf_spec(AS_OF), sol, pool)
     assert not any("against the cap" in q for q in uncapped)
     assert [q.split("'")[0] for q in uncapped if "non-EU place free" in q] == ["Unknown Passport"]

@@ -1,6 +1,6 @@
 /* Transfer Decision Agent: teal (frontend/DESIGN.md). Tokens first, in three blocks: light, dark by the system
    setting, dark by choice. The older names (--ground, --panel, --kit, --trim, --mark...) keep every page sheet
-   working; their values are the mockup's teal. `--mark` is the data colour: teal in light, light teal in dark. */
+   working; their values are the teal palette. `--mark` is the data colour: teal in light, light teal in dark. */
 :root{
   --ground:#F6F7F9;--panel:#FFFFFF;--paper:#FFFFFF;--line:#E5E7EB;--line-2:#EEF0F3;
   --ink:#0F172A;--muted:#475569;--faint:#64748B;
@@ -14,7 +14,7 @@
   --shirt-shadow:drop-shadow(0 10px 12px rgba(15,23,42,.18));
   --btn-hover-shadow:0 6px 16px rgba(15,118,110,.25);
   --hatch:rgba(15,118,110,.10);
-  /* teal (the approved mockup): brand, surfaces and the card shadow; the names above keep every rule working */
+  /* teal palette: brand, surfaces and the card shadow; the names above keep every rule working */
   --brand:#0F766E;--brand-soft:#E6F4F2;--brand-ink:#0B5D57;--surface:#FFFFFF;--ink-2:#475569;--ink-3:#64748B;
   --good:#15803D;--good-soft:#E8F5EC;--bad:#B91C1C;--hover:#F1F5F9;--chip:#F1F5F9;--r:14px;
   --card-shadow:0 1px 2px rgba(15,23,42,.05),0 2px 8px rgba(15,23,42,.04);
@@ -506,7 +506,7 @@ table.nums tr:last-child td{border-bottom:0}
 .dp-a{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
 .dp-a .btn{height:38px;padding:0 16px}
 
-/* port additions: footer, queue facts, small states */
+/* footer, assumptions, queue facts, small states */
 .foot{padding-top:28px;padding-bottom:40px}
 .foot p{max-width:90ch}
 .assumed{max-width:90ch}
@@ -528,7 +528,7 @@ details.edit>summary::-webkit-details-marker{display:none}
    460px plus about 138px for each of the other four (measured on the demo runs: below that a long name or club runs
    into the next column), so a result narrower than 1056px shows the swipeable row the phone uses. The pick is at
    most 560px wide there, so a wide window still shows two more shirts beside it; in a phone-sized result (728px,
-   a 760px window less its padding) it keeps the full width it had before. */
+   a 760px window less its padding) it takes the full width. */
 .result{container:result/inline-size}
 @container result (max-width:1055.98px){
   .rail,.rail.n1,.rail.n2{display:flex;gap:10px;overflow-x:auto;padding-bottom:10px;scroll-snap-type:x mandatory;margin:0 -16px;padding-left:16px;padding-right:16px;scroll-padding-left:16px}

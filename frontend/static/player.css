@@ -131,7 +131,7 @@
   .pf-fact dd{white-space:normal}
 }
 
-/* Teal restyle (wave 2): the head is one card in the new idiom, the photo from context.photo_view on its left and
+/* Profile head: one card, the photo from context.photo_view on its left and
    the three facts as tiles; the forecast fan sits under Market value. Every rule is scoped under .pf because this
    sheet loads on every page (base.html) and photo.css's .ph-card is shared with the photo cards elsewhere. */
 .pf .pf-head{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--card-shadow);padding:22px 24px;column-gap:24px}
@@ -174,6 +174,6 @@
   .pf .pf-fact dt{white-space:normal}
 }
 
-/* the result card links each pick's name here (partials/result.html); no restyle, an underline on hover only */
+/* the result card links each pick's name here (partials/result.html): the name keeps its card's style, with an underline on hover */
 .nm-a{color:inherit;text-decoration:none}
 .nm-a:hover{text-decoration:underline;text-decoration-thickness:1px}

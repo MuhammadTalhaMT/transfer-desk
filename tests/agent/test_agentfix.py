@@ -1,6 +1,6 @@
-"""Answer-quality and review fixes on the agent side (agentfix brief): folded names (I1), the infeasible run status,
-the non-EU question without a cap, the Russia/Ukraine availability flag, unmeasured style words on the live path,
-review items M1, M2, M3, M7, and the price_left wiring.
+"""Answer quality on the agent side: folded names, the infeasible run status, the non-EU question without a cap,
+the Russia/Ukraine availability flag, unmeasured style words on the live path, an explicit "no cap" against the
+profile, parser-expanded and style-less reference names, changing club, and the price_left wiring.
 
 Data and models are real (the pinned snapshot); the LLM is faked by injected parse/explain callables or by calling
 the deterministic half of the parse (`llm.check_parsed`) directly. No test calls an API.
@@ -78,7 +78,7 @@ def explain_any(spec, payload):
     return f"As of {payload['decision_date']}.", USAGE
 
 
-# ---------------------------------------------------------------- I1: one fold on both sides
+# ---------------------------------------------------------------- one fold on both sides
 
 
 @pytest.mark.parametrize(("raw", "folded"), [
@@ -131,7 +131,7 @@ def test_plays_like_odegaard_resolves_through_the_validator(duck, vocab):
     assert bare.status == "needs_clarification" and "Martin Ødegaard" in bare.clarification_question
 
 
-# ---------------------------------------------------------------- M3: a reference with no style vector
+# ---------------------------------------------------------------- a reference with no style vector
 
 
 def test_reference_without_a_style_vector_is_refused_with_the_proxy(duck, vocab):
@@ -145,8 +145,8 @@ def test_reference_without_a_style_vector_is_refused_with_the_proxy(duck, vocab)
 
 
 def test_style_vector_needs_half_the_group_attributes():
-    """Review minor 4: M3's second branch. A sub_position with under half of its group's attributes present has no
-    vector (the model's MIN_PRESENT_SHARE rule); at or over half it has one."""
+    """The second way a reference has no style vector: a sub_position with under half of its group's attributes
+    present has no vector (the model's MIN_PRESENT_SHARE rule); at or over half it has one."""
     from backend.agent import validator
     from backend.models.style import POSITION_GROUPS, group_columns
 
@@ -160,7 +160,7 @@ def test_style_vector_needs_half_the_group_attributes():
     assert validator._has_style_vector(full, "Centre-Back")
 
 
-# ---------------------------------------------------------------- M2: a parser-expanded reference name
+# ---------------------------------------------------------------- a parser-expanded reference name
 
 
 def test_reference_expanded_from_the_request_is_kept_with_a_note(vocab):
@@ -186,7 +186,7 @@ def test_reference_named_in_full_gets_no_note(vocab):
     assert not any("parser's reading" in a for a in out.assumptions)
 
 
-# ---------------------------------------------------------------- item 5: unmeasured style words, live path
+# ---------------------------------------------------------------- unmeasured style words, live path
 
 
 @pytest.mark.parametrize(("text", "trait", "slot", "budget", "league"), [
@@ -226,7 +226,7 @@ def test_style_words_never_unlock_an_out_of_scope_ask(vocab, text):
     assert llm.check_parsed(parsed, [], vocab).status == "unsupported"
 
 
-# Review I-1: a style word removes only itself. Each request also asks for something the data cannot check; the
+# A style word removes only itself. Each request also asks for something the data cannot check; the
 # result must stay unsupported or ask about it, on both readers. (request, slot, budget M, league, model's reason)
 MIXED = [
     ("A centre-back who is a leader and speaks Spanish, LaLiga, 10M euros.", "Centre-Back", 10, "ES1",
@@ -259,14 +259,14 @@ def test_style_word_never_drops_another_criterion_offline(vocab, text, slot, bud
     "Press conferences and media duties are not in the data.",
 ])
 def test_a_reason_that_only_sounds_like_style_is_not_unlocked(vocab, reason):
-    """Review minor 13: 'press conference' or 'league leader' in a reason is not a style word."""
+    """'press conference' or 'league leader' in a reason is not a style word."""
     text = "A centre-back for LaLiga, 10M euros, who is good with the media."
     out = llm.check_parsed(spec_of(text, status="unsupported", reason=reason, slots=("Centre-Back",),
                                    budget=10_000_000), [], vocab)  # fmt: skip
     assert out.status == "unsupported"
 
 
-# ---------------------------------------------------------------- review I-2: copy for traits EA FC rates
+# ---------------------------------------------------------------- copy for traits EA FC rates
 
 
 @pytest.mark.parametrize(("text", "line"), [
@@ -301,13 +301,13 @@ def test_rated_traits_are_ea_columns():
 
 
 def test_sign_him_quick_is_not_a_pace_trait(vocab):
-    """Review minor 6: 'quick' about the deal is not the player's pace."""
+    """'quick' about the deal is not the player's pace."""
     off, _ = offline_parse.parse_offline("We need a left back for LaLiga quick, 3M euros.", AS_OF, [], vocab=vocab)
     assert not any("Pace" in a for a in off.assumptions)
     assert offline_parse.style_notes("We need to sign him quick") == []
 
 
-# ---------------------------------------------------------------- M1: an explicit "no cap" beats the profile
+# ---------------------------------------------------------------- an explicit "no cap" beats the profile
 
 
 @pytest.mark.parametrize("text", [
@@ -336,7 +336,7 @@ def test_plain_question_still_takes_the_profile_cap(db):
     assert memory.apply(spec_of("we need a left back under 3M EUR who fits LaLiga"), db=db).constraints.max_non_eu == 2
 
 
-# ---------------------------------------------------------------- M7: changing club clears free squad places
+# ---------------------------------------------------------------- changing club clears free squad places
 
 
 def test_changing_club_clears_free_squad_places(db):
@@ -349,7 +349,7 @@ def test_changing_club_clears_free_squad_places(db):
     assert memory.profile_defaults(db=db).get(repo.PROFILE_SQUAD_PLACES) is None
 
 
-# ---------------------------------------------------------------- item 2: the infeasible status
+# ---------------------------------------------------------------- the infeasible status
 
 
 def test_infeasible_run_has_its_own_status_and_keeps_the_diagnosis(db):
@@ -365,7 +365,7 @@ def test_infeasible_run_has_its_own_status_and_keeps_the_diagnosis(db):
     assert stored.solution.status == "infeasible"
 
 
-# ---------------------------------------------------------------- item 3 and item 4 on the rigor block
+# ---------------------------------------------------------------- the non-EU question and the availability flag on the rigor block
 
 
 def pick(pid: int, name: str) -> Pick:
@@ -388,7 +388,7 @@ def test_non_eu_pick_without_a_cap_asks_if_a_place_is_free():
 
 @pytest.mark.parametrize("league", ["GB1", "L1", "NL1", "IT1"])
 def test_no_non_eu_question_in_a_league_without_a_known_quota(league):
-    """Review I-5: only leagues with a non-EU rule in the club-rules data (rigor.NON_EU_QUOTAS: LaLiga) are asked."""
+    """Only leagues with a non-EU rule in the club-rules data (rigor.NON_EU_QUOTAS: LaLiga) are asked."""
     spec = spec_of("a left back, 3M", league=league)
     block = rigor.build(spec, Solution(status="optimal", picks=[pick(1, "A Brazilian")]),
                         pool_of((1, "A Brazilian", False, "BRA1")))  # fmt: skip
@@ -396,7 +396,7 @@ def test_no_non_eu_question_in_a_league_without_a_known_quota(league):
 
 
 def test_no_non_eu_question_when_nationality_does_not_matter():
-    """Review I-5 with M1: the user already said nationality does not matter, so the page does not ask."""
+    """The user already said nationality does not matter, so the page does not ask."""
     spec = spec_of("a left back for LaLiga, 3M, nationality does not matter")
     block = rigor.build(spec, Solution(status="optimal", picks=[pick(1, "A Brazilian")]),
                         pool_of((1, "A Brazilian", False, "BRA1")))  # fmt: skip
@@ -426,7 +426,7 @@ def test_availability_flag_for_clubs_in_russia_and_ukraine(league, country):
     assert "FIFA" in flag["source"] and "7 March 2022" in flag["source"]
     assert flag["source"].endswith(rigor.AVAILABILITY_URL) and rigor.AVAILABILITY_URL.startswith("https://inside.fifa.com/")
     assert "foreign players and coaches" in flag["text"] and f"Check whether it still applies on {AS_OF.isoformat()}" in flag["text"]
-    # review I-3: nothing the 7 March 2022 release does not say
+    # nothing the 7 March 2022 release does not say
     for unsupported in ("sanction", "bank", "extended", "disrupted", "30 June"):
         assert unsupported not in flag["text"].lower()
     assert any("Ivan" in q and "7 March 2022" in q for q in block["open_questions"])
@@ -448,7 +448,7 @@ def test_no_availability_flag_before_the_invasion_or_elsewhere():
 
 
 def test_availability_flag_changes_no_score(db):
-    """Review minor 2: the same ask decided before and after 24 February 2022 rules gives the same picks and score,
+    """The same ask decided before and after 24 February 2022 rules gives the same picks and score,
     whatever the flag says: a Russian-league ask solved at 2022-07-01 with the flag cut-off moved past it."""
     def ru(text, as_of, mem):
         return spec_of(text, budget=5_000_000, slots=("Centre-Back",), source_leagues=["RU1"]), USAGE

@@ -74,8 +74,8 @@
 .p3d-nm{font-weight:700}
 .p3d-zl{font-weight:600;font-size:max(10px,2.5cqw);letter-spacing:.07em;text-transform:uppercase;color:var(--cream-2)}
 
-/* The pick card's mini pitch (partials/result.html .pc-pitch): grass green with white lines, as in the approved
-   mockup. Component tokens, light and dark. */
+/* The pick card's mini pitch (partials/result.html .pc-pitch): grass green with white lines.
+   Component tokens, light and dark. */
 :root{--pc-turf:#2F7D4F;--pc-turf-line:rgba(255,255,255,.72);--pc-turf-dot:rgba(255,255,255,.55);--pc-turf-tok:#FFFFFF;--pc-turf-tok-ink:#14532D}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--pc-turf:#1F5A3B;--pc-turf-line:rgba(240,253,244,.55);--pc-turf-dot:rgba(240,253,244,.42);--pc-turf-tok:#F0FDF4;--pc-turf-tok-ink:#14532D}}
 :root[data-theme="dark"]{--pc-turf:#1F5A3B;--pc-turf-line:rgba(240,253,244,.55);--pc-turf-dot:rgba(240,253,244,.42);--pc-turf-tok:#F0FDF4;--pc-turf-tok-ink:#14532D}

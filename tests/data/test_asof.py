@@ -86,8 +86,8 @@ def test_pool_price_is_proxy(con, pool):
 def test_asof_club_historical(con):
     # Joselu (81999) was on loan from Hoffenheim at Eintracht Frankfurt in 2013-14: the
     # 2013-11-05 valuation row, the 2013-07-02 transfer and every 2013-14 appearance carry
-    # Frankfurt (club 24). The brief expected Hoffenheim at 2014-01-01; no leak-free source
-    # supports that, so the check covers both dates the raw rows do support.
+    # Frankfurt (club 24), so on 2014-01-01 his as-of club is Frankfurt, though Hoffenheim held his
+    # contract. No leak-free source says otherwise; the check covers both dates the raw rows support.
     before_loan = player_history(con, 81999, date(2013, 7, 1))
     assert before_loan["club_name"] == "TSG 1899 Hoffenheim"
     assert before_loan["club_id"] == 533
@@ -315,10 +315,9 @@ def test_adaptation_reference(con):
     m = adaptation_movers(con, "ES1", date(2024, 7, 1))
     m = m[m["season"].between(2015, 2023)]
     gb = m[m["source_league"] == "GB1"]
-    # Controller ruling (fix round 1): the original 173 / 0.58 used a static club-league map.
-    # Per-season leagues with transfer-row movers gave 141 / 0.66. The data upgrade (task 2) takes
-    # movers from backend/data/movers.py (appearance-detected plus transfer-row arrivals, covered
-    # origin only): 99 / 0.737.
+    # Reference figures for GB1 to ES1, 2015 to 2023: movers from backend/data/movers.py
+    # (appearance-detected plus transfer-row arrivals, covered origin only) with per-season leagues
+    # give 99 movers, 0.737 of whom reached 900 minutes.
     assert abs(len(gb) - 99) <= 7
     assert abs(gb["reached_900"].mean() - 0.737) <= 0.05
     # every mover's to-club played target-league games that season
@@ -339,7 +338,7 @@ def test_adaptation_shrinkage(con):
 
 
 def test_pool_early_as_of(con):
-    # Task 5 trains on cohorts years before the test date, so the pool must work from the data start.
+    # The value model trains on cohorts years before the test date, so the pool must work from the data start.
     p = candidate_pool(con, date(2013, 7, 1), ["Centre-Back"], "ES1", 900)
     assert len(p) > 100 and p["price_eur"].notna().all()
 

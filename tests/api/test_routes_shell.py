@@ -178,7 +178,7 @@ def test_warmer_is_keyed_by_data_version(monkeypatch, tmp_path):
     gate.set()
 
 
-# ---------------------------------------------------------------- final-review fix wave (F3)
+# ---------------------------------------------------------------- framing, Host check, clock banner, +30 d
 
 
 def _fresh(tmp_path, **kw):
@@ -188,7 +188,7 @@ def _fresh(tmp_path, **kw):
 
 
 def test_every_response_refuses_framing(env):
-    """Review C-I5: no other site may frame the panel and steer a click onto Approve, Ask or +30 d."""
+    """No other site may frame the panel and steer a click onto Approve, Ask or +30 d."""
     client, run = env["client"], env["run"]
     responses = [
         client.get("/queue"),
@@ -203,7 +203,7 @@ def test_every_response_refuses_framing(env):
 
 
 def test_wildcard_allowed_host_is_dropped(monkeypatch, tmp_path):
-    """Review C-Minor 1: TDA_ALLOWED_HOSTS=* would turn the Host check (the DNS rebinding guard) off."""
+    """TDA_ALLOWED_HOSTS=* would turn the Host check (the DNS rebinding guard) off."""
     from backend.api.app import allowed_hosts
 
     monkeypatch.setenv("TDA_ALLOWED_HOSTS", "*, *.example.test ,panel.example.test")
@@ -215,7 +215,7 @@ def test_wildcard_allowed_host_is_dropped(monkeypatch, tmp_path):
 
 
 def test_unset_clock_shows_the_decision_date_banner(tmp_path):
-    """Review C-I2: with no clock set an ask is decided as of the data end, and the page must say so."""
+    """With no clock set an ask is decided as of the data end, and the page must say so."""
     from backend.api import routes
 
     app = _fresh(tmp_path)
@@ -234,7 +234,7 @@ def test_unset_clock_shows_the_decision_date_banner(tmp_path):
 
 
 def test_advance_moves_a_set_clock(tmp_path):
-    """Review C-I3: the +30 d button, end to end, on a store with no watches."""
+    """The +30 d button, end to end, on a store with no watches."""
     with client_for(_fresh(tmp_path)) as client:
         assert client.post("/clock", data={"date": AS_OF.isoformat(), "action": "set"}, headers=HX).status_code == 200
         r = client.post("/clock", data={"advance_days": "30"}, headers=HX)
@@ -326,7 +326,7 @@ def test_sidebar_holds_the_pages_the_badge_and_one_menu(env):
     hmenu_rule = re.search(r"(?m)^\.hmenu\{([^}]*)\}", css).group(1)
     assert "visibility:hidden" in hmenu_rule
     assert re.search(r'role="menuitemradio" aria-checked="true" data-theme-set="light"', html)
-    # the old header controls are gone, not stacked under the new ones
+    # the menu is the only header control: no separate theme button, tab strip or top header
     for gone in ('id="themeBtn"', 'class="hctl"', 'class="hbtn', '<header class="top">', '<nav class="tabs"'):
         assert gone not in html, gone
 

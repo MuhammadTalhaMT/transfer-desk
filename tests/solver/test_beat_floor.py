@@ -337,9 +337,9 @@ FOLLOW_KW = ({}, {"age_min": 28}, {"age_min": 31}, {"age_max": 22}, {"max_non_eu
 @pytest.mark.parametrize("theta", (0.0, 0.8, 0.9, 1.0))
 def test_squad_relaxation_advice_works_when_followed(pool, theta):
     """Every concrete relaxation a squad_fill diagnosis suggests, applied as the user would apply it (with W then
-    taken over the new budget or range), gives a feasible problem. Before W was recomputed under the relaxation,
-    budget and age advice failed with the floor on (review I1: EUR 400,000, Left-Back x1 + Centre-Forward x2,
-    theta 0.8 asked for EUR 990,000, which was still infeasible)."""
+    taken over the new budget or range), gives a feasible problem. With W left at the original budget, budget and
+    age advice fails with the floor on (EUR 400,000, Left-Back x1 + Centre-Forward x2, theta 0.8 would suggest
+    EUR 990,000, which is still infeasible)."""
     # the cheapest players at the asked positions, excluded, so re-admitting them is advice too
     cheap = pool[pool.sub_position.isin(["Left-Back", "Centre-Forward"])].sort_values(["price_eur", "player_id"])
     kws = (*FOLLOW_KW, {"exclude_player_ids": [int(i) for i in cheap["player_id"].head(6)]})
@@ -356,7 +356,7 @@ def test_squad_relaxation_advice_works_when_followed(pool, theta):
             followed.append(clause.split(":", 1)[0])
             if solve(t, pool).status != "optimal":
                 failed.append((budget, slots, kw, clause))
-    # the two kinds the review reproduced (budget and age) are among the advice followed; at theta 1 the floor
+    # the two kinds that fail with a stale W (budget and age) are among the advice followed; at theta 1 the floor
     # itself is what the advice relaxes
     want = {"beat_floor"} if theta == 1.0 else {"budget", "age", "exclusions"}
     assert want <= set(followed), sorted(set(followed))
@@ -364,7 +364,7 @@ def test_squad_relaxation_advice_works_when_followed(pool, theta):
 
 
 def test_budget_advice_is_the_smallest_budget_that_works(pool):
-    """The review's case: the suggested budget is feasible and EUR 1 less is not (W taken at each budget)."""
+    """The EUR 400,000 case above: the suggested budget is feasible and EUR 1 less is not (W taken at each budget)."""
     s = spec("squad_fill", 400_000, (("Left-Back", 1), ("Centre-Forward", 2)), theta=0.8)
     sol = solve(s, pool)
     assert sol.status == "infeasible"

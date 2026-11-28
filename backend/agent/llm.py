@@ -36,7 +36,7 @@ EXPLAIN_EFFORT = "medium"
 MAX_TOKENS = 16000
 # One deadline over every explain request (grounding rewrite and transient retries included). The one live
 # run measured so far (2026-11-24, the left-back question at 2022-07-01) spent about 108 s in explain;
-# 240 s leaves room for a rewrite or a retry after a call that slow (review I2).
+# 240 s leaves room for a rewrite or a retry after a call that slow.
 EXPLAIN_TIMEOUT_S = 240.0
 EXPLAIN_MIN_RETRY_S = 15.0  # below this much time left, no further request (rewrite or retry) is sent
 EXPLAIN_CONNECT_TIMEOUT_S = 5.0
@@ -293,8 +293,8 @@ def parse_request(text: str, as_of: date, memory: list[str], vocab: Vocab | None
 
     `vocab` defaults to the active snapshot's (`registry.vocab()`, the one the orchestrator validates
     against), so a request dated after the pinned snapshot's last valuation parses once the upstream
-    trigger has switched to a later snapshot (review B-I2). The model's free text and budget are then
-    checked against the request (`check_parsed`, review B-I4) before the deterministic validator runs.
+    trigger has switched to a later snapshot. The model's free text and budget are then
+    checked against the request (`check_parsed`) before the deterministic validator runs.
     """
     client = _client()
     if vocab is None:
@@ -323,7 +323,7 @@ def parse_request(text: str, as_of: date, memory: list[str], vocab: Vocab | None
     return spec, usage
 
 
-# ---------------------------------------------------------------- parse-side checks (review B-I4)
+# ---------------------------------------------------------------- parse-side checks
 
 DROPPED_NOTE = "A parser note was dropped because it quoted figures that are not in the request."
 NON_EU_DROPPED_NOTE = (
@@ -352,7 +352,7 @@ STYLE_COMPLETED_NOTE = ("The style reference '{name}' is the parser's reading of
 STYLE_GENERIC_NOTE = "The playing style described in words is not filtered on; the shortlist ignores it."
 STYLE_WHO_QUESTION = ("Which player should the signing play like? I read '{name}', but the request does not name him. "
                       "Answer with his full name, or say to go on without a style reference.")
-# A reason the parser gave for unsupported that names style (review minor 13: not "press conference", not "league
+# A reason the parser gave for unsupported that names style (not "press conference", not "league
 # leader"). `_style_only` then checks it names nothing else.
 _STYLE_REASON = re.compile(
     r"\bstyle\b|event[\s-]level|\bpress(?:ing|es)\b|\bpress[\s-]resist|\bhigh[\s-]press|\baerial\b|in the air"
@@ -373,7 +373,7 @@ _STYLE_REASON_WORDS = set(
 
 
 def _style_only(reason: str | None) -> bool:
-    """True when the parser's unsupported reason is about playing style and nothing else (review I-1): the proxy
+    """True when the parser's unsupported reason is about playing style and nothing else: the proxy
     sentence and the style phrases removed, every word left is one a style-only reason uses."""
     if not reason:
         return False
@@ -553,7 +553,7 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
     ref_tokens = name_tokens(ref_name) if ref_name else frozenset()
     text_tokens = name_tokens(text)
     in_request = ref_tokens & text_tokens
-    # review M2: "plays like Alba" read as "Jordi Alba" is kept when the request names part of it (with a note);
+    # "plays like Alba" read as "Jordi Alba" is kept when the request names part of it (with a note);
     # a name the request does not mention at all is asked about, never dropped while the rest still solves
     style_completed = ref_name is not None and bool(in_request) and not ref_tokens <= text_tokens
     style_unnamed = ref_name is not None and not in_request
@@ -586,7 +586,7 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
         notes.append(SQUAD_DROPPED_NOTE)
     if c.club_id is not None:
         notes.append(CLUB_ID_DROPPED_NOTE)
-    if style_unnamed:  # review minor 9: swapped for STYLE_ASKED_NOTE below while the who question is open
+    if style_unnamed:  # swapped for STYLE_ASKED_NOTE below while the who question is open
         notes.append(STYLE_DROPPED_NOTE)
     if style_completed:
         asked = " ".join(w for w in ref_name.split() if name_tokens(w) and name_tokens(w) <= text_tokens) or ref_name
@@ -611,7 +611,7 @@ def check_parsed(spec: Spec, memory: list[str], vocab: Vocab) -> Spec:
             and (not reason or reason == FALLBACK_UNSUPPORTED or style_reason)
             and not offline_parse.unread_items(text, vocab)):
         # a style described in words is solved without it (the trait lines say so), not refused. Only that: a
-        # reason naming anything else, or request words the reader cannot place, keep the refusal (review I-1)
+        # reason naming anything else, or request words the reader cannot place, keep the refusal
         status, reason = ("needs_clarification" if question else "ok"), None
         if not traits:  # words the reader's English patterns miss ("un meneur de jeu créatif")
             assumptions.append(STYLE_GENERIC_NOTE)
@@ -728,7 +728,7 @@ def _word_token(m: re.Match) -> tuple[float, int, str | None]:
 
 
 # Every numeric field of `orchestrator.solution_payload` (and its backtest block) with the unit it is in, so a
-# figure is matched only in that unit (review B-I3): a probability or share is quoted raw (0.68) or as a
+# figure is matched only in that unit: a probability or share is quoted raw (0.68) or as a
 # percentage (68%); a percentage field as itself (38%, the 10th); money raw or scaled (2,750,000, 2.75M,
 # EUR 2.75M); a count raw or scaled, never as a percentage or with a currency marker. `meta_pct` fields are
 # the interval level and the quantile labels: they count only in a sentence about an interval or quantile, so
@@ -942,7 +942,7 @@ def ungrounded_in_shown(text: str, solution_json: dict) -> list[str]:
 
     That is the only rendering of an explanation, so it is the text to check: "**41** million" shows as
     "41 million" and is grounded, while "1**2**" shows as "12" and is checked as 12. Formatting alone can
-    never trigger a billed rewrite (review I3)."""
+    never trigger a billed rewrite."""
     return ungrounded_numbers(prose.shown_text(text), solution_json)
 
 

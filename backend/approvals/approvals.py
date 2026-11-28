@@ -188,7 +188,7 @@ def _write_outbox(con: sqlite3.Connection, p: repo.ProposalRow, outbox_dir: Path
 
     A `sent` proposal's file is the record of the send: it is created only if missing (`os.link`, so a
     repeat writes nothing). Before the send, the text is rendered from this proposal and its latest edit
-    and replaces any file at that name whose content differs (review B-I1: a file from an earlier state
+    and replaces any file at that name whose content differs (e.g. a file from an earlier state
     database, or one written before an edit). Either way the text goes to a unique temporary file first,
     so concurrent writers never truncate each other.
     """

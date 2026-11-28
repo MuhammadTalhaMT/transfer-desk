@@ -101,7 +101,7 @@ def _parse_date(text: str, field: str = "as_of") -> date:
 
 def _check_range(d: date, *, earliest: date | None = None) -> date:
     """Refuse a date outside the snapshot (validator range) or before `earliest`, before any work is done."""
-    vocab = registry.vocab()  # the active snapshot, as the panel uses (review B-I2)
+    vocab = registry.vocab()  # the active snapshot, as the panel uses
     lo = max(vocab.data_start, earliest) if earliest else vocab.data_start
     if not lo <= d <= vocab.data_end:
         raise ToolError(

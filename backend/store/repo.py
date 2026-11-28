@@ -327,7 +327,7 @@ def claim_explanation(con: sqlite3.Connection, solution_id: int) -> str | None:
     """Atomically move a solution's explanation from "pending" to "running". Returns this claim's token, or None.
 
     The token is stored with the claim, and `finish_explanation` writes only while it is still there, so a
-    slow holder can never overwrite a later result (review I1). Only "pending" can be claimed: a "running"
+    slow holder can never overwrite a later result. Only "pending" can be claimed: a "running"
     claim is never taken over (that would bill the model again); once stale it is ended by
     `expire_explanation_claim`, and the user can reopen it with `reopen_explanation`."""
     token = uuid.uuid4().hex

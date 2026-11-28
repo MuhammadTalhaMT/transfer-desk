@@ -62,7 +62,7 @@ def _ls(comp, season, first, last):
 
 
 def test_season_ready_is_the_later_of_the_last_game_and_the_season_end():
-    """Review I4: Transfermarkt stops at the regular season in split leagues, API totals include the play-offs."""
+    """Transfermarkt stops at the regular season in split leagues, API totals include the play-offs."""
     keys = pd.DataFrame([dict(api_league_id=119, api_season=2019, competition_id="DK1", season=2019),
                          dict(api_league_id=119, api_season=2017, competition_id="DK1", season=2017),
                          dict(api_league_id=39, api_season=2019, competition_id="GB1", season=2019),
@@ -84,7 +84,7 @@ def test_season_ready_is_the_later_of_the_last_game_and_the_season_end():
 
 
 def test_missing_components_stay_missing_and_the_cosine_uses_shared_ones():
-    """Review M6: no fill; the cosine is over the values present in both, and needs four."""
+    """No fill; the cosine is over the values present in both, and needs four."""
     a = np.array([1.0, -1.0, 0.5, -0.5, np.nan, np.nan, 2.0, -1.5])
     b = np.array([2.0, -2.0, 1.0, -1.0, 7.0, np.nan, np.nan, np.nan])
     assert cosine(a, b)[0] == pytest.approx(1.0)  # the four shared values have the same shape

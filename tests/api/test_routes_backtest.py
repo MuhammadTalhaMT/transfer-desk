@@ -205,7 +205,7 @@ def test_backtest_bars_and_honest_read_come_from_the_report(env):
         assert "tied with &#34;sign the youngest player you can afford&#34;" in bars or 'tied with "sign the youngest' in bars
 
 
-# ---------------------------------------------------------------- fix round: unreadable reports never 500
+# ---------------------------------------------------------------- unreadable reports never 500
 
 
 @pytest.mark.parametrize("sweep", [

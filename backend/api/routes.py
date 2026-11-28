@@ -119,8 +119,8 @@ def _ask_page(request: Request, con, ctx: dict) -> HTMLResponse:
     return _render(request, "partials/result.html" if _is_htmx(request) else "ask.html", full)
 
 
-# Ids are signed 64-bit in SQLite and DuckDB: a larger one is a 422 here, never an OverflowError (review M9). Every
-# run_id path, query and form parameter takes one of these bounds (agentfix review I-6).
+# Ids are signed 64-bit in SQLite and DuckDB: a larger one is a 422 here, never an OverflowError. Every
+# run_id path, query and form parameter takes one of these bounds.
 _ID_MAX = 2**63 - 1
 RUN_ID_PATH = FPath(ge=1, le=_ID_MAX)
 

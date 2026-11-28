@@ -36,7 +36,7 @@ a row has one is itself post-as_of information. Both arms are therefore trained 
 scored on test-cohort movers only: same rows, the only difference is the two columns. Mover:
 latest transfer dated in [as_of, 1 September) to a real club other than his as-of club.
 
-Selection rule (plan, Task 5): keep a family only if under-22 rank skill improves in both 2018 and
+Selection rule (set before the run): keep a family only if under-22 rank skill improves in both 2018 and
 2019 (point estimates; intervals reported beside them).
 
 Fit model section. Label: the existing y_fit (900+ minutes in the target league in season
@@ -44,7 +44,7 @@ Y, cohorts.py); training rows `fit_rows(train)` of the same training cohorts, mo
 uncalibrated (p_fit ships raw), design matrix `feature_frame(rows, cats, FIT_FEATURES + extra)`.
 Evaluated out of time on the test cohort's fit rows that are movers (`moved`), and on all fit rows
 for context. Metric: log loss and Brier of the raw probability; paired bootstrap on the change.
-Rule (set for this check, not taken from the plan, which states only the value-model rule): keep a
+Rule (set for this check; the selection rule above covers only the value model): keep a
 family only if log loss on movers falls in both 2018 and 2019. A family that passes is adopted only
 if its movers' interval excludes zero (lies below it) in both years.
 - Mover and destination: the cohort's own definitions (`cohorts.py`). A mover is a row whose label

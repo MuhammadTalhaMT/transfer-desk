@@ -355,7 +355,7 @@ async def test_budget_curve_malformed_spec_is_plain_error(served):
     assert r.is_error and "Traceback" not in r.content[0].text
 
 
-# ---- review B-I2: dates are checked against the active snapshot, as the panel does
+# ---- dates are checked against the active snapshot, as the panel does
 
 def test_mcp_checks_dates_against_the_active_snapshot(monkeypatch):
     import dataclasses

@@ -42,7 +42,7 @@
     set: function (k, v) { try { window.localStorage.setItem(k, v); } catch (e) { /* storage off */ } },
     del: function (k) { try { window.localStorage.removeItem(k); } catch (e) { /* storage off */ } }
   };
-  /* The page-wide Simple/Expert switch is gone (each "?" leaf has its own tabs now); drop its old key. */
+  /* Each "?" leaf has its own Simple/Expert tabs, so a page-wide "tda-mode" key left in a browser is removed. */
   store.del("tda-mode");
 
   /* Ease a text change: fade the old words out, swap, fade the new ones in. */

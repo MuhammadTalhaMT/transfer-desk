@@ -1,5 +1,5 @@
-"""Review items that ride along with the follow-up work: one non-EU cap range (M6), the outbox write error on
-the Queue card, and the price_left term in the score breakdown."""
+"""Checks beside the follow-up pages: one non-EU cap range, the outbox write error on the Queue card, and
+the price_left term in the score breakdown."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from tests.api.test_followup import HX, env, no_key  # noqa: F401  (fixtures)
 AS_OF = date(2022, 7, 1)
 
 
-# ---------------------------------------------------------------- M6: one non-EU cap range
+# ---------------------------------------------------------------- one non-EU cap range
 
 
 def test_one_non_eu_cap_range_everywhere():
