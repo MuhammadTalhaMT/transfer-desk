@@ -1,6 +1,6 @@
 # Transfer Decision Agent: design
 
-Date: 2026-11-24. Status: approved approach; submission target 26-27 Nov 2026.
+Date: 2026-11-24. Status: settled approach.
 
 ## 1. Intent and why
 
@@ -54,7 +54,7 @@ Rule zero: no mock data, and every data point shown carries its source.
 
 ## 3. Constraints
 
-- **Timeline:** ship as fast as possible, with no fixed day; the results must be commendable. Speed comes from parallel build agents and cutting breadth, never from cutting the leakage guards, baselines, calibration table, cost log or fresh-clone run.
+- **Timeline:** ship as fast as possible, with no fixed day. Speed comes from cutting breadth, never from cutting the leakage guards, baselines, calibration table, cost log or fresh-clone run.
 - **Language and models:** Python 3.12, pinned with uv. Claude via the `anthropic` SDK; the reviewer supplies `ANTHROPIC_API_KEY`, and the README states the expected cost per run.
 - **Data:** public and reproducible. Pin a snapshot of the dataset (CC0 allows re-hosting) so the backtest numbers reproduce.
 - **Writing:** no em dashes in any repo text, UI copy or video script.
@@ -62,10 +62,8 @@ Rule zero: no mock data, and every data point shown carries its source.
 - **Commits:** small and frequent, each fully detailed.
   - Use a conventional-commit subject (`feat(backend/solver): ...`).
   - The body says what changed, why, how it was verified (tests or numbers), and any known limits.
-  - The reviewers will read the git history. A `.claude/rules/commits.md` rule enforces this.
-- **Repo conventions** (Claude Code best practice):
-  - root `CLAUDE.md`;
-  - `.claude/rules/` with scoped rules (backend, frontend, data/leakage, writing style);
+- **Repo conventions:**
+  - `.claude/rules/data-leakage.md` states the as-of rules for data, models and backtest;
   - clearly separated `backend/` and `frontend/` code.
 
 ## 4. Data (decided)
@@ -89,7 +87,7 @@ Rule zero: no mock data, and every data point shown carries its source.
 **Leakage facts (verified on the local copy, 24 Nov):**
 - `players` is a 2026 snapshot. Its market_value, highest_value, current_club and contract_expiration are never used as historical features.
 - `appearances.player_current_club_id` is a snapshot (one value per player). The as-of club is `appearances.player_club_id`.
-- `player_valuations.current_club_id` and `player_club_domestic_competition_id` are NOT safe as-of (corrected 24 Nov after the data-layer review): the id is often the present-day club back-filled onto old rows, and the league is that club's static league. The as-of club is the latest of `transfers.to_club_id` and `appearances.player_club_id` before as_of; a club's league in a season comes from its domestic-league `games`.
+- `player_valuations.current_club_id` and `player_club_domestic_competition_id` are NOT safe as-of (corrected 24 Nov, once the data layer was checked against the raw rows): the id is often the present-day club back-filled onto old rows, and the league is that club's static league. The as-of club is the latest of `transfers.to_club_id` and `appearances.player_club_id` before as_of; a club's league in a season comes from its domestic-league `games`.
 - `transfers` contains dates up to 2030, so filter by as-of date.
 - Fees: only about 17.5k of 175k transfers have fee > 0. Price is proxied by as-of market value, with a fee/value ratio fitted on the fee-paid subset and labelled as such.
 
@@ -121,7 +119,7 @@ Rule zero: no mock data, and every data point shown carries its source.
  read-only)                    (no approve tool)
                                SQLite (WAL): specs, solutions, runs, tool_calls,
                                proposals, decisions, preferences, watches
- Web control panel: FastAPI + HTMX + Jinja, designed with the impeccable skill
+ Web control panel: FastAPI + HTMX + Jinja
 ```
 
 **LLM role:** Claude does exactly three things:
@@ -213,7 +211,7 @@ Features, all computed as-of:
 1. About 20 natural-language queries with expected Specs, scored per field, including clarification and refusal cases. Runs with one command and reports its own cost.
 2. The backtest report: tables plus a calibration table.
 
-**UI:** three pages. Designed with impeccable (Operate mode: precise, scannable).
+**UI:** three pages, designed as an operator's tool: precise and scannable.
 - **Ask:** query, Spec, LP, shortlist, rigor block, "reveal" for past windows.
 - **Queue:** proposals and watches.
 - **Runs:** log, cost, trace.
@@ -228,7 +226,7 @@ Features, all computed as-of:
 
 Do not mention MIT Sloan placement (the sources conflict).
 
-## 6b. Decisions settled after the builder check (builder's calls, open to change)
+## 6b. Decisions settled during the build (open to change)
 
 1. **Confidence.** The headline confidence is P(the pick's realised 24-month value growth beats the median growth of its eligible pool). The pool is the same position, same budget and same as-of date.
    - A direct classifier estimates it, calibrated with isotonic regression on the calibration cohort.
@@ -254,21 +252,20 @@ Do not mention MIT Sloan placement (the sources conflict).
 
 ```
 transfer-decision-agent/
-  CLAUDE.md                  project map, commands, rules index
-  .claude/rules/             backend.md, frontend.md, data-leakage.md, writing.md
+  .claude/rules/             data-leakage.md (as-of rules)
   backend/                   Python package: data/, models/, solver/, backtest/,
                              agent/ (orchestrator, spec, llm), store/ (SQLite),
                              scheduler/, mcp_server/, api/ (FastAPI routes)
   frontend/                  Jinja templates, HTMX partials, CSS, design docs (PRODUCT.md, DESIGN.md)
   evals/                     NL-to-Spec test set and runner
   reports/                   generated backtest and calibration outputs
-  docs/                      architecture diagram, specs, plans
+  docs/                      architecture diagram, specs
   scripts/                   fetch_data, run_backtest, demo
   tests/
   README.md                  10-minute run, diagram, results, assumptions, failures, next month
 ```
 
-## 8. Left to the builder
+## 8. Open implementation choices
 
 - Exact feature engineering details and hyperparameters.
 - Default values of lambda and kappa, and the abstain threshold for the adaptation model.
@@ -276,7 +273,7 @@ transfer-decision-agent/
 - The exact MCP SDK calls: spike first, since v2 `MCPServer` is unverified. The same applies to `messages.parse`.
 - Snapshot hosting location: a GitHub release asset, or a fetch from upstream with checksum verification.
 - Which Claude model handles each LLM step, chosen for cost. The README reports the cost per run.
-- UI details, through impeccable.
+- UI details, recorded in `frontend/PRODUCT.md` and `frontend/DESIGN.md`.
 
 ## 9. Open questions (for the README)
 

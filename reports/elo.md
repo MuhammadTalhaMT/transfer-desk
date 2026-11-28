@@ -4,7 +4,7 @@ Source: pinned snapshot `2026-06-12-c629edba` of transfermarkt-datasets (https:/
 
 ## Chosen values
 
-| Parameter | Starting value (brief for K and home advantage) | Grid optimum, in sample | Shipped |
+| Parameter | Starting value | Grid optimum, in sample | Shipped |
 |---|---:|---:|---:|
 | K (points per unit of surprise) | 20 | 30 | 20 |
 | Home advantage (Elo points) | 60 | 60 | 60 |

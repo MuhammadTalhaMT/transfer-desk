@@ -83,7 +83,7 @@ Sanity anchor: the base model scores 0.273 (2018) and 0.158 (2019) on 333 and 31
 | elo_rel (rung 4) | -0.002 [-0.010, +0.005] | -0.012 [-0.020, -0.004] |
 | Target club, movers (base 0.325, 0.235) | +0.034 [-0.004, +0.072] | +0.013 [-0.030, +0.053] |
 
-Club context moves all-ages rank skill by under 0.01. elo_rel is worse in both years on all ages, with an interval below zero in 2019. This row adds Elo beside club and league strength. Replacing them, the plan's first option for rung 4, was not tested here.
+Club context moves all-ages rank skill by under 0.01. elo_rel is worse in both years on all ages, with an interval below zero in 2019. This row adds Elo beside club and league strength. Replacing them with Elo, the other way rung 4 could use it, was not tested here.
 
 ## Fit model
 
@@ -93,7 +93,7 @@ Same snapshot (`2026-06-12-c629edba`), command, windows and training cohorts as 
 - Trained on `fit_rows` of the training cohorts, with `FIT_FEATURES` plus each family.
 - Scored out of time on the test cohort's mover rows (`moved`), the population the solver's fit term mostly prices.
 - Movers and destinations are the cohort's own, on the appearance-detected mover definition (`backend/data/movers.py`, see Method notes).
-- Rule, set for this check (the plan states only the value-model rule): keep a family only if log loss on movers falls in both 2018 and 2019. A family that passes is adopted only if its movers' interval excludes zero in both years.
+- Rule, set for this check (an adoption rule had been fixed in advance only for the value model): keep a family only if log loss on movers falls in both 2018 and 2019. A family that passes is adopted only if its movers' interval excludes zero in both years.
 
 | Family (columns) | Movers' log loss change, 2018 | Movers' log loss change, 2019 | Brier change, 2018 | Brier change, 2019 | Rule | Call |
 |---|---:|---:|---:|---:|---|---|
@@ -179,7 +179,7 @@ Full definitions are in the module docstring of `backend/data/context_features.p
   - Without that filter the median drops sharply, because loan returnees and stale transfer rows land on a club around 1 July. At 2021-07-01, Inter has 51 valued players by as-of club and 26 squad players, with medians of 3.5m and 9.0m.
 - club_ppg and club_euro_games: his club's domestic-league points per game, and its UEFA club games (qualifiers and the Super Cup included), over the past 365 days. Both are NaN for a club with no league game in that window.
 - mv_slope_rel: his 12-month log slope minus the median slope of his sub_position and whole-year age band (clipped to 17 to 35, at least 20 players per band).
-- peers_richer and incumbent_minutes_share: as in the plan. Both read the whole as-of roster, not the squad: a loan returnee or June signing who has not yet played still competes for places. Incumbents must still be at the target club at as_of.
+- peers_richer and incumbent_minutes_share: defined in `backend/data/context_features.py`. Both read the whole as-of roster, not the squad: a loan returnee or June signing who has not yet played still competes for places. Incumbents must still be at the target club at as_of.
 
 ## Open questions
 

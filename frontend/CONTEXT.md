@@ -1,6 +1,6 @@
 # Template contexts and routes
 
-This file is the contract between the templates in `frontend/templates/` and the routes in `backend/api/` (Task 11). Routes pass exactly these keys and contain no business logic.
+This file is the contract between the templates in `frontend/templates/` and the routes in `backend/api/`. Routes pass exactly these keys and contain no business logic.
 
 How to verify it: `uv run python frontend/preview/render.py` renders every template under `StrictUndefined`, with both plain dicts and Pydantic objects.
 - A missing required key fails there.
@@ -291,7 +291,7 @@ For squad_fill, one button above the slots reveals every pick.
 | Fit | `model:fit`, `fit_model` |
 | Confidence | `model:beat`, `beat_model` |
 
-Model citations from Task 9 should use these table names.
+Model citations use these table names.
 
 **Derivation fallback.** When nothing matches, the mark shows a derivation instead:
 - model output with `model_bundle`, as-of and `data_version`;
@@ -574,8 +574,6 @@ Every run id, in a path, a query (`?run_id=`) or a form field (`/watches`), must
 | GET | `/replay` | query `story`, `club`, `player`, `window`, `position`, `part` (all optional) | `replay.html` (Replay). Its other keys are set in `backend/api/replay.py` and are not listed here yet. |
 | GET | `/players/{player_id}` | query `run_id` (optional) | `player.html` (see Player profile), as of `routes.decision_date`. 404 when no player has that id, or when he has no valuation and no appearance dated before that date. The result card links each pick's name here with `?run_id=` of the answer it shows, so the page can link back to it. |
 | GET | `/favicon.ico` | none | `frontend/static/favicon.svg` as `image/svg+xml` (base.html also links it). |
-
-`/backtest` and `/preferences/remove` are not in the plan's Task 11 route list. Task 11 must add them.
 
 ### Errors
 

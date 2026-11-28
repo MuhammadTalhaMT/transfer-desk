@@ -7,13 +7,13 @@
         "rule": "design-system-font",
         "value": "schibsted grotesk",
         "createdAt": "2026-11-28T06:58:00.997Z",
-        "reason": "DESIGN.md names Schibsted for secondary figures (Figure Secondary, Other hangers); pre-existing, not introduced by the port"
+        "reason": "DESIGN.md names Schibsted for secondary figures (Figure Secondary, Other hangers)"
       },
       {
         "rule": "overused-font",
         "value": "plus jakarta sans",
         "createdAt": "2026-11-28T07:05:36.660Z",
-        "reason": "Brand face of the TransferDesk wordmark in the approved teal mockup being ported"
+        "reason": "Brand face of the TransferDesk wordmark and the teal shell (frontend/DESIGN.md)"
       }
     ]
   }

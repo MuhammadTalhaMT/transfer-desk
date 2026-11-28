@@ -586,7 +586,7 @@ details.edit>summary::-webkit-details-marker{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
-/* ============ Ask flow (frontend/.impeccable/mocks/ask-flow, built on the real page) ============ */
+/* ============ Ask flow ============ */
 /* Empty Ask: the three slots of a good question, a ghost rail of what comes back, and three examples. */
 .intro{margin-top:22px;padding:28px 30px 10px}
 .intro h2{font-size:22px;line-height:1.25;max-width:24ch;text-wrap:balance}

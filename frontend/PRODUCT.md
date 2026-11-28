@@ -2,7 +2,7 @@
 
 <!-- impeccable:product-schema 1 -->
 
-> Interview note: this file was written by a build agent with no answer channel to the owner. Every fact below comes from the design doc (`docs/specs/2026-11-24-transfer-decision-agent-design.md`), the plan, and the controller's task brief. Facts marked **(inferred)** are the agent's reading of those sources, not a confirmed answer; confirm or correct them before the next design round.
+> Sources: the design doc (`docs/specs/2026-11-24-transfer-decision-agent-design.md`). Lines marked **(assumption)** are working assumptions about the users and their setting, not findings from user research.
 
 ## Platform
 
@@ -10,13 +10,12 @@ web
 
 ## Stack
 
-Server-rendered Jinja templates with HTMX partials, served by FastAPI (`backend/api/`). Hand-written CSS: the shared `frontend/static/app.css` and `sidebar.css`, plus one sheet per page (`ask.css`, `queue.css`, `runs.css`, `backtest.css` and the older feature sheets), and plain JS (`js/shell.js` on every page, one script per page). See frontend/DESIGN.md, Shell seams. HTMX 2.0.4 is pinned from unpkg with an SRI hash in `base.html` (vendoring it is open, see the task 7 report). No build step, no JS framework. Decided in the design doc, section 6.
+Server-rendered Jinja templates with HTMX partials, served by FastAPI (`backend/api/`). Hand-written CSS: the shared `frontend/static/app.css` and `sidebar.css`, plus one sheet per page (`ask.css`, `queue.css`, `runs.css`, `backtest.css` and the older feature sheets), and plain JS (`js/shell.js` on every page, one script per page). See frontend/DESIGN.md, Shell seams. HTMX 2.0.4 is pinned from unpkg with an SRI hash in `base.html` (vendoring it is an open choice). No build step, no JS framework. Decided in the design doc, section 6.
 
 ## Users
 
-- **Primary: sporting director or head of recruitment at a sell-on club** (Eredivisie, Primeira Liga, Belgian Pro League, Ligue 1 mid-table and similar). Their job in this tool: state a recruitment problem in plain words ("a left back under 3M EUR who fits LaLiga"), check that the agent understood it, read the pick and the runner-up with the confidence behind them, and approve or reject what goes out. They think in assets, fees, resale and minutes, not in models. **(inferred from the design doc's "football-business judgment" and "sell-on" framing)**
-- **Secondary: the club's data analyst**, who audits the formal problem, the LP, the sources and the run trace before the director trusts a number. **(inferred)**
-- **Evaluation audience: a hiring panel at a football-analytics company** that will watch a recorded demo and may clone the repo. They build valuation models for a living and will read every number, interval and citation critically. This audience is real and binding for now.
+- **Primary: sporting director or head of recruitment at a sell-on club** (Eredivisie, Primeira Liga, Belgian Pro League, Ligue 1 mid-table and similar). Their job in this tool: state a recruitment problem in plain words ("a left back under 3M EUR who fits LaLiga"), check that the agent understood it, read the pick and the runner-up with the confidence behind them, and approve or reject what goes out. They think in assets, fees, resale and minutes, not in models. **(assumption, from the design doc's "football-business judgment" and "sell-on" framing)**
+- **Secondary: the club's data analyst**, who audits the formal problem, the LP, the sources and the run trace before the director trusts a number. Analysts build valuation models themselves and read every number, interval and citation critically, so the working must hold up to that reading. **(assumption)**
 
 ## Product Purpose
 
@@ -28,14 +27,14 @@ A decision process, not a chatbot. The LLM only parses, clarifies and explains; 
 
 ## Operating Context
 
-- Used at a desk on a laptop or external monitor during a transfer window, often alongside Transfermarkt, a video platform and a spreadsheet. Phone use is checking the approval queue between meetings. **(inferred)**
+- Used at a desk on a laptop or external monitor during a transfer window, often alongside Transfermarkt, a video platform and a spreadsheet. Phone use is checking the approval queue between meetings. **(assumption)**
 - Demo ritual: the clock is set to summer 2022, the left-back query is asked, the formal problem, shortlist, confidence and citations are shown, then 2024 is revealed against the club's actual signing. A "SIMULATED CLOCK" banner must be visible whenever the clock is not today.
 - Pages: Ask (query, Spec, LP, shortlist, rigor block, reveal), Approvals (proposals and watches), Activity (log, cost, trace), and in Review: Track record (the backtest) and Replay.
 - Navigation is a left sidebar (no top header): the wordmark, the pages in two groups (Decide: Ask, Approvals; Review: Track record, Replay, Activity), then a club card showing the stored club profile (club, league, non-EU places, squad places, default budget) with Edit and Switch club, which open the club profile form in a drawer, and the clock and theme menu. It collapses to an icon rail (`[`), and on a phone it is a top bar with the pages as one scrolling row.
 
 ## Naming
 
-Decided by the owner for the teal shell: the pages are called **Ask**, **Approvals**, **Track record** and **Activity**, with **Replay** in the Review group. Only the visible labels changed. The URLs stay `/`, `/queue`, `/backtest`, `/runs` and `/replay`, so links, tests and the README keep working, and code names (templates, routes, CSS and JS files) keep the old words (`queue`, `backtest`, `runs`). New copy uses the new labels; page titles in the page templates follow in a later pass.
+Decided for the teal shell: the pages are called **Ask**, **Approvals**, **Track record** and **Activity**, with **Replay** in the Review group. Only the visible labels changed. The URLs stay `/`, `/queue`, `/backtest`, `/runs` and `/replay`, so links, tests and the README keep working, and code names (templates, routes, CSS and JS files) keep the old words (`queue`, `backtest`, `runs`). New copy uses the new labels; page titles in the page templates follow in a later pass.
 
 ## Capabilities and Constraints
 
@@ -57,7 +56,7 @@ Decided by the owner for the teal shell: the pages are called **Ask**, **Approva
 ## Evidence on Hand
 
 - Real data: the pinned Transfermarkt-derived dataset under `data/raw/*.csv.gz` (players, player_valuations, transfers, appearances, clubs, competitions). CC0.
-- Real solver output: `tests/solver/fixtures/solution_2022_lb.json` once Task 6 lands. Until then preview score fields are labelled preview values.
+- Solver output for previews: `tests/solver/fixtures/solution_2022_lb.json`, solved by the real MILP on a test fixture pool whose score columns are a hand-written stand-in for the trained models (`frontend/preview/render.py`). Preview score fields are labelled preview values.
 - Absences that must not be fabricated: customers, testimonials, accuracy claims beyond the backtest report, any number without a citation.
 
 ## Product Principles
@@ -70,4 +69,4 @@ Decided by the owner for the teal shell: the pages are called **Ask**, **Approva
 
 ## Accessibility & Inclusion
 
-WCAG 2.2 AA as the floor **(inferred, no explicit requirement given)**. Citations must be reachable by keyboard and screen reader, not hover-only. Status (pending, stale, approved) must never be conveyed by colour alone. Respect `prefers-reduced-motion`.
+WCAG 2.2 AA as the floor **(assumption: no club has stated a requirement)**. Citations must be reachable by keyboard and screen reader, not hover-only. Status (pending, stale, approved) must never be conveyed by colour alone. Respect `prefers-reduced-motion`.

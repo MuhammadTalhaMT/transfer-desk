@@ -1,4 +1,4 @@
-/* Player photos (design option B, frontend/.impeccable/mocks/player-photo): a 4:5 portrait card in the profile head
+/* Player photos: a 4:5 portrait card in the profile head
    with its credit written under it, and 4:5 thumbnails in the Ask result's rail with one credits line under the rail.
    Photos are openly licensed Wikimedia Commons files or API-Football images (backend/data/photos; the credit
    branches on photo_view.source). Flat Room Rule: no shadow on a photo.
@@ -6,7 +6,7 @@
    under the image, so a photo that fails to load (onerror removes it) or is not shown leaves the shirt, never a
    broken image; a failed image's alt text is transparent so it never draws over it. The same .ph-kit sizes the
    shirt in every avatar (.ph-pt, .q-av, .pm-av, .ag-face). The pick's thumbnail is 84px (64px in a result 728px
-   wide or less), as in the approved mock. */
+   wide or less), as in the design mockup. */
 
 .ph-kit{display:block;width:74%;height:auto;fill:var(--kit);color:var(--kit-trim)}
 .ph-kit text{fill:var(--kit-trim)}

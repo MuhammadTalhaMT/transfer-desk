@@ -354,9 +354,9 @@ components:
 
 The shortlist is a row of match shirts hung on dressing-room pegs along a steel rail. The pick's shirt is pulled forward into a paper panel and carries the answer: one big kit-lettered figure (the chance to beat the pool) and three facts, each with a "?" that opens a help leaf with its source and two readings, Simple and Expert, on tabs. Everything else in the room is quiet: a warm locker-room ground, flat paper panels with hairline borders, one navy kit, cream lettering, and a single red trim that only ever means "the clock is simulated" or "look at this".
 
-Density is moderate and readable for a CEO first. The page always shows the question as understood, the five shirts, the verdict line, the "why" band (pitch slot, league move, club rules) and the backtest record line. "Show the working" opens the formal problem, the price/value scatter, the sensitivity grid and the sources on Ask; on Backtest its own "Show the working" opens calibration, the weight sweep and the verdicts. There is no page-wide detail switch: every "?" carries both readings. Nothing snaps: every state change is eased with GSAP, and the signature move is the shirts re-hanging (a Flip reorder, then an elastic swing on their pegs). Dark mode is the same room with the lights down: navy-black ground, the kit stays navy with cream trim.
+Density is moderate and readable for a sporting director first. The page always shows the question as understood, the five shirts, the verdict line, the "why" band (pitch slot, league move, club rules) and the backtest record line. "Show the working" opens the formal problem, the price/value scatter, the sensitivity grid and the sources on Ask; on Backtest its own "Show the working" opens calibration, the weight sweep and the verdicts. There is no page-wide detail switch: every "?" carries both readings. Nothing snaps: every state change is eased with GSAP, and the signature move is the shirts re-hanging (a Flip reorder, then an elastic swing on their pegs). Dark mode is the same room with the lights down: navy-black ground, the kit stays navy with cream trim.
 
-**Teal shell (port of the approved mockup).** The shell now wears the mockup's teal: a cool white ground, white cards with a soft card shadow (`--card-shadow`, 14px radius `--r`), one teal brand (`--brand`, `--brand-ink`) and Plus Jakarta Sans throughout. The token names of the navy world are kept so every page rule keeps working (`--navy`, `--kit`, `--cream` now hold teal, ink and white values); new names (`--brand`, `--surface`, `--hover`, `--chip`, `--good`, `--bad`, `--pop-*`, `--toast-*`) carry the mockup's roles. Dark mode is the same room in teal-black, with teal-300 marks. Where a section below still says navy or cream, read the token, not the word: the values in Colors are current.
+**Teal shell (port of the design mockup).** The shell now wears the mockup's teal: a cool white ground, white cards with a soft card shadow (`--card-shadow`, 14px radius `--r`), one teal brand (`--brand`, `--brand-ink`) and Plus Jakarta Sans throughout. The token names of the navy world are kept so every page rule keeps working (`--navy`, `--kit`, `--cream` now hold teal, ink and white values); new names (`--brand`, `--surface`, `--hover`, `--chip`, `--good`, `--bad`, `--pop-*`, `--toast-*`) carry the mockup's roles. Dark mode is the same room in teal-black, with teal-300 marks. Where a section below still says navy or cream, read the token, not the word: the values in Colors are current.
 
 This world replaces the retired sticker-album world. It refuses the category defaults of a KPI dashboard, a chat transcript, or a data table as the hero.
 
@@ -364,7 +364,7 @@ This world replaces the retired sticker-album world. It refuses the category def
 - Shirts on a peg rail are the shortlist; rank is the shirt number; the pick is the only shirt in a panel.
 - Plus Jakarta Sans everywhere, the one big figure in 800; Graduate survives only in the shirt print (SVG text).
 - Red trim is rationed to the simulated clock and alerts.
-- Every technical term carries a "?" help leaf with a source line, a Simple tab for the CEO and an Expert tab for the analyst.
+- Every technical term carries a "?" help leaf with a source line, a Simple tab for the sporting director and an Expert tab for the analyst.
 - The working (formal problem, scatter, grids) sits behind its own "Show the working" button; "Why these numbers" always shows.
 - GSAP-eased motion everywhere; reduced motion collapses every duration to 0.
 
@@ -655,7 +655,7 @@ GSAP 3.12.5 with the Flip plugin. Every duration passes through `const T = s => 
 - **Do** keep shirts navy in both themes with cream collar, cuff trim and lettering, and flip thin data marks and bare figures to cream in dark.
 - **Do** use Graduate only for the shirt print, and Plus Jakarta Sans 800 (`.kit`) for the one big figure per screen.
 - **Do** give every technical term a "?" help leaf with a Simple tab in plain English, an Expert tab with the formula as the code applies it, and a "Source:" line, reachable by keyboard.
-- **Do** keep the page plain for the CEO and put the formal problem, scatter, sensitivity grid, sources, calibration and sweep behind "Show the working"; keep "Why these numbers" always visible.
+- **Do** keep the page plain for the sporting director and put the formal problem, scatter, sensitivity grid, sources, calibration and sweep behind "Show the working"; keep "Why these numbers" always visible.
 - **Do** ease every state change with GSAP and route every duration through `T(s)`; count figures up from a plain object.
 - **Do** re-hang the shirts (Flip plus elastic swing) whenever the ranking changes.
 - **Do** pair every status colour with a word and a dot (Waiting, Approved, Rejected).

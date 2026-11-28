@@ -6,7 +6,7 @@ What is real and what is not (the rendered pages say the same in a note under th
 - Real, from the pinned snapshot in data/raw (as of 2022-07-01, nothing later is read for the
   decision): player identity, age, club, league, market value, minutes, transfer fees, and the
   24-month outcomes used by the reveal (valuations up to 2024-07-01, 2022/23 minutes).
-- From Task 6's solver fixture (tests/solver/fixtures): the Solution for the PDF left-back query,
+- From the solver test fixture (tests/solver/fixtures): the Solution for the PDF left-back query,
   and the scored pool. Its score columns (EV, growth quantiles, fit, beat-pool) are a documented
   hand-written stand-in, not the trained model. Extra states (squad_fill, infeasible) are solved
   here with backend.solver.milp.solve on that same fixture pool.
@@ -88,7 +88,7 @@ def outcome(player_id: int) -> dict:
 
 
 def reveal_for(pick_id: int, pool_ids: list[int]) -> dict:
-    """Reveal dict per the Task 11 contract, from real rows. beat_pool compares with the pool median."""
+    """Reveal dict per the template contract (frontend/CONTEXT.md), from real rows. beat_pool compares with the pool median."""
     o = outcome(pick_id)
     others = [outcome(i).get("realised_growth") for i in pool_ids]
     others = sorted(g for g in others if g is not None)

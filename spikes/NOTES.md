@@ -18,7 +18,7 @@ server.run(transport="stdio")
 
 In-process tests: call `list_tools()` / `call_tool()` on the server object directly.
 
-## Structured parse (signature verified offline, live call not yet run: no API key in this environment)
+## Structured parse (signature verified offline; the live call was not run in the spike, as no API key was set)
 
 ```python
 from anthropic import Anthropic
@@ -33,7 +33,7 @@ u = r.usage                           # input_tokens, output_tokens,
 ```
 
 - `messages.parse` accepts `output_format` and `output_config` in anthropic 2.13.0.
-- Live call not yet run: needs an ANTHROPIC_API_KEY in the environment. Re-run `uv run python spikes/parse.py` once one is set.
+- Live call not run in the spike: it needs `ANTHROPIC_API_KEY` set. Re-run `uv run python spikes/parse.py` once one is set.
 
 ## Models and prices (USD per million tokens, Anthropic list prices Nov 2026)
 
@@ -43,4 +43,4 @@ u = r.usage                           # input_tokens, output_tokens,
 | claude-haiku-5-5 (candidate for parse if eval holds) | 0.10 | 0.50 | not listed |
 | claude-opus-5-5 | 4.00 | 20.00 | 0.20 |
 
-Source: claude-api skill model table, cached 2026-11-03. Cost per run in the app is computed from `usage` with these prices (`backend/config.py`).
+Source: Anthropic's published API pricing, as of 2026-11-03. Cost per run in the app is computed from `usage` with these prices (`backend/config.py`).

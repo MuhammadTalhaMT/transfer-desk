@@ -6,7 +6,7 @@
     preferences: [{id, kind, text}]} (frontend/CONTEXT.md). The parser reads the club line with every question.
     Optional `in_drawer`: ids get the prefix "dr-" (the /club page keeps its own ids, so both can be on one page) and
     each form also posts over HTMX into the drawer's body (#cpBody); every form still posts plainly without
-    JavaScript. The drawer lays the same per-field forms out as the approved mock: the club as a filtered list
+    JavaScript. The drawer lays the same per-field forms out as the design mockup: the club as a filtered list
     with each club's crest and "N players used in <season>" (`club.club_list`, backend/api/clubs.py), steppers for
     the non-EU and squad places (js/proactive.js; the number field stays the value posted), the budget in EUR
     millions, the positions as toggles (checkboxes). The stepper buttons sit outside their form, so each form's

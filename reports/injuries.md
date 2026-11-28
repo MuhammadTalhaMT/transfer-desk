@@ -27,7 +27,7 @@ here.
   coefficient is -0.021 [-0.047, +0.001], not established at 95%. Days missed adds nothing measurable to
   24-month value growth once minutes are in (section D).
 
-So the plan's rung 6 is dropped: injuries are not a model feature. They are shown in the player profile and
+So rung 6 of the ablation ladder (docs/specs/2026-11-25-data-upgrade-design.md) is dropped: injuries are not a model feature. They are shown in the player profile and
 in the explanation's risk line (for example "missed 143 days in the last two years"), where the heavy-absence
 drop (181+ days: 53.9% reach 900+ minutes against 57.7% to 62.7%) can back the line. Every value carries a
 citation with the source's licence note.
@@ -74,8 +74,8 @@ are within a point of the go/no-go check's any-date shares for regulars (2014 58
   posterior, and the reasons include strains and operations.
 - Injured on `as_of`: a row of any reason started before it and still open on it.
 - Excluded from every injury history count, the has-rows flag and coverage: "Corona virus" 3,557, "Ill" 4,428 rows. They do count
-  for injured on `as_of`, so a player out with Covid or ill on `as_of` never reads as available. This reads the
-  plan's "Corona virus and Ill rows are excluded" as applying to injury history, not to availability.
+  for injured on `as_of`, so a player out with Covid or ill on `as_of` never reads as available. The exclusion of
+  "Corona virus" and "Ill" rows applies to injury history, not to availability.
 
 ## Limits and open questions
 
