@@ -668,9 +668,11 @@ def test_squad_labels_follow_each_picks_own_position(squad_env):
     for line, pos in zip(lines, order):
         key, noun = pos.lower().replace("-", "_"), pos.lower()
         row = raw["headline"]["sign_one"]["by_position"][key]
-        assert f"{pos}, asked as a one-player question." in line
-        assert f"{row['questions']:,} past {noun} questions" in line
-        assert f"in {100 * row['agent']['beat_rate']:.0f}% of the {row['agent']['valued']:,} picks still in the data" in line
+        assert line.startswith(f"{pos}: <b>Our picks beat the typical {noun} {100 * row['agent']['beat_rate']:.0f}% of the time.</b>")
+        details = re.search(r'data-b="([^"]*)"', line).group(1)  # the counts sit behind the line's "?"
+        assert f"{pos}, asked as a one-player question." in details
+        assert f"{row['questions']:,} past {noun} questions" in details
+        assert f"in {100 * row['agent']['beat_rate']:.0f}% of the {row['agent']['valued']:,} picks still in the data" in details
 
 
 def test_squad_sensitivity_counts_the_solvers_own_changed_flags(squad_env):
@@ -771,9 +773,14 @@ def test_record_line_names_its_denominator_and_backtest_date(env):
     row = raw["headline"]["sign_one"]["by_position"]["left_back"]
     n, valued = row["questions"], row["agent"]["valued"]
     line = re.search(r'<p class="record">(.*?)</p>', html, re.S).group(1)
-    assert "<b>Backtest of 25 Nov 2026</b>" in line and raw["data_version"] in line
+    # one plain line on the card ...
+    assert f"<b>Our picks beat the typical left-back {100 * row['agent']['beat_rate']:.0f}% of the time.</b>" in line
+    assert "Clubs&#39; real signings did " in line or "Clubs' real signings did " in line
+    # ... and the denominator, the backtest date and the data version behind its "?"
+    details = re.search(r'data-b="([^"]*)"', line).group(1)
+    assert "Backtest of 25 Nov 2026" in details and raw["data_version"] in details
     assert (f"beat the median left-back in {100 * row['agent']['beat_rate']:.0f}% of the {valued:,} picks still in the data "
-            f"({n - valued:,} of {n:,} left the covered leagues)") in line  # fmt: skip
+            f"({n - valued:,} of {n:,} left the covered leagues)") in details  # fmt: skip
     assert "headline.sign_one.by_position.left_back" in line
 
 
