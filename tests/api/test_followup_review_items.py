@@ -137,6 +137,14 @@ def test_about_card_says_when_his_route_has_no_past_movers(env):
     assert "No record for his route" not in html  # he already plays there: nothing to settle into
 
 
+def test_agent_words_print_plain_but_the_stored_text_is_unchanged():
+    raw = "**Why Musa.** He played 2,559 minutes (S3). His chance of regular minutes is 0.655."
+    v = cx.explanation_view({"explanation": raw, "picks": [{"p_fit": 0.6553621881337731}]})
+    shown = "".join(r["text"] for b in v["explanation_blocks"] for r in b["runs"])
+    assert shown == "Why Musa. He played 2,559 minutes. His chance of regular minutes is 66%."
+    assert v["explanation"] == raw  # the checked text as stored
+
+
 def test_result_card_prints_the_leaving_line(env):
     app, con, run = env["client"].app, env["con"], env["run"]
     ctx = cx.ask_context(con, run.id)

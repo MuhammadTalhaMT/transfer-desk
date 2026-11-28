@@ -129,13 +129,15 @@ def explanation_view(payload: dict) -> dict:
 
     `explanation_blocks` is the explanation parsed into a safe markdown subset (backend/agent/prose.py),
     printed by partials/explain.html through autoescaping. Runs stored before the check existed have no
-    `explanation_check`; they read as "passed" when they hold text and "skipped" otherwise.
+    `explanation_check`; they read as "passed" when they hold text and "skipped" otherwise. The blocks go
+    through `prose.plain` first: no "(S3)" tags, probabilities as percentages, "chance of regular minutes".
+    `explanation` stays the text as stored (and checked).
     """
     text = payload.get("explanation")
     check = payload.get("explanation_check") or ("passed" if text else "skipped")
     return {
         "explanation": text,
-        "explanation_blocks": prose.blocks(text) if text else None,
+        "explanation_blocks": prose.blocks(prose.plain(text, prose.probabilities(payload))) if text else None,
         "explanation_check": check,
         "explanation_issue": payload.get("explanation_issue"),
         # False only on a re-solve (orchestrator.resolve_run): no explanation was asked for, so the card offers

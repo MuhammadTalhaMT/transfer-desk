@@ -64,3 +64,57 @@ def test_numbered_list_keeps_the_models_first_number():
     assert b["kind"] == "ol" and b["start"] == 3
     (u,) = prose.blocks("- a\n- b")
     assert "start" not in u
+
+
+# ---------------------------------------------------------------- plain words (sentences from stored runs)
+
+
+def test_plain_drops_source_tags_and_sentences_about_them():
+    assert prose.plain("He played 2,559 minutes last season (S3) and is valued at 5M (S2).") == \
+        "He played 2,559 minutes last season and is valued at 5M."
+    assert prose.plain("It uses EA FC ratings dated 2021-09-23 (S10, S11).") == "It uses EA FC ratings dated 2021-09-23."
+    assert prose.plain("**Backtest (S13).** The method beat the pool 65% of the time.") == \
+        "**Backtest.** The method beat the pool 65% of the time."
+    text = "**Evidence**\n- Valuations come from S2 and the model from S9.\n- Based on 75 cases."
+    assert prose.plain(text) == "**Evidence**\n- Based on 75 cases."
+    assert prose.plain("**Data:** Inputs come from S1 to S15 as of 2022-07-01. The backtest (S10) shows 65%.") == \
+        "**Data:** The backtest shows 65%."
+
+
+def test_plain_writes_probabilities_as_the_page_rounds_them():
+    musa = "His chance of earning regular minutes is 0.655, and his chance of beating the pool is 0.69."
+    assert prose.plain(musa, [0.6553621881337731, 0.6909547738693468]) == \
+        "His chance of earning regular minutes is 66%, and his chance of beating the pool is 69%."
+    # the payload value decides a written x.xx5: 0.6549 shows as 65% on the page, so the text says 65% too
+    assert prose.plain("Chance of regular minutes 0.655.", [0.6549]) == "Chance of regular minutes 65%."
+    assert prose.plain("Chance of regular minutes 0.655.") == "Chance of regular minutes 66%."
+    # similarity is a score, not a chance; money and signed values stay
+    for keep in ("His similarity to Bukayo Saka is 0.39.", "He sits at -0.51 similarity, below the 0.3 cut.",
+                 "The rate of return on 0.85M is fine."):
+        assert prose.plain(keep) == keep
+
+
+def test_plain_names_fit_as_the_chance_of_regular_minutes():
+    assert prose.plain("He has a higher fit probability of 0.749.", [0.7490551758528303]) == \
+        "He has a higher chance of regular minutes (75%)."
+    assert prose.plain("- Fit probability of 82%, meaning likely to reach 900 minutes.") == \
+        "- 82% chance of regular minutes, meaning likely to reach 900 minutes."
+    assert prose.plain("He costs 2.99M and carries a 0.85 fit probability.") == \
+        "He costs 2.99M and carries an 85% chance of regular minutes."
+    assert "fit probability" not in prose.plain("Welbeck has the highest fit probability on the shortlist at 0.74.")
+
+
+def test_plain_states_the_tenth_percentile_as_odds():
+    assert prose.plain("The median change is +33%, but the 10th percentile is -65%.") == \
+        "The median change is +33%, but there is a 1 in 10 chance he loses 65% or more of his value."
+    assert prose.plain("The 10th percentile is a 34.0% loss.") == \
+        "There is a 1 in 10 chance he loses 34.0% or more of his value."
+    assert prose.plain("Change -49.6%, with a 10th to 90th range of -74.6% to 5.0%.") == \
+        "Change -49.6%, with an 80% range of -74.6% to 5.0%."
+
+
+def test_plain_keeps_layout_and_empty_input():
+    assert prose.plain(None) is None and prose.plain("") == ""
+    text = "**Why.** One.\n\n1. First item.\n2. Second (S4) item."
+    assert prose.plain(text) == "**Why.** One.\n\n1. First item.\n2. Second item."
+    assert prose.probabilities({"a": 0.5, "b": [1.5, {"c": 0.25}], "d": 3}) == [0.5, 0.25]

@@ -642,10 +642,13 @@ you describe it, you do not change it or re-rank anything.
 
 Rules:
 - Use only numbers that appear in the solution JSON, quoted exactly or rounded (2750000 may be written 2.75M,
-  0.7234 may be written 72% or 0.72). Do not compute new numbers: no differences, sums, ratios or averages.
+  0.7234 is written 72%). Do not compute new numbers: no differences, sums, ratios or averages.
   Do not quote numbers from the request unless they also appear in the solution JSON.
-- Name the uncertainty: give intervals and probabilities where the solution has them.
-- If the solution carries sources or citations, refer to them by the label given.
+- Name the uncertainty: give intervals and probabilities where the solution has them. Write every probability
+  as a whole percentage, never as a decimal.
+- Write for a scout, not a statistician: p_fit is the "chance of regular minutes" (not "fit probability");
+  say "the 80% range" for an interval, not "percentile" or "q10".
+- Do not write source labels such as "(S3)" or "S9": the page lists the sources beside the text.
 - State the main risk and what would change the decision.
 - If the solution has a `style` block, say that the style match uses EA FC ratings dated
   candidate_ea_ratings_dated, how many candidates were left out for having no comparable EA FC
