@@ -1,4 +1,4 @@
-/* Approvals page (queue.html, partials/proposal_row.html, partials/qtitle.html), to the approved teal mock: the
+/* Approvals page (queue.html, partials/proposal_row.html, partials/qtitle.html): the
    counters, the waiting cards with player avatars, and the history rows. The heading, counter, label and avatar
    primitives it shares with Activity and run detail are in proactive.css (loaded on every page). Tokens only:
    colours come from app.css, so the dark themes follow. */
@@ -36,6 +36,9 @@ details.edit[open] .edit-form{position:absolute;right:0;top:calc(100% + 8px);z-i
 
 /* ---- the send motion's tag: shown by js/queue.js while the avatars leave, then the avatars come back */
 .sent-tag{position:absolute;left:0;top:12px;font-size:13px;font-weight:700;color:var(--ok);visibility:hidden;white-space:nowrap}
+.sent-tick{top:2px;display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--ok-soft)}
+.sent-tick svg{width:22px;height:22px}
+.q-row .sent-tick{width:40px;height:40px}
 .prop.is-rejected .mav{filter:grayscale(1);opacity:.55}
 
 /* ---- history: one compact row per decided draft, in one panel */

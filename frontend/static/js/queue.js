@@ -38,8 +38,8 @@
     } else if (kind === "approve" && !art.classList.contains("prop-sent")) {
       G.fromTo(sh, { scale: RM.matches ? 1 : 0.88 }, { scale: 1, duration: T(0.5), ease: "back.out(2.2)", stagger: T(0.05), clearProps: "transform" });
     } else if (kind === "send" || (kind === "approve" && art.classList.contains("prop-sent"))) {
-      /* the avatars leave to the right, "Sent to the club" holds their place, then they come back as the history
-         row shows them (the page-load state of a sent draft) */
+      /* the avatars leave to the right, the sent tag (a tick, or "Sent to the club" on a noticed card) holds
+         their place, then they come back as the history row shows them (the page-load state of a sent draft) */
       var tag = $(".sent-tag", art);
       G.timeline({ onComplete: function () { art.classList.add("is-sent"); G.set(sh.concat(tag ? [tag] : []), { clearProps: "all" }); } })
         .to(sh, { x: T(160), autoAlpha: 0, duration: T(0.6), ease: "expo.in", stagger: T(0.05) })

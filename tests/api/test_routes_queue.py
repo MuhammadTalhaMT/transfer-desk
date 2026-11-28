@@ -186,7 +186,7 @@ def _reject_row(client, con, payload, dv=None):
 
 
 def test_reject_copy_says_what_memory_did(env):
-    """Review C-I4: the closed row states the exclusion only when one was made."""
+    """The closed row states the exclusion only when one was made."""
     client, con = env["client"], env["con"]
     # one named player: excluded
     one = {"title": "One", "player_id": 900001, "player_name": "Single Pick", "picks": [{"player_id": 900001, "name": "Single Pick"}]}
@@ -225,7 +225,7 @@ def test_approve_keeps_the_note_and_moves_the_badge_out_of_band(env):
     assert [d.reason for d in repo.list_decisions(con, pid) if d.action == "approve"] == ["Agreed with the head coach"]
     article = re.search(r"<article[^>]*>", html).group(0)
     assert 'data-acted="approve"' in article and "is-sent" not in article  # js/queue.js plays the leaving shirts
-    assert "Written to the outbox" in html and "Sent to the club" in html
+    assert "Written to the outbox" in html and 'class="sent-tag sent-tick"' in html  # the tick the send motion shows
     badge = re.search(r'<span class="badge" id="qbadge"[^>]*>', html).group(0)
     assert 'hx-swap-oob="true"' in badge
     title = re.search(r'<h1 id="qTitle"[^>]*>(.*?)</h1>', html, re.S)

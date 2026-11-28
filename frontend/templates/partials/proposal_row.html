@@ -63,7 +63,7 @@
   {#- Was and Now are words, not only grey and colour: the swap reads without motion and without colour. -#}
   <div class="nt-swap" role="img" aria-label="Was {{ before_txt }}, now {{ after_txt }}">
     <div class="nt-side nt-was">
-      <div class="avs nt-avs">{%- for a in avs_before %}{{ av.av(a, "nt-old") }}{% else %}{%- for n in nt.before.names %}<span class="q-av nt-old"><span class="q-ini">{{ n.split()|map("first")|join("")|upper }}</span></span>{% else %}<span class="q-av nt-old nt-none"><span class="q-ini">?</span></span>{% endfor %}{% endfor %}</div>
+      <div class="avs nt-avs">{%- for a in avs_before %}{{ av.av(a, "nt-old") }}{% else %}{%- for n in nt.before.names %}<span class="q-av nt-old">{{ m.kit(none, n) }}</span>{% else %}<span class="q-av nt-old nt-none"><span class="q-ini">?</span></span>{% endfor %}{% endfor %}</div>
       <span class="nt-lbl">Was</span>
     </div>
     <svg class="nt-arrow" viewBox="0 0 48 24" aria-hidden="true"><path class="nt-arrow-ln" d="M3 12h38" pathLength="1"/><path class="nt-arrow-hd" d="M33 4.5L42 12 33 19.5" pathLength="1"/></svg>
@@ -76,7 +76,9 @@
   {%- else %}
   <div class="avs" aria-hidden="true">
     {%- for a in avs %}{{ av.av(a, "mav") }}{% else %}<span class="q-av mav"><span class="q-ini">{{ m.catno("P", p.id)[-2:] }}</span></span>{% endfor %}
-    <span class="sent-tag">Sent to the club</span>
+    {#- a tick the size of one avatar: the words would spill out of this narrow column onto the "Sent" pill,
+        which fades in beside it at the same moment and says it -#}
+    <span class="sent-tag sent-tick"><svg><use href="#i-check"/></svg></span>
   </div>
   {%- endif %}
   <div class="prop-body">
