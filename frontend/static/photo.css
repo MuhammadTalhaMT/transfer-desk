@@ -2,10 +2,15 @@
    with its credit written under it, and 4:5 thumbnails in the Ask result's rail with one credits line under the rail.
    Photos are openly licensed Wikimedia Commons files or API-Football images (backend/data/photos; the credit
    branches on photo_view.source). Flat Room Rule: no shadow on a photo.
-   The initials badge always sits under the image, so a photo that fails to load (onerror removes it) or is not
-   shown leaves the initials, never a broken image; a failed image's alt text is transparent so it never draws over
-   them. Initials in Schibsted Grotesk, never Graduate. The pick's thumbnail is 84px (64px in a result 728px wide or
-   less), as in the approved mock. */
+   The kit shirt (macros.kit: the #shirt symbol in the club kit colours, the initials in the number slot) always sits
+   under the image, so a photo that fails to load (onerror removes it) or is not shown leaves the shirt, never a
+   broken image; a failed image's alt text is transparent so it never draws over it. The same .ph-kit sizes the
+   shirt in every avatar (.ph-pt, .q-av, .pm-av, .ag-face). The pick's thumbnail is 84px (64px in a result 728px
+   wide or less), as in the approved mock. */
+
+.ph-kit{display:block;width:74%;height:auto;fill:var(--kit);color:var(--kit-trim)}
+.ph-kit text{fill:var(--kit-trim)}
+.q-av .ph-kit,.pm-av .ph-kit,.ag-face .ph-kit{width:72%;margin-top:8%}
 
 .ph-pt{position:relative;display:grid;place-items:center;width:var(--w,40px);aspect-ratio:4/5;border-radius:var(--r,6px);overflow:hidden;background:var(--ground);border:1px solid var(--line);color:var(--muted);font-weight:700;font-size:calc(var(--w,40px) * .3);letter-spacing:.03em;line-height:1;flex:none}
 .ph-pt img{color:transparent;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 15%}

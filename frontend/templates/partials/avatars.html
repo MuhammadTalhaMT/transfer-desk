@@ -1,12 +1,13 @@
 {#- Player avatars for Approvals and run detail (backend/api/runs_view.py `avatar`, which is context.photo_view).
-    The initials always sit under the image, so a photo that is not shown, or fails to load (onerror removes it),
-    leaves the initials, never a broken image. The image is decorative (alt ""): the name is always written next
+    The kit shirt (macros.kit) always sits under the image, so a photo that is not shown, or fails to load
+    (onerror removes it), leaves the shirt, never a broken image. The image is decorative (alt ""): the name is always written next
     to it. Credits branch on `source`: an API-Football headshot carries no author or licence, a Wikimedia photo
     names both; neither prints a missing value. -#}
+{%- import "partials/macros.html" as m -%}
 
 {#- One avatar. a: photo_view (+ name). cls: extra classes ("lg", "nt-old", "mav"). -#}
 {%- macro av(a, cls="") -%}
-<span class="q-av{{ ' ' ~ cls if cls else '' }}"><span class="q-ini">{{ a.initials }}</span>{% if a.shown %}<img src="{{ a.src_small or a.src }}" alt="" width="88" height="88" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}</span>
+<span class="q-av{{ ' ' ~ cls if cls else '' }}">{{ m.kit(a.initials, a.name) }}{% if a.shown %}<img src="{{ a.src_small or a.src }}" alt="" width="88" height="88" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}</span>
 {%- endmacro %}
 
 {#- The credit line for a set of avatars; nothing when none of them shows a photo. -#}

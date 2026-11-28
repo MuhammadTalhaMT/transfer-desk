@@ -50,7 +50,7 @@ hx-get="/?run_id={{ run_id }}" hx-select="#result" hx-target="#result" hx-swap="
 {%- macro age(v) -%}{{ v|int if v is not none else "n/a" }}{%- endmacro %}
 
 {%- macro face(p, cls) -%}
-<span class="ag-face {{ cls }}"><span class="ag-ini" aria-hidden="true">{{ p.photo.initials }}</span>{% if p.photo.shown %}<img src="{{ p.photo.src_small }}" alt="" width="48" height="60" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}</span>
+<span class="ag-face {{ cls }}">{{ m.kit(p.photo.initials, p.photo.name) }}{% if p.photo.shown %}<img src="{{ p.photo.src_small }}" alt="" width="48" height="60" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}</span>
 {%- endmacro %}
 
 {%- macro templates(rv) -%}

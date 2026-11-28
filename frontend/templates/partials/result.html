@@ -549,8 +549,8 @@
     <div class="pc-hero{{ ' has-pitch' if (pitch and first_rail) else '' }}">
       <figure class="pc-photo">
         <button type="button" class="pm-open" data-pm="{{ h.player_id }}" aria-label="Open the summary for {{ h.name }}">
-        {%- if _ph %}<span class="ph-pt ph-th"><span class="ph-ini" aria-hidden="true">{{ _ph.initials }}</span>{% if _ph.shown %}<img src="{{ _ph.src }}" alt="{{ _ph.alt }}" width="250" height="312" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% else %}<span class="sr">{{ _ph.alt }}: not shown, {{ _ph.reason_text }}.</span>{% endif %}</span>
-        {%- else %}<span class="ph-pt ph-th"><span class="ph-ini" aria-hidden="true">{{ h.name[:1] }}</span></span>{% endif %}</button>
+        {%- if _ph %}<span class="ph-pt ph-th">{{ m.kit(_ph.initials, h.name) }}{% if _ph.shown %}<img src="{{ _ph.src }}" alt="{{ _ph.alt }}" width="250" height="312" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% else %}<span class="sr">{{ _ph.alt }}: not shown, {{ _ph.reason_text }}.</span>{% endif %}</span>
+        {%- else %}<span class="ph-pt ph-th">{{ m.kit(none, h.name) }}</span>{% endif %}</button>
         {%- if _ph and _ph.shown and _ph.source == "api_football" %}<figcaption>{{ _ph.credit }}</figcaption>
         {%- elif _ph and _ph.shown and _ph.source == "wikimedia" %}<figcaption>Photo: <a href="{{ _ph.commons_url }}" rel="noopener" target="_blank"{% if _ph.author != _ph.author_full %} title="{{ _ph.author_full }}"{% endif %}>{{ _ph.author }}</a>, <a href="{{ _ph.licence_url }}" rel="license noopener" target="_blank">{{ _ph.licence }}</a>{% if _ph.when == "after" %}{{ " (uploaded after this date)" if _ph.uploaded_only else " (taken after this date)" }}{% endif %}</figcaption>
         {%- endif %}
@@ -689,7 +689,7 @@
       {%- set apb = a.get("p_beat_pool") -%}
       {%- set _aph = rl.photos.get(a.player_id|string) if rl.photos is defined else none -%}
       <article class="hanger alt" data-flip-id="p-{{ a.player_id }}" data-pid="{{ a.player_id }}" aria-label="Rank {{ loop.index + 1 }}, {{ a.name }}">
-        {%- if _aph %}<span class="ph-pt ph-th alt-ph"><span class="ph-ini" aria-hidden="true">{{ _aph.initials }}</span>{% if _aph.shown %}<img src="{{ _aph.src_small }}" alt="{{ _aph.alt }}" width="120" height="150" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% else %}<span class="sr">{{ _aph.alt }}: not shown, {{ _aph.reason_text }}.</span>{% endif %}</span>{% else %}<span class="ph-pt ph-th alt-ph"><span class="ph-ini" aria-hidden="true">{{ a.name[:1] }}</span></span>{% endif %}
+        {%- if _aph %}<span class="ph-pt ph-th alt-ph">{{ m.kit(_aph.initials, a.name) }}{% if _aph.shown %}<img src="{{ _aph.src_small }}" alt="{{ _aph.alt }}" width="120" height="150" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% else %}<span class="sr">{{ _aph.alt }}: not shown, {{ _aph.reason_text }}.</span>{% endif %}</span>{% else %}<span class="ph-pt ph-th alt-ph">{{ m.kit(none, a.name) }}</span>{% endif %}
         <div class="alt-who"><button type="button" class="pm-open" data-pm="{{ a.player_id }}">{{ a.name }}</button>
           <span class="alt-m">{% if a.get("age") is not none %}Age {{ a.age }} · {% endif %}{{ a.get("club_name") or "Club not on record" }}</span>
           <span class="alt-b">{{ m.pct(apb) }} <span class="cl2">chance to beat a typical {{ rnoun }}</span>{% if apb is not none %}{{ m.cite(none, (), "Chance to beat a typical " ~ rnoun ~ ", " ~ a.name, ("model", "Beat-pool classifier: the chance " ~ asn ~ "'s market value grows more over 24 months than the median " ~ rnoun ~ " of the whole position pool, scored on data before " ~ as_of ~ "."), prov) }}{% endif %}</span>
@@ -929,7 +929,7 @@
 {%- set anoun = rl.noun if rl.noun is defined else noun -%}
 <template class="pm-data" data-pid="{{ a.player_id }}">
   <div class="pm-head">
-    <span class="pm-av">{% if _aph %}<span class="ph-ini" aria-hidden="true">{{ _aph.initials }}</span>{% if _aph.shown %}<img src="{{ _aph.src_small }}" alt="{{ _aph.alt }}" width="120" height="150" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}{% endif %}</span>
+    <span class="pm-av">{{ m.kit(_aph.initials if _aph else none, a.name) }}{% if _aph %}{% if _aph.shown %}<img src="{{ _aph.src_small }}" alt="{{ _aph.alt }}" width="120" height="150" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}{% endif %}</span>
     <div><h2 class="pm-name" id="pmName">{{ a.name }}</h2>
       <p class="pm-meta">{% if a.get("age") is not none %}Age {{ a.age }} · {% endif %}{{ a.sub_position }} · {{ a.get("club_name") or "Club not on record" }}</p>
       {%- if _aph and _aph.shown and _aph.source == "api_football" %}<p class="pm-credit">{{ _aph.credit }}</p>

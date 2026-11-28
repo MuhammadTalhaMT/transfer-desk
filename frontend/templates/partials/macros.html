@@ -154,6 +154,19 @@
 <svg class="{{ cls }}" viewBox="0 0 200 216" aria-hidden="true"><use href="#shirt"/><text class="kit" font-size="{{ 13 if nm|length > 10 else (17 if nm|length > 7 else 20) }}" letter-spacing="1.5"><textPath href="#arc" startOffset="50%" text-anchor="middle">{{ nm }}</textPath></text><text class="kit num" x="100" y="182" font-size="96" text-anchor="middle">{{ num }}</text></svg>
 {%- endmacro %}
 
+{#- The same kit shirt standing in for a missing photo: the player's initials in the number slot and, on a large
+    tile (big), his surname on the collar arc. It sits under the image, so a photo that is not shown or fails to
+    load (onerror removes it) leaves the shirt, never a broken image. ini: photo_view.initials when there is one,
+    else built here from name the way context.initials does. -#}
+{%- macro kit(ini=none, name=none, big=false) -%}
+{%- set w = ((name or "")|replace("-", " ")).split() -%}
+{%- set ini = ini or (((w[0][:1] ~ (w[-1][:1] if w|length > 1 else ""))|upper) if w else "?") -%}
+{%- set sn = (w[-1] if w else "")|upper -%}
+<svg class="ph-kit" viewBox="0 0 200 216" aria-hidden="true"><use href="#shirt"/>
+{%- if big and sn %}<text class="kit" font-size="{{ 13 if sn|length > 10 else (17 if sn|length > 7 else 20) }}" letter-spacing="1.5"><textPath href="#arc" startOffset="50%" text-anchor="middle">{{ sn }}</textPath></text>{% endif -%}
+<text class="kit" x="100" y="{{ 178 if big else 172 }}" font-size="{{ 66 if ini|length > 1 else 88 }}" text-anchor="middle">{{ ini }}</text></svg>
+{%- endmacro %}
+
 {#- Rigor values come as strings, lists, mappings or Citation objects. -#}
 {%- macro rigor_value(v) -%}
 {%- if v is none -%}<p class="muted">None recorded.</p>

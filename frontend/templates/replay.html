@@ -140,10 +140,10 @@
   </header>
 
   {#- The two players as a card pair: the club's signing and the agent's pick, each with its photo (context.photo_view,
-      display only) or initials, the photo credits under the pair. -#}
+      display only) or the kit shirt, the photo credits under the pair. -#}
   {%- set phs = photos if (photos is defined and photos) else {"club": none, "agent": none} %}
   {%- macro avatar(ph, name) -%}
-  <span class="ph-pt rp-ph" aria-hidden="true"><span class="ph-ini">{{ ph.initials if ph else (name or "")[:1] }}</span>
+  <span class="ph-pt rp-ph" aria-hidden="true">{{ m.kit(ph.initials if ph else none, name) }}
     {%- if ph and ph.shown %}<img src="{{ ph.src_small or ph.src }}" alt="" width="72" height="90" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}</span>
   {%- endmacro %}
   <div class="rp-pair{{ ' is-same' if s.same_player else '' }}">

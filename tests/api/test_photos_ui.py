@@ -96,13 +96,13 @@ def test_profile_shows_the_portrait_and_its_full_credit(client, monkeypatch):
     assert f'<a href="{LICENCE}" rel="license noopener" target="_blank">CC BY-SA 3.0</a>' in cap
     assert f'<a href="{COMMONS}" rel="noopener" target="_blank">Wikimedia Commons</a>' in cap
     assert cap.endswith("Taken Nov 2017, 4 years before 1 Jul 2022.")
-    assert '<span class="ph-ini" aria-hidden="true">JA</span>' in h  # under the image, for a failed load
+    assert '<svg class="ph-kit"' in h and ">JA</text>" in h  # the kit shirt under the image, for a failed load
 
 
-def test_profile_without_a_photo_shows_initials(client, monkeypatch):
+def test_profile_without_a_photo_shows_the_kit_shirt(client, monkeypatch):
     use_photos(monkeypatch)
     h = head(client.get(f"/players/{ALBA}").text)
-    assert '<span class="ph-ini" aria-hidden="true">JA</span>' in h
+    assert '<svg class="ph-kit"' in h and ">JA</text>" in h and ">ALBA</textPath>" in h  # big tile: surname too
     assert "<img src=\"https://upload.wikimedia.org" not in h
     assert "<figcaption>No photo: no image on Wikidata.</figcaption>" in h
 
@@ -209,9 +209,9 @@ def test_rail_thumbnails_and_credits_line(env, monkeypatch):
     cs = cards(html)
     # the second shirt: a 120px thumbnail, alt text with his name (the pick's is the 250px file, shown at 84px)
     assert f'<img src="{THUMB}120px-Russia-Spain_2017_%2811%29.jpg" alt="Photo of {htmllib.escape(second["name"])}" width="120" height="150" loading="lazy"' in cs[1]
-    # the pick has none: initials, and a screen-reader reason
+    # the pick has none: the kit shirt with his initials, and a screen-reader reason
     ini = cx.initials(pick["name"])
-    assert f'<span class="ph-ini" aria-hidden="true">{ini}</span>' in cs[0] and "<img src=\"https://upload" not in cs[0]
+    assert '<svg class="ph-kit"' in cs[0] and f">{ini}</text>" in cs[0] and "<img src=\"https://upload" not in cs[0]
     assert "not shown, no image on Wikidata." in cs[0]
     line = html.split('<p class="ph-credits">', 1)[1].split("</p>", 1)[0]
     who = second.get("surname") or cx.surname(second["name"])
