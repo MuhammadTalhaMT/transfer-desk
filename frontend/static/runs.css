@@ -18,6 +18,8 @@
 .runs-list .ac-id a:hover{color:var(--brand-ink);text-decoration:underline;text-underline-offset:3px}
 .ac-q{font-weight:700;color:var(--ink);overflow-wrap:anywhere}
 .ac-ans{margin-top:2px;font-size:13px;color:var(--ink-3);display:flex;gap:4px 10px;flex-wrap:wrap;align-items:center}
+.ac-open{display:inline-block;margin-top:4px;font-size:13px;font-weight:700;color:var(--brand-ink)}
+.ac-open:hover{text-decoration:underline}
 .ac-chk{font-size:12px;font-weight:700;padding:1px 8px;border-radius:99px}
 .ac-chk.is-good{background:var(--good-soft);color:var(--good)}
 .ac-chk.is-bad{background:var(--bad-soft);color:var(--bad)}

@@ -69,9 +69,10 @@
     var t = e.target;
     var row = t.closest("tr[data-href]");
     if (row && !t.closest("a, button")) {
-      var ra = row.querySelector("a[hx-get]");
-      if (e.metaKey || e.ctrlKey || e.shiftKey) window.open(row.getAttribute("data-href"), "_blank");
-      else if (ra && window.htmx) ra.click(); else window.location.href = row.getAttribute("data-href");
+      /* A row with an answer opens it on Ask; a row without one shows its steps here (the R-number link). */
+      var href = row.getAttribute("data-href"), ra = row.querySelector("a[hx-get]");
+      if (e.metaKey || e.ctrlKey || e.shiftKey) window.open(href, "_blank");
+      else if (href.indexOf("/runs") === 0 && ra && window.htmx) ra.click(); else window.location.href = href;
     }
   });
   TDA.on("afterSettle", function (e) {

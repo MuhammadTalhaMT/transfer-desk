@@ -234,7 +234,7 @@
   </div>
   <div class="acts">
     {%- if p.run_id %}
-    <a class="btn btn-ghost{{ ' btn-sm' if hist else '' }}" href="/runs/{{ p.run_id }}" aria-label="Review run {{ m.catno('R', p.run_id) }}{% if names_line %}: {{ names_line }}{% endif %}">Review</a>
+    <a class="btn btn-ghost{{ ' btn-sm' if hist else '' }}" href="/?run_id={{ p.run_id }}" aria-label="Review the answer of run {{ m.catno('R', p.run_id) }}{% if names_line %}: {{ names_line }}{% endif %}">Review</a>
     {%- endif %}
     {%- if st == "pending" %}
     <details class="edit"><summary class="btn btn-ghost">Edit</summary>

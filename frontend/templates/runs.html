@@ -47,10 +47,14 @@
       {%- set on = sel is not none and sel.id == r.id %}
       {%- set names = r.pick_names if (r.pick_names is defined and r.pick_names) else [] %}
       {%- set chk = r.explanation_check if r.explanation_check is defined else none %}
-      <tr aria-selected="{{ 'true' if on else 'false' }}" data-href="/runs?run_id={{ r.id }}">
-        <td class="ac-id"><a href="/runs?run_id={{ r.id }}" hx-get="/runs?run_id={{ r.id }}" hx-target="#runDetail" hx-select="#runDetail" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#runDetail" hx-sync="closest tbody:replace" {% if on %}aria-current="true"{% endif %}><b>{{ m.catno("R", r.id) }}</b><span class="row-spin" aria-hidden="true"></span></a><div class="small muted">{{ trig(r.trigger) }}</div><div class="small muted ac-when">{{ m.date(r.created_at) }}{% if r.created_at and (r.created_at|string)|length > 15 %} {{ (r.created_at|string)[11:16] }}{% endif %}</div></td>
+      {#- A run with a question opens its full answer on Ask (a follow-up has no answer page of its own); the
+          R-number link shows the run's steps and cost below the table. -#}
+      {%- set _ans = r.question and not (r.question|string).startswith("Follow-up on") %}
+      <tr aria-selected="{{ 'true' if on else 'false' }}" data-href="{{ '/?run_id=' ~ r.id if _ans else '/runs?run_id=' ~ r.id }}">
+        <td class="ac-id"><a href="/runs?run_id={{ r.id }}" title="Show its steps and cost" hx-get="/runs?run_id={{ r.id }}" hx-target="#runDetail" hx-select="#runDetail" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#runDetail" hx-sync="closest tbody:replace" {% if on %}aria-current="true"{% endif %}><b>{{ m.catno("R", r.id) }}</b><span class="row-spin" aria-hidden="true"></span></a><div class="small muted">{{ trig(r.trigger) }}</div><div class="small muted ac-when">{{ m.date(r.created_at) }}{% if r.created_at and (r.created_at|string)|length > 15 %} {{ (r.created_at|string)[11:16] }}{% endif %}</div></td>
         <td class="qtext">{% if r.question %}<span class="ac-q">"{{ r.question }}"</span>{% else %}<span class="muted">{{ "No question; " ~ trig(r.trigger)|lower ~ " run" }}</span>{% endif %}
           {%- if names %}<div class="ac-ans">Answer: {{ names|join(" + ") }}{% if chk == "passed" %}<span class="ac-chk is-good">answer checked</span>{% elif chk == "failed" %}<span class="ac-chk is-bad">check failed</span>{% endif %}</div>{% endif %}
+          {%- if _ans %}<a class="ac-open" href="/?run_id={{ r.id }}">Open answer</a>{% endif %}
           {%- if r.source_run_id %}<div class="small muted">Re-solve of {{ m.catno("R", r.source_run_id) }}</div>{% endif %}
           {%- if r.error %}<div class="small err-msg">{{ r.error }}</div>{% endif %}</td>
         <td class="ac-st">{% if r.status != "ok" %}{{ m.status_chip(r.status) }}{% endif %}</td>

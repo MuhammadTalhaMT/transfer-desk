@@ -81,7 +81,8 @@ def test_approvals_page_shows_counters_avatars_and_a_review_link(env):
     assert "Nothing is sent to the club until you approve it." in html
     p = next(p for p in repo.list_proposals(con, "pending") if p.run_id == run.id)
     art = html.split(f'id="prop-{p.id}"', 1)[1].split("</article>", 1)[0]
-    assert f'href="/runs/{run.id}"' in art and ">Review<" in art
+    assert f'href="/?run_id={run.id}"' in art and ">Review<" in art  # Review opens the full answer on Ask
+    assert client.get(f"/?run_id={run.id}").status_code == 200
     assert 'class="avs' in art and pick_name(con, run) in art
     assert "None" not in re.sub(r"<[^>]+>", " ", art)  # no credit or value prints the word None
 
@@ -131,8 +132,10 @@ def test_activity_page_shows_tiles_and_the_answer_per_row(env):
     t = rv.activity_view(con)["totals"]
     assert ">Answers checked<" in html and f"{t['passed']}/{t['checked']}" in html
     assert ">Requests<" in html and ">Total AI cost<" in html and ">Average time<" in html
-    row = html.split(f'data-href="/runs?run_id={run.id}"', 1)[1].split("</tr>", 1)[0]
+    row = html.split(f'data-href="/?run_id={run.id}"', 1)[1].split("</tr>", 1)[0]
     assert f"Answer: {pick_name(con, run)}" in row
+    assert f'<a class="ac-open" href="/?run_id={run.id}">Open answer</a>' in row  # the full answer on Ask
+    assert f'<a href="/runs?run_id={run.id}" title="Show its steps and cost"' in row  # the trace stays a click away
 
 
 # ---------------------------------------------------------------- Run detail

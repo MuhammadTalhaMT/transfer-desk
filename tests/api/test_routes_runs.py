@@ -87,7 +87,7 @@ def test_runs_page_lists_questions_and_traces_the_selected_run(env):
     assert r.status_code == 200
     html = r.text
     assert PDF_QUERY in html  # the Question column
-    row = html.split(f'data-href="/runs?run_id={run.id}"', 1)[0].rsplit("<tr", 1)[1]
+    row = html.split(f'data-href="/?run_id={run.id}"', 1)[0].rsplit("<tr", 1)[1]  # a row opens the full answer
     assert 'aria-selected="true"' in row
     # the Gantt: each tool call as a labelled bar with its own duration, and the cost row
     assert 'class="gantt"' in html and "Find candidates" in html and "Solve" in html
