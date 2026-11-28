@@ -473,6 +473,9 @@ pages["replay.html"] = ("replay.html", base_ctx(
 def main() -> None:
     env = Environment(loader=FileSystemLoader(FRONTEND / "templates"), autoescape=True, undefined=StrictUndefined,
                       trim_blocks=False, lstrip_blocks=False)
+    from backend.api.context import memory_items
+
+    env.globals["memory_items"] = memory_items  # as backend/api/app.py registers it
     OUT.mkdir(parents=True, exist_ok=True)
     if (OUT / "static").exists():
         shutil.rmtree(OUT / "static")

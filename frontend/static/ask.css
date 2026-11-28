@@ -246,6 +246,22 @@
 .rl-toggle:focus-visible,.pm-open:focus-visible,.dl-seg input:focus-visible+span,.pc-more>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .chev{display:inline-block;width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .25s}
 [aria-expanded="true"]>.chev,details[open]>summary .chev{transform:translateY(1px) rotate(-135deg)}
+/* "Remembered: N": one chip for what memory added; the list opens under it, over the page */
+.mem{position:relative}
+.mem>summary{cursor:pointer;list-style:none;gap:8px}
+.mem>summary::-webkit-details-marker{display:none}
+.mem>summary:hover{background:var(--hover)}
+.mem>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.mem-pop{position:absolute;left:0;top:calc(100% + 8px);z-index:40;width:min(420px,calc(100vw - 32px));background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:12px 14px;font-size:14px;font-weight:500}
+.mem-h{font-size:12.5px;color:var(--muted);margin-bottom:6px}
+.mem-pop ul{list-style:none;margin:0;padding:0}
+.mem-pop li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line-2)}
+.mem-pop li:first-child{border-top:0}
+.mem-pop .x{flex:none;border:0;background:transparent;width:28px;height:28px;padding:0;display:grid;place-items:center;color:var(--muted);border-radius:50%;cursor:pointer}
+.mem-pop .x:hover{color:var(--ink);background:var(--hover)}
+.mem-pop .x svg{width:11px;height:11px}
+.mem-edit{flex:none;font-size:13px;font-weight:700;color:var(--brand-ink)}
+.mem-f{font-size:12.5px;color:var(--muted);margin-top:6px}
 .readline .assumed summary{display:inline-flex;align-items:center;gap:6px;list-style:none;color:var(--brand-ink);font-weight:700;font-size:14px;min-height:28px}
 .readline .assumed summary::-webkit-details-marker{display:none}
 .readline .assumed summary::after{content:"";width:6px;height:6px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .25s}

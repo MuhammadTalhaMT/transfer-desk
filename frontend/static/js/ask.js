@@ -518,6 +518,13 @@
     var el = e.detail && e.detail.elt;
     /* hx-disabled-elt turns Solve back on when the (now instant) POST returns: keep it off while progress shows. */
     if (el && (el.id === "askForm" || el.id === "result") && $("#result.progress")) window.setTimeout(function () { if ($("#result.progress")) setBusy(true); }, 0);
+    /* An x in the "Remembered" list removed its line: the chip counts what is left, and goes when nothing is. */
+    var mem = el && el.closest && el.closest("details.mem");
+    if (mem && e.detail.successful) window.setTimeout(function () {
+      var n = mem.querySelectorAll(".mem-pop li").length, s = mem.querySelector("summary");
+      if (!n) { mem.remove(); return; }
+      s.firstChild.nodeValue = "Remembered: " + n;
+    }, 0);
   });
 
   /* ------------------------------------------------------------ the shell's hook points (js/shell.js) */
@@ -525,6 +532,8 @@
   TDA.on("click:chart", function (e) { return !!chartClick(e); });
   TDA.on("click", function (e) {
     var t = e.target;
+    /* The "Remembered" list closes on a click anywhere else (it does not consume the click). */
+    $$("details.mem[open]").forEach(function (d) { if (!d.contains(t)) d.open = false; });
     /* An example asks through #askForm: the question box shows what was asked, Solve spins, and
        hx-disabled-elt turns every example off until the answer lands (an ask takes 7 to 14 s). */
     var ex = t.closest(".examples [data-ask]"), af = $("#askForm"), qi = $("#qInput");
@@ -545,6 +554,8 @@
     return false;
   });
   TDA.on("escape", function () {
+    var mem = $("details.mem[open]");
+    if (mem) { mem.open = false; mem.querySelector("summary").focus(); return true; }
     if (ctip && ctip.style.visibility === "visible") { hideTip(); return true; }
     if (selPid) { setSel(null); return true; }
     return false;

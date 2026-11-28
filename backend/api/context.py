@@ -2387,6 +2387,48 @@ def match_memory_note(con, note: str) -> list[int]:
     return []
 
 
+_MEM_LEAGUE = re.compile(r"^Our club plays in (.+?)(?: \((\S+)\))?\.?$")
+_MEM_CLUB = re.compile(r"^Club (.+) \(club \d+\) from the club profile\.$")
+_MEM_TARGET = re.compile(r"^Target league (\S+) \((.+)\) from the club profile\.$")
+_MEM_EXCLUDED = re.compile(r'^Excluded (.+) \(player \d+\), (?:rejected in proposal (P-\d+)|excluded by a stated preference)(?:: "(.*)")?\.$')
+_MEM_AGE = re.compile(r"^Maximum age (\d+) from a stated preference\.$")
+_MEM_PROFILE = re.compile(r"^(Budget|Positions?|Non-EU places|Free squad places) (.+) from your club profile\.$")
+
+
+def memory_items(notes: list[str] | None) -> list[dict]:
+    """The "Remembered" list under an answer (partials/result.html): each `applied_from_memory` line in plain words.
+
+    Each item: `label` (what the list shows), `note` (the verbatim line, which POST /preferences/remove matches;
+    None when that route cannot remove it, so the list links to the club profile instead), `why` (a hover title or
+    None). The club and its league lines become one "Your club" item; club items come first, then the profile
+    defaults, then the rest in their stored order. Line formats: backend/agent/memory.py and repo.club_profile_line."""
+    club = league = None
+    first: list[dict] = []
+    rest: list[dict] = []
+    for note in notes or []:
+        if m := _MEM_CLUB.match(note):
+            club = m.group(1)
+        elif m := _MEM_LEAGUE.match(note):
+            league = league or m.group(1)
+        elif m := _MEM_TARGET.match(note):
+            league = m.group(2)
+        elif m := _MEM_PROFILE.match(note):
+            first.append({"label": f"{m.group(1)}: {m.group(2)}, from your club profile", "note": note, "why": None})
+        elif m := _MEM_EXCLUDED.match(note):
+            how = f"you rejected {m.group(2)}" if m.group(2) else "you asked"
+            rest.append({"label": f"Leaving out {m.group(1)}: {how}", "note": note,
+                         "why": f'Your reason: "{m.group(3)}"' if m.group(3) else None})
+        elif m := _MEM_AGE.match(note):
+            rest.append({"label": f"Age {m.group(1)} or younger: you asked", "note": note, "why": None})
+        else:
+            rest.append({"label": note.rstrip("."), "note": note, "why": None})
+    head: list[dict] = []
+    if club or league:
+        label = f"Your club: {club} ({league})" if club and league else f"Your club: {club}" if club else f"Your league: {league}"
+        head.append({"label": label, "note": None, "why": "From your club profile. Change it there."})
+    return head + first + rest
+
+
 # ---------------------------------------------------------------- Runs
 
 

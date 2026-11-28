@@ -137,9 +137,26 @@
               "Source: candidate_pool in backend/data/asof.py; the counts are this run's stored pool_points."]) }}
   {%- elif pool_n %}<span class="chip">{{ pool_n }} {{ plural }}, {{ pool_in_reach }} affordable</span>{% endif %}
   {%- if clarify %}<span class="chip slot-empty"><span>{{ clarify.missing }}</span><i aria-hidden="true"></i><span class="sr">(not given yet)</span></span>{% endif %}
-  {%- for note in (spec.applied_from_memory or []) %}
-  <span class="chip edit">From memory: {{ note }}<button type="button" class="x" hx-post="/preferences/remove" hx-vals='{{ {"note": note}|tojson }}' hx-target="closest .chip" hx-swap="outerHTML" aria-label="Stop applying: {{ note }}">{{ m.icon("x") }}</button></span>
-  {%- endfor %}
+  {#- What memory added (backend/api/context.py memory_items): one chip that opens the list, each line in plain
+      words. An x stops applying that line to later questions (POST /preferences/remove with the verbatim line); the
+      club line is changed on /club. -#}
+  {%- set _mem = memory_items(spec.applied_from_memory or []) %}
+  {%- if _mem %}
+  <details class="mem">
+    <summary class="chip edit" title="Things saved earlier and used for this question without you asking">Remembered: {{ _mem|length }}<span class="chev" aria-hidden="true"></span></summary>
+    <div class="mem-pop">
+      <p class="mem-h">Used for this question without you asking</p>
+      <ul>
+        {%- for it in _mem %}
+        <li{% if it.why %} title="{{ it.why }}"{% endif %}><span>{{ it.label }}</span>
+          {%- if it.note %}<button type="button" class="x" hx-post="/preferences/remove" hx-vals='{{ {"note": it.note}|tojson }}' hx-target="closest li" hx-swap="outerHTML" aria-label="Stop applying: {{ it.label }}">{{ m.icon("x") }}</button>
+          {%- else %}<a href="/club" class="mem-edit">Change</a>{% endif %}</li>
+        {%- endfor %}
+      </ul>
+      <p class="mem-f">An x stops using that line for your next questions. This answer stays as it is.</p>
+    </div>
+  </details>
+  {%- endif %}
   {%- if _editable %}
   {%- set _rl_open = _srid0 or solution.status == "infeasible" %}
   <button type="button" class="rl-toggle" id="rulesT" aria-expanded="{{ 'true' if _rl_open else 'false' }}" aria-controls="rulesPanel">Edit club rules<span class="chev" aria-hidden="true"></span></button>
