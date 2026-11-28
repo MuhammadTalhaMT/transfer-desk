@@ -537,329 +537,9 @@
 {%- endif %}
 {%- endset %}
 
-<div class="charts" id="charts">
-{%- if rails %}
-{%- set beat_help_src = "Beat-pool model, trained only on outcomes realised before " ~ as_of ~ (", bundle " ~ model_bundle if model_bundle else "") -%}
-{%- set _run_q = ("?run_id=" ~ run_id) if run_id is not none else "" -%}
-{%- for rl in rails %}
-{%- set hs = rl.hangers -%}
-{%- set rnoun = rl.noun if rl.noun is defined else noun -%}
-{%- set rplural = rl.plural if rl.plural is defined else plural -%}
-{%- set h = hs[0] -%}
-{%- set first_rail = loop.first -%}
-{%- set sn = h.get("surname") or h.name -%}
-{%- set pb = h.get("p_beat_pool") -%}
-{%- set lo, hi = h.get("value_lo"), h.get("value_hi") -%}
-{%- set lg = h.get("league_name") -%}
-{%- set cz = h.get("citizenship") -%}
-{%- set czs = h.get("citizenship_source") -%}
-{%- set cz_from = (" Citizenship (" ~ cz ~ ") from Wikidata's recorded citizenships (P27, CC0, pinned export), not the player row." if czs == "Wikidata" else (" Citizenship (" ~ cz ~ ") from an added nationality source, not the player row." if czs == "extra" else " Citizenship from the player row.")) if cz else "" -%}
-{%- set _ph = rl.photos.get(h.player_id|string) if rl.photos is defined else none -%}
-{%- set _bd = _badges.get(h.player_id|string) -%}
-{%- set _gain = h.ev_eur - h.price_eur -%}
-{%- set _close = verdict.close if (verdict and first_rail and spec.problem_type == "sign_one") else none -%}
-{#- The close-call player opens his summary when he has one (any shortlist player does); otherwise his report. -#}
-{%- set _cns = namespace(pm=false) -%}
-{%- if _close and _close.pid is defined and _close.pid is not none %}{% for _rl in rails %}{% for _a in _rl.hangers %}{% if _a.player_id|string == _close.pid|string %}{% set _cns.pm = true %}{% endif %}{% endfor %}{% endfor %}{% endif -%}
-<div class="rail-wrap">
-  <h2 class="sec-t rail-label">{{ rl.label if rl.label else "Our pick" }}</h2>
-  <article class="hanger pick" data-flip-id="p-{{ h.player_id }}" data-pid="{{ h.player_id }}" aria-label="Rank 1, {{ h.name }}">
-    {#- Photo credit as plain text, for the photo's tooltip; the linked credit sits in "Sources & method" below. -#}
-    {%- set _phc = (_ph.credit if _ph.source == "api_football" else ("Photo: " ~ _ph.author ~ ", " ~ _ph.licence ~ ", Wikimedia Commons" if _ph.source == "wikimedia" else "")) if (_ph and _ph.shown) else "" %}
-    <p class="pc-answer">Sign <b>{{ h.name }}</b> for about <b>{{ m.money(h.price_eur) }}</b>. He should be worth <b>{{ m.money(h.ev_eur) }}</b> in 2 years, <b>{{ m.money(_gain|abs) }} {{ "more" if _gain >= 0 else "less" }} than he costs</b>.</p>
-    <div class="pc-hero{{ ' has-pitch' if (pitch and first_rail) else '' }}">
-      <figure class="pc-photo">
-        <button type="button" class="pm-open" data-pm="{{ h.player_id }}" aria-label="Open the summary for {{ h.name }}"{% if _phc %} title="{{ _phc }}"{% endif %}>
-        {%- if _ph %}<span class="ph-pt ph-th">{{ m.kit(_ph.initials, h.name) }}{% if _ph.shown %}<img src="{{ _ph.src }}" alt="{{ _ph.alt }}" width="250" height="312" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% else %}<span class="sr">{{ _ph.alt }}: not shown, {{ _ph.reason_text }}.</span>{% endif %}</span>
-        {%- else %}<span class="ph-pt ph-th">{{ m.kit(none, h.name) }}</span>{% endif %}</button>
-      </figure>
-      <div class="pc-id">
-        <p class="pc-name"><a class="nm-a" href="/players/{{ h.player_id }}{{ _run_q }}">{{ h.name }}</a></p>
-        <div class="cl tagline">{% if h.get("age") is not none %}Age {{ h.age }} · {% endif %}{{ h.sub_position }} · {{ h.get("club_name") or "Club not on record" }}{% if lg %} · {% if h.get("league_flag") %}<span class="fl-nw">{{ m.flag(h.get("league_flag"), _st) }}{{ lg }}</span>{% else %}{{ lg }}{% endif %}{% endif %}{% if h.get("foot") %} · {{ h.foot|capitalize }} foot{% endif %}{% if not _bd %}{% if cz %} · {{ cz }}{% endif %}{% if "is_eu" in h %}, {{ "counts as EU" if h.is_eu is true else ("non-EU" if h.is_eu is false else "EU status unknown") }}{% endif %}{% endif %}{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Club, age, foot and citizenship of " ~ h.name, ("data", "Club on " ~ as_of ~ ": the latest transfer or appearance dated before it. Age in completed years on that date, from the date of birth. Foot from the player row." ~ cz_from), prov) }}</div>
-        <div class="pc-tags">
-          {#- When the pick keeps first place in under half the re-solves, it leads; it is not a firm recommendation. -#}
-          <span class="tag good">{{ m.icon("check") }}{{ "Leading pick" if (_close and verdict.sens_keep * 2 < verdict.sens_total) else "Recommended" }}</span>
-          {%- if _close %}<span class="tag warn">Close call with {% if _cns.pm %}<button type="button" class="pm-open tag-who" data-pm="{{ _close.pid }}" aria-label="Open the summary for {{ _close.full }}">{{ _close.name }}</button>{% elif _close.pid is defined and _close.pid is not none %}<a class="tag-who" href="/players/{{ _close.pid }}{{ _run_q }}">{{ _close.name }}</a>{% else %}{{ _close.name }}{% endif %}</span>{% endif %}
-          {%- if _bd %}<span class="tag-c"><span class="eu-badge {{ _bd.kind }}">{{ m.flag(_bd.get("flag"), _st) }}{{ _bd.text }}</span>{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Citizenship of " ~ h.name, ("data", "Citizenships from the player row plus Wikidata's recorded citizenships, both present-day values; the one shown is the one that decides." ~ cz_from ~ " Counts as EU on " ~ as_of ~ " when any is EU, EEA or Swiss, or, for a LaLiga target, a Cotonou (ACP) state's, by backend/data/eu.py; a missing citizenship counts as non-EU, as the solver counts it." ~ (" Places counted against this run's non-EU cap of " ~ cap ~ "." if cap is not none else " This run sets no non-EU cap.")), prov) }}</span>{% endif %}
-          {%- set _fls = (((rigor.get("flags") or []) if rigor else []) | selectattr("player_id", "equalto", h.player_id) | list) or ([h.avail_flag] if h.get("avail_flag") else []) %}
-          {%- for _fl in _fls %}
-          <details class="cl avail-flag" data-flag="{{ _fl.kind }}"><summary><span class="eu-badge non">{{ _fl.label }}</span></summary><p class="small">{{ _fl.text }}</p></details>
-          {%- endfor %}
-        </div>
-        {#- Only for a past date (a replay, or a run viewed later): a live ask always uses today's data. -#}
-        {%- set _tdy = ((today() if today is callable else today) if today is defined else none) %}
-        {%- if _tdy is none or m.date(as_of) != m.date(_tdy) %}
-        <p class="pc-asof">{{ m.icon("cal") }}Uses only data known on {{ as_of }}</p>
-        {%- endif %}
-        <a class="btn btn-ghost btn-sm pc-report" href="/players/{{ h.player_id }}{{ _run_q }}">See his full player report{{ m.icon("arrow") }}</a>
-      </div>
-      {%- if pitch and first_rail %}
-      <div class="pc-pitch">
-        <svg class="pitch" viewBox="0 0 420 260" role="img" aria-label="{{ pick.sub_position }} zone on the pitch">
-          <rect class="turf" x="1" y="1" width="418" height="258" rx="8"/>
-          <g class="ln"><rect x="14" y="14" width="392" height="232"/><line x1="210" y1="14" x2="210" y2="246"/><circle cx="210" cy="130" r="30"/><rect x="14" y="72" width="52" height="116"/><rect x="354" y="72" width="52" height="116"/><rect x="14" y="104" width="18" height="52"/><rect x="388" y="104" width="18" height="52"/></g>
-          {%- if pitch.zone %}<rect class="zone" x="{{ pitch.zone[0] }}" y="{{ pitch.zone[1] }}" width="{{ pitch.zone[2] }}" height="{{ pitch.zone[3] }}" rx="10"/>{% endif %}
-          {%- for o in pitch.others %}<circle class="other" cx="{{ o[0] }}" cy="{{ o[1] }}" r="9"/>{% endfor %}
-          {%- if pitch.tok %}{% set _tr = pitch.tok[0] + 30 + (pick.sub_position | length) * 9 > 414 %}<g class="tokg"><circle class="tok" cx="{{ pitch.tok[0] }}" cy="{{ pitch.tok[1] }}" r="17"/><text class="tok-t" x="{{ pitch.tok[0] }}" y="{{ pitch.tok[1] + 4 }}" text-anchor="middle">{{ pitch.initials }}</text><text class="tok-l" x="{{ pitch.tok[0] - 26 if _tr else pitch.tok[0] + 26 }}" y="{{ pitch.tok[1] + 5 }}" text-anchor="{{ 'end' if _tr else 'start' }}">{{ pick.sub_position }}</text></g>{% endif %}
-        </svg>
-        <p class="pc-pcap">{{ pick.sub_position }}, the slot you asked for {{ m.q("Where he plays", "The position the club asked for, marked on the pitch. The solver only fills the slot you asked for.", "players.sub_position, as of " ~ as_of,
-          expert=[{"f": "slot: Σ x_i over sub_position = " ~ pick.sub_position ~ "  =  n"},
-                  "sub_position is players.sub_position, the snapshot's value, assumed stable over a career: a winger retrained as a full-back carries the new position back in time (backend/data/asof.py).",
-                  "The shaded zone is a drawing of that position, not tracking data; there is no event data in the snapshot."]) }}</p>
-      </div>
-      {%- endif %}
-    </div>
-    <div class="pc-tiles">
-      <div class="pc-tile"><span class="lbl">Estimated fee {{ m.q("Price", "What we expect him to cost: his latest market value before " ~ as_of ~ ", times the ratio of fee to value that clubs paid in earlier deals.", "player_valuations and transfers, as of " ~ as_of,
-          expert=[{"f": "price = mv_as_of × r,   r = median( fee / mv before the fee )"},
-                  "mv_as_of: the latest player_valuations row before " ~ as_of ~ ". r: every fee-paid transfer before " ~ as_of ~ ", each fee over the player's latest valuation in the 365 days before it. The median, so record fees cannot move it.",
-                  "Measured on 1 July 2021, 2022 and 2023: r = 1.000 (backend/data/price.py). The real fee is only ever shown beside the proxy, never mixed in."]) }}</span>
-        <span class="big">{{ m.money(h.price_eur) }}{{ m.cite(h.get("citations"), ("player_valuations",), "Price of " ~ h.name, ("proxy", "Latest market value before the as-of date times the fee/value ratio fitted on fee-paid transfers before that date."), prov) }}</span>
-        <span class="small">of the {{ m.short(budget) }} budget</span>
-        <span class="meter" role="img" aria-label="{{ m.money(h.price_eur) }} of the {{ m.money(budget) }} budget"><span class="fill" style="width:{{ [h.price_eur / budget * 100, 100]|min if budget else 0 }}%"></span></span></div>
-      <div class="pc-tile"><span class="lbl">Worth in 2 years {{ m.q("Value in 2 years", "Our best guess of his market value two years from now. The bar below is the range it lands in 8 times out of 10. It can fall below the price.", "Value model with an 80% conformal range, trained on outcomes before " ~ as_of,
-          expert=[{"f": "EV = mv × exp(q50);   range = mv × exp(min(q10 − Q, q50)) to mv × exp(max(q90 + Q, q50))"},
-                  "q10, q50, q90: gradient-boosted quantile regressions (pinball loss) of 24-month log growth, trained on 1 July cohorts whose outcomes fall before " ~ as_of ~ ".",
-                  "Q: the conformal offset (CQR), the ceil((n + 1) × 0.8)-th smallest conformity score on the calibration cohort; it can be negative, which narrows the range. The ends are clamped at q50 (apply_cqr in backend/models/value.py). All of it assumes he is still valued in 24 months.",
-                  "Coverage is checked on past summers: reports/backtest.json, headline.coverage_pool."]) }}</span>
-        <span class="big">{{ m.money(h.ev_eur) }}{{ m.cite(h.get("citations"), ("player_valuations",), "Value in 2 years of " ~ h.name, ("model", "Median (q50) of the value model's 24-month growth forecast, applied to his latest market value before " ~ as_of ~ "."), prov) }}</span>
-        <span class="small">{% if lo is not none and hi is not none %}middle of {{ m.short(lo) }} to {{ m.short(hi) }}{% else %}middle estimate{% endif %}</span></div>
-      <div class="pc-tile"><span class="lbl">Chance he outgrows peers {% if pb is not none %}{{ m.q("Chance to beat a typical " ~ rnoun, "Line up every " ~ rnoun ~ " in the pool, at any price. Will " ~ sn ~ "'s value grow more over two years than the one in the middle? " ~ m.pct(pb) ~ " means picks given this chance did that about " ~ ((pb * 10)|round|int) ~ " times in 10 in past seasons.", beat_help_src, "What does " ~ m.pct(pb) ~ " mean?",
-          expert=[{"f": "p_beat_pool = P( ln(mv_24m / mv_now) > median over the same sub_position )"},
-                  "Gradient-boosted classifier on the value features, isotonic-calibrated on the 1 July cohort at least two years before " ~ as_of ~ " and clipped to the Laplace rates of its bottom and top tenths.",
-                  "The median is over the whole 900-minute position pool, not the affordable band, and counts only players still valued at 24 months. The objective does not read this number.",
-                  "Checked on past picks by the calibration plot on Track record (reports/backtest.json, panel.calibration)."]) }}{% endif %}</span>
-        <span class="big"><span class="fig" data-v="{{ pb if pb is not none else '' }}">{{ m.pct(pb) }}</span>{% if pb is not none %}{{ m.cite(none, (), "Chance to beat a typical " ~ rnoun ~ ", " ~ h.name, ("model", "Beat-pool classifier: the chance " ~ sn ~ "'s market value grows more over 24 months than the median " ~ rnoun ~ " of the whole position pool, scored on data before " ~ as_of ~ "."), prov) }}{% endif %}</span>
-        <span class="small"><span class="cl2">chance to beat a typical {{ rnoun }}</span></span></div>
-      <div class="pc-tile"><span class="lbl">Chance he plays {{ m.q("Plays regularly", "How likely he is to play regular minutes next season in the league he would join: " ~ (m.int(fitm) if fitm else "the threshold of") ~ " or more league minutes" ~ (", about ten full matches" if fitm == 900 else "") ~ ".", "Fit model; minutes from appearances before " ~ as_of ~ "; threshold stored with this run",
-          expert=[{"f": "p_fit = P( target-league minutes, season after as_of ≥ " ~ (m.int(fitm) if fitm else "threshold") ~ " )"},
-                  "Minutes count from the decision date to 1 September of the next year. The target league is the buying club's league when the question names one, else his own; a player outside it is scored as a mover.",
-                  "Features: the value features plus the shrunk adaptation rate of his league into the target league.",
-                  "Raw gradient-boosted probability, not isotonic-calibrated: isotonic made it worse in three of the four headline years. Movers are over-predicted in 5 of 6 years (backend/models/fit.py)."]) }}</span>
-        <span class="big">{{ m.pct(h.get("p_fit")) }}{{ m.cite(none, (), "Plays regularly, " ~ h.name, ("model", "Fit classifier: the chance he plays " ~ (m.int(fitm) if fitm else "the threshold") ~ " or more league minutes next season, scored on data before " ~ as_of ~ "."), prov) }}</span>
-        <span class="small">{{ m.int(fitm) if fitm else "Regular" }}{{ "+" if fitm else "" }} league minutes{% if h.get("prev_minutes") is not none %}; {{ m.int(h.prev_minutes) }} in the last 12 months{{ m.cite(none, (), "Minutes of " ~ h.name, ("data", "Minutes in all recorded competitions in the 365 days before " ~ as_of ~ ", summed from appearances dated before it."), prov) }}{% endif %}</span></div>
-    </div>
-    {%- if lo is not none and hi is not none and hi > lo %}
-    {%- set _a = ([lo, h.price_eur]|min) * 0.88 %}{% set _b = ([hi, h.price_eur]|max) * 1.06 %}{% set _w = _b - _a %}
-    {%- set _plo, _phi = (lo - _a) / _w * 100, (hi - _a) / _w * 100 %}{% set _pev, _pfee = (h.ev_eur - _a) / _w * 100, (h.price_eur - _a) / _w * 100 %}
-    <div class="pc-range">
-      <div class="rg-bar" role="img" aria-label="Value in 2 years: 8 in 10 times between {{ m.money(lo) }} and {{ m.money(hi) }}, middle {{ m.money(h.ev_eur) }}; his fee {{ m.money(h.price_eur) }}">
-        <span class="rg-track"></span><span class="rg-band" style="left:{{ _plo|round(2) }}%;width:{{ (_phi - _plo)|round(2) }}%"></span>
-        <span class="rg-mark{{ ' at-l' if _pev < 14 else (' at-r' if _pev > 86 else '') }}" style="left:{{ _pev|round(2) }}%"><span class="rg-t">Worth {{ m.short(h.ev_eur) }}</span></span>
-        <span class="rg-mark fee{{ ' at-l' if _pfee < 14 else (' at-r' if _pfee > 86 else '') }}" style="left:{{ _pfee|round(2) }}%"><span class="rg-t">Fee {{ m.short(h.price_eur) }}</span></span>
-      </div>
-      <p class="rg-cap"><span class="vr">8 in 10 times he is worth {{ m.short(lo) }} to {{ m.short(hi) }} in 2 years.{{ m.cite(none, (), "80% range of " ~ h.name ~ ", " ~ m.short(lo) ~ " to " ~ m.short(hi), ("model", "q10 and q90 of the value model's conformal 24-month growth interval, applied to the same latest market value as the middle figure."), prov) }}</span>
-        {%- set _lo, _fee = m.money(lo), m.money(h.price_eur) %} <span class="lowline">Low end {{ _lo }}, {{ "at" if _lo == _fee else ("below" if lo < h.price_eur else "above") }} his {{ _fee }} fee</span></p>
-    </div>
-    {%- endif %}
-    {%- set _recs = (records | selectattr("position", "equalto", h.sub_position) | list) if records|length > 1 else (records if first_rail else []) %}
-    {%- set _low = lo is not none and lo < h.price_eur %}
-    {%- set _pf = h.get("p_fit") %}
-    {%- set _bud = first_rail and budget_from_profile is defined and budget_from_profile %}
-    {#- The minutes estimate leans on the league average when few past players made his move (settle_view). -#}
-    {%- set _st5 = settle if (first_rail and spec.problem_type == "sign_one" and settle is defined and settle) else none %}
-    {%- set _thin = _st5 and (not _st5.same) and _st5.n is not none and _st5.n < 10 and _pf is not none %}
-    {%- if _close or _bud or _thin or _low or (_pf is not none and _pf < 0.5) or _recs %}
-    <div class="pc-risk" role="note" aria-label="Before you decide">
-      <p class="pc-rk-h">{{ m.icon("warn") }}Before you decide</p>
-      <ul>
-        {%- if _close %}
-        <li><b>It is a close call.</b> {{ _close.lead }}. {{ m.q("Close call", "The ranking depends on how much the club values playing time against downside risk. We re-solved the same question with " ~ verdict.sens_total ~ " settings of those two weights: " ~ verdict.pick ~ " stays first in " ~ verdict.sens_keep ~ ", " ~ _close.split ~ ". The Track record page shows which setting has worked best on past seasons.", "Sensitivity grid of this run, " ~ verdict.sens_total ~ " re-solves", "What is a close call?",
-          expert=[{"f": obj_f},
-                  "Re-solved at " ~ grid_txt ~ ", " ~ verdict.sens_total ~ " cells: the cell at this run's weights reuses this solve, every other cell is a full MILP re-solve. A cell goes against the pick when the solver's changed flag says its selected set differs from the one at this run's weights.",
-                  "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ ". The default λ 0.5, κ 0.5 was chosen on the 2018 and 2019 summers (reports/sweep.md)."]) }}</li>
-        {%- endif %}
-        {%- if _bud %}
-        <li><b>The budget was assumed.</b> Your question gave none, so we used {{ m.money(spec.constraints.budget_eur) }} from your club profile. Ask again with your figure if it is different.</li>
-        {%- endif %}
-        {%- if _thin %}
-        <li><b>{{ "He may not play much, and that estimate is weak." if _pf < 0.5 else "His minutes estimate is weak." }}</b> {% if _st5.n == 0 %}Our data has no past moves from {{ _st5["from"] or "his league" }} to {{ _st5.to or "the new league" }}{% else %}Only {{ m.int(_st5.n) }} past {{ "player" if _st5.n == 1 else "players" }} moved from {{ _st5["from"] or "his league" }} to {{ _st5.to or "the new league" }}{% endif %}, so his {{ m.pct(_pf) }} chance of regular minutes leans on the league average.</li>
-        {%- endif %}
-        {%- if _low %}
-        <li><b>He could be worth less than his fee.</b> In the low case he is worth {{ m.money(lo) }} in 2 years, {{ m.money(h.price_eur - lo) }} under the {{ m.money(h.price_eur) }} fee.</li>
-        {%- endif %}
-        {%- if _pf is not none and _pf < 0.5 and not _thin %}
-        <li><b>He may not play much.</b> The fit model gives him {{ m.pct(_pf) }} to play {{ m.int(fitm) if fitm else "regular" }}{{ "+" if fitm else "" }} league minutes next season.</li>
-        {%- endif %}
-        {%- for rec in _recs %}
-        {%- set rsrc = rec.source ~ (", written " ~ rec.label if rec.label else "") ~ (", data " ~ rec.data_version if rec.data_version else "") %}
-        {#- One plain line; the counts, dates and data version sit behind its "?". -#}
-        {%- set _rdet = ((rec.position ~ ", asked as a one-player question. ") if records|length > 1 else "") ~ ((("Backtest" if rec.from_report else "Stored backtest") ~ " of " ~ rec.label ~ ((" (data " ~ rec.data_version ~ ")") if rec.data_version else "") ~ ": ") if rec.label else "")
-            ~ (m.int(rec.n) ~ " past " ~ rec.noun ~ " questions" ~ ((", " ~ rec.years) if rec.years else "") ~ ". The method's pick beat the median " ~ rec.noun ~ " in " ~ m.pct(rec.agent) ~ " of the " ~ m.int(rec.valued) ~ " picks still in the data (" ~ m.int(rec.left) ~ " of " ~ m.int(rec.n) ~ " left the covered leagues); the clubs' real signings did " ~ m.pct(rec.actual) ~ ((" of " ~ m.int(rec.actual_valued)) if rec.actual_valued else "") ~ "."
-               if rec.from_report else
-               m.int(rec.n) ~ " past " ~ rec.noun ~ " questions. The method's pick beat the median " ~ rec.noun ~ " in " ~ m.pct(rec.agent) ~ " of the picks still in the data; the clubs' real signings did " ~ m.pct(rec.actual) ~ ".") %}
-        <li class="rk-rec"><p class="record">{% if records|length > 1 %}{{ rec.position }}: {% endif %}<b>Our picks beat the typical {{ rec.noun }} {{ m.pct(rec.agent) }} of the time.</b> Clubs' real signings did {{ m.pct(rec.actual) }}.
-  {{ m.q("How we tested this", _rdet ~ " We went back to each summer, asked the agent the same kind of question using only data from before that date, and checked 24 months later whether the pick's value grew more than the middle " ~ rec.noun ~ " in that summer's pool. Picks that left the covered leagues have no value to compare, so they are counted apart.", rsrc, "About this test",
-      expert=["Walk-forward, one window per 1 July: models trained on outcomes before it; budget = ceil(the proxy price of the club's real signing); the solver picks from that position's pool without the buying club's own players.",
-              {"f": "beat = ln(mv_24m / mv_as_of) > median of the same sub_position in the window's 900-minute pool"},
-              "mv_24m: the latest valuation between as_of + 640 and as_of + 820 days. None means he left the covered leagues: reported apart, not counted in this rate.",
-              "Intervals: cluster bootstrap over questions that share a player (backend/backtest/run.py, stats.py)."]) }}</p></li>
-        {%- endfor %}
-      </ul>
-      {%- if _recs and record_stale and explanation is defined and explanation %}
-      <p class="record-note small muted">The explanation below was written against an earlier backtest, so its figures can differ from the line above.</p>
-      {%- endif %}
-    </div>
-    {%- endif %}
-    {%- if first_rail %}{% include "partials/agent_entry.html" %}{% endif %}
-    {%- if verdict and first_rail %}
-    <div class="pc-why" id="verdict">
-      <details class="pc-more"><summary>Why him</summary>
-        <p class="vl"><b>Why {{ verdict.pick }} first:</b> {% if verdict.reasons %}{{ verdict.reasons|join(", ") }}.{% else %}the best score on the solver's objective.{% endif %}{{ m.cite((pick.get("citations") or []) + ((solution.runner_up.get("citations") or []) if solution.runner_up else []), ("player_valuations",), "Why " ~ verdict.pick ~ " first", ("solver", "Each reason is a difference between " ~ (pick.name if pick else verdict.pick) ~ " and the runner-up " ~ ((solution.runner_up.name if solution.runner_up else "") or "") ~ " as this run solved them: value in 2 years and plays regularly from the value and fit models, price from the price proxy, each read from the stored pick rows."), prov) }}{% if verdict.extra %} {{ verdict.extra }}{% endif %}</p>
-      </details>
-    </div>
-    {%- endif %}
-    {#- Sources & method: the run line (latency and model cost from the runs row), behind its toggle the same steps
-        the progress view ticked through (rebuilt from the stored tool_calls rows), and the photo credit. -#}
-    {%- if (first_rail and run_id is not none) or _phc %}
-    <details class="pc-more pc-src"><summary>Sources &amp; method</summary>
-      {%- if first_rail and run_id is not none %}
-      <div class="summary pc-run" id="runSummary">
-        <span class="pc-runt">Run {{ m.catno("R", run_id) }}{% if run_latency_text is defined and run_latency_text %} · answered in {{ run_latency_text }}{% endif %}{% if run_cost_text is defined and run_cost_text %} · {{ run_cost_text }}{% if run_cost_text != "no AI cost" %} AI cost{% endif %}{% endif %}{{ m.cite(none, (), "Run time and AI cost", ("data", "The runs row of " ~ m.catno("R", run_id) ~ ": latency_ms (the agent's working time, including the written explanation once it lands) and cost_usd (the model's token cost at list price; a re-solve makes no model call). Listed with every tool call in Activity."), prov) }}</span>
-        {%- if steps %}<button type="button" id="stepsT" aria-expanded="false" aria-controls="stepsBox" data-show="Show the {{ steps.n }} steps" data-hide="Hide the steps">Show the {{ steps.n }} steps</button>{% endif %}
-      </div>
-      {%- if steps %}<div class="steps-box" id="stepsBox" hidden><div class="panel work done">{{ stp.list(steps.stages) }}</div></div>{% endif %}
-      {%- endif %}
-      {%- if _ph and _ph.shown and _ph.source == "api_football" %}<p class="pc-credit">{{ _ph.credit }}</p>
-      {%- elif _ph and _ph.shown and _ph.source == "wikimedia" %}<p class="pc-credit">Photo: <a href="{{ _ph.commons_url }}" rel="noopener" target="_blank"{% if _ph.author != _ph.author_full %} title="{{ _ph.author_full }}"{% endif %}>{{ _ph.author }}</a>, <a href="{{ _ph.licence_url }}" rel="license noopener" target="_blank">{{ _ph.licence }}</a>{% if _ph.when == "after" %}{{ " (uploaded after this date)" if _ph.uploaded_only else " (taken after this date)" }}{% endif %}</p>
-      {%- endif %}
-    </details>
-    {%- endif %}
-    {%- if rmap.get(h.player_id|string) %}<span class="sr">Outcome revealed below.</span>{% endif %}
-  </article>
-  {#- Close alternatives: the rest of the shortlist (the same position for a squad slot). A row opens the player
-      summary (js/ask.js builds it from the pm-data template after the actions). -#}
-  {%- set alts_html %}
-  <section class="panel pc-box alts" aria-labelledby="alts-h{{ loop.index }}">
-    <h3 id="alts-h{{ loop.index }}">Close alternatives</h3>
-    {%- if hs|length > 1 %}
-    <div class="alt-list">
-    {%- for a in hs[1:] %}
-      {%- set asn = a.get("surname") or a.name -%}
-      {%- set apb = a.get("p_beat_pool") -%}
-      {%- set _aph = rl.photos.get(a.player_id|string) if rl.photos is defined else none -%}
-      <article class="hanger alt" data-flip-id="p-{{ a.player_id }}" data-pid="{{ a.player_id }}" aria-label="Rank {{ loop.index + 1 }}, {{ a.name }}">
-        {%- if _aph %}<span class="ph-pt ph-th alt-ph">{{ m.kit(_aph.initials, a.name) }}{% if _aph.shown %}<img src="{{ _aph.src_small }}" alt="{{ _aph.alt }}" width="120" height="150" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% else %}<span class="sr">{{ _aph.alt }}: not shown, {{ _aph.reason_text }}.</span>{% endif %}</span>{% else %}<span class="ph-pt ph-th alt-ph">{{ m.kit(none, a.name) }}</span>{% endif %}
-        <div class="alt-who"><button type="button" class="pm-open" data-pm="{{ a.player_id }}">{{ a.name }}</button>
-          <span class="alt-m">{% if a.get("age") is not none %}Age {{ a.age }} · {% endif %}{{ a.get("club_name") or "Club not on record" }}</span>
-          <span class="alt-b">{{ m.pct(apb) }} <span class="cl2">chance to beat a typical {{ rnoun }}</span>{% if apb is not none %}{{ m.cite(none, (), "Chance to beat a typical " ~ rnoun ~ ", " ~ a.name, ("model", "Beat-pool classifier: the chance " ~ asn ~ "'s market value grows more over 24 months than the median " ~ rnoun ~ " of the whole position pool, scored on data before " ~ as_of ~ "."), prov) }}{% endif %}</span>
-          {%- set _afl = (((rigor.get("flags") or []) if rigor else []) | selectattr("player_id", "equalto", a.player_id) | list) or ([a.avail_flag] if a.get("avail_flag") else []) %}
-          {%- for _fl in _afl %}<details class="cl avail-flag" data-flag="{{ _fl.kind }}"><summary><span class="eu-badge non">{{ _fl.label }}</span></summary><p class="small">{{ _fl.text }}</p></details>{% endfor %}</div>
-        <span class="alt-v">{{ m.money(a.price_eur) }}{{ m.cite(a.get("citations"), ("player_valuations",), "Price of " ~ a.name, ("proxy", "Latest market value before the as-of date times the fee/value ratio fitted on fee-paid transfers before that date."), prov) }}<span class="alt-k">fee</span></span>
-        <span class="alt-v">{{ m.money(a.ev_eur) }}{{ m.cite(a.get("citations"), ("player_valuations",), "Value in 2 years of " ~ a.name, ("model", "Median (q50) of the value model's 24-month growth forecast, applied to his latest market value before " ~ as_of ~ "."), prov) }}<span class="alt-k">in 2 years</span></span>
-        <span class="alt-c"><span class="chip">{{ m.pct(a.get("p_fit")) }} plays{{ m.cite(none, (), "Plays regularly, " ~ a.name, ("model", "Fit classifier: the chance he plays " ~ (m.int(fitm) if fitm else "the threshold") ~ " or more league minutes next season, scored on data before " ~ as_of ~ "."), prov) }}</span></span>
-        {%- if rmap.get(a.player_id|string) %}<span class="sr">Outcome revealed below.</span>{% endif %}
-      </article>
-    {%- endfor %}
-    </div>
-    {%- else %}
-    <p class="small muted">No other {{ rplural }} met every rule, so there is no alternative to show.</p>
-    {%- endif %}
-    {%- if rl.photo_credits is defined and (rl.photo_credits or rl.photo_credits_api or rl.photo_missing) %}
-    <p class="ph-credits">{% if rl.photo_credits %}Photos from Wikimedia Commons: {% for c in rl.photo_credits %}{{ c.who }}: <a href="{{ c.commons_url }}" rel="noopener" target="_blank"{% if c.author != c.author_full %} title="{{ c.author_full }}"{% endif %}>{{ c.author }}</a>, <a href="{{ c.licence_url }}" rel="license noopener" target="_blank">{{ c.licence }}</a>{% if c.when == "after" %}{{ " (uploaded after this date)" if c.uploaded_only else " (taken after this date)" }}{% endif %}{{ "; " if not loop.last else "." }}{% endfor %}{% endif %}
-      {%- if rl.photo_credits_api %}{{ " " if rl.photo_credits }}Photos from API-Football: {% for c in rl.photo_credits_api %}{{ c.who }}{{ ", " if not loop.last else "." }}{% endfor %}{% endif %}
-      {%- if rl.photo_missing %}{{ " " if (rl.photo_credits or rl.photo_credits_api) }}No photo: {% for c in rl.photo_missing %}{{ c.who }} ({{ c.reason_text }}){{ "; " if not loop.last else "." }}{% endfor %}{% endif %}</p>
-    {%- endif %}
-    {%- if verdict and first_rail and (verdict.close or verdict.sens_total) %}
-    <details class="pc-more"><summary>How stable is the pick?</summary>
-      {%- if verdict.close %}
-      <p class="close">Close call. {{ verdict.close.lead }}; {{ verdict.pick }} stays first in {{ verdict.sens_keep }}. Change how much playing time and downside risk count and the answer can change.</p>
-      {%- else %}
-      <p class="close">Holds in {{ verdict.sens_keep }} of {{ verdict.sens_total }} tested weightings {{ m.q("Holds across weightings", "We re-solved the same question with " ~ verdict.sens_total ~ " settings of the playing-time and downside weights; " ~ verdict.pick ~ " is first in " ~ verdict.sens_keep ~ " of them.", "Sensitivity grid of this run",
-          expert=[{"f": obj_f},
-                  "Re-solved at " ~ grid_txt ~ ", " ~ verdict.sens_total ~ " cells: the cell at this run's weights reuses this solve, every other cell is a full re-solve of the same MILP. Kept: the selected set equals the one at this run's λ " ~ w_lam ~ ", κ " ~ w_kap ~ ".",
-                  "The default λ 0.5, κ 0.5 was chosen on the 2018 and 2019 summers (reports/sweep.md)."]) }}</p>
-      {%- endif %}
-      <p class="small muted">Show the working, below, has every tested weighting.</p>
-    </details>
-    {%- endif %}
-  </section>
-  {%- endset %}
-  {%- if spec.problem_type == "sign_one" and money_curve %}
-  <div class="pc-g2">{{ money_block }}{{ alts_html }}</div>
-  {%- else %}
-  {{ alts_html }}
-  {%- endif %}
-</div>
-{%- endfor %}
-{%- if spec.problem_type != "sign_one" %}{{ money_block }}{% endif %}
-{%- endif %}
-{%- if deals %}
-{%- set dl = deals %}
-<section class="panel chart deals" id="deals" aria-labelledby="deals-h">
-  <div class="ch-h"><h3 id="deals-h">{% if dl.squad %}Every candidate: price against score{% else %}All {{ m.int(dl.panels[0].n) }} {{ dl.panels[0].plural }}: price against score{% endif %} {{ m.q("Price against score", "Each dot is one player in the pool. Further right costs more; higher is a better deal on the solver's score. " ~ score_why ~ " Above the 0 line the deal adds value. The highest dot you can afford wins unless another rule of the question rules him out.", "score_eur of every pool player, stored with this run; models and data as of " ~ as_of, "What is the score?",
-      expert=[{"f": obj_f},
-              "downside_i = ev_i − value low end = mv·(exp(q50) − exp(min(q10 − Q, q50))) (backend/models/score.py). Minutes bonus: λ·p_fit_i·price_i. Risk: κ·downside_i.",
-              "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ ". y is score_eur, the exact coefficient the MILP maximised (_coef in backend/solver/milp.py, times (1 − p_left) on EV when price_left is on); x is price_eur on a log scale, cut just past the budget, with over-budget players in the strip on the right unless shown.",
-              ("One panel per picked position: with one shared budget each pick must leave room for the others, so the dashed line is the budget minus the other picks' prices and the shaded band is money that pick cannot spend." if dl.squad else "The runner-up is the solver's own (Solution.runner_up), not simply the second-highest dot.")]) }}</h3>
-    <div class="dl-seg" role="radiogroup" aria-label="Which players to show">
-      <label><input type="radio" name="dlseg{{ run_id }}" class="ovr"> All</label>
-      <label><input type="radio" name="dlseg{{ run_id }}" class="dl-in" checked> Within budget</label>
-      <label><input type="radio" name="dlseg{{ run_id }}" class="dl-gain"> Worth more than they cost</label>
-    </div></div>
-  <p class="dl-note small muted">Each dot is one player; press a dot to open his player report. Worth more than they cost: value in 2 years above the fee{% if dl.n_over %}; All adds the {{ dl.n_over }} over the budget{% endif %}.</p>
-  <div class="{{ 'deal-pair' if dl.panels|length > 1 else '' }}">
-  {%- for pn in dl.panels %}
-  <div class="deal-panel" data-chart="{{ pn.key }}">
-    {%- if dl.squad %}<h4>{{ pn.position }}</h4>{% endif %}
-    <p class="ch-lede">{{ lede(pn.lede) }}{{ m.cite(none, (), "Scores in this chart", ("solver", "score_eur stored with this run for each of the " ~ pn.n ~ " " ~ pn.plural ~ ": the objective coefficient the MILP used, ev − price + λ·p_fit·price − κ·downside."), prov) }}</p>
-    <div class="plot">
-      {%- for lk in ("in", "all") %}{% for sz in ("w", "m", "n") %}{{ deal_svg(pn.layouts[lk][sz], "lay-" ~ lk ~ " sz-" ~ sz, pn.aria ~ (", over-budget players shown" if lk == "all" else "")) }}{% endfor %}{% endfor %}
-    </div>
-    <script type="application/json" class="ctips">{{ pn.tips|tojson }}</script>
-    {%- if pn.top %}
-    <details class="ch-table"><summary>Top {{ pn.top|length }} you can afford{% if dl.squad %} at {{ pn.position }}{% endif %}, as a table</summary>
-      <table><thead><tr><th scope="col">#</th><th scope="col">Player</th><th scope="col">Price</th><th scope="col">Score</th></tr></thead><tbody>
-      {%- for r in pn.top %}<tr data-pid="{{ r.pid }}" tabindex="0"><td>{{ r.rank }}</td><td>{{ r.name }}{% if r.kind == "pk" %} <em>pick</em>{% elif r.kind == "ru" %} <em>{{ dl.ru_label|lower }}</em>{% endif %}</td><td>{{ r.price }}</td><td>{{ r.score }}</td></tr>{% endfor %}
-      </tbody></table></details>
-    {%- endif %}
-  </div>
-  {%- endfor %}
-  </div>
-  <div class="legend"><span><i class="lg-pk"></i>Pick</span><span><i class="lg-ru"></i>{{ dl.ru_label }}</span><span><i class="lg-pt"></i>Affordable</span>{% if dl.squad %}<span><i class="lg-far"></i>More than the money left</span>{% endif %}<span><i class="lg-off"></i>Over budget</span></div>
-</section>
-{%- endif %}
-{%- if squad_fit %}
-{%- set sq = squad_fit %}
-<section class="panel chart" id="squad" aria-labelledby="squad-h">
-  <h3 id="squad-h">Our squad at this position {{ m.q("Our squad at this position", "Your squad had no free registration place, so a signing means someone leaves. On the left, every player at this position after the move and how much he played; on the right, the registration list with the departure marked.", sq.minutes_source ~ "; squad as of " ~ (sq.as_of or as_of), "Why does someone leave?",
-      expert=[{"f": "squad_places:  P − D ≤ F,   F = free places"},
-              "P counts signings that need a place; D counts departures (sell or loan). A player under 23 is filial here and holds no place (backend/data/squad.py places).",
-              {"f": "sell_j = price_j − ev_j − λ·share_j·price_j + κ·downside_j;   loan_j = −λ·share_j·price_j"},
-              "The departure is the own player with the highest of those two terms, chosen in the same solve as the signing; a sale's fee is not added to the budget (backend/solver/milp.py)."]) }}</h3>
-  {%- if sq.lede %}<p class="ch-lede">{{ lede(sq.lede) }}</p>{% endif %}
-  <div class="sq">
-    <div class="sq-pos"><h4>{{ sq.plural|capitalize }} after the move</h4>
-      <ul class="sq-lb">
-        {%- for r in sq.rows %}
-        <li class="{{ 'new' if r.status == 'signing' else ('fil' if r.status == 'filial' else '') }}"{% if r.pid is not none %} data-pid="{{ r.pid }}"{% endif %} tabindex="0" data-tipline="{{ r.name }}{% if r.age is not none %}, {{ r.age }}{% endif %}: {{ 'signing' if r.status == 'signing' else m.pct(r.share) ~ ' of league minutes' ~ (', filial, holds no place' if r.status == 'filial' else ', holds a place') }}">
-          <span class="nm">{{ r.name }}{% if r.status == "signing" %} <em>signing</em>{% elif r.status == "filial" %} <em>filial</em>{% endif %}</span><span class="ag">{{ r.age if r.age is not none else "" }}</span><span class="mb" aria-hidden="true"><i style="width:{{ r.w }}%"></i></span><span class="mv">{{ "new" if r.status == "signing" else m.pct(r.share) }}</span></li>
-        {%- endfor %}
-      </ul>
-      <p class="sq-n">Bar: share of league minutes in the 365 days before {{ sq.as_of or as_of }}.{{ m.cite(none, (), "League minutes share", ("data", sq.minutes_source ~ ", the same figure the squad rule reads."), prov) }}</p>
-      {%- for dp in sq.deps %}
-      <dl class="dep"><dt>{{ dp.name }}, {{ dp.mode }}</dt>
-        <dd><span>{{ "Sale fee" if dp.mode == "sold" else "Price" }} (price proxy)</span><b>{{ m.money(dp.price) }}</b></dd>
-        <dd><span>Value in 2 years</span><b>{{ m.money(dp.ev) }}</b></dd>
-        <dd><span>League minutes</span><b>{{ m.pct(dp.share) }}</b></dd>
-        <dd><span>Score of the move {{ m.cite(none, (), "Score of the departure", ("solver", "The departure's objective term as this run solved it (Solution.outgoing): " ~ ("sell = price − ev − λ·share·price + κ·downside" if dp.mode == "sold" else "loan = −λ·share·price") ~ "."), prov) }}</span><b>{{ m.money(dp.obj) }}</b></dd>
-      </dl>{% endfor %}
-    </div>
-    <div class="sq-list"><h4>Registration list{% if sq.places %}, {{ sq.places }} places{% endif %}</h4>
-      <ol class="places">
-        {%- for c in sq.cells %}
-        <li class="{{ c.status }}"{% if c.pid is not none %} data-pid="{{ c.pid }}"{% endif %} aria-label="{{ c.name or 'Empty place' }}{% if c.pos %}, {{ c.pos }}{% endif %}{% if c.age is not none %}, {{ c.age }}{% endif %}{% if c.status == 'signing' %}, signing{% elif c.status == 'sold' %}, {{ c.mode }} to make room{% endif %}">
-          {%- if c.status == "empty" %}<span>empty</span>
-          {%- else %}<b>{{ c.sur }}</b><span>{{ c.pos }}{% if c.age is not none %} {{ c.age }}{% endif %}{% if c.status == "signing" %} <em>in</em>{% elif c.status == "sold" %} <em>{{ c.mode }}</em>{% endif %}</span>{% endif %}</li>
-        {%- endfor %}
-      </ol>
-      <p class="sq-n">{% if sq.held is not none %}{{ sq.held }} places held before the move{% if sq.places %}, {{ sq.places - sq.held }} free{% endif %}.{% endif %}{% if sq.filial %} Filial, holding no place: {% for r in sq.filial %}{{ r.name }}{% if r.age is not none %} {{ r.age }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}{% if sq.deps | selectattr("mode", "equalto", "sold") | list %} The sale fee is not added to the budget.{% endif %}</p>
-    </div>
-  </div>
-</section>
-{%- endif %}
-</div>
-
+{#- About him, captured once: after the head-to-head for one signing, after the charts for a squad. -#}
+{%- if pick %}{% set has_settle = settle and (settle.show if settle.show is defined else settle.dots) %}{% set pick_sn = pick.surname if (pick.surname is defined and pick.surname) else none %}{% endif -%}
+{%- set about_block %}
 {%- if pick %}
 {%- set has_settle = settle and (settle.show if settle.show is defined else settle.dots) -%}
 {%- set ms = minutes_strip if minutes_strip is defined else none %}
@@ -983,7 +663,382 @@
 </div>
 </details>
 {%- endif %}
+{%- endset %}
 
+<div class="charts" id="charts">
+{%- if rails %}
+{%- set beat_help_src = "Beat-pool model, trained only on outcomes realised before " ~ as_of ~ (", bundle " ~ model_bundle if model_bundle else "") -%}
+{%- set _run_q = ("?run_id=" ~ run_id) if run_id is not none else "" -%}
+{%- for rl in rails %}
+{%- set hs = rl.hangers -%}
+{%- set rnoun = rl.noun if rl.noun is defined else noun -%}
+{%- set rplural = rl.plural if rl.plural is defined else plural -%}
+{%- set h = hs[0] -%}
+{%- set first_rail = loop.first -%}
+{%- set sn = h.get("surname") or h.name -%}
+{%- set pb = h.get("p_beat_pool") -%}
+{%- set lo, hi = h.get("value_lo"), h.get("value_hi") -%}
+{%- set lg = h.get("league_name") -%}
+{%- set cz = h.get("citizenship") -%}
+{%- set czs = h.get("citizenship_source") -%}
+{%- set cz_from = (" Citizenship (" ~ cz ~ ") from Wikidata's recorded citizenships (P27, CC0, pinned export), not the player row." if czs == "Wikidata" else (" Citizenship (" ~ cz ~ ") from an added nationality source, not the player row." if czs == "extra" else " Citizenship from the player row.")) if cz else "" -%}
+{%- set _ph = rl.photos.get(h.player_id|string) if rl.photos is defined else none -%}
+{%- set _bd = _badges.get(h.player_id|string) -%}
+{%- set _gain = h.ev_eur - h.price_eur -%}
+{%- set _close = verdict.close if (verdict and first_rail and spec.problem_type == "sign_one") else none -%}
+{#- The close-call player opens his summary when he has one (any shortlist player does); otherwise his report. -#}
+{%- set _cns = namespace(pm=false) -%}
+{%- if _close and _close.pid is defined and _close.pid is not none %}{% for _rl in rails %}{% for _a in _rl.hangers %}{% if _a.player_id|string == _close.pid|string %}{% set _cns.pm = true %}{% endif %}{% endfor %}{% endfor %}{% endif -%}
+<div class="rail-wrap">
+  <h2 class="sec-t rail-label">{{ rl.label if rl.label else "Our pick" }}</h2>
+  <article class="hanger pick" data-flip-id="p-{{ h.player_id }}" data-pid="{{ h.player_id }}" aria-label="Rank 1, {{ h.name }}">
+    {#- Photo credit as plain text, for the photo's tooltip; the linked credit sits in "Sources & method" below. -#}
+    {%- set _phc = (_ph.credit if _ph.source == "api_football" else ("Photo: " ~ _ph.author ~ ", " ~ _ph.licence ~ ", Wikimedia Commons" if _ph.source == "wikimedia" else "")) if (_ph and _ph.shown) else "" %}
+    <p class="pc-answer">Sign <b>{{ h.name }}</b> for about <b>{{ m.money(h.price_eur) }}</b>. He should be worth <b>{{ m.money(h.ev_eur) }}</b> in 2 years, <b>{{ m.money(_gain|abs) }} {{ "more" if _gain >= 0 else "less" }} than he costs</b>.</p>
+    <div class="pc-hero{{ ' has-pitch' if (pitch and first_rail) else '' }}">
+      <figure class="pc-photo">
+        <button type="button" class="pm-open" data-pm="{{ h.player_id }}" aria-label="Open the summary for {{ h.name }}"{% if _phc %} title="{{ _phc }}"{% endif %}>
+        {%- if _ph %}<span class="ph-pt ph-th">{{ m.kit(_ph.initials, h.name) }}{% if _ph.shown %}<img src="{{ _ph.src }}" alt="{{ _ph.alt }}" width="250" height="312" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% else %}<span class="sr">{{ _ph.alt }}: not shown, {{ _ph.reason_text }}.</span>{% endif %}</span>
+        {%- else %}<span class="ph-pt ph-th">{{ m.kit(none, h.name) }}</span>{% endif %}</button>
+      </figure>
+      <div class="pc-id">
+        <p class="pc-name"><a class="nm-a" href="/players/{{ h.player_id }}{{ _run_q }}">{{ h.name }}</a></p>
+        <div class="cl tagline">{% if h.get("age") is not none %}Age {{ h.age }} · {% endif %}{{ h.sub_position }} · {{ h.get("club_name") or "Club not on record" }}{% if lg %} · {% if h.get("league_flag") %}<span class="fl-nw">{{ m.flag(h.get("league_flag"), _st) }}{{ lg }}</span>{% else %}{{ lg }}{% endif %}{% endif %}{% if h.get("foot") %} · {{ h.foot|capitalize }} foot{% endif %}{% if not _bd %}{% if cz %} · {{ cz }}{% endif %}{% if "is_eu" in h %}, {{ "counts as EU" if h.is_eu is true else ("non-EU" if h.is_eu is false else "EU status unknown") }}{% endif %}{% endif %}{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Club, age, foot and citizenship of " ~ h.name, ("data", "Club on " ~ as_of ~ ": the latest transfer or appearance dated before it. Age in completed years on that date, from the date of birth. Foot from the player row." ~ cz_from), prov) }}</div>
+        <div class="pc-tags">
+          {#- When the pick keeps first place in under half the re-solves, it leads; it is not a firm recommendation. -#}
+          <span class="tag good">{{ m.icon("check") }}{{ "Leading pick" if (_close and verdict.sens_keep * 2 < verdict.sens_total) else "Recommended" }}</span>
+          {%- if _close %}<span class="tag warn">Close call with {% if _cns.pm %}<button type="button" class="pm-open tag-who" data-pm="{{ _close.pid }}" aria-label="Open the summary for {{ _close.full }}">{{ _close.name }}</button>{% elif _close.pid is defined and _close.pid is not none %}<a class="tag-who" href="/players/{{ _close.pid }}{{ _run_q }}">{{ _close.name }}</a>{% else %}{{ _close.name }}{% endif %}</span>{% endif %}
+          {%- if _bd %}<span class="tag-c"><span class="eu-badge {{ _bd.kind }}">{{ m.flag(_bd.get("flag"), _st) }}{{ _bd.text }}</span>{{ m.cite(h.get("citations"), ("players", "wikidata_citizenship"), "Citizenship of " ~ h.name, ("data", "Citizenships from the player row plus Wikidata's recorded citizenships, both present-day values; the one shown is the one that decides." ~ cz_from ~ " Counts as EU on " ~ as_of ~ " when any is EU, EEA or Swiss, or, for a LaLiga target, a Cotonou (ACP) state's, by backend/data/eu.py; a missing citizenship counts as non-EU, as the solver counts it." ~ (" Places counted against this run's non-EU cap of " ~ cap ~ "." if cap is not none else " This run sets no non-EU cap.")), prov) }}</span>{% endif %}
+          {%- set _fls = (((rigor.get("flags") or []) if rigor else []) | selectattr("player_id", "equalto", h.player_id) | list) or ([h.avail_flag] if h.get("avail_flag") else []) %}
+          {%- for _fl in _fls %}
+          <details class="cl avail-flag" data-flag="{{ _fl.kind }}"><summary><span class="eu-badge non">{{ _fl.label }}</span></summary><p class="small">{{ _fl.text }}</p></details>
+          {%- endfor %}
+        </div>
+        {#- Only for a past date (a replay, or a run viewed later): a live ask always uses today's data. -#}
+        {%- set _tdy = ((today() if today is callable else today) if today is defined else none) %}
+        {#- The SIMULATED CLOCK banner already names the date when the clock is set to it. -#}
+        {%- set _banner_says = sim_clock is defined and sim_clock is not none and m.date(sim_clock) == m.date(as_of) %}
+        {%- if (_tdy is none or m.date(as_of) != m.date(_tdy)) and not _banner_says %}
+        <p class="pc-asof">{{ m.icon("cal") }}Uses only data known on {{ as_of }}</p>
+        {%- endif %}
+        <a class="btn btn-ghost btn-sm pc-report" href="/players/{{ h.player_id }}{{ _run_q }}">See his full player report{{ m.icon("arrow") }}</a>
+      </div>
+      {%- if pitch and first_rail %}
+      <div class="pc-pitch">
+        <svg class="pitch" viewBox="0 0 420 260" role="img" aria-label="{{ pick.sub_position }} zone on the pitch">
+          <rect class="turf" x="1" y="1" width="418" height="258" rx="8"/>
+          <g class="ln"><rect x="14" y="14" width="392" height="232"/><line x1="210" y1="14" x2="210" y2="246"/><circle cx="210" cy="130" r="30"/><rect x="14" y="72" width="52" height="116"/><rect x="354" y="72" width="52" height="116"/><rect x="14" y="104" width="18" height="52"/><rect x="388" y="104" width="18" height="52"/></g>
+          {%- if pitch.zone %}<rect class="zone" x="{{ pitch.zone[0] }}" y="{{ pitch.zone[1] }}" width="{{ pitch.zone[2] }}" height="{{ pitch.zone[3] }}" rx="10"/>{% endif %}
+          {%- for o in pitch.others %}<circle class="other" cx="{{ o[0] }}" cy="{{ o[1] }}" r="9"/>{% endfor %}
+          {%- if pitch.tok %}{% set _tr = pitch.tok[0] + 30 + (pick.sub_position | length) * 9 > 414 %}<g class="tokg"><circle class="tok" cx="{{ pitch.tok[0] }}" cy="{{ pitch.tok[1] }}" r="17"/><text class="tok-t" x="{{ pitch.tok[0] }}" y="{{ pitch.tok[1] + 4 }}" text-anchor="middle">{{ pitch.initials }}</text><text class="tok-l" x="{{ pitch.tok[0] - 26 if _tr else pitch.tok[0] + 26 }}" y="{{ pitch.tok[1] + 5 }}" text-anchor="{{ 'end' if _tr else 'start' }}">{{ pick.sub_position }}</text></g>{% endif %}
+        </svg>
+        <p class="pc-pcap">{{ pick.sub_position }}, the slot you asked for {{ m.q("Where he plays", "The position the club asked for, marked on the pitch. The solver only fills the slot you asked for.", "players.sub_position, as of " ~ as_of,
+          expert=[{"f": "slot: Σ x_i over sub_position = " ~ pick.sub_position ~ "  =  n"},
+                  "sub_position is players.sub_position, the snapshot's value, assumed stable over a career: a winger retrained as a full-back carries the new position back in time (backend/data/asof.py).",
+                  "The shaded zone is a drawing of that position, not tracking data; there is no event data in the snapshot."]) }}</p>
+      </div>
+      {%- endif %}
+    </div>
+    <div class="pc-tiles">
+      <div class="pc-tile"><span class="lbl">Estimated fee {{ m.q("Price", "What we expect him to cost: his latest market value before " ~ as_of ~ ", times the ratio of fee to value that clubs paid in earlier deals.", "player_valuations and transfers, as of " ~ as_of,
+          expert=[{"f": "price = mv_as_of × r,   r = median( fee / mv before the fee )"},
+                  "mv_as_of: the latest player_valuations row before " ~ as_of ~ ". r: every fee-paid transfer before " ~ as_of ~ ", each fee over the player's latest valuation in the 365 days before it. The median, so record fees cannot move it.",
+                  "Measured on 1 July 2021, 2022 and 2023: r = 1.000 (backend/data/price.py). The real fee is only ever shown beside the proxy, never mixed in."]) }}</span>
+        <span class="big">{{ m.money(h.price_eur) }}{{ m.cite(h.get("citations"), ("player_valuations",), "Price of " ~ h.name, ("proxy", "Latest market value before the as-of date times the fee/value ratio fitted on fee-paid transfers before that date."), prov) }}</span>
+        <span class="small">of the {{ m.short(budget) }} budget</span>
+        <span class="meter" role="img" aria-label="{{ m.money(h.price_eur) }} of the {{ m.money(budget) }} budget"><span class="fill" style="width:{{ [h.price_eur / budget * 100, 100]|min if budget else 0 }}%"></span></span></div>
+      <div class="pc-tile"><span class="lbl">Worth in 2 years {{ m.q("Value in 2 years", "Our best guess of his market value two years from now. The bar below is the range it lands in 8 times out of 10. It can fall below the price.", "Value model with an 80% conformal range, trained on outcomes before " ~ as_of,
+          expert=[{"f": "EV = mv × exp(q50);   range = mv × exp(min(q10 − Q, q50)) to mv × exp(max(q90 + Q, q50))"},
+                  "q10, q50, q90: gradient-boosted quantile regressions (pinball loss) of 24-month log growth, trained on 1 July cohorts whose outcomes fall before " ~ as_of ~ ".",
+                  "Q: the conformal offset (CQR), the ceil((n + 1) × 0.8)-th smallest conformity score on the calibration cohort; it can be negative, which narrows the range. The ends are clamped at q50 (apply_cqr in backend/models/value.py). All of it assumes he is still valued in 24 months.",
+                  "Coverage is checked on past summers: reports/backtest.json, headline.coverage_pool."]) }}</span>
+        <span class="big">{{ m.money(h.ev_eur) }}{{ m.cite(h.get("citations"), ("player_valuations",), "Value in 2 years of " ~ h.name, ("model", "Median (q50) of the value model's 24-month growth forecast, applied to his latest market value before " ~ as_of ~ "."), prov) }}</span>
+        <span class="small">{% if lo is not none and hi is not none %}middle of {{ m.short(lo) }} to {{ m.short(hi) }}{% else %}middle estimate{% endif %}</span></div>
+      <div class="pc-tile"><span class="lbl">Chance he outgrows peers {% if pb is not none %}{{ m.q("Chance to beat a typical " ~ rnoun, "Line up every " ~ rnoun ~ " in the pool, at any price. Will " ~ sn ~ "'s value grow more over two years than the one in the middle? " ~ m.pct(pb) ~ " means picks given this chance did that about " ~ ((pb * 10)|round|int) ~ " times in 10 in past seasons.", beat_help_src, "What does " ~ m.pct(pb) ~ " mean?",
+          expert=[{"f": "p_beat_pool = P( ln(mv_24m / mv_now) > median over the same sub_position )"},
+                  "Gradient-boosted classifier on the value features, isotonic-calibrated on the 1 July cohort at least two years before " ~ as_of ~ " and clipped to the Laplace rates of its bottom and top tenths.",
+                  "The median is over the whole 900-minute position pool, not the affordable band, and counts only players still valued at 24 months. The objective does not read this number.",
+                  "Checked on past picks by the calibration plot on Track record (reports/backtest.json, panel.calibration)."]) }}{% endif %}</span>
+        <span class="big"><span class="fig" data-v="{{ pb if pb is not none else '' }}">{{ m.pct(pb) }}</span>{% if pb is not none %}{{ m.cite(none, (), "Chance to beat a typical " ~ rnoun ~ ", " ~ h.name, ("model", "Beat-pool classifier: the chance " ~ sn ~ "'s market value grows more over 24 months than the median " ~ rnoun ~ " of the whole position pool, scored on data before " ~ as_of ~ "."), prov) }}{% endif %}</span>
+        <span class="small"><span class="cl2">chance to beat a typical {{ rnoun }}</span></span></div>
+      <div class="pc-tile"><span class="lbl">Chance he plays {{ m.q("Plays regularly", "How likely he is to play regular minutes next season in the league he would join: " ~ (m.int(fitm) if fitm else "the threshold of") ~ " or more league minutes" ~ (", about ten full matches" if fitm == 900 else "") ~ ".", "Fit model; minutes from appearances before " ~ as_of ~ "; threshold stored with this run",
+          expert=[{"f": "p_fit = P( target-league minutes, season after as_of ≥ " ~ (m.int(fitm) if fitm else "threshold") ~ " )"},
+                  "Minutes count from the decision date to 1 September of the next year. The target league is the buying club's league when the question names one, else his own; a player outside it is scored as a mover.",
+                  "Features: the value features plus the shrunk adaptation rate of his league into the target league.",
+                  "Raw gradient-boosted probability, not isotonic-calibrated: isotonic made it worse in three of the four headline years. Movers are over-predicted in 5 of 6 years (backend/models/fit.py)."]) }}</span>
+        <span class="big">{{ m.pct(h.get("p_fit")) }}{{ m.cite(none, (), "Plays regularly, " ~ h.name, ("model", "Fit classifier: the chance he plays " ~ (m.int(fitm) if fitm else "the threshold") ~ " or more league minutes next season, scored on data before " ~ as_of ~ "."), prov) }}</span>
+        <span class="small">{{ m.int(fitm) if fitm else "Regular" }}{{ "+" if fitm else "" }} league minutes{% if h.get("prev_minutes") is not none %}; {{ m.int(h.prev_minutes) }} in the last 12 months{{ m.cite(none, (), "Minutes of " ~ h.name, ("data", "Minutes in all recorded competitions in the 365 days before " ~ as_of ~ ", summed from appearances dated before it."), prov) }}{% endif %}</span></div>
+    </div>
+    {%- if lo is not none and hi is not none and hi > lo %}
+    {%- set _a = ([lo, h.price_eur]|min) * 0.88 %}{% set _b = ([hi, h.price_eur]|max) * 1.06 %}{% set _w = _b - _a %}
+    {%- set _plo, _phi = (lo - _a) / _w * 100, (hi - _a) / _w * 100 %}{% set _pev, _pfee = (h.ev_eur - _a) / _w * 100, (h.price_eur - _a) / _w * 100 %}
+    <div class="pc-range">
+      <div class="rg-bar" role="img" aria-label="Value in 2 years: 8 in 10 times between {{ m.money(lo) }} and {{ m.money(hi) }}, middle {{ m.money(h.ev_eur) }}; his fee {{ m.money(h.price_eur) }}">
+        <span class="rg-track"></span><span class="rg-band" style="left:{{ _plo|round(2) }}%;width:{{ (_phi - _plo)|round(2) }}%"></span>
+        <span class="rg-mark{{ ' at-l' if _pev < 14 else (' at-r' if _pev > 86 else '') }}" style="left:{{ _pev|round(2) }}%"><span class="rg-t">Worth {{ m.short(h.ev_eur) }}</span></span>
+        <span class="rg-mark fee{{ ' at-l' if _pfee < 14 else (' at-r' if _pfee > 86 else '') }}" style="left:{{ _pfee|round(2) }}%"><span class="rg-t">Fee {{ m.short(h.price_eur) }}</span></span>
+      </div>
+      <p class="rg-cap"><span class="vr">8 in 10 times he is worth {{ m.short(lo) }} to {{ m.short(hi) }} in 2 years.{{ m.cite(none, (), "80% range of " ~ h.name ~ ", " ~ m.short(lo) ~ " to " ~ m.short(hi), ("model", "q10 and q90 of the value model's conformal 24-month growth interval, applied to the same latest market value as the middle figure."), prov) }}</span>
+        {%- set _lo, _fee = m.money(lo), m.money(h.price_eur) %} <span class="lowline">Low end {{ _lo }}, {{ "at" if _lo == _fee else ("below" if lo < h.price_eur else "above") }} his {{ _fee }} fee</span></p>
+    </div>
+    {%- endif %}
+    {%- set _recs = (records | selectattr("position", "equalto", h.sub_position) | list) if records|length > 1 else (records if first_rail else []) %}
+    {%- set _low = lo is not none and lo < h.price_eur %}
+    {%- set _pf = h.get("p_fit") %}
+    {%- set _bud = first_rail and budget_from_profile is defined and budget_from_profile %}
+    {#- The minutes estimate leans on the league average when few past players made his move (settle_view). -#}
+    {%- set _st5 = settle if (first_rail and spec.problem_type == "sign_one" and settle is defined and settle) else none %}
+    {%- set _thin = _st5 and (not _st5.same) and _st5.n is not none and _st5.n < 10 and _pf is not none %}
+    {%- if _close or _bud or _thin or _low or (_pf is not none and _pf < 0.5) or _recs %}
+    <div class="pc-risk" role="note" aria-label="Before you decide">
+      <p class="pc-rk-h">{{ m.icon("warn") }}Before you decide</p>
+      <ul>
+        {%- if _close %}
+        <li><b>It is a close call.</b> {{ _close.lead }}. {{ m.q("Close call", "The ranking depends on how much the club values playing time against downside risk. We re-solved the same question with " ~ verdict.sens_total ~ " settings of those two weights: " ~ verdict.pick ~ " stays first in " ~ verdict.sens_keep ~ ", " ~ _close.split ~ ". The Track record page shows which setting has worked best on past seasons.", "Sensitivity grid of this run, " ~ verdict.sens_total ~ " re-solves", "What is a close call?",
+          expert=[{"f": obj_f},
+                  "Re-solved at " ~ grid_txt ~ ", " ~ verdict.sens_total ~ " cells: the cell at this run's weights reuses this solve, every other cell is a full MILP re-solve. A cell goes against the pick when the solver's changed flag says its selected set differs from the one at this run's weights.",
+                  "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ ". The default λ 0.5, κ 0.5 was chosen on the 2018 and 2019 summers (reports/sweep.md)."]) }}</li>
+        {%- endif %}
+        {%- if _bud %}
+        <li><b>The budget was assumed.</b> Your question gave none, so we used {{ m.money(spec.constraints.budget_eur) }} from your club profile. Ask again with your figure if it is different.</li>
+        {%- endif %}
+        {%- if _thin %}
+        <li><b>{{ "He may not play much, and that estimate is weak." if _pf < 0.5 else "His minutes estimate is weak." }}</b> {% if _st5.n == 0 %}Our data has no past moves from {{ _st5["from"] or "his league" }} to {{ _st5.to or "the new league" }}{% else %}Only {{ m.int(_st5.n) }} past {{ "player" if _st5.n == 1 else "players" }} moved from {{ _st5["from"] or "his league" }} to {{ _st5.to or "the new league" }}{% endif %}, so his {{ m.pct(_pf) }} chance of regular minutes leans on the league average.</li>
+        {%- endif %}
+        {%- if _low %}
+        <li><b>He could be worth less than his fee.</b> In the low case he is worth {{ m.money(lo) }} in 2 years, {{ m.money(h.price_eur - lo) }} under the {{ m.money(h.price_eur) }} fee.</li>
+        {%- endif %}
+        {%- if _pf is not none and _pf < 0.5 and not _thin %}
+        <li><b>He may not play much.</b> The fit model gives him {{ m.pct(_pf) }} to play {{ m.int(fitm) if fitm else "regular" }}{{ "+" if fitm else "" }} league minutes next season.</li>
+        {%- endif %}
+        {%- for rec in _recs %}
+        {%- set rsrc = rec.source ~ (", written " ~ rec.label if rec.label else "") ~ (", data " ~ rec.data_version if rec.data_version else "") %}
+        {#- One plain line; the counts, dates and data version sit behind its "?". -#}
+        {%- set _rdet = ((rec.position ~ ", asked as a one-player question. ") if records|length > 1 else "") ~ ((("Backtest" if rec.from_report else "Stored backtest") ~ " of " ~ rec.label ~ ((" (data " ~ rec.data_version ~ ")") if rec.data_version else "") ~ ": ") if rec.label else "")
+            ~ (m.int(rec.n) ~ " past " ~ rec.noun ~ " questions" ~ ((", " ~ rec.years) if rec.years else "") ~ ". The method's pick beat the median " ~ rec.noun ~ " in " ~ m.pct(rec.agent) ~ " of the " ~ m.int(rec.valued) ~ " picks still in the data (" ~ m.int(rec.left) ~ " of " ~ m.int(rec.n) ~ " left the covered leagues); the clubs' real signings did " ~ m.pct(rec.actual) ~ ((" of " ~ m.int(rec.actual_valued)) if rec.actual_valued else "") ~ "."
+               if rec.from_report else
+               m.int(rec.n) ~ " past " ~ rec.noun ~ " questions. The method's pick beat the median " ~ rec.noun ~ " in " ~ m.pct(rec.agent) ~ " of the picks still in the data; the clubs' real signings did " ~ m.pct(rec.actual) ~ ".") %}
+        <li class="rk-rec"><p class="record">{% if records|length > 1 %}{{ rec.position }}: {% endif %}<b>Our picks beat the typical {{ rec.noun }} {{ m.pct(rec.agent) }} of the time.</b> Clubs' real signings did {{ m.pct(rec.actual) }}.
+  {{ m.q("How we tested this", _rdet ~ " We went back to each summer, asked the agent the same kind of question using only data from before that date, and checked 24 months later whether the pick's value grew more than the middle " ~ rec.noun ~ " in that summer's pool. Picks that left the covered leagues have no value to compare, so they are counted apart.", rsrc, "About this test",
+      expert=["Walk-forward, one window per 1 July: models trained on outcomes before it; budget = ceil(the proxy price of the club's real signing); the solver picks from that position's pool without the buying club's own players.",
+              {"f": "beat = ln(mv_24m / mv_as_of) > median of the same sub_position in the window's 900-minute pool"},
+              "mv_24m: the latest valuation between as_of + 640 and as_of + 820 days. None means he left the covered leagues: reported apart, not counted in this rate.",
+              "Intervals: cluster bootstrap over questions that share a player (backend/backtest/run.py, stats.py)."]) }}</p></li>
+        {%- endfor %}
+      </ul>
+      {%- if first_rail %}<p class="record-note small muted">Not checked: wages, contract length, release clause and injuries. Our data has none of them, so ask the selling club.</p>{% endif %}
+      {%- if _recs and record_stale and explanation is defined and explanation %}
+      <p class="record-note small muted">The explanation below was written against an earlier backtest, so its figures can differ from the line above.</p>
+      {%- endif %}
+    </div>
+    {%- endif %}
+    {%- if first_rail %}{% include "partials/agent_entry.html" %}{% endif %}
+    {#- One disclosure for the pick: why him, how stable that is (when it is not already a close call above), and
+        how the run was made (Sources & method). -#}
+    {%- set _src_on = (first_rail and run_id is not none) or _phc %}
+    {%- if (verdict and first_rail) or _src_on %}
+    <div class="pc-why pc-src" id="verdict">
+      <details class="pc-more"><summary>{{ "Why him, and how we know" if (verdict and first_rail) else "Sources &amp; method"|safe }}</summary>
+        {%- if verdict and first_rail %}
+        <p class="vl"><b>Why {{ verdict.pick }} first:</b> {% if verdict.reasons %}{{ verdict.reasons|join(", ") }}.{% else %}the best score on the solver's objective.{% endif %}{{ m.cite((pick.get("citations") or []) + ((solution.runner_up.get("citations") or []) if solution.runner_up else []), ("player_valuations",), "Why " ~ verdict.pick ~ " first", ("solver", "Each reason is a difference between " ~ (pick.name if pick else verdict.pick) ~ " and the runner-up " ~ ((solution.runner_up.name if solution.runner_up else "") or "") ~ " as this run solved them: value in 2 years and plays regularly from the value and fit models, price from the price proxy, each read from the stored pick rows."), prov) }}{% if verdict.extra %} {{ verdict.extra }}{% endif %}</p>
+        {%- if verdict.sens_total and not verdict.close %}
+        <p class="vl close"><b>How stable:</b> first in {{ verdict.sens_keep }} of {{ verdict.sens_total }} tested weightings {{ m.q("Holds across weightings", "We re-solved the same question with " ~ verdict.sens_total ~ " settings of the playing-time and downside weights; " ~ verdict.pick ~ " is first in " ~ verdict.sens_keep ~ " of them.", "Sensitivity grid of this run",
+          expert=[{"f": obj_f},
+                  "Re-solved at " ~ grid_txt ~ ", " ~ verdict.sens_total ~ " cells: the cell at this run's weights reuses this solve, every other cell is a full re-solve of the same MILP. Kept: the selected set equals the one at this run's λ " ~ w_lam ~ ", κ " ~ w_kap ~ ".",
+                  "The default λ 0.5, κ 0.5 was chosen on the 2018 and 2019 summers (reports/sweep.md)."]) }}. Show the working has every tested weighting.</p>
+        {%- endif %}
+        {%- endif %}
+      {#- Sources & method: the run line (latency and model cost from the runs row), behind its toggle the same steps
+          the progress view ticked through (rebuilt from the stored tool_calls rows), and the photo credit. -#}
+      {%- if first_rail and run_id is not none %}
+      <div class="summary pc-run" id="runSummary">
+        <span class="pc-runt">Run {{ m.catno("R", run_id) }}{% if run_latency_text is defined and run_latency_text %} · answered in {{ run_latency_text }}{% endif %}{% if run_cost_text is defined and run_cost_text %} · {{ run_cost_text }}{% if run_cost_text != "no AI cost" %} AI cost{% endif %}{% endif %}{{ m.cite(none, (), "Run time and AI cost", ("data", "The runs row of " ~ m.catno("R", run_id) ~ ": latency_ms (the agent's working time, including the written explanation once it lands) and cost_usd (the model's token cost at list price; a re-solve makes no model call). Listed with every tool call in Activity."), prov) }}</span>
+        {%- if steps %}<button type="button" id="stepsT" aria-expanded="false" aria-controls="stepsBox" data-show="Show the {{ steps.n }} steps" data-hide="Hide the steps">Show the {{ steps.n }} steps</button>{% endif %}
+      </div>
+      {%- if steps %}<div class="steps-box" id="stepsBox" hidden><div class="panel work done">{{ stp.list(steps.stages) }}</div></div>{% endif %}
+      {%- endif %}
+      {%- if _ph and _ph.shown and _ph.source == "api_football" %}<p class="pc-credit">{{ _ph.credit }}</p>
+      {%- elif _ph and _ph.shown and _ph.source == "wikimedia" %}<p class="pc-credit">Photo: <a href="{{ _ph.commons_url }}" rel="noopener" target="_blank"{% if _ph.author != _ph.author_full %} title="{{ _ph.author_full }}"{% endif %}>{{ _ph.author }}</a>, <a href="{{ _ph.licence_url }}" rel="license noopener" target="_blank">{{ _ph.licence }}</a>{% if _ph.when == "after" %}{{ " (uploaded after this date)" if _ph.uploaded_only else " (taken after this date)" }}{% endif %}</p>
+      {%- endif %}
+      </details>
+    </div>
+    {%- endif %}
+    {%- if rmap.get(h.player_id|string) %}<span class="sr">Outcome revealed below.</span>{% endif %}
+  </article>
+  {#- A replay's payoff: what really happened, offered right under the pick instead of only in the action row. -#}
+  {%- if first_rail and reveal_open and not reveal and picks and run_id is not none %}
+  <div class="reveal-cta" role="note">
+    <p><b>This decision is in the past.</b> See what really happened to {{ "him" if picks|length == 1 else "these picks" }} by {{ by_date }}: {{ "his" if picks|length == 1 else "their" }} value and minutes, against what we expected.</p>
+    <button type="button" class="btn btn-primary" hx-post="/reveal/{{ run_id }}" hx-target="#result" hx-swap="outerHTML">Reveal what happened{{ m.icon("arrow") }}</button>
+  </div>
+  {%- endif %}
+  {#- Close alternatives: the rest of the shortlist (the same position for a squad slot). A row opens the player
+      summary (js/ask.js builds it from the pm-data template after the actions). -#}
+  {%- set alts_html %}
+  {#- One signing: the pick and the runner-up side by side first (the choice the close call is about), then the
+      rest of the shortlist. Each row names where its figure comes from; the better figure of the two is bold. -#}
+  {%- set _h2h = spec.problem_type == "sign_one" and first_rail and hs|length > 1 %}
+  {%- set _ru = hs[1] if _h2h else none %}
+  <section class="panel pc-box alts" aria-labelledby="alts-h{{ loop.index }}">
+    {%- if _h2h %}
+    {%- set _hsn, _rsn = (h.get("surname") or h.name), (_ru.get("surname") or _ru.name) %}
+    <h3 id="alts-h{{ loop.index }}">{{ _hsn }} or {{ _rsn }}?</h3>
+    {%- set _rows = [
+        ("Fee", m.money(h.price_eur), m.money(_ru.price_eur), h.price_eur < _ru.price_eur, _ru.price_eur < h.price_eur, "Price proxy: latest market value before " ~ as_of ~ " times the fee/value ratio fitted on fee-paid transfers before that date."),
+        ("Worth in 2 years", m.money(h.ev_eur), m.money(_ru.ev_eur), h.ev_eur > _ru.ev_eur, _ru.ev_eur > h.ev_eur, "Value model: median (q50) of the 24-month growth forecast applied to the latest market value before " ~ as_of ~ "."),
+        ("8 in 10 times worth", (m.short(h.value_lo) ~ " to " ~ m.short(h.value_hi)) if (h.get("value_lo") is not none and h.get("value_hi") is not none) else "n/a", (m.short(_ru.value_lo) ~ " to " ~ m.short(_ru.value_hi)) if (_ru.get("value_lo") is not none and _ru.get("value_hi") is not none) else "n/a", false, false, "Value model: q10 and q90 of the conformal 24-month interval, the same market value as the middle figure."),
+        ("Chance of regular minutes", m.pct(h.get("p_fit")), m.pct(_ru.get("p_fit")), (h.get("p_fit") or 0) > (_ru.get("p_fit") or 0), (_ru.get("p_fit") or 0) > (h.get("p_fit") or 0), "Fit model: the chance he plays " ~ (m.int(fitm) if fitm else "the threshold") ~ " or more league minutes next season, scored on data before " ~ as_of ~ "."),
+    ] %}
+    {%- if h.get("prev_minutes") is not none and _ru.get("prev_minutes") is not none %}
+    {%- set _rows = _rows + [("Minutes, last 12 months", m.int(h.prev_minutes), m.int(_ru.prev_minutes), h.prev_minutes > _ru.prev_minutes, _ru.prev_minutes > h.prev_minutes, "Appearances: minutes in all recorded competitions in the 365 days before " ~ as_of ~ ".")] %}
+    {%- endif %}
+    <table class="h2h">
+      {%- macro _h2h_ph(p, photos) %}{% set _x = photos.get(p.player_id|string) if photos else none %}<span class="ph-pt ph-th alt-ph h2h-ph">{{ m.kit(_x.initials if _x else none, p.name) }}{% if _x and _x.shown %}<img src="{{ _x.src_small }}" alt="{{ _x.alt }}" width="120" height="150" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}</span>{% endmacro %}
+      <thead><tr><th scope="col"><span class="sr">Measure</span></th><th scope="col"><span class="h2h-who">{{ _h2h_ph(h, rl.photos if rl.photos is defined else none) }}<span>{{ _hsn }} <span class="h2h-k">our pick</span></span></span></th><th scope="col"><span class="h2h-who">{{ _h2h_ph(_ru, rl.photos if rl.photos is defined else none) }}<span><button type="button" class="pm-open" data-pm="{{ _ru.player_id }}" aria-label="Open the summary for {{ _ru.name }}">{{ _rsn }}</button> <span class="h2h-k">runner-up</span></span></span></th></tr></thead>
+      <tbody>
+      {%- for lbl, a1, b1, ab, bb, src in _rows %}
+        <tr><th scope="row">{{ lbl }}{{ m.cite(none, (), lbl, ("data" if lbl.startswith("Minutes") else ("proxy" if lbl == "Fee" else "model"), src), prov) }}</th><td>{% if ab and a1 != b1 %}<b>{{ a1 }}</b>{% else %}{{ a1 }}{% endif %}</td><td>{% if bb and a1 != b1 %}<b>{{ b1 }}</b>{% else %}{{ b1 }}{% endif %}</td></tr>
+      {%- endfor %}
+      </tbody>
+    </table>
+    {%- if hs|length > 2 %}<h4 class="h2h-more">Other close alternatives</h4>{% endif %}
+    {%- else %}
+    <h3 id="alts-h{{ loop.index }}">Close alternatives</h3>
+    {%- endif %}
+    {%- set _alist = hs[2:] if _h2h else hs[1:] %}
+    {%- if _alist %}
+    <div class="alt-list">
+    {%- for a in _alist %}
+      {%- set asn = a.get("surname") or a.name -%}
+      {%- set apb = a.get("p_beat_pool") -%}
+      {%- set _aph = rl.photos.get(a.player_id|string) if rl.photos is defined else none -%}
+      <article class="hanger alt" data-flip-id="p-{{ a.player_id }}" data-pid="{{ a.player_id }}" aria-label="Rank {{ loop.index + (2 if _h2h else 1) }}, {{ a.name }}">
+        {%- if _aph %}<span class="ph-pt ph-th alt-ph">{{ m.kit(_aph.initials, a.name) }}{% if _aph.shown %}<img src="{{ _aph.src_small }}" alt="{{ _aph.alt }}" width="120" height="150" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% else %}<span class="sr">{{ _aph.alt }}: not shown, {{ _aph.reason_text }}.</span>{% endif %}</span>{% else %}<span class="ph-pt ph-th alt-ph">{{ m.kit(none, a.name) }}</span>{% endif %}
+        <div class="alt-who"><button type="button" class="pm-open" data-pm="{{ a.player_id }}">{{ a.name }}</button>
+          <span class="alt-m">{% if a.get("age") is not none %}Age {{ a.age }} · {% endif %}{{ a.get("club_name") or "Club not on record" }}</span>
+          <span class="alt-b">{{ m.pct(apb) }} <span class="cl2">chance to beat a typical {{ rnoun }}</span>{% if apb is not none %}{{ m.cite(none, (), "Chance to beat a typical " ~ rnoun ~ ", " ~ a.name, ("model", "Beat-pool classifier: the chance " ~ asn ~ "'s market value grows more over 24 months than the median " ~ rnoun ~ " of the whole position pool, scored on data before " ~ as_of ~ "."), prov) }}{% endif %}</span>
+          {%- set _afl = (((rigor.get("flags") or []) if rigor else []) | selectattr("player_id", "equalto", a.player_id) | list) or ([a.avail_flag] if a.get("avail_flag") else []) %}
+          {%- for _fl in _afl %}<details class="cl avail-flag" data-flag="{{ _fl.kind }}"><summary><span class="eu-badge non">{{ _fl.label }}</span></summary><p class="small">{{ _fl.text }}</p></details>{% endfor %}</div>
+        <span class="alt-v">{{ m.money(a.price_eur) }}{{ m.cite(a.get("citations"), ("player_valuations",), "Price of " ~ a.name, ("proxy", "Latest market value before the as-of date times the fee/value ratio fitted on fee-paid transfers before that date."), prov) }}<span class="alt-k">fee</span></span>
+        <span class="alt-v">{{ m.money(a.ev_eur) }}{{ m.cite(a.get("citations"), ("player_valuations",), "Value in 2 years of " ~ a.name, ("model", "Median (q50) of the value model's 24-month growth forecast, applied to his latest market value before " ~ as_of ~ "."), prov) }}<span class="alt-k">in 2 years</span></span>
+        <span class="alt-c"><span class="chip">{{ m.pct(a.get("p_fit")) }} plays{{ m.cite(none, (), "Plays regularly, " ~ a.name, ("model", "Fit classifier: the chance he plays " ~ (m.int(fitm) if fitm else "the threshold") ~ " or more league minutes next season, scored on data before " ~ as_of ~ "."), prov) }}</span></span>
+        {%- if rmap.get(a.player_id|string) %}<span class="sr">Outcome revealed below.</span>{% endif %}
+      </article>
+    {%- endfor %}
+    </div>
+    {%- elif not _h2h %}
+    <p class="small muted">No other {{ rplural }} met every rule, so there is no alternative to show.</p>
+    {%- endif %}
+    {%- if rl.photo_credits is defined and (rl.photo_credits or rl.photo_credits_api or rl.photo_missing) %}
+    <p class="ph-credits">{% if rl.photo_credits %}Photos from Wikimedia Commons: {% for c in rl.photo_credits %}{{ c.who }}: <a href="{{ c.commons_url }}" rel="noopener" target="_blank"{% if c.author != c.author_full %} title="{{ c.author_full }}"{% endif %}>{{ c.author }}</a>, <a href="{{ c.licence_url }}" rel="license noopener" target="_blank">{{ c.licence }}</a>{% if c.when == "after" %}{{ " (uploaded after this date)" if c.uploaded_only else " (taken after this date)" }}{% endif %}{{ "; " if not loop.last else "." }}{% endfor %}{% endif %}
+      {%- if rl.photo_credits_api %}{{ " " if rl.photo_credits }}Photos from API-Football: {% for c in rl.photo_credits_api %}{{ c.who }}{{ ", " if not loop.last else "." }}{% endfor %}{% endif %}
+      {%- if rl.photo_missing %}{{ " " if (rl.photo_credits or rl.photo_credits_api) }}No photo: {% for c in rl.photo_missing %}{{ c.who }} ({{ c.reason_text }}){{ "; " if not loop.last else "." }}{% endfor %}{% endif %}</p>
+    {%- endif %}
+    {#- One signing says this in "Before you decide" (close call) or "Why him, and how we know"; a squad keeps it here. -#}
+    {%- if verdict and first_rail and (verdict.close or verdict.sens_total) and spec.problem_type != "sign_one" %}
+    <details class="pc-more"><summary>How stable is the pick?</summary>
+      {%- if verdict.close %}
+      <p class="close">Close call. {{ verdict.close.lead }}; {{ verdict.pick }} stays first in {{ verdict.sens_keep }}. Change how much playing time and downside risk count and the answer can change.</p>
+      {%- else %}
+      <p class="close">Holds in {{ verdict.sens_keep }} of {{ verdict.sens_total }} tested weightings {{ m.q("Holds across weightings", "We re-solved the same question with " ~ verdict.sens_total ~ " settings of the playing-time and downside weights; " ~ verdict.pick ~ " is first in " ~ verdict.sens_keep ~ " of them.", "Sensitivity grid of this run",
+          expert=[{"f": obj_f},
+                  "Re-solved at " ~ grid_txt ~ ", " ~ verdict.sens_total ~ " cells: the cell at this run's weights reuses this solve, every other cell is a full re-solve of the same MILP. Kept: the selected set equals the one at this run's λ " ~ w_lam ~ ", κ " ~ w_kap ~ ".",
+                  "The default λ 0.5, κ 0.5 was chosen on the 2018 and 2019 summers (reports/sweep.md)."]) }}</p>
+      {%- endif %}
+      <p class="small muted">Show the working, below, has every tested weighting.</p>
+    </details>
+    {%- endif %}
+  </section>
+  {%- endset %}
+  {{ alts_html }}
+</div>
+{%- endfor %}
+{#- One signing reads top to bottom: the pick, him against the runner-up, does he play, what more budget buys,
+    then the whole pool (folded). A squad keeps About after the charts. -#}
+{%- if spec.problem_type == "sign_one" %}{{ about_block }}{% endif %}
+{{ money_block }}
+{%- endif %}
+{%- if deals %}
+{%- set dl = deals %}
+<details class="pc-more dl-fold" id="dealsFold"><summary>See the whole pool: {% if deals.squad %}every candidate{% else %}all {{ m.int(deals.panels[0].n) }} {{ deals.panels[0].plural }}{% endif %}, price against score</summary>
+<section class="panel chart deals" id="deals" aria-labelledby="deals-h">
+  <div class="ch-h"><h3 id="deals-h">{% if dl.squad %}Every candidate: price against score{% else %}All {{ m.int(dl.panels[0].n) }} {{ dl.panels[0].plural }}: price against score{% endif %} {{ m.q("Price against score", "Each dot is one player in the pool. Further right costs more; higher is a better deal on the solver's score. " ~ score_why ~ " Above the 0 line the deal adds value. The highest dot you can afford wins unless another rule of the question rules him out.", "score_eur of every pool player, stored with this run; models and data as of " ~ as_of, "What is the score?",
+      expert=[{"f": obj_f},
+              "downside_i = ev_i − value low end = mv·(exp(q50) − exp(min(q10 − Q, q50))) (backend/models/score.py). Minutes bonus: λ·p_fit_i·price_i. Risk: κ·downside_i.",
+              "This run: λ " ~ w_lam ~ ", κ " ~ w_kap ~ ". y is score_eur, the exact coefficient the MILP maximised (_coef in backend/solver/milp.py, times (1 − p_left) on EV when price_left is on); x is price_eur on a log scale, cut just past the budget, with over-budget players in the strip on the right unless shown.",
+              ("One panel per picked position: with one shared budget each pick must leave room for the others, so the dashed line is the budget minus the other picks' prices and the shaded band is money that pick cannot spend." if dl.squad else "The runner-up is the solver's own (Solution.runner_up), not simply the second-highest dot.")]) }}</h3>
+    <div class="dl-seg" role="radiogroup" aria-label="Which players to show">
+      <label><input type="radio" name="dlseg{{ run_id }}" class="ovr"> All</label>
+      <label><input type="radio" name="dlseg{{ run_id }}" class="dl-in" checked> Within budget</label>
+      <label><input type="radio" name="dlseg{{ run_id }}" class="dl-gain"> Worth more than they cost</label>
+    </div></div>
+  <p class="dl-note small muted">Each dot is one player; press a dot to open his player report. Worth more than they cost: value in 2 years above the fee{% if dl.n_over %}; All adds the {{ dl.n_over }} over the budget{% endif %}.</p>
+  <div class="{{ 'deal-pair' if dl.panels|length > 1 else '' }}">
+  {%- for pn in dl.panels %}
+  <div class="deal-panel" data-chart="{{ pn.key }}">
+    {%- if dl.squad %}<h4>{{ pn.position }}</h4>{% endif %}
+    <p class="ch-lede">{{ lede(pn.lede) }}{{ m.cite(none, (), "Scores in this chart", ("solver", "score_eur stored with this run for each of the " ~ pn.n ~ " " ~ pn.plural ~ ": the objective coefficient the MILP used, ev − price + λ·p_fit·price − κ·downside."), prov) }}</p>
+    <div class="plot">
+      {%- for lk in ("in", "all") %}{% for sz in ("w", "m", "n") %}{{ deal_svg(pn.layouts[lk][sz], "lay-" ~ lk ~ " sz-" ~ sz, pn.aria ~ (", over-budget players shown" if lk == "all" else "")) }}{% endfor %}{% endfor %}
+    </div>
+    <script type="application/json" class="ctips">{{ pn.tips|tojson }}</script>
+    {%- if pn.top %}
+    <details class="ch-table"><summary>Top {{ pn.top|length }} you can afford{% if dl.squad %} at {{ pn.position }}{% endif %}, as a table</summary>
+      <table><thead><tr><th scope="col">#</th><th scope="col">Player</th><th scope="col">Price</th><th scope="col">Score</th></tr></thead><tbody>
+      {%- for r in pn.top %}<tr data-pid="{{ r.pid }}" tabindex="0"><td>{{ r.rank }}</td><td>{{ r.name }}{% if r.kind == "pk" %} <em>pick</em>{% elif r.kind == "ru" %} <em>{{ dl.ru_label|lower }}</em>{% endif %}</td><td>{{ r.price }}</td><td>{{ r.score }}</td></tr>{% endfor %}
+      </tbody></table></details>
+    {%- endif %}
+  </div>
+  {%- endfor %}
+  </div>
+  <div class="legend"><span><i class="lg-pk"></i>Pick</span><span><i class="lg-ru"></i>{{ dl.ru_label }}</span><span><i class="lg-pt"></i>Affordable</span>{% if dl.squad %}<span><i class="lg-far"></i>More than the money left</span>{% endif %}<span><i class="lg-off"></i>Over budget</span></div>
+</section>
+</details>
+{%- endif %}
+{%- if squad_fit %}
+{%- set sq = squad_fit %}
+<section class="panel chart" id="squad" aria-labelledby="squad-h">
+  <h3 id="squad-h">Our squad at this position {{ m.q("Our squad at this position", "Your squad had no free registration place, so a signing means someone leaves. On the left, every player at this position after the move and how much he played; on the right, the registration list with the departure marked.", sq.minutes_source ~ "; squad as of " ~ (sq.as_of or as_of), "Why does someone leave?",
+      expert=[{"f": "squad_places:  P − D ≤ F,   F = free places"},
+              "P counts signings that need a place; D counts departures (sell or loan). A player under 23 is filial here and holds no place (backend/data/squad.py places).",
+              {"f": "sell_j = price_j − ev_j − λ·share_j·price_j + κ·downside_j;   loan_j = −λ·share_j·price_j"},
+              "The departure is the own player with the highest of those two terms, chosen in the same solve as the signing; a sale's fee is not added to the budget (backend/solver/milp.py)."]) }}</h3>
+  {%- if sq.lede %}<p class="ch-lede">{{ lede(sq.lede) }}</p>{% endif %}
+  <div class="sq">
+    <div class="sq-pos"><h4>{{ sq.plural|capitalize }} after the move</h4>
+      <ul class="sq-lb">
+        {%- for r in sq.rows %}
+        <li class="{{ 'new' if r.status == 'signing' else ('fil' if r.status == 'filial' else '') }}"{% if r.pid is not none %} data-pid="{{ r.pid }}"{% endif %} tabindex="0" data-tipline="{{ r.name }}{% if r.age is not none %}, {{ r.age }}{% endif %}: {{ 'signing' if r.status == 'signing' else m.pct(r.share) ~ ' of league minutes' ~ (', filial, holds no place' if r.status == 'filial' else ', holds a place') }}">
+          <span class="nm">{{ r.name }}{% if r.status == "signing" %} <em>signing</em>{% elif r.status == "filial" %} <em>filial</em>{% endif %}</span><span class="ag">{{ r.age if r.age is not none else "" }}</span><span class="mb" aria-hidden="true"><i style="width:{{ r.w }}%"></i></span><span class="mv">{{ "new" if r.status == "signing" else m.pct(r.share) }}</span></li>
+        {%- endfor %}
+      </ul>
+      <p class="sq-n">Bar: share of league minutes in the 365 days before {{ sq.as_of or as_of }}.{{ m.cite(none, (), "League minutes share", ("data", sq.minutes_source ~ ", the same figure the squad rule reads."), prov) }}</p>
+      {%- for dp in sq.deps %}
+      <dl class="dep"><dt>{{ dp.name }}, {{ dp.mode }}</dt>
+        <dd><span>{{ "Sale fee" if dp.mode == "sold" else "Price" }} (price proxy)</span><b>{{ m.money(dp.price) }}</b></dd>
+        <dd><span>Value in 2 years</span><b>{{ m.money(dp.ev) }}</b></dd>
+        <dd><span>League minutes</span><b>{{ m.pct(dp.share) }}</b></dd>
+        <dd><span>Score of the move {{ m.cite(none, (), "Score of the departure", ("solver", "The departure's objective term as this run solved it (Solution.outgoing): " ~ ("sell = price − ev − λ·share·price + κ·downside" if dp.mode == "sold" else "loan = −λ·share·price") ~ "."), prov) }}</span><b>{{ m.money(dp.obj) }}</b></dd>
+      </dl>{% endfor %}
+    </div>
+    <div class="sq-list"><h4>Registration list{% if sq.places %}, {{ sq.places }} places{% endif %}</h4>
+      <ol class="places">
+        {%- for c in sq.cells %}
+        <li class="{{ c.status }}"{% if c.pid is not none %} data-pid="{{ c.pid }}"{% endif %} aria-label="{{ c.name or 'Empty place' }}{% if c.pos %}, {{ c.pos }}{% endif %}{% if c.age is not none %}, {{ c.age }}{% endif %}{% if c.status == 'signing' %}, signing{% elif c.status == 'sold' %}, {{ c.mode }} to make room{% endif %}">
+          {%- if c.status == "empty" %}<span>empty</span>
+          {%- else %}<b>{{ c.sur }}</b><span>{{ c.pos }}{% if c.age is not none %} {{ c.age }}{% endif %}{% if c.status == "signing" %} <em>in</em>{% elif c.status == "sold" %} <em>{{ c.mode }}</em>{% endif %}</span>{% endif %}</li>
+        {%- endfor %}
+      </ol>
+      <p class="sq-n">{% if sq.held is not none %}{{ sq.held }} places held before the move{% if sq.places %}, {{ sq.places - sq.held }} free{% endif %}.{% endif %}{% if sq.filial %} Filial, holding no place: {% for r in sq.filial %}{{ r.name }}{% if r.age is not none %} {{ r.age }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}{% if sq.deps | selectattr("mode", "equalto", "sold") | list %} The sale fee is not added to the budget.{% endif %}</p>
+    </div>
+  </div>
+</section>
+{%- endif %}
+</div>
+
+{%- if spec.problem_type != "sign_one" %}{{ about_block }}{% endif %}
+
+{% include "partials/explain.html" %}
 <div class="actions">
   {%- if source_run_id and run_id is not none and solution.status == "optimal" and picks %}
   <form class="to-queue" method="post" action="/runs/{{ run_id }}/queue"><button type="submit" class="btn btn-primary" id="toQueue"><span class="lbl">{{ "Open in Approvals" if queued_proposal_id else "Send to approvals" }}</span>{{ m.icon("arrow") }}</button></form>
@@ -992,7 +1047,7 @@
   {%- endif %}
   <button type="button" class="btn btn-ghost work-btn" id="showWork" aria-controls="askExpert" aria-expanded="false" data-show="Show the working" data-hide="Hide the working"><span class="lbl sw-lbl">Show the working</span></button>
   {%- if reveal_open and not reveal and picks %}
-  <button type="button" class="btn btn-ghost reveal-btn" hx-post="/reveal/{{ run_id }}" hx-target="#result" hx-swap="outerHTML">{% if picks|length > 1 %}Reveal what happened to {{ "both" if picks|length == 2 else "all " ~ picks|length }} picks by {{ by_date }}{% else %}Reveal what happened by {{ by_date }}{% endif %}</button>
+  <button type="button" class="btn btn-ghost reveal-btn reveal-low" hx-post="/reveal/{{ run_id }}" hx-target="#result" hx-swap="outerHTML">{% if picks|length > 1 %}Reveal what happened to {{ "both" if picks|length == 2 else "all " ~ picks|length }} picks by {{ by_date }}{% else %}Reveal what happened by {{ by_date }}{% endif %}</button>
   {%- endif %}
   {%- if run_id is not none and solution.status == "optimal" and picks and not source_run_id %}
   <form class="watch-form" hx-post="/watches" hx-swap="outerHTML" action="/watches" method="post">
@@ -1136,7 +1191,6 @@
   </div>
 </div>
 
-{% include "partials/explain.html" %}
 {%- with fu_slot = "result" %}{% include "partials/followup_column.html" %}{% endwith %}
 {%- endif %}
 {%- endif %}

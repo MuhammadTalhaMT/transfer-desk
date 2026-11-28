@@ -418,6 +418,30 @@
 .alt-b .cl2{display:inline}
 
 .alts .ph-credits{font-size:11.5px;margin-top:10px}
+/* the pick against the runner-up: one row per measure, the better figure bold */
+.h2h{width:100%;border-collapse:collapse;margin-top:10px;font-size:15px;font-variant-numeric:tabular-nums}
+.h2h th,.h2h td{padding:10px 8px;text-align:left;border-top:1px solid var(--line-2);vertical-align:baseline}
+.h2h thead th{border-top:0;font-size:16px;font-weight:800;color:var(--ink);padding-top:4px}
+.h2h thead .pm-open{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+.h2h-who{display:flex;align-items:center;gap:10px}
+.h2h .h2h-ph{--w:40px;--r:12px;width:40px;flex:none;aspect-ratio:1;border:0;background:var(--chip)}
+.h2h-k{display:block;font-size:12px;font-weight:600;color:var(--ink-3)}
+.h2h tbody th{font-weight:600;color:var(--ink-2);width:38%}
+.h2h td{width:31%;color:var(--ink-2)}
+.h2h td b{color:var(--ink);font-weight:800}
+@media (max-width:600px){
+  .h2h{font-size:13.5px}
+  .h2h th,.h2h td{padding:8px 4px}
+  .h2h thead th{font-size:14.5px}
+  .h2h .h2h-ph{display:none}
+  .h2h tbody th{width:36%;font-size:13px}
+}
+.h2h-more{margin-top:18px;font-size:13.5px;font-weight:600;color:var(--ink-3)}
+.reveal-cta{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:14px;padding:16px 20px;border:1px solid var(--brand);border-radius:var(--r);background:var(--brand-soft,var(--surface))}
+.reveal-cta p{margin:0;max-width:70ch;font-size:15px;line-height:1.5;color:var(--ink-2)}
+.reveal-cta p b{color:var(--ink)}
+.dl-fold{margin-top:0;padding:14px 18px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+.dl-fold>.deals{margin-top:6px;border:0;box-shadow:none;padding:0}
 
 /* price against score: the three segments */
 .deals .ch-h{align-items:center}

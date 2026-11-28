@@ -180,6 +180,46 @@ def test_a_pick_that_keeps_first_place_in_under_half_the_settings_is_the_leading
     assert "Leading pick" not in html and "Recommended" in html
 
 
+def test_one_signing_reads_top_to_bottom(env):
+    """Pick, him against the runner-up, About him, what more budget buys, the whole pool folded, the agent's words,
+    then the actions."""
+    app, con, run = env["client"].app, env["con"], env["run"]
+    ctx = cx.ask_context(con, run.id)
+    assert ctx["spec"].problem_type == "sign_one" and ctx["money_curve"] and ctx["deals"]
+    html = app.state.templates.get_template("partials/result.html").render(**ctx)
+    marks = ['class="hanger pick"', '<table class="h2h">', 'id="ab1"', 'id="money"', 'id="dealsFold"', 'id="explain"',
+             '<div class="actions">']
+    at = [html.find(k) for k in marks]
+    assert -1 not in at and at == sorted(at), dict(zip(marks, at))
+    assert '<details class="pc-more dl-fold" id="dealsFold">' in html  # folded: no open attribute
+    h, ru = ctx["rails"][0]["hangers"][:2]
+    s = lambda p: p.get("surname") or cx.surname(p["name"])  # noqa: E731
+    assert f"{s(h)} or {s(ru)}?" in html
+
+
+def test_the_pick_has_one_disclosure(env):
+    app, con, run = env["client"].app, env["con"], env["run"]
+    ctx = cx.ask_context(con, run.id)
+    html = app.state.templates.get_template("partials/result.html").render(**ctx)
+    card = html.split('class="hanger pick"', 1)[1].split("</article>", 1)[0]
+    assert re.findall(r'<details class="pc-more"><summary>([^<]+)</summary>', card) == ["Why him, and how we know"]
+    assert "How stable is the pick?" not in html and 'id="runSummary"' in card
+    assert "Not checked: wages, contract length, release clause and injuries." in html
+
+
+def test_replay_offers_the_reveal_under_the_pick_and_drops_the_repeated_date(env):
+    app, con, run = env["client"].app, env["con"], env["run"]
+    ctx = cx.ask_context(con, run.id)
+    ctx |= {"today": "2026-11-28", "sim_clock": ctx["spec"].as_of.isoformat()}
+    tpl = app.state.templates.get_template("partials/result.html")
+    html = tpl.render(**ctx)
+    cta = html.find('<div class="reveal-cta"')
+    assert html.find("</article>") < cta < html.find('<table class="h2h">')
+    assert f'hx-post="/reveal/{run.id}"' in html[cta:cta + 800]
+    assert "Uses only data known on" not in html  # the SIMULATED CLOCK banner already says it
+    assert "Uses only data known on" in tpl.render(**(ctx | {"sim_clock": None}))
+
+
 def test_agent_words_print_plain_but_the_stored_text_is_unchanged():
     raw = "**Why Musa.** He played 2,559 minutes (S3). His chance of regular minutes is 0.655."
     v = cx.explanation_view({"explanation": raw, "picks": [{"p_fit": 0.6553621881337731}]})

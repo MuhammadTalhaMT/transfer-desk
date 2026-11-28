@@ -207,8 +207,10 @@ def test_rail_thumbnails_and_credits_line(env, monkeypatch):
     use_photos(monkeypatch, photo(second["player_id"], author="Memorino"))
     ctx, html = rail(env)
     cs = cards(html)
-    # the second shirt: a 120px thumbnail, alt text with his name (the pick's is the 250px file, shown at 84px)
-    assert f'<img src="{THUMB}120px-Russia-Spain_2017_%2811%29.jpg" alt="Photo of {htmllib.escape(second["name"])}" width="120" height="150" loading="lazy"' in cs[1]
+    # the runner-up sits beside the pick in "X or Y?": a 120px thumbnail, alt text with his name (the pick's card
+    # photo is the 250px file, shown at 84px)
+    h2h = html.split('<table class="h2h">', 1)[1].split("</thead>", 1)[0]
+    assert f'<img src="{THUMB}120px-Russia-Spain_2017_%2811%29.jpg" alt="Photo of {htmllib.escape(second["name"])}" width="120" height="150" loading="lazy"' in h2h
     # the pick has none: the kit shirt with his initials, and a screen-reader reason
     ini = cx.initials(pick["name"])
     assert '<svg class="ph-kit"' in cs[0] and f">{ini}</text>" in cs[0] and "<img src=\"https://upload" not in cs[0]
