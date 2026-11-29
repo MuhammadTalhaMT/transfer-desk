@@ -39,8 +39,10 @@ u = r.usage                           # input_tokens, output_tokens,
 
 | Model | Input | Output | Cache read |
 |---|---|---|---|
-| claude-sonnet-5-5 (parse, explain) | 2.00 | 10.00 | 0.10 |
+| claude-sonnet-5-5 (the spike's first choice for parse, explain) | 2.00 | 10.00 | 0.10 |
 | claude-haiku-5-5 (candidate for parse if eval holds) | 0.10 | 0.50 | not listed |
 | claude-opus-5-5 | 4.00 | 20.00 | 0.20 |
 
 Source: Anthropic's published API pricing, as of 2026-11-03. Cost per run in the app is computed from `usage` with these prices (`backend/config.py`).
+
+Since the spike: the shipped config switched parse and explain to `claude-opus-5-5`; see `backend/config.py`.
