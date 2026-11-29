@@ -11,3 +11,5 @@ outbox/
 frontend/preview/shots/
 frontend/preview/out/
 .DS_Store
+.impeccable/
+frontend/.impeccable/
