@@ -526,6 +526,19 @@
       s.firstChild.nodeValue = "Remembered: " + n;
     }, 0);
   });
+  /* Reveal re-renders the whole answer and its outcome card sits at the foot of it, far below the button: bring the
+     card into view (and focus its heading) so the click visibly does something. */
+  document.addEventListener("htmx:afterSettle", function (e) {
+    var d = e.detail || {}, pi = d.pathInfo || {}, rc = d.requestConfig || {};
+    var path = pi.requestPath || rc.path || "";
+    if (path.indexOf("/reveal/") !== 0) return;
+    var card = $("#result section.reveal");
+    if (!card) return;
+    var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    card.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+    var h = card.querySelector("[id^='reveal-h-']");
+    if (h) { h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); }
+  });
 
   /* ------------------------------------------------------------ the shell's hook points (js/shell.js) */
   TDA.on("boot", function () { fitQ($("#qInput")); hangIntro(); chartsIn(); });
