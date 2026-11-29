@@ -64,23 +64,7 @@
           {%- if f.data_note %}<p class="fine ag-line">{{ f.data_note }}</p>{% endif %}
           {%- if f.offline %}<p class="fine ag-line">{{ f.offline_note }}</p>{% endif %}
           {%- if rv %}{{ rvm.actions(rv) }}{{ rvm.templates(rv) }}{% endif %}
-          <details class="fu-how">
-            <summary>How this was answered: {{ f.steps|length }} tool call{{ "" if f.steps|length == 1 else "s" }}, ${{ "%.4f"|format(f.cost_usd) }}</summary>
-            {%- if f.steps %}
-            <ol class="fu-steps">
-              {%- for s in f.steps %}
-              <li class="{{ '' if s.ok else 'fail' }}"><b>{{ s.label }}</b> <span>{{ s.input_text }}</span>{% if s.duration %} <span class="muted">{{ s.duration }}</span>{% endif %}{% if not s.ok %} <span class="fu-bad">failed</span>{% endif %}
-                {%- if s.summary %}<br><span class="muted small">{{ s.summary }}</span>{% endif %}
-                {%- if s.run_id %}<br><a href="/?run_id={{ s.run_id }}">Open the re-solve, {{ m.catno("R", s.run_id) }}</a>{% endif %}</li>
-              {%- endfor %}
-            </ol>
-            {%- else %}
-            <p class="muted small">No tool was needed{{ "" if f.issue else ": the answer quotes no figures" }}.</p>
-            {%- endif %}
-            <p class="fine">Every figure in the answer comes from these tool results.</p>
-          </details>
-          {%- set _rd = (f.reader if f.reader is defined else ("offline" if f.offline else "claude")) %}
-          <p class="ag-rmeta">{{ "Offline reader" if _rd == "offline" else ("Claude" ~ (" (" ~ f.model ~ ")" if f.model is defined and f.model else "")) }}{% if f.duration is defined and f.duration %}, {{ f.duration }}{% endif %}, ${{ "%.4f"|format(f.cost_usd) }}. <a href="/runs/{{ f.run_id }}">{{ m.catno("R", f.run_id) }} in Activity</a></p>
+          {#- The answer's trace (its tool calls, model, duration and cost) is kept on its run in Activity, not in the bubble. -#}
         </div>
       </div>
     </article>

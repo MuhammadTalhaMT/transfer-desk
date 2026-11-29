@@ -113,7 +113,7 @@ class ToolInputError(ValueError):
 
 @dataclass
 class ToolStep:
-    """One tool call, as the page lists it under "How this was answered"."""
+    """One tool call of a follow-up, as stored with it (its trace is shown on the follow-up's run in Activity)."""
 
     name: str
     input: dict
@@ -323,7 +323,7 @@ def _str(v: Any) -> str | None:
 
 
 def input_text(name: str, inp: dict) -> str:
-    """A tool call's input in plain words, for the "How this was answered" list."""
+    """A tool call's input in plain words, stored with the follow-up's steps."""
     inp = inp if isinstance(inp, dict) else {}
     if name == "resolve_with":
         words = {
@@ -1263,7 +1263,7 @@ def _loop(ctx: _Context, res: FollowupResult, client, max_steps: int, sleep: Cal
                 if step_no == max_steps - 1:
                     res.status = "step_limit"
                     res.error = (f"Stopped after {max_steps} steps without a final answer. The tool results so far "
-                                 "are listed below; ask a narrower question.")  # fmt: skip
+                                 "are on this run in Activity; ask a narrower question.")  # fmt: skip
                     return
                 messages.append({"role": "assistant", "content": resp.content})
                 results = []
@@ -1286,7 +1286,7 @@ def _loop(ctx: _Context, res: FollowupResult, client, max_steps: int, sleep: Cal
             if rewrote or step_no == max_steps - 1:
                 res.status = "error"
                 res.error = (f"The answer quoted figures no tool produced ({', '.join(bad)}), so it is not shown. "
-                             "The tool results are listed below.")  # fmt: skip
+                             "The tool results are on this run in Activity.")  # fmt: skip
                 return
             rewrote = True
             messages += [

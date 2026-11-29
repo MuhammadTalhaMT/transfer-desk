@@ -133,7 +133,7 @@ def test_a_re_solve_from_a_follow_up_belongs_to_the_root_conversation(env):
     assert other not in (run.id, new) and fu.chat_root(con, other) == other
 
 
-def test_the_answer_bubble_has_a_lead_details_steps_and_meta(env):
+def test_the_answer_bubble_has_a_lead_and_details_and_keeps_its_trace_in_activity(env):
     client, con, run, sol = env["client"], env["con"], env["run"], env["sol"]
     r = _ask(client, run.id, f"why not {sol.runner_up.name}?")
     f = repo.list_followups(con, run.id)[-1]
@@ -141,8 +141,11 @@ def test_the_answer_bubble_has_a_lead_details_steps_and_meta(env):
     assert item["lead"] and item["lead"] == fu.lead_and_details(item["answer_paras"])[0]
     assert item["reader"] == "offline" and item["duration"]
     assert f'<p class="ag-lead">{item["lead"]}' in r.text.replace("&#39;", "'")
-    assert "How this was answered" in r.text
-    assert f'href="/runs/{f.run_id}">R-{f.run_id:04d} in Activity</a>' in r.text and "Offline reader" in r.text
+    # the bubble carries no trace footer: no steps, no reader line, no cost, no Activity link for the follow-up
+    assert "How this was answered" not in r.text and 'class="fu-how"' not in r.text and 'class="ag-rmeta"' not in r.text
+    assert f'href="/runs/{f.run_id}">R-{f.run_id:04d} in Activity</a>' not in r.text and "Offline reader" not in r.text
+    # the trace is still stored on the follow-up's run, which Activity serves
+    assert client.get(f"/runs/{f.run_id}").status_code == 200
     assert f"About <a href=\"/runs/{run.id}\">R-{run.id:04d}</a>" in r.text
 
 

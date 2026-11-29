@@ -93,12 +93,13 @@ def test_follow_up_answer_lists_its_tool_calls_and_cost(env, monkeypatch):
     f = repo.list_followups(con, run.id)[-1]
     assert f.status == "ok"
     assert pick in html and f"compare {pick} with {runner}" in html
-    assert "How this was answered" in html and fu.TOOL_LABELS["compare_players"] in html
-    assert fu.input_text("compare_players", {"players": [pick, runner]}) in html
-    assert re.search(r"\d+ ms|\d+(\.\d)? s", html)
+    # the chat bubble shows no trace footer; the tool call and the cost are stored on the follow-up's run (Activity)
+    assert "How this was answered" not in html and 'class="fu-how"' not in html
+    assert "compare_players" in [c.tool for c in repo.list_tool_calls(con, f.run_id)]
     cost = repo.get_run(con, f.run_id).cost_usd
-    assert cost > 0 and f"${cost:.4f}" in html
-    assert f'href="/runs/{f.run_id}"' in html  # the follow-up's own run, with its tool calls
+    assert cost > 0 and f"${cost:.4f}" not in html
+    assert f'href="/runs/{f.run_id}"' not in html  # no link in the bubble; the follow-up's own run is in Activity
+    assert client.get(f"/runs/{f.run_id}").status_code == 200
     # the Runs detail page shows the follow-up's tool calls like any run
     page = client.get(f"/runs/{f.run_id}")
     assert page.status_code == 200 and "compare_players" in page.text and "followup_model" in page.text
@@ -121,7 +122,7 @@ def test_resolve_with_links_to_its_new_run(env, monkeypatch):
     assert r.status_code == 200
     step = repo.list_followups(con, run.id)[-1].steps[0]
     assert step["name"] == "resolve_with" and step["run_id"]
-    assert f'href="/?run_id={step["run_id"]}"' in r.text
+    assert f'"/?run_id={step["run_id"]}"' in r.text  # the bubble's "Use" button (or "Open R-xxxx") opens the re-solve
 
 
 def test_ungrounded_answer_shows_the_reason_not_the_text(env, monkeypatch):
@@ -130,8 +131,8 @@ def test_ungrounded_answer_shows_the_reason_not_the_text(env, monkeypatch):
     monkeypatch.setattr(fu, "make_client", lambda: FakeClient([bad, bad]))
     r = client.post(f"/runs/{run.id}/followup", data={"question": "what is he worth"}, headers=HX)
     assert r.status_code == 200
-    assert "99,123,456" not in r.text.split('class="fu-how"')[0].split("what is he worth")[-1]
-    assert "fu-failed" in r.text
+    assert "He is worth EUR 99,123,456" not in r.text and "so it is not shown" in r.text
+    assert "fu-failed" in r.text and "The tool results are on this run in Activity." in r.text
 
 
 def test_offline_reader_answers_without_a_key(env):
@@ -140,7 +141,7 @@ def test_offline_reader_answers_without_a_key(env):
     assert r.status_code == 200
     f = repo.list_followups(con, run.id)[-1]
     assert f.reader == "offline" and [s["name"] for s in f.steps] == ["why_not"]
-    assert "offline reader" in r.text and fu.TOOL_LABELS["why_not"] in r.text
+    assert "why_not" in [c.tool for c in repo.list_tool_calls(con, f.run_id)]  # the trace lives on the run (Activity)
     assert "No Claude key is set" in r.text and "Billed" not in r.text and "Claude picks the tools" not in r.text
 
 
