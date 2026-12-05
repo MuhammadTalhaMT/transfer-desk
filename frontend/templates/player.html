@@ -198,7 +198,9 @@
     {%- endif %}
   </section>
 
-  {%- set inj = injuries %}
+  {#- No section at all when injuries is None (public mode, backend/api/public.py). -#}
+  {%- set inj = injuries if injuries is defined else none %}
+  {%- if inj is not none %}
   <section class="pf-sec" aria-labelledby="pfInj">
     <h2 id="pfInj">Injuries {{ m.q("Injuries", "Days he missed through injury before " ~ d ~ ", from Transfermarkt's injury list. Shown for reading only; no model uses it.", "injuries, rows with from_date before " ~ d, expert=["Rows with from_date < " ~ d ~ "; an injury still open on " ~ d ~ " is clipped at that date.", "Corona virus and illness rows are left out of the history.", "Not tracked: he has no injury row and fewer than " ~ (inj.coverage_min * 100)|round|int ~ "% of regular players in his cohort (the year of his last appearance) have one, so a blank cannot be read as zero.", "Rows can be entered after the fact and carry no entry date, so a row is assumed knowable on its from_date."]) }}</h2>
     {%- if inj.tracked %}
@@ -214,6 +216,7 @@
     <p class="pf-none">Not tracked{% if inj.injured %}, though an injury is open on {{ d }}{% endif %}. {% if inj.coverage is not none %}Only {{ (inj.coverage * 100)|round|int }}% of regular players whose last appearance was in {{ inj.cohort_year }} have an injury row, under the {{ (inj.coverage_min * 100)|round|int }}% needed to read a blank as no injuries.{% else %}His cohort has too few regular players to measure coverage.{% endif %}{{ m.cite(inj.citations, ("injuries", "appearances"), "Injury coverage for " ~ p.name, none, prov) }}</p>
     {%- endif %}
   </section>
+  {%- endif %}
 
   <section class="pf-sec" aria-labelledby="pfEa">
     <h2 id="pfEa">EA ratings {{ m.q("EA ratings", "EA's ratings of " ~ p.surname ~ " in its latest edition dated before " ~ d ~ ". Each spoke is the average of one group of EA attributes, on EA's 0 to 100 scale.", "ea_players, edition dated before " ~ d, expert=["Latest ea_players row with fifa_update_date < " ~ d ~ ", matched to the Transfermarkt player by name and birth date (backend/data/ea.py).", "Spokes: the mean of the attr_attacking_, attr_skill_, attr_movement_, attr_power_, attr_mentality_ and attr_defending_ columns. A goalkeeper shows his six goalkeeping attributes instead.", ("The EA file ends with the edition of " ~ ea.file_ends ~ "; at later dates the page shows that edition and says so." if ea.file_ends else "Only EA editions dated before " ~ d ~ " are read.")]) }}</h2>

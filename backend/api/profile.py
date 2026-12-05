@@ -16,6 +16,7 @@
   The season `as_of` falls in is marked "so far".
 - Club path. `transfers` dated before `as_of`, latest first.
 - Injuries. `injuries.injuries_as_of` (display only; never a model input). Missing values read "not tracked".
+  In public mode (`public.is_public`) the key is None and the page has no injuries section.
 - EA ratings. `ea.ea_as_of`: the latest EA row dated before `as_of`. The radar shows six attribute groups, each the
   mean of that group's EA attributes (`EA_GROUPS`, the prefixes of the `attr_` columns); a goalkeeper's radar shows
   his six goalkeeping attributes instead. The EA file ends with the edition of 2022-09-26, so later dates show that
@@ -40,6 +41,7 @@ from backend.agent import memory
 from backend.api import flags
 from backend.api import minutes as minutes_mod
 from backend.api.context import day_label, minutes_view, photo_view, season_label
+from backend.api.public import is_public
 from backend.data import api_football
 from backend.data.asof import cite, mv_as_of, player_history
 from backend.data.citation import Citation
@@ -569,7 +571,7 @@ def profile_context(con: duckdb.DuckDBPyConnection, player_id: int, as_of: date)
         "minutes": {"total": window_total, "strip": strip},
         "seasons": seasons,
         "club_path": club_path(con, h),
-        "injuries": injury_view(con, pid, as_of),
+        "injuries": None if is_public() else injury_view(con, pid, as_of),  # the public demo shows no injuries
         "ea": ea,
         "similar": similar_view(con, pid, sub_position, ea, as_of, dv),
         "api_football": api_football_block(name, dob, as_of),

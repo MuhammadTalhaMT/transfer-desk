@@ -266,7 +266,7 @@
   </div>
   <form class="rp-form" id="rpForm" action="/replay" method="get" hx-get="/replay?part=results" hx-select="#results" hx-target="#results" hx-swap="outerHTML" hx-trigger="input changed delay:300ms from:input, change from:select, submit" role="search">
     <label><span>Player</span><input type="search" name="player" value="{{ filters.player }}" placeholder="Rodri, Werner" autocomplete="off"></label>
-    <label><span>Buying club</span><input type="search" name="club" value="{{ filters.club }}" placeholder="Real Betis" autocomplete="off"></label>
+    <label><span>Buying club</span><input type="search" name="club" value="{{ filters.club }}" placeholder="Any club" autocomplete="off"></label>
     <label><span>Summer</span><select name="window"><option value="">All</option>{% for y in windows %}<option value="{{ y }}"{% if filters.window == y %} selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
     <label><span>Position</span><select name="position"><option value="">All</option>{% for p in positions %}<option value="{{ p }}"{% if filters.position == p %} selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
     <button type="submit" class="btn btn-ghost btn-sm rp-go">Search</button>

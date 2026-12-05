@@ -8,6 +8,8 @@
 {#- The first day the clock accepts (settings.data_start, from routes.base_ctx); the date picker disables days before it. -#}
 {%- set _start = data_start if (data_start is defined and data_start is not none) else none -%}
 {%- set _simulated = simulated if simulated is defined else (_sim is not none) -%}
+{#- Public mode (routes.base_ctx, backend/api/public.py): no clock controls, and the shared-demo note shows. -#}
+{%- set _public = public is defined and public -%}
 {%- set _months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] -%}
 {%- macro dlabel(d) -%}{%- set s = m.date(d) -%}{%- if s == "n/a" -%}Set date{%- else -%}{{ s[8:10]|int }} {{ _months[s[5:7]|int - 1] }} {{ s[:4] }}{%- endif -%}{%- endmacro -%}
 {#- +30 d replays only a set clock that has data after it. -#}
@@ -150,6 +152,11 @@
             and below). The strip and the button already say it to assistive tech. -#}
         <div class="hm-clock" aria-hidden="true">{{ _strip_lbl }}</div>
         {%- endif %}
+        {#- Public mode (backend/api/public.py): the clock is fixed, so the form is not rendered (POST /clock
+            answers 403) and the menu says why in its place. -#}
+        {%- if _public %}
+        <p class="hm-fixed small muted" role="note">The clock is fixed on this public demo. Run it locally to replay other dates.</p>
+        {%- else %}
         {#- One clock change at a time: the clock buttons are disabled while a request runs (the server also
             answers 409 to a second one), and the busy note says why the page is waiting. The hidden date is
             what the picker posts; today's date clears the clock. -#}
@@ -169,6 +176,7 @@
           {%- endif %}
           </div>
         </form>
+        {%- endif %}
         <div class="hm-line">
           <span class="hm-lbl" aria-hidden="true">Theme</span>
           <div class="mseg" role="group" aria-label="Theme" id="themeSeg"><span class="thumb"></span><button type="button" role="menuitemradio" aria-checked="true" data-theme-set="light">Light</button><button type="button" role="menuitemradio" aria-checked="false" data-theme-set="dark">Dark</button></div>
@@ -186,6 +194,9 @@
 </div>
 {%- if preview_note is defined and preview_note %}
 <p class="wrap preview-note" role="note">{{ preview_note }}</p>
+{%- endif %}
+{%- if _public %}
+<p class="wrap preview-note shared-note" role="note">Shared demo: everyone sees the same answers. It resets every night at 00:00 UTC.</p>
 {%- endif %}
 <main id="main" class="wrap">
 {% block main %}{% endblock %}

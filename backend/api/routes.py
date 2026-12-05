@@ -27,6 +27,7 @@ from fastapi import Path as FPath
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from backend.api import context as cx
+from backend.api.public import CLOCK_FIXED, is_public
 from backend.store import repo
 from backend.store.db import connect
 
@@ -85,12 +86,13 @@ def _data_end() -> date | None:
 def base_ctx(con, page: str | None = None) -> dict:
     """Base keys for every page: page, today, sim_clock, decision_date, simulated, data_version, data_start,
     data_end, pending_count, club_card (the sidebar's club card, from the stored preferences only), static_url,
-    preview_note."""
+    preview_note, public (backend/api/public.py: the clock controls are hidden and the shared-demo note shows)."""
     from backend.config import settings
     from backend.scheduler import clock
 
     today = date.today()
     return {
+        "public": is_public(),
         "data_start": date.fromisoformat(settings.data_start),  # the first day the clock accepts
         "data_end": _data_end(),
         "page": page or "ask",
@@ -427,6 +429,8 @@ def set_clock(
 ):
     from backend.scheduler import clock
 
+    if is_public():  # the shared demo keeps one date for everyone: nothing is set, replayed or warmed
+        raise HTTPException(403, CLOCK_FIXED)
     if not ADVANCE_LOCK.acquire(blocking=False):
         raise HTTPException(409, "A replay is already running. Wait for it to finish; the page reloads when it does.")
     noticed = None
