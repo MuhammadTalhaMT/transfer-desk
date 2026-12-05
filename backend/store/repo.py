@@ -131,6 +131,39 @@ def add_run_usage(
         )  # fmt: skip
 
 
+def spend_between(con: sqlite3.Connection, lo: str, hi: str) -> float:
+    """USD in the spend ledger dated in [lo, hi): settled rows at their actual cost, in-flight rows at their
+    reservation. Raises sqlite3.OperationalError when the table is missing (a read-only connection to an old DB)."""
+    r = con.execute("select coalesce(sum(coalesce(actual_usd, reserved_usd)), 0) from spend_ledger "
+                    "where at >= ? and at < ?", (lo, hi)).fetchone()  # fmt: skip
+    return float(r[0])
+
+
+def reserve_spend(con: sqlite3.Connection, *, kind: str, model: str | None, reserved_usd: float, cap_usd: float,
+                  lo: str, hi: str) -> int | None:  # fmt: skip
+    """Atomically check and reserve: when the ledger total in [lo, hi) plus `reserved_usd` stays within `cap_usd`,
+    insert an in-flight row and return its id, else None. `BEGIN IMMEDIATE` takes the write lock before the sum, so
+    two processes cannot both pass the check on the same total."""
+    con.execute("begin immediate")
+    try:
+        if spend_between(con, lo, hi) + reserved_usd > cap_usd:
+            con.rollback()
+            return None
+        cur = con.execute("insert into spend_ledger(kind, model, reserved_usd) values (?, ?, ?)",
+                          (kind, model, reserved_usd))  # fmt: skip
+        con.commit()
+        return int(cur.lastrowid)
+    except BaseException:
+        con.rollback()
+        raise
+
+
+def settle_spend(con: sqlite3.Connection, ledger_id: int, actual_usd: float) -> None:
+    """Record what a reserved request actually cost."""
+    con.execute("update spend_ledger set actual_usd = ? where id = ?", (actual_usd, ledger_id))
+    con.commit()
+
+
 _RUN_FIELDS = tuple(RunRow.__dataclass_fields__)
 
 

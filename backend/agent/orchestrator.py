@@ -47,7 +47,7 @@ import pandas as pd
 
 from backend.agent import llm, rigor
 from backend.agent import memory as agent_memory
-from backend.agent import offline_parse
+from backend.agent import offline_parse, spend_cap
 from backend.agent.cost import Usage, cost_usd
 from backend.agent.spec import Spec, SubPosition
 from backend.agent.validator import Vocab, validate
@@ -980,7 +980,10 @@ def _explain(explain: ExplainFn, spec: Spec, payload: dict, meter: _Meter, db=No
     usage: Usage | None = None
     error: str | None = None
     try:
-        text, usage = explain(spec, payload)
+        try:
+            text, usage = explain(spec, payload)
+        except spend_cap.CapReached:  # the cap filled after the up-front check: the figure-only summary instead
+            text, usage = offline_parse.explain_offline(spec, payload)
     except llm.ExplanationNotGrounded as exc:
         usage, error = exc.usage, f"{type(exc).__name__}: {exc}"
         out = (None, "failed", f"The explanation kept quoting numbers the solver did not produce and was dropped ({exc}).")
@@ -1146,7 +1149,10 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
 
     t_parse = time.perf_counter()
     try:
-        spec, usage = parse(text, as_of, memory)
+        try:
+            spec, usage = parse(text, as_of, memory)
+        except spend_cap.CapReached:  # the cap filled after the up-front check: the offline reader reads it
+            spec, usage = offline_parse.parse_offline(text, as_of, memory)
     except llm.LLMError as exc:  # billed before failing: keep the call on the trace
         if exc.usage is not None:
             ms = round((time.perf_counter() - t_parse) * 1000)

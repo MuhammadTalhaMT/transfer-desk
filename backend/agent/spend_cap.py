@@ -1,44 +1,79 @@
 """A daily cap on Claude spend, so a public deployment cannot run up an open-ended bill.
 
-`TDA_DAILY_CAP_USD` sets the cap in US dollars per UTC day; unset (or blank) means no cap and no database read.
-Today's spend is the sum over today's `runs` rows (`created_at` is SQLite's `datetime('now')`, so UTC). A follow-up
-writes its own run, so it is counted like any question.
+`TDA_DAILY_CAP_USD` sets the cap in US dollars per UTC day. Unset (or blank) means no cap: nothing is read or
+written and the API client is used as is.
 
-The cap trips `CALL_MARGIN_USD` early: a model call is only started while today's spend is at least that far below
-the cap, so the call that starts last cannot carry the day far past it. The check runs before each call
-(`offline_parse.use_offline`), so a call already in flight finishes; it is never cut off mid-answer.
+With a cap, every Claude API request is metered in the state database's `spend_ledger` table
+(`backend/store/schema.sql`):
 
-A run's cost is `runs.cost_usd` when every model it names has a price row (`settings.prices` or
-`cost.NO_CALL_PRICES`). The orchestrator stores an unpriced model at cost 0 (orchestrator `_Meter.row`), so such a
-run is re-priced here: its four token columns at the highest rate per column across `settings.prices`. That
-over-states the spend of an unknown model rather than ignoring it.
+1. Before the request is sent, `CappedClient` reserves its worst case under a process-wide lock and SQLite's write
+   lock: `max_tokens` of output at the model's output rate, plus `max(INPUT_ALLOWANCE_TOKENS, request characters /
+   CHARS_PER_TOKEN)` input tokens at the model's dearest input rate (cache writes). If today's ledger total plus
+   that reservation would pass the cap, nothing is sent and `CapReached` is raised.
+2. When the request returns, the row is settled at its priced usage (`cost.cost_usd`; a model with no price row is
+   priced at the highest rate per token column across `settings.prices`). A request the API rejected with a status
+   code is settled at 0; a timeout or a dropped connection keeps its reservation, since it may have been billed.
+
+Today's spend (`spent_today_usd`) is the ledger total dated today, settled rows at their actual cost and in-flight
+rows at their reservation, so simultaneous requests see each other, and a request is dated by when it was sent,
+not by the run it belongs to (an explanation asked after midnight counts on the new day).
+
+Up front, `cap_reached` tells `offline_parse.use_offline` to send the whole step to the offline reader once
+today's spend is within `CALL_MARGIN_USD` of the cap, or within the last refused reservation's size (so after a
+refusal the labels say "cap" until in-flight requests settle lower). A reservation refused between that check and
+the request (a race) raises `CapReached`: the orchestrator falls back to the offline reader for parse and explain,
+and a follow-up ends with `CAP_COPY`. A request already sent is never cut off.
 
 Assumptions and what breaks them:
-- `runs.created_at` is written by the database default. A row with a hand-written timestamp in another format
-  falls outside the day's string bounds and is not counted.
-- The state database is read read-only (`mode=ro`). A missing file or a missing `runs` table counts as 0 spent;
-  any other read error trips the cap (`cap_reached` fails closed), as does a cap value that is not a number.
+- One SQLite file per deployment. Two processes share the cap through `BEGIN IMMEDIATE`; the in-process lock only
+  saves them from busy waits.
+- A process killed mid-request leaves its reservation counted for the rest of the day (the safe direction).
+- Replacing the state database mid-day forgets the day's spend.
+- The input estimate assumes at least one token per three characters of the JSON-encoded request. A request with
+  far denser tokens settles above its reservation; the overshoot is that one request's difference.
 """
 
 from __future__ import annotations
 
+import json
 import logging
+import math
 import os
 import sqlite3
-from datetime import UTC, datetime, timedelta
+import threading
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Mapping
+from typing import Any, Mapping
 
-from backend.agent.cost import NO_CALL_PRICES
+import anthropic
+
+from backend.agent.cost import NO_CALL_PRICES, Usage, cost_usd
 from backend.config import settings
-from backend.store.db import state_db_path
+from backend.store import repo
+from backend.store.db import connect, state_db_path
 
 log = logging.getLogger(__name__)
 
 CALL_MARGIN_USD = 0.20
 CAP_ENV = "TDA_DAILY_CAP_USD"
+CAP_COPY = "Today's AI budget is used up, so answers use the built-in reader until midnight UTC."
+INPUT_ALLOWANCE_TOKENS = 20_000
+CHARS_PER_TOKEN = 3
 _COLUMNS = ("input", "output", "cache_read", "cache_write")
 _warned: set[str] = set()  # cap values already warned about
+_LOCK = threading.Lock()
+_refused: tuple[date, float] | None = None  # (UTC day, size) of the last reservation the cap refused
+
+
+class CapReached(RuntimeError):
+    """A Claude request was not sent: its reservation would take today's spend past the daily cap."""
+
+    def __init__(self, message: str = CAP_COPY):
+        super().__init__(message)
+
+
+# ---------------------------------------------------------------- the cap and today's spend
 
 
 def cap_usd(env: Mapping[str, str] | None = None) -> float | None:
@@ -60,48 +95,45 @@ def cap_usd(env: Mapping[str, str] | None = None) -> float | None:
     return cap
 
 
-def _priced(model: str | None) -> bool:
-    names = [m.strip() for m in (model or "").split(",") if m.strip()]
-    return all(m in settings.prices or m in NO_CALL_PRICES for m in names)
+def _utc(now: datetime | None) -> datetime:
+    now = datetime.now(UTC) if now is None else now
+    return now.replace(tzinfo=UTC) if now.tzinfo is None else now.astimezone(UTC)
 
 
-def _max_rate_cost(tokens: tuple[int, int, int, int]) -> float:
-    rates = [max(p[c] for p in settings.prices.values()) for c in _COLUMNS]
-    return sum((t or 0) * r for t, r in zip(tokens, rates, strict=True)) / 1_000_000
+def _day_bounds(now: datetime | None) -> tuple[str, str]:
+    day = _utc(now).date()
+    return f"{day.isoformat()} 00:00:00", f"{(day + timedelta(days=1)).isoformat()} 00:00:00"
 
 
 def spent_today_usd(db_path: str | Path | None = None, *, now: datetime | None = None) -> float:
-    """Estimated USD spent on model calls today (UTC), summed over today's `runs` rows. `db_path` None reads the
-    state database the store uses (`TDA_STATE_DB` at call time, else `settings.state_db`). A missing database or
-    `runs` table counts as 0. `now` (default: the current time) is read in UTC; a naive value is taken as UTC."""
+    """USD spent or reserved on Claude requests today (UTC), from `spend_ledger`. `db_path` None reads the state
+    database the store uses (`TDA_STATE_DB` at call time, else `settings.state_db`), read-only. A missing database
+    or ledger table counts as 0. `now` (default: the current time) is read in UTC; a naive value is taken as UTC."""
     path = Path(db_path) if db_path else state_db_path()
     if not path.is_file():
         return 0.0
-    now = datetime.now(UTC) if now is None else now
-    now = now.replace(tzinfo=UTC) if now.tzinfo is None else now.astimezone(UTC)
-    day = now.date()
-    lo, hi = f"{day.isoformat()} 00:00:00", f"{(day + timedelta(days=1)).isoformat()} 00:00:00"
+    lo, hi = _day_bounds(now)
     con = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
     try:
-        rows = con.execute(
-            "SELECT model, cost_usd, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens "
-            "FROM runs WHERE created_at >= ? AND created_at < ?", (lo, hi)).fetchall()  # fmt: skip
+        return repo.spend_between(con, lo, hi)
     except sqlite3.OperationalError as exc:
         if "no such table" in str(exc):
             return 0.0
         raise
     finally:
         con.close()
-    total = 0.0
-    for model, cost, *tokens in rows:
-        total += (cost or 0.0) if _priced(model) else _max_rate_cost(tuple(tokens))
-    return total
+
+
+def _refused_today(now: datetime | None) -> float:
+    r = _refused
+    return r[1] if r is not None and r[0] == _utc(now).date() else 0.0
 
 
 def cap_reached(env: Mapping[str, str] | None = None, *, now: datetime | None = None,
                 db_path: str | Path | None = None) -> bool:  # fmt: skip
-    """True when a cap is set and today's spend is within `CALL_MARGIN_USD` of it (or past it). No cap: False,
-    without reading the database. A database that cannot be read (other than missing) counts as reached."""
+    """True when a cap is set and today's spend is within `CALL_MARGIN_USD` of it (or within the size of a
+    reservation refused today, if larger). No cap: False, without reading the database. A database that cannot be
+    read (other than missing) counts as reached."""
     cap = cap_usd(env)
     if cap is None:
         return False
@@ -110,4 +142,142 @@ def cap_reached(env: Mapping[str, str] | None = None, *, now: datetime | None = 
     except sqlite3.Error:
         log.exception("could not read today's spend; treating the daily cap as reached")
         return True
-    return spent + CALL_MARGIN_USD >= cap
+    return spent + max(CALL_MARGIN_USD, _refused_today(now)) >= cap
+
+
+# ---------------------------------------------------------------- pricing
+
+
+def _rates(model: str | None) -> dict[str, float]:
+    p = settings.prices.get(model or "") or NO_CALL_PRICES.get(model or "")
+    if p is not None:
+        return p
+    return {c: max(row[c] for row in settings.prices.values()) for c in _COLUMNS}
+
+
+def usage_cost_usd(u: Usage) -> float:
+    """List-price cost of `u`; a model with no price row is priced at the highest rate per token column."""
+    try:
+        return cost_usd(u)
+    except KeyError:
+        p = _rates(None)
+        return (u.input_tokens * p["input"] + u.output_tokens * p["output"] + u.cache_read_tokens * p["cache_read"]
+                + u.cache_write_tokens * p["cache_write"]) / 1_000_000  # fmt: skip
+
+
+def reservation_usd(model: str | None, max_tokens: int, input_chars: int = 0) -> float:
+    """The worst case of one request: `max_tokens` of output plus the input estimate at the dearest input rate."""
+    p = _rates(model)
+    in_tokens = max(INPUT_ALLOWANCE_TOKENS, math.ceil(max(0, input_chars) / CHARS_PER_TOKEN))
+    return (max(0, int(max_tokens or 0)) * p["output"] + in_tokens * max(p["input"], p["cache_write"])) / 1_000_000
+
+
+# ---------------------------------------------------------------- reserve and settle
+
+
+@dataclass(frozen=True)
+class Ticket:
+    """One reserved request: its ledger row, database and reserved amount."""
+
+    ledger_id: int
+    db_path: Path
+    reserved_usd: float
+
+
+def reserve(model: str | None, max_tokens: int, *, kind: str, input_chars: int = 0,
+            env: Mapping[str, str] | None = None, db_path: str | Path | None = None) -> Ticket | None:  # fmt: skip
+    """Reserve one request's worst case against today's cap. None (and nothing written) when no cap is set.
+    Raises CapReached, writing nothing, when the reservation does not fit."""
+    global _refused
+    cap = cap_usd(env)
+    if cap is None:
+        return None
+    need = reservation_usd(model, max_tokens, input_chars)
+    path = Path(db_path) if db_path else state_db_path()
+    lo, hi = _day_bounds(None)
+    with _LOCK:
+        con = connect(path)
+        try:
+            ledger_id = repo.reserve_spend(con, kind=kind, model=model, reserved_usd=need, cap_usd=cap, lo=lo, hi=hi)
+        finally:
+            con.close()
+        if ledger_id is None:
+            _refused = (_utc(None).date(), need)
+    if ledger_id is None:
+        log.warning("daily cap: a %s request (%s, reserve USD %.4f) was refused; cap USD %.2f", kind, model, need, cap)
+        raise CapReached()
+    return Ticket(ledger_id, path, need)
+
+
+def settle(ticket: Ticket | None, actual_usd: float) -> None:
+    """Record what a reserved request cost. A failed write leaves the reservation counted (the safe direction)."""
+    if ticket is None:
+        return
+    try:
+        con = connect(ticket.db_path)
+        try:
+            repo.settle_spend(con, ticket.ledger_id, actual_usd)
+        finally:
+            con.close()
+    except Exception:
+        log.exception("daily cap: settling ledger row %s failed; its reservation stays counted", ticket.ledger_id)
+
+
+def _request_chars(kwargs: dict) -> int:
+    try:
+        return len(json.dumps({k: kwargs.get(k) for k in ("system", "messages", "tools")}, default=str))
+    except Exception:  # noqa: BLE001 - an estimate only; the fixed allowance still applies
+        return 0
+
+
+class _CappedMessages:
+    def __init__(self, inner: Any, kind: str):
+        self._inner, self._kind = inner, kind
+
+    def create(self, **kwargs: Any) -> Any:
+        model = kwargs.get("model")
+        ticket = reserve(model, kwargs.get("max_tokens") or 0, kind=self._kind, input_chars=_request_chars(kwargs))
+        try:
+            resp = self._inner.create(**kwargs)
+        except BaseException as exc:
+            # A status error means the API refused the request: not billed. Anything else (a timeout, a dropped
+            # connection, an interrupt) may have been billed, so the reservation stands.
+            if ticket is not None:
+                settle(ticket, 0.0 if isinstance(exc, anthropic.APIStatusError) else ticket.reserved_usd)
+            raise
+        if ticket is not None:
+            u = getattr(resp, "usage", None)
+            settle(ticket, usage_cost_usd(Usage.from_response(model or "", u)) if u is not None else ticket.reserved_usd)
+        return resp
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+class CappedClient:
+    """An Anthropic client whose `messages.create` reserves before and settles after each request (see the module
+    docstring). Everything else passes through; `with_options` keeps the wrapper."""
+
+    def __init__(self, inner: Any, kind: str = "call"):
+        self._inner, self.kind = inner, kind
+
+    @property
+    def messages(self) -> _CappedMessages:
+        return _CappedMessages(self._inner.messages, self.kind)
+
+    def with_options(self, **kwargs: Any) -> CappedClient:
+        return CappedClient(self._inner.with_options(**kwargs), self.kind)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def capped(client: Any, kind: str = "call") -> CappedClient:
+    """Wrap `client` so its requests are metered against the daily cap."""
+    return CappedClient(client, kind)
+
+
+def labelled(client: Any, kind: str) -> Any:
+    """`client` with its ledger rows labelled `kind` ("parse", "explain", "followup"); a client that is not capped
+    (a test's fake) is returned as is."""
+    return CappedClient(client._inner, kind) if isinstance(client, CappedClient) else client

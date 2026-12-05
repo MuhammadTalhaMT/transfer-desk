@@ -39,7 +39,7 @@ from typing import Any, Callable
 import pandas as pd
 from anthropic import APIError, AuthenticationError, Timeout
 
-from backend.agent import llm, offline_parse, orchestrator, prose, rigor, validator
+from backend.agent import llm, offline_parse, orchestrator, prose, rigor, spend_cap, validator
 from backend.agent.cost import Usage, cost_usd
 from backend.agent.spec import Spec
 from backend.agent.validator import resolve_reference, shortlist
@@ -1237,6 +1237,9 @@ def _loop(ctx: _Context, res: FollowupResult, client, max_steps: int, sleep: Cal
                         timeout=Timeout(max(left, 0.001), connect=min(CONNECT_TIMEOUT_S, max(left, 0.001))),
                     )
                     break
+                except spend_cap.CapReached:  # the cap filled mid-follow-up: stop with the cap line, no trace
+                    res.status, res.error = "error", spend_cap.CAP_COPY
+                    return
                 except APIError as exc:
                     wait = float(2**retries)
                     if (llm._transient(exc) and retries < TRANSIENT_RETRIES
@@ -1363,7 +1366,7 @@ def answer_followup(run_id: int, question: str, *, db, client=None, max_steps: i
             _offline(ctx, res)
         else:
             if client is None:
-                client = llm._client().with_options(max_retries=0)
+                client = spend_cap.labelled(llm._client().with_options(max_retries=0), "followup")
             _loop(ctx, res, client, max(1, int(max_steps)), sleep)
     except Exception as exc:
         log.exception("follow-up on run %s failed", run_id)

@@ -93,3 +93,17 @@ CREATE TABLE IF NOT EXISTS followups (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS followups_parent ON followups(parent_run_id);
+-- The daily spend cap's ledger (backend/agent/spend_cap.py). While TDA_DAILY_CAP_USD is set, every Claude API
+-- request first reserves its worst case here (reserved_usd), checked against today's total under a lock, and is
+-- settled with its priced usage once it returns or fails (actual_usd; NULL while in flight). Dated by when the
+-- request was sent (`at`, UTC), not by the run it belongs to. Without a cap nothing is written. Added by CREATE
+-- TABLE IF NOT EXISTS, so an existing state DB gains it on the next connect.
+CREATE TABLE IF NOT EXISTS spend_ledger (
+  id INTEGER PRIMARY KEY,
+  at TEXT NOT NULL DEFAULT (datetime('now')),
+  kind TEXT NOT NULL,
+  model TEXT,
+  reserved_usd REAL NOT NULL,
+  actual_usd REAL
+);
+CREATE INDEX IF NOT EXISTS spend_ledger_at ON spend_ledger(at);

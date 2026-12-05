@@ -1,57 +1,113 @@
-"""The daily Claude spend cap (backend/agent/spend_cap.py): today's spend summed from `runs` in UTC, a call margin
-that trips the cap before the last call could cross it, and the offline reader taking over every call site once it
-trips. Each test runs on a temporary SQLite database created from backend/store/schema.sql. No test calls the
-Anthropic API: the follow-up test sets a placeholder key so the cap, not the missing key, is what sends the answer
-to the offline reader, and makes `llm._client` fail the test if anything asks for a client.
+"""The daily Claude spend cap (backend/agent/spend_cap.py).
+
+Every Claude request reserves its worst case in `spend_ledger` before it is sent and is settled after; today's spend
+is the ledger total dated today (UTC), in-flight rows at their reservation. Up front, the offline reader takes over
+every call site once today's spend is within the call margin of the cap; a reservation refused after that check
+falls back (parse, explain) or ends the follow-up with the cap line.
+
+Each test runs on a temporary SQLite database created from backend/store/schema.sql. No test calls the Anthropic
+API: the clients are fakes wrapped by `spend_cap.capped`, and tests that need "a key is set" use a placeholder key
+with `llm._client` patched, so no real client can be built.
 """
 
 from __future__ import annotations
 
 import re
 import sqlite3
-from datetime import UTC, date, datetime
+import threading
+import time
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.agent import followup as fu
-from backend.agent import llm, offline_parse
-from backend.agent.cost import Usage
+from backend.agent import llm, offline_parse, orchestrator, spend_cap
+from backend.agent.cost import Usage, cost_usd
 from backend.agent.spec import Constraints, PositionSlot, Spec
-from backend.agent.spend_cap import CALL_MARGIN_USD, cap_reached, cap_usd, spent_today_usd
+from backend.agent.spend_cap import CALL_MARGIN_USD, CapReached, cap_reached, cap_usd, spent_today_usd
 from backend.api.app import create_app
 from backend.config import settings
 from backend.store import repo
 from backend.store.db import connect
+from tests.agent.test_llm import _rate_limited, _timeout
 
 SCHEMA = Path(__file__).resolve().parents[2] / "backend" / "store" / "schema.sql"
 CAP_COPY = "Today's AI budget is used up, so answers use the built-in reader until midnight UTC."
 NOON = datetime(2026, 12, 6, 12, tzinfo=UTC)
 KEYED = {"ANTHROPIC_API_KEY": "placeholder"}
+MODEL = "claude-opus-5-5"
 
 
-def _db(tmp_path: Path) -> Path:
-    p = tmp_path / "state.db"
+@pytest.fixture(autouse=True)
+def _fresh_cap_state(monkeypatch):
+    """No refusal remembered from another test, and no cap unless a test sets one."""
+    monkeypatch.setattr(spend_cap, "_refused", None)
+    monkeypatch.delenv("TDA_DAILY_CAP_USD", raising=False)
+
+
+def _db(tmp_path: Path, name: str = "state.db") -> Path:
+    p = tmp_path / name
     con = sqlite3.connect(p)
     con.executescript(SCHEMA.read_text())
     con.close()
     return p
 
 
-def _run(p: Path, *, cost: float = 0.0, model: str | None = "claude-opus-5-5", at: str = "2026-12-06 09:00:00",
-         input_tokens: int = 0, output_tokens: int = 0) -> None:  # fmt: skip
+def _now_text() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _ledger(p: Path, *, reserved: float, actual: float | None = None, at: str = "2026-12-06 09:00:00",
+            kind: str = "parse") -> None:  # fmt: skip
     con = sqlite3.connect(p)
-    con.execute("INSERT INTO runs (trigger, model, input_tokens, output_tokens, cost_usd, status, created_at) "
-                "VALUES ('user', ?, ?, ?, ?, 'ok', ?)", (model, input_tokens, output_tokens, cost, at))  # fmt: skip
+    con.execute("INSERT INTO spend_ledger (at, kind, model, reserved_usd, actual_usd) VALUES (?, ?, ?, ?, ?)",
+                (at, kind, MODEL, reserved, actual))  # fmt: skip
     con.commit()
     con.close()
+
+
+def _ledger_rows(p: Path) -> list[tuple]:
+    con = sqlite3.connect(p)
+    try:
+        return con.execute("SELECT at, kind, model, reserved_usd, actual_usd FROM spend_ledger ORDER BY id").fetchall()
+    finally:
+        con.close()
+
+
+def _usage(i: int = 100, o: int = 20) -> SimpleNamespace:
+    return SimpleNamespace(input_tokens=i, output_tokens=o, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+
+
+class _Fake:
+    """A stand-in Anthropic client: `messages.create` runs `fn(**kw)`; `with_options` hands back itself."""
+
+    def __init__(self, fn):
+        self.fn, self.calls = fn, 0
+        self.messages = self
+
+    def create(self, **kw):
+        self.calls += 1
+        return self.fn(**kw)
+
+    def with_options(self, **kw):
+        return self
+
+
+def _reply(text: str = "Done.", i: int = 100, o: int = 20):
+    return lambda **kw: SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], stop_reason="end_turn",
+                                        usage=_usage(i, o), stop_details=None)  # fmt: skip
+
+
+# ---------------------------------------------------------------- today's spend and the up-front check
 
 
 def test_no_cap_env_never_reached(tmp_path):
     p = _db(tmp_path)
     for _ in range(5):
-        _run(p, cost=10.0)
+        _ledger(p, reserved=10.0, actual=10.0)
     assert spent_today_usd(p, now=NOON) == pytest.approx(50.0)
     assert cap_usd(KEYED) is None
     assert cap_reached(KEYED, now=NOON, db_path=p) is False
@@ -59,46 +115,27 @@ def test_no_cap_env_never_reached(tmp_path):
 
 def test_sum_counts_only_today_utc(tmp_path):
     p = _db(tmp_path)
-    _run(p, cost=0.30, at="2026-12-05 23:59:59")
-    _run(p, cost=0.10, at="2026-12-06 00:00:01")
-    _run(p, cost=0.50, at="2026-12-07 00:00:00")  # tomorrow, should the clock ever run behind a row
+    _ledger(p, reserved=0.30, actual=0.30, at="2026-12-05 23:59:59")
+    _ledger(p, reserved=0.10, actual=0.10, at="2026-12-06 00:00:01")
+    _ledger(p, reserved=0.50, actual=0.50, at="2026-12-07 00:00:00")  # tomorrow, should the clock ever run behind
     assert spent_today_usd(p, now=NOON) == pytest.approx(0.10)
+
+
+def test_in_flight_counts_its_reservation_and_settled_its_actual(tmp_path):
+    p = _db(tmp_path)
+    _ledger(p, reserved=0.40)  # in flight
+    _ledger(p, reserved=0.40, actual=0.05)  # settled
+    assert spent_today_usd(p, now=NOON) == pytest.approx(0.45)
 
 
 def test_margin_trips_before_cap(tmp_path):
     env = KEYED | {"TDA_DAILY_CAP_USD": "1.00"}
     assert CALL_MARGIN_USD == 0.20
-    (tmp_path / "over").mkdir()
-    (tmp_path / "under").mkdir()
-    over, under = _db(tmp_path / "over"), _db(tmp_path / "under")
-    _run(over, cost=0.81)
-    _run(under, cost=0.79)
+    over, under = _db(tmp_path, "over.db"), _db(tmp_path, "under.db")
+    _ledger(over, reserved=0.81, actual=0.81)
+    _ledger(under, reserved=0.79, actual=0.79)
     assert cap_reached(env, now=NOON, db_path=over) is True
     assert cap_reached(env, now=NOON, db_path=under) is False
-
-
-def test_unpriced_model_counts(tmp_path):
-    p = _db(tmp_path)
-    _run(p, model="claude-unknown-9", cost=0.0, input_tokens=100_000, output_tokens=20_000)
-    top_in = max(r["input"] for r in settings.prices.values())
-    top_out = max(r["output"] for r in settings.prices.values())
-    spent = spent_today_usd(p, now=NOON)
-    assert spent > 0
-    assert spent == pytest.approx((100_000 * top_in + 20_000 * top_out) / 1_000_000)
-
-
-def test_mixed_models_with_one_unpriced_reprice_the_whole_run(tmp_path):
-    p = _db(tmp_path)
-    _run(p, model="claude-haiku-5-5,claude-unknown-9", cost=0.001, input_tokens=1_000_000)
-    assert spent_today_usd(p, now=NOON) == pytest.approx(max(r["input"] for r in settings.prices.values()))
-
-
-def test_offline_rows_cost_nothing(tmp_path):
-    p = _db(tmp_path)
-    _run(p, cost=0.25)
-    _run(p, model="offline-rules", cost=0.0)
-    _run(p, model=None, cost=0.0)  # a run that failed before any call
-    assert spent_today_usd(p, now=NOON) == pytest.approx(0.25)
 
 
 def test_missing_db_or_table_counts_as_zero(tmp_path):
@@ -106,23 +143,12 @@ def test_missing_db_or_table_counts_as_zero(tmp_path):
     empty = tmp_path / "empty.db"
     sqlite3.connect(empty).close()
     assert spent_today_usd(empty, now=NOON) == 0.0
-
-
-def test_reads_the_app_db_without_writing_to_it(tmp_path):
-    """The store opens in WAL mode; the cap reads that file read-only and never creates one."""
-    p = tmp_path / "app.db"
-    con = connect(p)
-    repo.update_run(con, repo.insert_run(con, "user"), cost_usd=0.40, model="claude-opus-5-5", status="ok")
-    con.close()
-    assert spent_today_usd(p) == pytest.approx(0.40)
-    assert not (tmp_path / "other.db").exists()
-    spent_today_usd(tmp_path / "other.db")
-    assert not (tmp_path / "other.db").exists()
+    assert not (tmp_path / "nope.db").exists()  # read-only: a missing file is never created
 
 
 def test_db_path_defaults_to_tda_state_db(tmp_path, monkeypatch):
     p = _db(tmp_path)
-    _run(p, cost=0.90)
+    _ledger(p, reserved=0.90, actual=0.90)
     monkeypatch.setenv("TDA_STATE_DB", str(p))
     assert spent_today_usd(now=NOON) == pytest.approx(0.90)
     assert cap_reached(KEYED | {"TDA_DAILY_CAP_USD": "1.00"}, now=NOON) is True
@@ -141,9 +167,17 @@ def test_unreadable_cap_value_fails_closed(tmp_path):
     assert cap_reached(KEYED | {"TDA_DAILY_CAP_USD": "ten dollars"}, now=NOON, db_path=p) is True
 
 
+def test_unreadable_cap_warns_once(monkeypatch, caplog):
+    monkeypatch.setattr(spend_cap, "_warned", set())
+    with caplog.at_level("WARNING", logger="backend.agent.spend_cap"):
+        for _ in range(3):
+            assert cap_usd({"TDA_DAILY_CAP_USD": "1,50"}) == 0.0
+    assert len([r for r in caplog.records if "TDA_DAILY_CAP_USD" in r.getMessage()]) == 1
+
+
 def test_use_offline_reports_cap(tmp_path, monkeypatch):
     p = _db(tmp_path)
-    _run(p, cost=0.90, at=datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S"))
+    _ledger(p, reserved=0.90, actual=0.90, at=_now_text())
     monkeypatch.setenv("TDA_STATE_DB", str(p))
     env = KEYED | {"TDA_DAILY_CAP_USD": "1.00"}
     assert offline_parse.use_offline(env) is True
@@ -155,11 +189,119 @@ def test_use_offline_reports_cap(tmp_path, monkeypatch):
     assert offline_parse.use_offline(KEYED | {"TDA_DAILY_CAP_USD": "5.00"}) is False
 
 
-# ---------------------------------------------------------------- the follow-up route after the cap
+# ---------------------------------------------------------------- reserve and settle around each request
+
+
+def test_no_cap_env_writes_no_ledger_rows(tmp_path, monkeypatch):
+    p = _db(tmp_path)
+    monkeypatch.setenv("TDA_STATE_DB", str(p))
+    fake = _Fake(_reply())
+    client = spend_cap.capped(fake, "parse")
+    resp = client.with_options(max_retries=0).messages.create(model=MODEL, max_tokens=16000, messages=[])
+    assert resp.stop_reason == "end_turn" and fake.calls == 1
+    assert spend_cap.reserve(MODEL, 16000, kind="parse", db_path=p) is None
+    assert _ledger_rows(p) == []
+
+
+def test_a_request_is_reserved_then_settled_at_its_priced_usage(tmp_path, monkeypatch):
+    p = _db(tmp_path)
+    monkeypatch.setenv("TDA_STATE_DB", str(p))
+    monkeypatch.setenv("TDA_DAILY_CAP_USD", "5.00")
+    seen: list[float] = []
+
+    def during(**kw):
+        seen.append(spent_today_usd(p))  # the reservation is on the ledger while the request is in flight
+        return _reply(i=1000, o=200)(**kw)
+
+    spend_cap.capped(_Fake(during), "explain").messages.create(model=MODEL, max_tokens=16000, messages=[])
+    reserved = spend_cap.reservation_usd(MODEL, 16000)
+    assert seen == [pytest.approx(reserved)]
+    assert reserved == pytest.approx((16000 * settings.prices[MODEL]["output"]
+                                      + spend_cap.INPUT_ALLOWANCE_TOKENS * settings.prices[MODEL]["cache_write"]) / 1e6)
+    (row,) = _ledger_rows(p)
+    assert row[1:4] == ("explain", MODEL, pytest.approx(reserved))
+    assert row[4] == pytest.approx(cost_usd(Usage(MODEL, input_tokens=1000, output_tokens=200)))
+
+
+def test_unpriced_model_counts(tmp_path, monkeypatch):
+    """The orchestrator stores an unpriced model's run at cost 0; the ledger prices it at the dearest rates."""
+    p = _db(tmp_path)
+    monkeypatch.setenv("TDA_STATE_DB", str(p))
+    monkeypatch.setenv("TDA_DAILY_CAP_USD", "50.00")
+    spend_cap.capped(_Fake(_reply(i=100_000, o=20_000))).messages.create(model="claude-unknown-9", max_tokens=100,
+                                                                        messages=[])  # fmt: skip
+    top_in = max(r["input"] for r in settings.prices.values())
+    top_out = max(r["output"] for r in settings.prices.values())
+    spent = spent_today_usd(p)
+    assert spent > 0
+    assert spent == pytest.approx((100_000 * top_in + 20_000 * top_out) / 1_000_000)
+
+
+def test_a_refused_request_is_settled_at_zero_and_a_timeout_keeps_its_reservation(tmp_path, monkeypatch):
+    p = _db(tmp_path)
+    monkeypatch.setenv("TDA_STATE_DB", str(p))
+    monkeypatch.setenv("TDA_DAILY_CAP_USD", "5.00")
+    for exc in (_rate_limited(), _timeout()):
+        def boom(_exc=exc, **kw):
+            raise _exc
+
+        with pytest.raises(type(exc)):
+            spend_cap.capped(_Fake(boom)).messages.create(model=MODEL, max_tokens=1000, messages=[])
+    limited, timed_out = _ledger_rows(p)
+    assert limited[4] == 0.0
+    assert timed_out[4] == pytest.approx(timed_out[3])
+
+
+def test_simultaneous_requests_only_the_ones_that_fit_get_through(tmp_path, monkeypatch):
+    """Ten requests released together against a cap that fits four reservations: exactly four reach the API, the
+    other six raise CapReached, and today's total never passes the cap."""
+    p = _db(tmp_path)
+    monkeypatch.setenv("TDA_STATE_DB", str(p))
+    each = spend_cap.reservation_usd(MODEL, 1000)
+    monkeypatch.setenv("TDA_DAILY_CAP_USD", f"{each * 4.5:.6f}")
+    gate = threading.Barrier(10)
+    fake = _Fake(lambda **kw: (time.sleep(1.0), _reply(i=10, o=5)(**kw))[1])  # in flight while the others reserve
+    outcomes: list[str] = []
+    lock = threading.Lock()
+
+    def ask():
+        gate.wait()
+        try:
+            spend_cap.capped(fake, "parse").messages.create(model=MODEL, max_tokens=1000, messages=[])
+            got = "sent"
+        except CapReached:
+            got = "refused"
+        with lock:
+            outcomes.append(got)
+
+    threads = [threading.Thread(target=ask) for _ in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(outcomes) == ["refused"] * 6 + ["sent"] * 4
+    assert fake.calls == 4
+    assert len(_ledger_rows(p)) == 4
+    assert spent_today_usd(p) <= each * 4.5
+
+
+def test_a_refusal_turns_the_up_front_check_to_cap(tmp_path, monkeypatch):
+    """Spend 0.70 of 1.00 passes the 0.20 margin, but a full request does not fit: once refused, the labels say cap."""
+    p = _db(tmp_path)
+    _ledger(p, reserved=0.70, actual=0.70, at=_now_text())
+    monkeypatch.setenv("TDA_STATE_DB", str(p))
+    env = KEYED | {"TDA_DAILY_CAP_USD": "1.00"}
+    monkeypatch.setenv("TDA_DAILY_CAP_USD", "1.00")
+    assert offline_parse.use_offline(env) is False
+    with pytest.raises(CapReached, match="AI budget is used up"):
+        spend_cap.capped(_Fake(_reply())).messages.create(model=MODEL, max_tokens=16000, messages=[])
+    assert offline_parse.use_offline(env) is True and offline_parse.reason(env) == "cap"
+
+
+# ---------------------------------------------------------------- through the app
 
 AS_OF = date(2022, 7, 1)
 QUERY = "We need a left back under 3M EUR who fits LaLiga"
-MODEL = "claude-opus-5-5"
 HX = {"HX-Request": "true"}
 ORIGIN = "http://localhost"
 REPORT = Path(__file__).resolve().parents[1] / "api" / "fixtures" / "backtest.json"
@@ -201,25 +343,36 @@ def answered(tmp_path_factory):
             con.close()
 
 
+def _spend_to(db_path: Path, target: float) -> None:
+    """Add one settled ledger row so today's spend is `target` (never lowers it)."""
+    gap = target - spent_today_usd(db_path)
+    if gap > 0:
+        _ledger(db_path, reserved=gap, actual=gap, at=_now_text())
+
+
+def _keyed_with_cap(monkeypatch, db_path: Path, client_factory) -> None:
+    """A placeholder key, a 1.00 USD cap on this app's database, and `llm._client` replaced by `client_factory`."""
+    monkeypatch.setattr(fu, "make_client", None)  # the production default: nothing injected
+    monkeypatch.setattr(llm, "_client", client_factory)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "placeholder-not-a-key")  # so the cap, not a missing key, decides
+    monkeypatch.setenv("TDA_DAILY_CAP_USD", "1.00")
+    monkeypatch.setenv("TDA_STATE_DB", str(db_path))
+    monkeypatch.delenv("TDA_PARSER", raising=False)
+
+
+def _no_client(*a, **k):
+    pytest.fail("a Claude client was requested after the daily cap was reached")
+
+
 def test_followup_after_cap_uses_offline_router(answered, monkeypatch):
     """`followup.make_client` stays None, the production default: an injected `make_client` is always called and
     always takes the Claude path (`answer_followup`, and `chat._followup_page` reads it as online), so it cannot
     witness the cap. `llm._client`, the factory `answer_followup` uses for a real client, fails the test instead."""
     client, con, run, db_path = answered["client"], answered["con"], answered["run"], answered["db_path"]
-    spent = spent_today_usd(db_path)
-    repo.update_run(con, repo.insert_run(con, "user"), cost_usd=max(0.0, 1.00 - spent), model=MODEL, status="ok")
-    assert spent_today_usd(db_path) == pytest.approx(1.00)
-
-    def no_client(*a, **k):
-        pytest.fail("a Claude client was requested after the daily cap was reached")
-
-    monkeypatch.setattr(fu, "make_client", None)  # the production default: the route decides, nothing injected
-    monkeypatch.setattr(llm, "_client", no_client)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "placeholder-not-a-key")  # so the cap, not a missing key, decides
-    monkeypatch.setenv("TDA_DAILY_CAP_USD", "1.00")
-    monkeypatch.setenv("TDA_STATE_DB", str(db_path))
-    monkeypatch.delenv("TDA_PARSER", raising=False)
+    _spend_to(db_path, 1.00)
+    _keyed_with_cap(monkeypatch, db_path, _no_client)
     assert offline_parse.reason() == "cap"
+    rows_before = len(_ledger_rows(db_path))
 
     r = client.post(f"/runs/{run.id}/followup", data={"question": "why not the runner-up?"}, headers=HX)
     assert r.status_code == 200
@@ -227,24 +380,13 @@ def test_followup_after_cap_uses_offline_router(answered, monkeypatch):
     assert CAP_COPY in r.text
     assert "No Claude key is set" not in r.text and "Set ANTHROPIC_API_KEY" not in r.text
     assert "Billed" not in r.text
-
-
-def _cap_env(monkeypatch, db_path, con) -> None:
-    """Today's spend at the 1.00 USD cap, a placeholder key, and no client can be built."""
-    spent = spent_today_usd(db_path)
-    if spent < 1.00:
-        repo.update_run(con, repo.insert_run(con, "user"), cost_usd=1.00 - spent, model=MODEL, status="ok")
-    monkeypatch.setattr(fu, "make_client", None)
-    monkeypatch.setattr(llm, "_client", lambda *a, **k: pytest.fail("a Claude client was requested after the cap"))
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "placeholder-not-a-key")
-    monkeypatch.setenv("TDA_DAILY_CAP_USD", "1.00")
-    monkeypatch.setenv("TDA_STATE_DB", str(db_path))
-    monkeypatch.delenv("TDA_PARSER", raising=False)
+    assert len(_ledger_rows(db_path)) == rows_before  # the offline reader costs nothing and writes nothing
 
 
 def test_unhandled_followup_after_cap_says_when_claude_returns(answered, monkeypatch):
     con, run = answered["con"], answered["run"]
-    _cap_env(monkeypatch, answered["db_path"], con)
+    _spend_to(answered["db_path"], 1.00)
+    _keyed_with_cap(monkeypatch, answered["db_path"], _no_client)
     res = fu.answer_followup(run.id, "tell me something interesting", db=con)
     assert res.reader == "offline" and res.answer == fu.OFFLINE_HANDLES_CAP
     assert res.answer.endswith("Ask again after midnight UTC for other questions.")
@@ -260,6 +402,63 @@ def test_unhandled_followup_without_a_key_keeps_its_wording(answered, monkeypatc
     assert fu.OFFLINE_HANDLES.endswith("(what kept a player out). Set ANTHROPIC_API_KEY for other questions.")
 
 
+def test_refused_reservation_mid_followup_ends_with_the_cap_line(tmp_path, answered, monkeypatch):
+    """The up-front check passes (0.70 + 0.20 margin < 1.00), so the Claude loop starts; its first request's
+    reservation does not fit, so nothing is sent and the follow-up ends with the cap line, not a stack trace."""
+    db_path = _db(tmp_path)  # a fresh ledger at 0.70, so the answered app's earlier spend does not matter
+    _ledger(db_path, reserved=0.70, actual=0.70, at=_now_text())
+    fake = _Fake(_reply())
+    _keyed_with_cap(monkeypatch, db_path, lambda: spend_cap.capped(fake))
+    assert offline_parse.use_offline() is False
+    res = fu.answer_followup(answered["run"].id, "is he better than the runner-up in the air?", db=answered["con"])
+    assert res.reader == "claude" and fake.calls == 0
+    assert res.status == "error" and res.error == CAP_COPY
+    f = repo.list_followups(answered["con"], answered["run"].id)[-1]
+    assert f.status == "error" and f.error == CAP_COPY
+
+
+def test_explanation_after_midnight_counts_on_the_day_it_is_sent(answered, monkeypatch):
+    """A run made yesterday whose explanation is asked for today: the explain request lands on today's ledger, even
+    though its cost is added to yesterday's run row in Activity."""
+    con, run, db_path = answered["con"], answered["run"], answered["db_path"]
+    yesterday = (datetime.now(UTC) - timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+    con.execute("UPDATE runs SET created_at = ? WHERE id = ?", (yesterday, run.id))
+    sid = repo.latest_solution_for_spec(con, run.spec_id).id
+    con.execute("UPDATE solutions SET json = json_set(json, '$.explanation_check', 'pending') WHERE id = ?", (sid,))
+    con.commit()
+    fake = _Fake(_reply("The pick fits the brief.", i=3000, o=400))
+    _keyed_with_cap(monkeypatch, db_path, lambda: spend_cap.capped(fake))
+    monkeypatch.setenv("TDA_DAILY_CAP_USD", "100.00")
+    before = spent_today_usd(db_path)
+
+    out = orchestrator.explain_run(run.id, db=con)
+    assert out.explanation_check == "passed" and fake.calls == 1, out
+    assert repo.get_run(con, run.id).created_at == yesterday
+    kind, actual = _ledger_rows(db_path)[-1][1], _ledger_rows(db_path)[-1][4]
+    assert kind == "explain" and actual == pytest.approx(cost_usd(Usage(MODEL, input_tokens=3000, output_tokens=400)))
+    assert spent_today_usd(db_path) == pytest.approx(before + actual)
+
+
+def test_parse_and_explain_fall_back_to_the_offline_reader_when_refused(answered, monkeypatch):
+    """A reservation refused after the up-front check (CapReached from the parser or explainer) is read and
+    summarised by the offline reader: the run is answered and labelled "cap", with no error."""
+    def refused(*a, **k):
+        raise CapReached()
+
+    monkeypatch.setattr(offline_parse, "reason", lambda env=None: "cap")
+    res = orchestrator.run_request(QUERY, AS_OF, parse=refused, explain=refused, db=answered["con"])
+    assert res.status == "ok" and res.error is None
+    assert res.explanation_check == "passed" and res.explanation
+    calls = {c.tool: c.args for c in repo.list_tool_calls(answered["con"], res.run_id)}
+    assert calls["parse_request"]["model"] == offline_parse.OFFLINE_MODEL
+    assert calls["parse_request"]["reader_reason"] == "cap"
+    assert calls["explain"]["model"] == offline_parse.OFFLINE_MODEL
+    assert calls["explain"]["explained_by_reason"] == "cap"
+
+
+# ---------------------------------------------------------------- the cap copy on the page
+
+
 @pytest.mark.parametrize(("why", "shown", "hidden"), [
     ("cap", CAP_COPY, "ANTHROPIC_API_KEY"),
     ("no_key", "Read by the offline reader (pattern matching, no Claude key set). It understands fewer phrasings; "
@@ -273,16 +472,6 @@ def test_reader_note_under_the_answer_names_the_cap(answered, why, shown, hidden
     html = answered["client"].app.state.templates.get_template("partials/result.html").render(**ctx)
     note = re.search(r'<p class="reader-note[^>]*>(.*?)</p>', html, re.S)
     assert note and shown in note.group(1) and hidden not in note.group(1)
-
-
-def test_unreadable_cap_warns_once(monkeypatch, caplog):
-    from backend.agent import spend_cap
-
-    monkeypatch.setattr(spend_cap, "_warned", set())
-    with caplog.at_level("WARNING", logger="backend.agent.spend_cap"):
-        for _ in range(3):
-            assert cap_usd({"TDA_DAILY_CAP_USD": "1,50"}) == 0.0
-    assert len([r for r in caplog.records if "TDA_DAILY_CAP_USD" in r.getMessage()]) == 1
 
 
 def test_chat_column_on_the_ask_page_names_the_cap(answered):
