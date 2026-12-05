@@ -65,11 +65,15 @@ MAX_QUESTION_CHARS = 600
 VALUE_RANGE_PCT = 80  # the value model's range is the 10th to 90th percentile (q10, q90): 80% coverage
 STATUSES = ("ok", "refused", "step_limit", "error")
 OFFLINE_NOTE = "Answered by the offline reader (pattern matching, no Claude call): one tool, figures only."
-OFFLINE_HANDLES = (
+_OFFLINE_HANDLES_LEAD = (
     "The offline reader answers three kinds of follow-up: a budget figure (it re-solves the run at that budget), "
     "\"compare A and B\" or \"A vs B\" (the players side by side from this run's pool), and \"why not A\" (what kept "
-    "a player out). Set ANTHROPIC_API_KEY for other questions."
+    "a player out)."
 )
+OFFLINE_HANDLES = _OFFLINE_HANDLES_LEAD + " Set ANTHROPIC_API_KEY for other questions."
+# When the daily spend cap (backend/agent/spend_cap.py) sent the follow-up offline, a key is set: Claude answers
+# again once the UTC day turns.
+OFFLINE_HANDLES_CAP = _OFFLINE_HANDLES_LEAD + " Ask again after midnight UTC for other questions."
 
 
 # Tests (and the web route's tests) set this to a callable returning a fake client; the route cannot take a client
@@ -1311,7 +1315,7 @@ def _offline(ctx: _Context, res: FollowupResult) -> None:
     name, inp = route_offline(res.question, ctx)
     res.usage = Usage(offline_parse.OFFLINE_MODEL)
     if name is None:
-        res.status, res.answer = "ok", OFFLINE_HANDLES
+        res.status, res.answer = "ok", OFFLINE_HANDLES_CAP if offline_parse.reason() == "cap" else OFFLINE_HANDLES
         return
     step, _ = run_tool(ctx, name, inp)
     res.steps.append(step)

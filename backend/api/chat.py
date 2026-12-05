@@ -35,7 +35,7 @@ def _followup_page(request: Request, con, run_id: int, *, question: str = "", is
         items[-1]["data_note"] = data_note
     ctx = {"run_id": chat["root"], "card_run_id": run_id, "followups": items, "followup_question": question,
            "followup_issue": issue, "followup_max_chars": fu.MAX_QUESTION_CHARS, "followup_offline": offline,
-           "chat": chat}  # fmt: skip
+           "followup_offline_reason": offline_parse.reason() if offline else None, "chat": chat}  # fmt: skip
     return _render(request, "partials/followup.html", ctx)
 
 

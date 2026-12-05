@@ -166,7 +166,7 @@
 </div>
 {%- set _reader = reader if reader is defined else none %}
 {%- if _reader == "offline" %}
-<p class="reader-note small muted" role="note">{% if reader_reason is defined and reader_reason == "forced" %}Read by the offline reader (pattern matching; TDA_PARSER=offline is set). It understands fewer phrasings; unset TDA_PARSER for the full reader.{% else %}Read by the offline reader (pattern matching, no Claude key set). It understands fewer phrasings; set ANTHROPIC_API_KEY for the full reader.{% endif %} Check the “Understood as” chips above.</p>
+<p class="reader-note small muted" role="note">{% if reader_reason is defined and reader_reason == "forced" %}Read by the offline reader (pattern matching; TDA_PARSER=offline is set). It understands fewer phrasings; unset TDA_PARSER for the full reader.{% elif reader_reason is defined and reader_reason == "cap" %}Today's AI budget is used up, so answers use the built-in reader until midnight UTC. It reads the question by pattern matching and understands fewer phrasings.{% else %}Read by the offline reader (pattern matching, no Claude key set). It understands fewer phrasings; set ANTHROPIC_API_KEY for the full reader.{% endif %} Check the “Understood as” chips above.</p>
 {%- endif %}
 {%- set _srid = source_run_id if source_run_id is defined else none %}
 {%- set _style = style if style is defined and style else none %}

@@ -24,7 +24,9 @@ Both return a `Usage` for the model "offline-rules" with zero tokens, priced at 
 orchestrator logs a `parse_request` (and `explain`) row at no cost and the Runs trace names the reader.
 
 Selection (`use_offline`) reads the environment at call time: offline when `ANTHROPIC_API_KEY` is unset or
-blank, or when `TDA_PARSER=offline`. With a key set and no `TDA_PARSER` nothing changes: a live parse that fails
+blank, when `TDA_PARSER=offline`, or when today's spend has reached `TDA_DAILY_CAP_USD`
+(`backend/agent/spend_cap.py`; `reason` says "cap"). With a key set, no `TDA_PARSER` and the cap not reached
+nothing changes: a live parse that fails
 (a rejected key, an API error) keeps its error card and never falls back to this reader.
 """
 
@@ -36,7 +38,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Mapping
 
-from backend.agent import llm
+from backend.agent import llm, spend_cap
 from backend.agent.cost import Usage
 from backend.agent.spec import PositionSlot, Spec
 from backend.agent.validator import Vocab, validate
@@ -52,19 +54,33 @@ READER_NOTE = "Read by the offline reader (pattern matching, no Claude call)."
 # ---------------------------------------------------------------- selection
 
 
-def use_offline(env: Mapping[str, str] | None = None) -> bool:
-    """True when the offline reader should run: no (or a blank) ANTHROPIC_API_KEY, or TDA_PARSER=offline."""
-    env = os.environ if env is None else env
-    if (env.get("TDA_PARSER") or "").strip().lower() == "offline":
-        return True
+def _no_key(env: Mapping[str, str]) -> bool:
     return not (env.get("ANTHROPIC_API_KEY") or "").strip()
+
+
+def _forced(env: Mapping[str, str]) -> bool:
+    return (env.get("TDA_PARSER") or "").strip().lower() == "offline"
+
+
+def use_offline(env: Mapping[str, str] | None = None) -> bool:
+    """True when the offline reader should run: no (or a blank) ANTHROPIC_API_KEY, TDA_PARSER=offline, or today's
+    Claude spend has reached the daily cap (`spend_cap.cap_reached`; the cap is only read with a key set)."""
+    env = os.environ if env is None else env
+    if _no_key(env) or _forced(env):
+        return True
+    return spend_cap.cap_reached(env)
 
 
 def reason(env: Mapping[str, str] | None = None) -> str:
     """Why the offline reader runs: "no_key" when the key is missing (whatever TDA_PARSER says, since the full
-    reader would need one), else "forced" (TDA_PARSER=offline with a key set)."""
+    reader would need one), "forced" for TDA_PARSER=offline with a key set, "cap" when the daily spend cap is
+    reached with a key set. Callers ask only when the offline reader runs; otherwise it says "forced"."""
     env = os.environ if env is None else env
-    return "no_key" if not (env.get("ANTHROPIC_API_KEY") or "").strip() else "forced"
+    if _no_key(env):
+        return "no_key"
+    if not _forced(env) and spend_cap.cap_reached(env):
+        return "cap"
+    return "forced"
 
 
 def default_parse(env: Mapping[str, str] | None = None):

@@ -5,7 +5,8 @@
     - on its own by GET and POST /runs/{run_id}/followup (backend/api/chat.py), with `chat` (revision.chat_view).
     Context (frontend/CONTEXT.md, Follow-up): run_id (the conversation's root run), card_run_id (the run asked
     about), followups (oldest first), followup_question, followup_issue, followup_max_chars, followup_offline (no
-    Claude key: the offline reader answers; result.html passes explain_offline_now, the same test), chat {root,
+    Claude key: the offline reader answers; result.html passes explain_offline_now, the same test),
+    followup_offline_reason ("no_key", "forced", "cap" or None; result.html passes explain_offline_reason), chat {root,
     card_run, suggestions [{label, question, tool}], about {run_id, pick, as_of_label, proposal_id}, clock_note}.
     Each follow-up: question, status, answer_paras, lead, details, issue, offline, offline_note, reader, model,
     duration, steps [{name, label, input_text, summary, duration, ok, run_id}], cost_usd, run_id (the follow-up's own
@@ -21,10 +22,16 @@
 {%- set _issue = followup_issue if followup_issue is defined else none -%}
 {%- set _max = followup_max_chars if followup_max_chars is defined else 600 -%}
 {%- set _off = followup_offline if followup_offline is defined else (explain_offline_now if explain_offline_now is defined else false) -%}
+{%- set _off_reason = followup_offline_reason if followup_offline_reason is defined else (explain_offline_reason if explain_offline_reason is defined else none) -%}
+{%- set _cap = _off and _off_reason == "cap" -%}
 {%- if _run is not none %}
 <section id="followup" class="followup ag-chat" aria-labelledby="fu-h" data-chat-run="{{ _run }}" data-card-run="{{ _card }}" data-offline="{{ '1' if _off else '0' }}"{% if _items is none %} data-lazy="1"{% endif %}>
   <div class="ag-about">
-  {%- if _off %}
+  {%- if _cap %}
+  <h3 id="fu-h" class="ag-about-h">Ask a follow-up {{ m.q("Ask a follow-up", "Today's AI budget is used up, so the offline reader answers until midnight UTC. It picks one tool from the wording: a budget figure re-solves this question at that budget, \"compare A and B\" or \"A vs B\" lists the players side by side, \"why not A\" says what kept a player out. It lists that tool's figures and nothing else. The decision on the card never changes until you choose; a re-solve is stored as a new run.", "followup run (model offline-rules, no cost), its tool calls listed in Activity",
+      expert=["backend/agent/spend_cap.py: TDA_DAILY_CAP_USD caps the day's Claude spend (UTC), summed from the runs table; the reader switches 0.20 USD before the cap.",
+              "backend/agent/followup.py route_offline: why not, then compare or vs, then a money figure; anything else gets the list of what it handles."]) }}</h3>
+  {%- elif _off %}
   <h3 id="fu-h" class="ag-about-h">Ask a follow-up {{ m.q("Ask a follow-up", "No Claude key is set, so the offline reader answers. It picks one tool from the wording: a budget figure re-solves this question at that budget, \"compare A and B\" or \"A vs B\" lists the players side by side, \"why not A\" says what kept a player out. It lists that tool's figures and nothing else. The decision on the card never changes until you choose; a re-solve is stored as a new run. Set ANTHROPIC_API_KEY for other questions.", "followup run (model offline-rules, no cost), its tool calls listed in Activity",
       expert=["backend/agent/followup.py route_offline: why not, then compare or vs, then a money figure; anything else gets the list of what it handles.",
               "The summary goes through the same figure check as Claude's answers (llm.ungrounded_in_shown)."]) }}</h3>
@@ -84,7 +91,9 @@
       <button type="submit" class="ag-send" aria-label="Send the question"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span class="spin" aria-hidden="true"></span></button>
       {%- if _issue %}<p id="fu-err" class="fu-issue" role="alert">{{ _issue }}</p>{% endif %}
     </form>
-    {%- if _off %}
+    {%- if _cap %}
+    <p class="fine ag-note" role="note">Today's AI budget is used up, so answers use the built-in reader until midnight UTC. It answers budget, compare and why-not questions with no model call and no cost. Logged in Activity as its own run.</p>
+    {%- elif _off %}
     <p class="fine ag-note">No Claude key is set: the offline reader answers budget, compare and why-not questions with no model call and no cost. Logged in Activity as its own run.</p>
     {%- else %}
     <p class="fine ag-note">Claude picks the tools; it usually takes under a minute, at most four. Billed and logged in Activity as its own run.</p>

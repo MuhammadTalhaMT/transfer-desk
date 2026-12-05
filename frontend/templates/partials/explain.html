@@ -2,7 +2,8 @@
     POST /explain/{run_id}/retry (HTMX swaps #explain). Context (all optional, see frontend/CONTEXT.md):
     explanation, explanation_blocks, explanation_check, explanation_issue, explanation_requested, run_id,
     explained_by, explained_by_reason, explain_offline_now, explain_offline_reason.
-    With no Claude key set (or TDA_PARSER=offline) the text is the offline reader's figure-only summary
+    With no Claude key set (or TDA_PARSER=offline, or the daily spend cap reached: reason "cap", which adds the
+    cap line) the text is the offline reader's figure-only summary
     (backend/agent/offline_parse.py, `explained_by` "offline"): the heading says "Summary from the figures" and no
     copy says Claude wrote it. `explain_offline_now` picks the same wording for a pending or offered explanation.
     States:
@@ -27,7 +28,8 @@
 {%- set _offline = (explained_by is defined and explained_by == "offline") -%}
 {%- set _offline_next = explain_offline_now if explain_offline_now is defined else false -%}
 {%- set _next_forced = (explain_offline_reason is defined and explain_offline_reason == "forced") -%}
-{%- set _off_head = "Summary from the figures (TDA_PARSER=offline)" if _by_reason == "forced" else "Summary from the figures (no Claude key set)" -%}
+{%- set _next_cap = (explain_offline_reason is defined and explain_offline_reason == "cap") -%}
+{%- set _off_head = "Summary from the figures (TDA_PARSER=offline)" if _by_reason == "forced" else ("Summary from the figures (daily AI budget used up)" if _by_reason == "cap" else "Summary from the figures (no Claude key set)") -%}
 {%- macro runs(rs) -%}
 {%- for r in rs -%}
 {%- if r.style == "b" %}<strong>{{ r.text }}</strong>{% elif r.style == "code" %}<code>{{ r.text }}</code>{% else %}{{ r.text }}{% endif -%}
@@ -46,12 +48,15 @@
 {%- endmacro -%}
 {%- if _text and _offline %}
 <section id="explain" class="panel words explain-offline" aria-labelledby="exp-h">
-  <h3 id="exp-h">{{ _off_head }} {{ m.q("Summary from the figures", ("TDA_PARSER=offline is set, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. Unset TDA_PARSER and Retry for Claude's explanation." if _by_reason == "forced" else "No Claude key is set, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. Set ANTHROPIC_API_KEY and Retry for Claude's explanation."), "explain tool call (model offline-rules, no cost), listed in Activity",
+  <h3 id="exp-h">{{ _off_head }} {{ m.q("Summary from the figures", ("TDA_PARSER=offline is set, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. Unset TDA_PARSER and Retry for Claude's explanation." if _by_reason == "forced" else ("Today's AI budget was used up, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. After midnight UTC, Retry for Claude's explanation." if _by_reason == "cap" else "No Claude key is set, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. Set ANTHROPIC_API_KEY and Retry for Claude's explanation.")), "explain tool call (model offline-rules, no cost), listed in Activity",
       expert=["backend/agent/offline_parse.py explain_offline: fixed sentences filled with solution JSON values, quoted in their own units. No sums, differences or ratios.",
               "The same grounding check as Claude's text runs on it before display (llm.ungrounded_in_shown)."]) }}</h3>
   <div class="prose">
   {%- for para in (_text|string).split("\n") if para.strip() %}<p>{{ para }}</p>{% endfor %}
   </div>
+  {%- if _by_reason == "cap" %}
+  <p class="fine" role="note">Today's AI budget is used up, so answers use the built-in reader until midnight UTC.</p>
+  {%- endif %}
   <p class="fine">Built from the solver output by fixed sentences, with no model call. Every figure in it was checked against that output and comes from a tool call listed in Activity.</p>
 </section>
 {%- elif _text %}
@@ -78,7 +83,10 @@
          hx-post="/explain/{{ _run }}" hx-trigger="load{{ ' delay:3s' if _check == 'running' else '' }}" hx-swap="outerHTML">
   {%- if _offline_next %}
   <h3 id="exp-h">Summary from the figures</h3>
-  <p class="status" role="status"><span class="dotspin" aria-hidden="true"></span><span>Summarising the solver output above ({{ "TDA_PARSER=offline is set" if _next_forced else "no Claude key set" }}).</span></p>
+  <p class="status" role="status"><span class="dotspin" aria-hidden="true"></span><span>Summarising the solver output above ({{ "TDA_PARSER=offline is set" if _next_forced else ("daily AI budget used up" if _next_cap else "no Claude key set") }}).</span></p>
+  {%- if _next_cap %}
+  <p class="fine" role="note">Today's AI budget is used up, so answers use the built-in reader until midnight UTC.</p>
+  {%- endif %}
   <p class="fine">The shortlist, the rules and the sources are final. The summary quotes the solver's figures only, with no model call.</p>
   {%- else %}
   <h3 id="exp-h">In the agent's words</h3>
@@ -91,7 +99,11 @@
 <section id="explain" class="panel words explain-offer" aria-labelledby="exp-h">
   {%- if _offline_next %}
   <h3 id="exp-h">Summary from the figures</h3>
+  {%- if _next_cap %}
+  <p class="muted">No summary was written for this re-solve. Today's AI budget is used up, so answers use the built-in reader until midnight UTC. The summary lists the solver's figures, with no model call.</p>
+  {%- else %}
   <p class="muted">No summary was written for this re-solve. {{ "TDA_PARSER=offline is set" if _next_forced else "No Claude key is set" }}, so the summary lists the solver's figures, with no model call.</p>
+  {%- endif %}
   <p class="row" style="margin-top:12px"><button type="button" class="btn btn-ghost btn-sm" hx-post="/explain/{{ _run }}/retry" hx-target="#explain" hx-swap="outerHTML"><span class="lbl">Write the summary</span><span class="spin" aria-hidden="true"></span></button>
     <span class="muted small">No model call, no cost; logged in Activity.</span></p>
   {%- else %}
