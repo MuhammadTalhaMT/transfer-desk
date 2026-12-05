@@ -10,7 +10,10 @@
     with each club's crest and "N players used in <season>" (`club.club_list`, backend/api/clubs.py), steppers for
     the non-EU and squad places (js/proactive.js; the number field stays the value posted), the budget in EUR
     millions, the positions as toggles (checkboxes). The stepper buttons sit outside their form, so each form's
-    hx-disabled-elt="find button" still finds its Save button. -#}
+    hx-disabled-elt="find button" still finds its Save button.
+    Public mode (`is_public()`, backend/api/public.py): no forms and no Forget buttons, only the profile line, the
+    note that it is fixed and the Remembered list. -#}
+{%- set _pub = is_public() if is_public is defined else false %}
 {%- set in_drawer = in_drawer is defined and in_drawer %}
 {%- set P = "dr-" if in_drawer else "" %}
 {%- set hN = "h3" if in_drawer else "h4" %}{#- under the drawer's h2, or the section's h3 on /club -#}
@@ -27,6 +30,9 @@
   <h3 id="club-h">Club profile</h3>
 {%- endif %}
   <p class="muted small">{% if club.line %}Every question is read with: "{{ club.line }}".{% else %}Not set. Questions that name no league are solved without a target league.{% endif %}</p>
+  {%- if _pub %}
+  <p class="small note" role="note">The club profile is fixed on this public demo. Run it locally to change it.</p>
+  {%- else %}
   {%- if club.club_groups and in_drawer %}
   {%- set cl = club.club_list if (club.club_list is defined and club.club_list) else {} %}
   {%- set ns_n = namespace(n=0) %}{% for g in club.club_groups %}{% set ns_n.n = ns_n.n + g.clubs|length %}{% endfor %}
@@ -236,15 +242,18 @@
   {%- elif er.get('profile_squad_places') %}
   <p class="small err-msg cp-err" role="alert">{{ er.get('profile_squad_places') }}</p>
   {%- endif %}
+  {%- endif %}
   {%- if club.preferences %}
   <{{ hN }} style="margin-top:16px">Remembered</{{ hN }}>
   <ul class="memlist">
     {%- for pr in club.preferences %}
     <li>
       <span>{{ pr.text }}</span>
+      {%- if not _pub %}
       <form action="/preferences/{{ pr.id }}/remove" method="post"{{ hx_rm(pr.id) }}>
         <button type="submit" class="btn-x" aria-label="Forget: {{ pr.text }}">{{ m.icon("x") }}</button>
       </form>
+      {%- endif %}
     </li>
     {%- endfor %}
   </ul>

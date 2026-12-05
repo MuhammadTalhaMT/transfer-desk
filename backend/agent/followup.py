@@ -74,6 +74,21 @@ OFFLINE_HANDLES = _OFFLINE_HANDLES_LEAD + " Set ANTHROPIC_API_KEY for other ques
 # When the daily spend cap (backend/agent/spend_cap.py) sent the follow-up offline, a key is set: Claude answers
 # again once the UTC day turns.
 OFFLINE_HANDLES_CAP = _OFFLINE_HANDLES_LEAD + " Ask again after midnight UTC for other questions."
+# When requests in flight held the rest of the cap (spend_cap.CapBusy) before the first request: Claude is back as
+# soon as they settle.
+OFFLINE_HANDLES_BUSY = _OFFLINE_HANDLES_LEAD + " Ask again in a minute for other questions."
+# A busy refusal after the loop has started (a tool already ran on Claude's request): the readers cannot switch.
+FOLLOWUP_BUSY = ("Claude is answering other visitors right now, so this follow-up stopped before it finished. "
+                 "Ask it again in a minute.")  # fmt: skip
+
+
+class _NotSent(Exception):
+    """The daily cap refused the loop's first request ("cap" or "busy"): nothing was sent or billed, so the offline
+    router answers instead."""
+
+    def __init__(self, why: str):
+        super().__init__(why)
+        self.why = why
 
 
 # Tests (and the web route's tests) set this to a callable returning a fake client; the route cannot take a client
@@ -1237,8 +1252,12 @@ def _loop(ctx: _Context, res: FollowupResult, client, max_steps: int, sleep: Cal
                         timeout=Timeout(max(left, 0.001), connect=min(CONNECT_TIMEOUT_S, max(left, 0.001))),
                     )
                     break
-                except spend_cap.CapReached:  # the cap filled mid-follow-up: stop with the cap line, no trace
-                    res.status, res.error = "error", spend_cap.CAP_COPY
+                except (spend_cap.CapReached, spend_cap.CapBusy) as exc:
+                    why = "busy" if isinstance(exc, spend_cap.CapBusy) else "cap"
+                    if total is None and not res.steps:  # nothing sent yet: the offline router takes it
+                        raise _NotSent(why) from None
+                    # mid-follow-up: stop with the line for this refusal, no trace
+                    res.status, res.error = "error", FOLLOWUP_BUSY if why == "busy" else spend_cap.CAP_COPY
                     return
                 except APIError as exc:
                     wait = float(2**retries)
@@ -1313,12 +1332,15 @@ def _grounding_context(context: dict) -> dict:
     return {k: v for k, v in context.items() if k != "question"}
 
 
-def _offline(ctx: _Context, res: FollowupResult) -> None:
+def _offline(ctx: _Context, res: FollowupResult, why: str | None = None) -> None:
+    """The offline router's answer. `why` ("cap" or "busy") is given when the daily cap refused Claude's first
+    request; otherwise `offline_parse.reason()` says why the router runs. It picks how an unhandled question ends."""
     res.corpus = {"run_context": _grounding_context(ctx.context_json()), "tool_results": []}
     name, inp = route_offline(res.question, ctx)
     res.usage = Usage(offline_parse.OFFLINE_MODEL)
     if name is None:
-        res.status, res.answer = "ok", OFFLINE_HANDLES_CAP if offline_parse.reason() == "cap" else OFFLINE_HANDLES
+        why = why or offline_parse.reason()
+        res.status, res.answer = "ok", {"cap": OFFLINE_HANDLES_CAP, "busy": OFFLINE_HANDLES_BUSY}.get(why, OFFLINE_HANDLES)
         return
     step, _ = run_tool(ctx, name, inp)
     res.steps.append(step)
@@ -1341,7 +1363,9 @@ def answer_followup(run_id: int, question: str, *, db, client=None, max_steps: i
 
     `client` is an Anthropic client (tests pass a fake). Without one, the offline router runs when
     `offline_parse.use_offline()` says so, else a client is built like `llm._client()`. An injected client
-    always takes the Claude path, key or no key."""
+    always takes the Claude path, key or no key. When the daily cap refuses the loop's first request
+    (`spend_cap.CapReached` or `CapBusy`), nothing was sent, so the offline router answers and the follow-up is
+    stored with reader "offline"; a refusal after that ends the follow-up with `CAP_COPY` or `FOLLOWUP_BUSY`."""
     q = " ".join(str(question or "").split())
     if not q:
         raise FollowupError("Type a follow-up question.")
@@ -1367,7 +1391,11 @@ def answer_followup(run_id: int, question: str, *, db, client=None, max_steps: i
         else:
             if client is None:
                 client = spend_cap.labelled(llm._client().with_options(max_retries=0), "followup")
-            _loop(ctx, res, client, max(1, int(max_steps)), sleep)
+            try:
+                _loop(ctx, res, client, max(1, int(max_steps)), sleep)
+            except _NotSent as ns:  # the cap refused the first request: the offline router answers, as up front
+                res.reader, res.model = "offline", offline_parse.OFFLINE_MODEL
+                _offline(ctx, res, ns.why)
     except Exception as exc:
         log.exception("follow-up on run %s failed", run_id)
         res.status, res.answer = "error", None
@@ -1385,7 +1413,7 @@ def answer_followup(run_id: int, question: str, *, db, client=None, max_steps: i
         if res.followup_id is not None:
             try:
                 repo.finish_followup(db, res.followup_id, status=res.status, answer=res.answer, error=res.error,
-                                     steps=[s.stored() for s in res.steps])  # fmt: skip
+                                     steps=[s.stored() for s in res.steps], reader=res.reader)  # fmt: skip
             except Exception:
                 log.exception("follow-up %s: storing it failed", res.followup_id)
     return res

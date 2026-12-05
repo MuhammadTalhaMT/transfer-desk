@@ -173,8 +173,11 @@ def explain_offline_now(explain: Any) -> bool:
 
 
 def explain_offline_keys(explain: Any) -> dict:
-    """`explain_offline_now` and `explain_offline_reason` ("no_key", "forced" or None) for the explanation partial,
-    so a pending or offered offline summary names why it is offline."""
+    """`explain_offline_now` and `explain_offline_reason` for the explanation partial, so a pending or offered offline
+    summary names why it is offline: `offline_parse.reason()`, which is "no_key" (no Claude key set), "forced"
+    (TDA_PARSER=offline with a key set) or "cap" (today's settled spend leaves no room for a call,
+    backend/agent/spend_cap.py), and None when the summary is not offline. Never "busy": that one is not known up
+    front and is stored on a run only (`explained_by_reason`), when Claude calls in flight refused its explain call."""
     now = explain_offline_now(explain)
     return {"explain_offline_now": now, "explain_offline_reason": offline_parse.reason() if now else None}
 
@@ -198,7 +201,10 @@ def explain_failed_context(run_id: int, exc: Exception) -> dict:
 
 
 def reader_view(con, run_id: int, payload: dict | None) -> dict:
-    """`reader` ("offline" or None) and `reader_reason` ("no_key", "forced" or None): which reader read the question.
+    """`reader` ("offline" or None) and `reader_reason`: which reader read the question, and why it was offline.
+    `reader_reason` is "no_key" (no Claude key set), "forced" (TDA_PARSER=offline with a key set), "cap" (the daily
+    spend cap refused the parse, backend/agent/spend_cap.py), "busy" (Claude calls in flight held the rest of the cap
+    for longer than spend_cap.BUSY_WAIT_S) or None (Claude read it).
 
     From the stored solution when there is one; a run that asked a question or was unsupported stores no solution,
     so the run's `parse_request` row (its args carry the same keys) is read instead."""

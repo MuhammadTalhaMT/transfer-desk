@@ -6,7 +6,8 @@
     Context (frontend/CONTEXT.md, Follow-up): run_id (the conversation's root run), card_run_id (the run asked
     about), followups (oldest first), followup_question, followup_issue, followup_max_chars, followup_offline (no
     Claude key: the offline reader answers; result.html passes explain_offline_now, the same test),
-    followup_offline_reason ("no_key", "forced", "cap" or None; result.html passes explain_offline_reason), chat {root,
+    followup_offline_reason ("no_key", "forced", "cap" or None; result.html passes explain_offline_reason; "busy" is
+    never an up-front reason, it labels only stored runs), chat {root,
     card_run, suggestions [{label, question, tool}], about {run_id, pick, as_of_label, proposal_id}, clock_note}.
     Each follow-up: question, status, answer_paras, lead, details, issue, offline, offline_note, reader, model,
     duration, steps [{name, label, input_text, summary, duration, ok, run_id}], cost_usd, run_id (the follow-up's own
@@ -30,7 +31,7 @@
   {%- if _cap %}
   <h3 id="fu-h" class="ag-about-h">Ask a follow-up {{ m.q("Ask a follow-up", "Today's AI budget is used up, so the offline reader answers until midnight UTC. It picks one tool from the wording: a budget figure re-solves this question at that budget, \"compare A and B\" or \"A vs B\" lists the players side by side, \"why not A\" says what kept a player out. It lists that tool's figures and nothing else. The decision on the card never changes until you choose; a re-solve is stored as a new run.", "followup run (model offline-rules, no cost), its tool calls listed in Activity",
       expert=["backend/agent/spend_cap.py: TDA_DAILY_CAP_USD caps the day's Claude spend (UTC), kept in the spend_ledger table. Each request first reserves its worst case (max_tokens of output plus an input allowance) and is settled at its priced usage when it returns; a request whose reservation would pass the cap is not sent.",
-              "The offline reader takes over once today's spend is within 0.20 USD of the cap, or within the size of a reservation the cap refused today.",
+              "The offline reader takes over once the spend settled today leaves no room for one parse request (4,000 output tokens reserved, USD 0.18 at Opus prices). Requests still in flight never count toward that: a request they hold up waits up to 15 s, then the offline reader answers it.",
               "backend/agent/followup.py route_offline: why not, then compare or vs, then a money figure; anything else gets the list of what it handles."]) }}</h3>
   {%- elif _off %}
   <h3 id="fu-h" class="ag-about-h">Ask a follow-up {{ m.q("Ask a follow-up", "No Claude key is set, so the offline reader answers. It picks one tool from the wording: a budget figure re-solves this question at that budget, \"compare A and B\" or \"A vs B\" lists the players side by side, \"why not A\" says what kept a player out. It lists that tool's figures and nothing else. The decision on the card never changes until you choose; a re-solve is stored as a new run. Set ANTHROPIC_API_KEY for other questions.", "followup run (model offline-rules, no cost), its tool calls listed in Activity",

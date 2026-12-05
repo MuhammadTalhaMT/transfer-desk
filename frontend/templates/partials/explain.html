@@ -3,7 +3,8 @@
     explanation, explanation_blocks, explanation_check, explanation_issue, explanation_requested, run_id,
     explained_by, explained_by_reason, explain_offline_now, explain_offline_reason.
     With no Claude key set (or TDA_PARSER=offline, or the daily spend cap reached: reason "cap", which adds the
-    cap line) the text is the offline reader's figure-only summary
+    cap line, or Claude calls in flight holding the rest of the cap: reason "busy", stored only, which adds the
+    busy line) the text is the offline reader's figure-only summary
     (backend/agent/offline_parse.py, `explained_by` "offline"): the heading says "Summary from the figures" and no
     copy says Claude wrote it. `explain_offline_now` picks the same wording for a pending or offered explanation.
     States:
@@ -29,7 +30,8 @@
 {%- set _offline_next = explain_offline_now if explain_offline_now is defined else false -%}
 {%- set _next_forced = (explain_offline_reason is defined and explain_offline_reason == "forced") -%}
 {%- set _next_cap = (explain_offline_reason is defined and explain_offline_reason == "cap") -%}
-{%- set _off_head = "Summary from the figures (TDA_PARSER=offline)" if _by_reason == "forced" else ("Summary from the figures (daily AI budget used up)" if _by_reason == "cap" else "Summary from the figures (no Claude key set)") -%}
+{%- set _off_head = {"forced": "Summary from the figures (TDA_PARSER=offline)", "cap": "Summary from the figures (daily AI budget used up)", "busy": "Summary from the figures (Claude busy)"}.get(_by_reason, "Summary from the figures (no Claude key set)") -%}
+{%- set _off_tip = {"forced": "TDA_PARSER=offline is set, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. Unset TDA_PARSER and Retry for Claude's explanation.", "cap": "Today's AI budget was used up, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. After midnight UTC, Retry for Claude's explanation.", "busy": "Claude was answering other visitors when this was asked, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. Retry in a minute for Claude's explanation."}.get(_by_reason, "No Claude key is set, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. Set ANTHROPIC_API_KEY and Retry for Claude's explanation.") -%}
 {%- macro runs(rs) -%}
 {%- for r in rs -%}
 {%- if r.style == "b" %}<strong>{{ r.text }}</strong>{% elif r.style == "code" %}<code>{{ r.text }}</code>{% else %}{{ r.text }}{% endif -%}
@@ -48,7 +50,7 @@
 {%- endmacro -%}
 {%- if _text and _offline %}
 <section id="explain" class="panel words explain-offline" aria-labelledby="exp-h">
-  <h3 id="exp-h">{{ _off_head }} {{ m.q("Summary from the figures", ("TDA_PARSER=offline is set, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. Unset TDA_PARSER and Retry for Claude's explanation." if _by_reason == "forced" else ("Today's AI budget was used up, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. After midnight UTC, Retry for Claude's explanation." if _by_reason == "cap" else "No Claude key is set, so no model wrote this. The offline reader lists the pick, price, expected value, chances and runner-up straight from the solver's output. Set ANTHROPIC_API_KEY and Retry for Claude's explanation.")), "explain tool call (model offline-rules, no cost), listed in Activity",
+  <h3 id="exp-h">{{ _off_head }} {{ m.q("Summary from the figures", _off_tip, "explain tool call (model offline-rules, no cost), listed in Activity",
       expert=["backend/agent/offline_parse.py explain_offline: fixed sentences filled with solution JSON values, quoted in their own units. No sums, differences or ratios.",
               "The same grounding check as Claude's text runs on it before display (llm.ungrounded_in_shown)."]) }}</h3>
   <div class="prose">
@@ -56,6 +58,8 @@
   </div>
   {%- if _by_reason == "cap" %}
   <p class="fine" role="note">Today's AI budget is used up, so answers use the built-in reader until midnight UTC.</p>
+  {%- elif _by_reason == "busy" %}
+  <p class="fine" role="note">Claude is answering other visitors right now, so the built-in reader answered this one.</p>
   {%- endif %}
   <p class="fine">Built from the solver output by fixed sentences, with no model call. Every figure in it was checked against that output and comes from a tool call listed in Activity.</p>
 </section>

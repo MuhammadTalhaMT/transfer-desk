@@ -979,10 +979,18 @@ def _explain(explain: ExplainFn, spec: Spec, payload: dict, meter: _Meter, db=No
     t0 = time.perf_counter()
     usage: Usage | None = None
     error: str | None = None
+    refused: str | None = None  # "cap" or "busy": why the daily cap kept this call from Claude
+    billed_first: Usage | None = None
     try:
         try:
             text, usage = explain(spec, payload)
-        except spend_cap.CapReached:  # the cap filled after the up-front check: the figure-only summary instead
+        except (spend_cap.CapReached, spend_cap.CapBusy) as exc:
+            # The cap filled after the up-front check, or calls in flight held the rest of it: the figure-only
+            # summary instead, labelled by this refusal. A rewrite refused after a billed first attempt keeps that
+            # cost on the run.
+            refused = "busy" if isinstance(exc, spend_cap.CapBusy) else "cap"
+            billed_first = exc.usage
+            meter.add(billed_first)
             text, usage = offline_parse.explain_offline(spec, payload)
     except llm.ExplanationNotGrounded as exc:
         usage, error = exc.usage, f"{type(exc).__name__}: {exc}"
@@ -1006,10 +1014,13 @@ def _explain(explain: ExplainFn, spec: Spec, payload: dict, meter: _Meter, db=No
             out = (text, "passed", None)
     meter.add(usage)
     ms = round((time.perf_counter() - t0) * 1000)
-    by = {"explained_by": "offline", "explained_by_reason": offline_parse.reason()} if offline_parse.is_offline(usage) else {}
+    by = ({"explained_by": "offline", "explained_by_reason": refused or offline_parse.reason()}
+          if offline_parse.is_offline(usage) else {})  # fmt: skip
     if meta is not None:
         meta.update(by)
     extra = {"explanation_check": out[1], **by, **({"error": error} if error else {})}
+    if billed_first is not None:  # on the run's cost already; named here so the trace adds up
+        extra["billed_before_refusal_usd"] = round(spend_cap.usage_cost_usd(billed_first), 6)
     _log_llm(db, run_id, "explain", usage, ms, extra, {"check": out[1], "text": out[0], "issue": out[2]})
     return out
 
@@ -1148,10 +1159,14 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
     memory = [line] if (line := repo.club_profile_line(db)) else []
 
     t_parse = time.perf_counter()
+    refused: str | None = None  # "cap" or "busy": why the daily cap kept this parse from Claude
     try:
         try:
             spec, usage = parse(text, as_of, memory)
-        except spend_cap.CapReached:  # the cap filled after the up-front check: the offline reader reads it
+        except (spend_cap.CapReached, spend_cap.CapBusy) as exc:
+            # The cap filled after the up-front check, or calls in flight held the rest of it: the offline reader
+            # reads it, labelled by this refusal (reason() read later could say "forced" once a call settles).
+            refused = "busy" if isinstance(exc, spend_cap.CapBusy) else "cap"
             spec, usage = offline_parse.parse_offline(text, as_of, memory)
     except llm.LLMError as exc:  # billed before failing: keep the call on the trace
         if exc.usage is not None:
@@ -1162,7 +1177,8 @@ def _pipeline(res: RunResult, text: str, as_of: date | None, parse: ParseFn, exp
         raise
     meter.add(usage)
     # Which reader read the request: stored on the parse row and in the solution, so the page can label it.
-    reader: dict = {"reader": "offline", "reader_reason": offline_parse.reason()} if offline_parse.is_offline(usage) else {}
+    reader: dict = ({"reader": "offline", "reader_reason": refused or offline_parse.reason()}
+                    if offline_parse.is_offline(usage) else {})  # fmt: skip
     if not reader and reused_reader and reused_reader.get("reader"):  # a reused Spec keeps the label of its reader
         reader = {"reader": reused_reader["reader"], "reader_reason": reused_reader.get("reader_reason")}
     if usage is not None:  # a watch re-solve reuses its stored Spec: no model call, no row

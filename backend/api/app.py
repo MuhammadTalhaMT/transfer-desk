@@ -154,6 +154,11 @@ def create_app(
 
     app.state.templates.globals["memory_items"] = memory_items  # partials/result.html, the "Remembered" list
     app.state.templates.globals["example_questions"] = EXAMPLE_QUESTIONS  # partials/result.html, the "Try one" chips
+    from backend.api.public import is_public
+
+    # Public mode for partials rendered without base_ctx (the club card and drawer, an answer, a proposal row), read
+    # at render time: templates call is_public().
+    app.state.templates.globals["is_public"] = is_public
 
     @app.middleware("http")
     async def same_origin_writes(request: Request, call_next):

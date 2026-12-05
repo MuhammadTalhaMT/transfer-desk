@@ -74,7 +74,9 @@ def use_offline(env: Mapping[str, str] | None = None) -> bool:
 def reason(env: Mapping[str, str] | None = None) -> str:
     """Why the offline reader runs: "no_key" when the key is missing (whatever TDA_PARSER says, since the full
     reader would need one), "forced" for TDA_PARSER=offline with a key set, "cap" when the daily spend cap is
-    reached with a key set. Callers ask only when the offline reader runs; otherwise it says "forced"."""
+    reached with a key set. Callers ask only when the offline reader runs; otherwise it says "forced". A call the
+    cap refuses after this check is labelled by its refusal ("cap" or "busy", spend_cap.CapReached or CapBusy) by
+    the caller, never by asking here again: an in-flight call may have settled in between."""
     env = os.environ if env is None else env
     if _no_key(env):
         return "no_key"
@@ -403,29 +405,39 @@ _AGE_NEG = re.compile(
     r"|(?P<old>\d\d)\s*(?:(?:or|and)\s+(?:older|over|above)\b|\+)|(?P<young>\d\d)\s+(?:or|and)\s+(?:younger|under|below)\b)"
     r"(?!\s*(?:m\b|k\b|million|%|minutes|mins|games|apps|goals|matches|places?|players|non|eur|euro))"
 )
-# A negation that reaches an age bound the reader cannot place ("we don't want anyone over 30", "none of the new
-# signings should really be over 27", "nobody not over 27"): the bound may be meant the other way round, so it is
-# asked about, never read. It reaches the bound only when every word between them is a person word or a short
-# link (_NEG_LINK), at most _NEG_REACH words; a negation on money, a count or another noun ("no more than 10M EUR
-# for a striker under 25", "we have no striker so need one under 25") leaves the bound alone.
-_NEGATION = re.compile(r"\b(?:nobody|none|no[\s-]one|neither|nor|not|never|no|[a-z]+n't)\b")
-_NEG_LINK = frozenset(
-    "anyone anybody someone one player players signing signings of them those these the a an any new two three pair "
-    "who is are be been should can could may must will would really aged want wants to sign buy".split())
-_NEG_REACH = 8  # "none [of the new signings should really be] over 27" has seven
-_CLAUSE_END = re.compile(r"[.;,!?:]")
+# A negation in the same clause before an age bound that _AGE_NEG did not place ("we don't want anyone over 30",
+# "nothing over 25", "no old guys over 30", "nobody not over 27"): the bound may be meant the other way round, so it
+# is asked about, never read. The default is to decline: any negation word counts, however far back in the clause.
+# The one exemption is a negation consumed by money or a count (_NEG_CONSUMED: "no more than 10M EUR for a striker
+# under 25", "we can't spend more than 10M on a striker under 25"), which leaves the bound alone. A clause ends at
+# punctuation or a joining word (_CLAUSE_END), so "we have no striker so need one under 25" keeps the bound.
+_NEGATION = re.compile(
+    r"\b(?:nobody|nothing|none|no[\s-]one|neither|nor|not|never|no|cannot|[a-z]+n't|avoid(?:ing)?|without"
+    r"|exclud(?:e|es|ing))\b"
+)
+_NEG_COMPARE = re.compile(r"\s*(?:more|less|fewer|higher|lower|greater)\s+than\b")
+_NEG_MONEY_VERB = re.compile(
+    r"\s*(?:[a-z']+\s+){0,2}(?:spend|spending|spent|pay|paying|afford|exceed|exceeding|budget|fee|fees)\b"
+)
+# A money verb consumes the negation only with an amount after it ("can't spend more than 10M"): "we can't afford
+# anyone over 30" has none, so its negation is on the people and the bound is asked about.
+_NEG_AMOUNT = re.compile(r"[€£$]\s*\d|\b\d+(?:[.,]\d+)?\s*(?:m|mn|k|million|bn|eur|euros?|gbp|pounds?)\b")
+# "and"/"or" are not clause ends: they join the people a negation covers ("no strikers or wingers over 30").
+_CLAUSE_END = re.compile(r"[.;,!?:]|\b(?:so|but|because|since|then|while|though|although)\b")
 
 
-def _negated_before(text: str, start: int) -> int | None:
+def _negated_before(text: str, low: str, start: int) -> int | None:
     """Where a negation that reaches the bound at `start` begins (a word start, same clause), else None. `text` is the
-    masked reading, so money and leagues already read are blanks between the words."""
-    lo = max(0, start - 80)
-    ends = list(_CLAUSE_END.finditer(text, lo, start))
-    lo = ends[-1].end() if ends else lo
+    masked reading, so a negation inside a phrase already read ("no non-EU players") is a blank and not seen; `low`
+    is the unmasked lower-case text at the same offsets, where the clause ends and the money words are read."""
+    ends = list(_CLAUSE_END.finditer(low, 0, start))
+    lo = ends[-1].end() if ends else 0
     for m in _NEGATION.finditer(text, lo, start):
-        between = re.findall(r"[a-z']+", text[m.end():start])
-        if len(between) <= _NEG_REACH and all(w in _NEG_LINK for w in between):
-            return m.start()
+        if _NEG_COMPARE.match(low, m.end()):
+            continue
+        if _NEG_MONEY_VERB.match(low, m.end()) and _NEG_AMOUNT.search(low, m.end(), start):
+            continue
+        return m.start()
     return None
 
 
@@ -905,7 +917,7 @@ def _read(text: str, vocab: Vocab, *, answer: bool = False) -> _Read:
     def negated(m: re.Match) -> bool:
         """A negation that reaches this bound (_negated_before, read on the current masked text): the bound is asked
         about, quoted from the negation's first word, and not read either way."""
-        at = _negated_before(masked, m.start())
+        at = _negated_before(masked, low, m.start())
         if at is None:
             return False
         r.unread.append(_quote(norm[at:m.end()]))

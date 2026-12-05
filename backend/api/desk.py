@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from backend.api import context as cx
 from backend.api import runs_view as rv
+from backend.api.public import CLUB_FIXED, is_public
 from backend.api.routes import (
     RUN_ID_PATH,
     _current_dv,
@@ -32,6 +33,12 @@ router = APIRouter()
 
 
 # ---------------------------------------------------------------- watches and memory
+
+
+def _refuse_if_public() -> None:
+    """The shared demo's club memory is the same for every visitor: no anonymous request changes it (403)."""
+    if is_public():
+        raise HTTPException(403, CLUB_FIXED)
 
 
 @router.post("/watches")
@@ -69,10 +76,11 @@ def add_preference(
     kept in the field.
     From the sidebar's club drawer (HTMX with HX-Target cpBody) every outcome is a 200 drawer body
     (partials/club_panel.html): a refused save with the reason next to the field, a saved one with the sidebar
-    card out of band."""
+    card out of band. In public mode (backend/api/public.py) nothing is saved: 403 with `CLUB_FIXED`."""
     from backend.agent import memory
     from backend.api import clubs
 
+    _refuse_if_public()
     try:
         if kind == memory.CLUB:
             memory.add_preference(kind, clubs.club_preference(value, _decision_date_or_none(con)), db=con)
@@ -157,8 +165,11 @@ def _club_page(request: Request, con, errors: dict | None = None, draft: dict | 
 @router.post("/preferences/remove")
 def remove_preference_by_note(request: Request, note: str = Form(...), con=Depends(get_db)):
     """The "from memory" chip under an answer (partials/result.html). Its own swap removes the chip; when the line
-    was part of the club profile, the sidebar card comes back out of band so it stops showing the removed value."""
+    was part of the club profile, the sidebar card comes back out of band so it stops showing the removed value.
+    In public mode nothing is removed: 403 with `CLUB_FIXED`."""
     from backend.agent import memory
+
+    _refuse_if_public()
 
     ids = cx.match_memory_note(con, note)
     if not ids:
@@ -174,7 +185,11 @@ def remove_preference_by_note(request: Request, note: str = Form(...), con=Depen
 
 @router.post("/preferences/{pref_id}/remove")
 def remove_preference(request: Request, pref_id: int = FPath(ge=1, le=_ID_MAX), con=Depends(get_db)):
+    """Forget one preference (the "Remembered" list on /club and in the drawer). In public mode nothing is removed:
+    403 with `CLUB_FIXED`."""
     from backend.agent import memory
+
+    _refuse_if_public()
 
     was_active = any(p.id == pref_id for p in repo.list_preferences(con))
     memory.remove_preference(pref_id, db=con)
@@ -232,7 +247,10 @@ def proposal_action(
         elif action == "edit":
             approvals.decide(proposal_id, "edit", edit={"note": note}, db=con, outbox_dir=cfg.outbox_dir)
         elif action == "reject":
-            approvals.decide(proposal_id, "reject", reason=reason.strip() or None, db=con, outbox_dir=cfg.outbox_dir)
+            # In public mode the proposal is rejected for everyone, but its players are not excluded from later
+            # answers: the shared memory stays fixed (backend/api/public.py).
+            approvals.decide(proposal_id, "reject", reason=reason.strip() or None, db=con, outbox_dir=cfg.outbox_dir,
+                             remember=not is_public())  # fmt: skip
         else:
             dec = approvals.decide(proposal_id, "approve", reason=note.strip() or reason.strip() or None, db=con,
                                    outbox_dir=cfg.outbox_dir)  # fmt: skip

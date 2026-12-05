@@ -166,3 +166,167 @@ def test_replay_club_placeholder_names_no_club(env, local):
     r = env["client"].get("/replay")
     assert r.status_code == 200
     assert 'placeholder="Any club"' in r.text and 'placeholder="Real Betis"' not in r.text
+
+
+# ---------------------------------------------------------------- the club memory is fixed in public mode
+
+CLUB_FIXED = "The club profile is fixed on this public demo. Run it locally to change it."
+DRAWER = {**HX, "HX-Target": "cpBody"}
+
+
+def _prefs(db_path):
+    from backend.store import repo
+
+    con = connect(db_path)
+    try:
+        return [(p.id, p.kind, p.value) for p in repo.list_preferences(con)]
+    finally:
+        con.close()
+
+
+@pytest.fixture
+def club_set(env, monkeypatch):
+    """A club profile and a profile default, saved locally (as the demo seed does) before a test turns public on."""
+    monkeypatch.delenv("TDA_PUBLIC", raising=False)
+    c = env["client"]
+    for data in ({"kind": "club_league", "value": "GB1"}, {"kind": "profile_budget", "value": "20"}):
+        r = c.post("/preferences", data=data, headers=HX)
+        assert r.status_code == 200, r.text
+    return _prefs(env["db_path"])
+
+
+def _memory_line(db_path) -> str:
+    from backend.store import repo
+
+    con = connect(db_path)
+    try:
+        return repo.club_profile_line(con)
+    finally:
+        con.close()
+
+
+def test_preference_writes_refused_in_public(env, club_set, public):
+    """The reviewer's attacks, each one request: an age cap for everyone, a renamed club, a removed profile."""
+    c, before = env["client"], club_set
+    line = _memory_line(env["db_path"])
+    pid = before[0][0]
+    attempts = [
+        ("/preferences", {"kind": "age_max", "value": "16"}),
+        ("/preferences", {"kind": "own_club", "name": "HACKED FC", "league": "GB1"}),
+        ("/preferences", {"kind": "club_league", "value": "ES1"}),
+        ("/preferences", {"kind": "profile_budget", "value": ""}),
+        ("/preferences/remove", {"note": line}),
+        (f"/preferences/{pid}/remove", {}),
+    ]
+    for url, data in attempts:
+        for headers in (HX, DRAWER, {}):
+            r = c.post(url, data=data, headers=headers, follow_redirects=False)
+            assert r.status_code == 403, (url, data, headers, r.status_code, r.text[:200])
+            assert CLUB_FIXED in r.text
+            assert _prefs(env["db_path"]) == before, (url, data)
+
+
+def test_preference_writes_still_work_locally(env, club_set, local):
+    c = env["client"]
+    r = c.post("/preferences", data={"kind": "age_max", "value": "30"}, headers=HX)
+    assert r.status_code == 200
+    added = [p for p in _prefs(env["db_path"]) if p not in club_set]
+    assert added and added[0][1] == "age_max"
+    r = c.post(f"/preferences/{added[0][0]}/remove", headers=HX)
+    assert r.status_code == 200 and _prefs(env["db_path"]) == club_set
+
+
+@pytest.mark.parametrize("url", ["/", "/club", "/club/card", "/club/panel", "/queue"])
+def test_club_controls_hidden_in_public(env, club_set, public, url):
+    r = env["client"].get(url, headers=HX if url.startswith("/club/") else {})
+    assert r.status_code == 200
+    assert "data-club-open" not in r.text  # Edit, Switch club, Set your club and the crest that opens the drawer
+    assert 'action="/preferences' not in r.text and 'hx-post="/preferences' not in r.text  # forms and Forget
+    assert "Forget:" not in r.text
+    if url in ("/club", "/club/panel"):
+        assert CLUB_FIXED in r.text
+
+
+@pytest.mark.parametrize("url", ["/", "/club", "/club/card", "/club/panel"])
+def test_club_controls_shown_locally(env, club_set, local, url):
+    r = env["client"].get(url, headers=HX if url.startswith("/club/") else {})
+    assert r.status_code == 200
+    assert "data-club-open" in r.text or 'action="/preferences' in r.text
+    assert CLUB_FIXED not in r.text
+
+
+def _ask(env, query: str) -> str:
+    import re
+
+    from backend.api import progress
+
+    progress.jobs_for(env["app"]).mode = "inline"
+    r = env["client"].post("/ask", data={"query": query}, headers=HX)
+    assert r.status_code == 200
+    m = re.search(r'hx-get="(/ask/job/[^"]+)"', r.text)
+    return env["client"].get(m.group(1), headers=HX).text if m else r.text
+
+
+@pytest.mark.parametrize("public_on", [True, False])
+def test_remembered_list_under_an_answer_has_no_x_in_public(env, club_set, monkeypatch, public_on):
+    """The "Remembered" chip under an answer (partials/result.html): in public mode no x and no Change link, and
+    the note says why; locally both stay. The offline reader answers (no key), reading the club profile."""
+    if public_on:
+        monkeypatch.setenv("TDA_PUBLIC", "1")
+    html = _ask(env, "We need a left back")
+    assert "Remembered:" in html
+    assert ('hx-post="/preferences/remove"' in html or 'class="mem-edit"' in html) is not public_on
+    assert (CLUB_FIXED in html) is public_on
+
+
+def _proposal(db_path, player_id: int) -> int:
+    from backend.approvals import approvals
+    from backend.store import repo
+
+    con = connect(db_path)
+    try:
+        payload = {"title": "Draft", "picks": [{"player_id": player_id, "name": "Test Player"}]}
+        return repo.insert_proposal(con, None, "shortlist_to_club", payload, approvals.current_data_version(db=con))
+    finally:
+        con.close()
+
+
+def _excluded(db_path) -> list:
+    return [p for p in _prefs(db_path) if p[1] == "exclude_player"]
+
+
+def test_reject_in_public_rejects_but_remembers_nothing(env, public):
+    pid = _proposal(env["db_path"], 900101)
+    before = _excluded(env["db_path"])
+    r = env["client"].post(f"/proposals/{pid}/reject", data={"reason": "too old for our model"}, headers=HX)
+    assert r.status_code == 200, r.text[:300]
+    assert "Nothing was added to memory." in r.text
+    assert _excluded(env["db_path"]) == before
+    from backend.store import repo
+
+    con = connect(env["db_path"])
+    try:
+        assert repo.get_proposal(con, pid).status == "rejected"
+    finally:
+        con.close()
+
+
+def test_reject_locally_still_remembers_the_player(env, local):
+    pid = _proposal(env["db_path"], 900102)
+    r = env["client"].post(f"/proposals/{pid}/reject", data={"reason": "too old for our model"}, headers=HX)
+    assert r.status_code == 200
+    assert any(p[2].get("player_id") == 900102 for p in _excluded(env["db_path"]))
+
+
+def test_reject_form_says_the_reason_is_not_remembered_in_public(env, monkeypatch):
+    pid = _proposal(env["db_path"], 900103)
+    monkeypatch.setenv("TDA_PUBLIC", "1")
+    html = env["client"].get("/queue").text
+    form = html[html.index(f'id="rej-{pid}-c"'):]
+    form = form[:form.index("</form>")]
+    assert "not added to the club memory" in form and "left out of later answers" not in form
+    monkeypatch.delenv("TDA_PUBLIC")
+    html = env["client"].get("/queue").text
+    form = html[html.index(f'id="rej-{pid}-c"'):]
+    form = form[:form.index("</form>")]
+    assert "not added to the club memory" not in form and "left out of later answers" in form

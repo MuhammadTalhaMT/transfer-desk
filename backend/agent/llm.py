@@ -33,7 +33,15 @@ from backend.config import settings
 
 PARSE_EFFORT = "medium"
 EXPLAIN_EFFORT = "medium"
-MAX_TOKENS = 16000
+# Output budgets per request. Adaptive thinking cannot be turned off on the parse and explain model, and its thinking
+# tokens are billed as output and count toward max_tokens. Largest output_tokens in the stored runs (tool_calls in
+# state/app.db, state/demo.db and demo/demo_state.db, read 2026-12-06): parse 507, explain 1,544 (one run, a
+# grounding rewrite included). The eval reports give per-set totals only (reports/eval*.md, 2026-11-26: means of
+# 326 to 449 parse output tokens per case). Each budget is above 3x the largest, so a normal answer never
+# truncates, and it sets the daily cap's reservation per request (backend/agent/spend_cap.py): at Opus prices
+# USD 0.18 for a parse and 0.22 for an explain request, where 16,000 tokens reserved 0.42.
+PARSE_MAX_TOKENS = 4000
+EXPLAIN_MAX_TOKENS = 6000
 # One deadline over every explain request (grounding rewrite and transient retries included). The one live
 # run measured so far (2026-11-24, the left-back question at 2022-07-01) spent about 108 s in explain;
 # 240 s leaves room for a rewrite or a retry after a call that slow.
@@ -253,12 +261,12 @@ def _user_turn(text: str, as_of: date, memory: list[str]) -> str:
     return f"Decision date (as_of): {as_of.isoformat()}\n\nClub preferences from memory:\n{mem}\n\n<request>\n{text}\n</request>"
 
 
-def _check_stop(resp, usage: Usage) -> None:
+def _check_stop(resp, usage: Usage, max_tokens: int = PARSE_MAX_TOKENS) -> None:
     if resp.stop_reason == "refusal":
         details = getattr(resp, "stop_details", None)
         raise ParseRefused(f"model declined the request: {getattr(details, 'category', None)}", usage=usage)
     if resp.stop_reason == "max_tokens":
-        raise ParseTruncated(f"output hit max_tokens={MAX_TOKENS}", usage=usage)
+        raise ParseTruncated(f"output hit max_tokens={max_tokens}", usage=usage)
 
 
 _PARSED_SCHEMA = {"type": "json_schema", "schema": transform_schema(TypeAdapter(ParsedRequest).json_schema())}
@@ -307,7 +315,7 @@ def parse_request(text: str, as_of: date, memory: list[str], vocab: Vocab | None
     model = settings.parse_model
     resp = client.messages.create(
         model=model,
-        max_tokens=MAX_TOKENS,
+        max_tokens=PARSE_MAX_TOKENS,
         system=[{"type": "text", "text": build_system_prompt(vocab), "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": _user_turn(text, as_of, memory)}],
         thinking={"type": "adaptive"},
@@ -978,7 +986,7 @@ def explain(spec: Spec, solution_json: dict) -> tuple[str, Usage]:
     remains. A request error raises the raw `anthropic.APIError` when nothing was billed yet, and
     `ExplanationAPIError` (with the billed usage) after a billed first attempt. When too little time is left
     for a rewrite, the ungrounded first text raises `ExplanationNotGrounded`. Non-streaming is kept:
-    MAX_TOKENS 16000 is in the SDK's non-streaming range, and the caller only needs the final text.
+    EXPLAIN_MAX_TOKENS is well inside the SDK's non-streaming range, and the caller only needs the final text.
 
     Usage is counted only from requests that returned a response. A request that timed out or lost its
     connection returns none, so whether the API billed it is unknown and it is recorded as zero.
@@ -1005,7 +1013,7 @@ def explain(spec: Spec, solution_json: dict) -> tuple[str, Usage]:
             try:
                 resp = client.messages.create(
                     model=model,
-                    max_tokens=MAX_TOKENS,
+                    max_tokens=EXPLAIN_MAX_TOKENS,
                     system=[{"type": "text", "text": EXPLAIN_SYSTEM, "cache_control": {"type": "ephemeral"}}],
                     messages=messages,
                     thinking={"type": "adaptive"},
@@ -1013,6 +1021,10 @@ def explain(spec: Spec, solution_json: dict) -> tuple[str, Usage]:
                     timeout=Timeout(max(left, 0.001), connect=min(EXPLAIN_CONNECT_TIMEOUT_S, max(left, 0.001))),
                 )
                 break
+            except (spend_cap.CapReached, spend_cap.CapBusy) as exc:  # not sent; keep what was billed so far
+                if billed:
+                    exc.usage = total
+                raise
             except APIError as exc:
                 wait = float(2**retries)
                 if (_transient(exc) and retries < EXPLAIN_TRANSIENT_RETRIES
@@ -1027,7 +1039,7 @@ def explain(spec: Spec, solution_json: dict) -> tuple[str, Usage]:
                 ) from exc
         total = total + Usage.from_response(model, resp.usage)
         billed = True
-        _check_stop(resp, total)
+        _check_stop(resp, total, EXPLAIN_MAX_TOKENS)
         text = re.sub(r"\s*\u2014\s*", ", ", "".join(b.text for b in resp.content if b.type == "text").strip())
         bad = ungrounded_in_shown(text, solution_json)
         if not bad:

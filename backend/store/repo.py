@@ -139,16 +139,29 @@ def spend_between(con: sqlite3.Connection, lo: str, hi: str) -> float:
     return float(r[0])
 
 
+def settled_between(con: sqlite3.Connection, lo: str, hi: str, stale_before: str) -> float:
+    """USD in the spend ledger dated in [lo, hi) that is spent for good: settled rows at their actual cost, plus
+    in-flight rows dated before `stale_before` at their reservation (a request that old is not coming back: its
+    process died or its settle failed). Raises sqlite3.OperationalError when the table is missing."""
+    r = con.execute("select coalesce(sum(case when actual_usd is not null then actual_usd "
+                    "when at < ? then reserved_usd else 0 end), 0) from spend_ledger where at >= ? and at < ?",
+                    (stale_before, lo, hi)).fetchone()  # fmt: skip
+    return float(r[0])
+
+
 def reserve_spend(con: sqlite3.Connection, *, kind: str, model: str | None, reserved_usd: float, cap_usd: float,
-                  lo: str, hi: str) -> int | None:  # fmt: skip
-    """Atomically check and reserve: when the ledger total in [lo, hi) plus `reserved_usd` stays within `cap_usd`,
-    insert an in-flight row and return its id, else None. `BEGIN IMMEDIATE` takes the write lock before the sum, so
-    two processes cannot both pass the check on the same total."""
+                  lo: str, hi: str, stale_before: str) -> int | str:  # fmt: skip
+    """Atomically check and reserve: when the ledger total in [lo, hi) (in-flight rows included) plus
+    `reserved_usd` stays within `cap_usd`, insert an in-flight row and return its id. Otherwise nothing is written
+    and the refusal is named: "cap" when even the spent-for-good total (`settled_between`) plus `reserved_usd`
+    passes the cap, else "busy" (only requests still in flight are in the way). `BEGIN IMMEDIATE` takes the write
+    lock before the sums, so two processes cannot both pass the check on the same total."""
     con.execute("begin immediate")
     try:
         if spend_between(con, lo, hi) + reserved_usd > cap_usd:
+            spent = settled_between(con, lo, hi, stale_before)
             con.rollback()
-            return None
+            return "cap" if spent + reserved_usd > cap_usd else "busy"
         cur = con.execute("insert into spend_ledger(kind, model, reserved_usd) values (?, ?, ?)",
                           (kind, model, reserved_usd))  # fmt: skip
         con.commit()
@@ -279,11 +292,14 @@ def insert_followup(con: sqlite3.Connection, run_id: int, parent_run_id: int, qu
 
 def finish_followup(
     con: sqlite3.Connection, followup_id: int, *, status: FollowupStatus, answer: str | None, error: str | None,
-    steps: list,
+    steps: list, reader: str | None = None,
 ) -> None:  # fmt: skip
+    """Store a follow-up's outcome. `reader`, when given, replaces the reader recorded at the start (a follow-up the
+    daily cap handed to the offline router before its first request)."""
     con.execute(
-        "update followups set status = ?, answer = ?, error = ?, steps_json = ? where id = ?",
-        (status, answer, error, _dumps(steps), followup_id),
+        "update followups set status = ?, answer = ?, error = ?, steps_json = ?, reader = coalesce(?, reader) "
+        "where id = ?",
+        (status, answer, error, _dumps(steps), reader, followup_id),
     )
     con.commit()
 

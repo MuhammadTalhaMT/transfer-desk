@@ -6,8 +6,11 @@
     sends this block again out of band (`card_oob`), so the card follows each save.
     The crest: the club's API-Football crest when `club_card.crest` is set ({"url", "credit"}, from the pinned id
     map), over its initials; a crest that fails to load removes itself and the initials show. No crest, the
-    initials alone; no club, a dashed empty tile. -#}
+    initials alone; no club, a dashed empty tile.
+    Public mode (`is_public()`, backend/api/public.py): the shared demo's profile is fixed, so there is no Edit,
+    Switch club or Set your club, and the crest opens nothing. -#}
 {%- set c = club_card -%}
+{%- set _pub = is_public() if is_public is defined else false -%}
 {%- set _cr = c.crest if (c.crest is defined and c.crest) else none -%}
 {%- macro crest_tile() -%}
 <span class="crest"{% if _cr %} data-img title="{{ _cr.credit }}"{% endif %} aria-hidden="true">{% if _cr %}<img src="{{ _cr.url }}" alt="" width="28" height="28" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.removeAttribute('data-img');this.remove()"><span class="crest-ini">{{ c.initials }}</span>{% else %}{{ c.initials }}{% endif %}</span>
@@ -32,10 +35,14 @@
       <div class="sb-fact" title="{{ _where }}profile_budget)"><dt>Default budget</dt>
         <dd{% if not c.budget_m %} class="off"{% endif %}>{% if c.budget_m %}EUR {{ c.budget_m }}M{% else %}not set{% endif %}</dd></div>
     </dl>
+    {%- if _pub %}
+    <p class="sb-card-s">Fixed on this public demo.</p>
+    {%- else %}
     <div class="sb-card-b">
       <a class="sb-btn sb-btn-pri" href="/club" data-club-open="edit" aria-label="Edit the club profile">Edit</a>
       <a class="sb-btn" href="/club" data-club-open="switch">Switch club</a>
     </div>
+    {%- endif %}
   </section>
   {%- else %}
   {%- set _nm = "No club set" %}
@@ -47,10 +54,16 @@
         <p class="sb-card-s">Questions that name no league are solved without a target league.</p>
       </div>
     </div>
+    {%- if not _pub %}
     <div class="sb-card-b">
       <a class="sb-btn sb-btn-pri" href="/club" data-club-open="switch">Set your club</a>
     </div>
+    {%- endif %}
   </section>
   {%- endif %}
+  {%- if _pub %}
+  <span class="sb-crest-btn" role="img" aria-label="Club profile: {{ _nm }}. Fixed on this public demo">{% if c.set %}{{ crest_tile() }}{% else %}<span class="crest is-empty" aria-hidden="true"></span>{% endif %}<span class="sb-tip" aria-hidden="true">{{ _nm }}</span></span>
+  {%- else %}
   <a class="sb-crest-btn" href="/club" data-club-open="edit" aria-label="Club profile: {{ _nm }}. Edit">{% if c.set %}{{ crest_tile() }}{% else %}<span class="crest is-empty" aria-hidden="true"></span>{% endif %}<span class="sb-tip" aria-hidden="true">{{ _nm }}</span></a>
+  {%- endif %}
 </div><!-- /sbClub -->

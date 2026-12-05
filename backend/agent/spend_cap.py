@@ -8,8 +8,14 @@ With a cap, every Claude API request is metered in the state database's `spend_l
 
 1. Before the request is sent, `CappedClient` reserves its worst case under a process-wide lock and SQLite's write
    lock: `max_tokens` of output at the model's output rate, plus `max(INPUT_ALLOWANCE_TOKENS, request characters /
-   CHARS_PER_TOKEN)` input tokens at the model's dearest input rate (cache writes). If today's ledger total plus
-   that reservation would pass the cap, nothing is sent and `CapReached` is raised.
+   CHARS_PER_TOKEN)` input tokens at the model's dearest input rate (cache writes). If today's ledger total
+   (in-flight reservations included) plus that reservation would pass the cap, nothing is sent and the refusal is
+   one of two kinds:
+   - the cap (`CapReached`, `CAP_COPY`): even the spend that is final (settled rows, and in-flight rows older than
+     `STALE_S`) plus this reservation passes the cap. Raised at once.
+   - busy (`CapBusy`, `BUSY_COPY`): only requests still in flight are in the way. The request waits up to
+     `BUSY_WAIT_S`, re-trying the reservation every `BUSY_POLL_S` with no lock held, and raises `CapBusy` if they
+     are still in the way. Busy never says the budget is used up, because it is not.
 2. When the request returns, the row is settled at its priced usage (`cost.cost_usd`; a model with no price row is
    priced at the highest rate per token column across `settings.prices`). A request the API rejected with a status
    code is settled at 0; a timeout or a dropped connection keeps its reservation, since it may have been billed.
@@ -21,16 +27,20 @@ Today's spend (`spent_today_usd`) is the ledger total dated today, settled rows 
 rows at their reservation, so simultaneous requests see each other, and a request is dated by when it was sent,
 not by the run it belongs to (an explanation asked after midnight counts on the new day).
 
-Up front, `cap_reached` tells `offline_parse.use_offline` to send the whole step to the offline reader once
-today's spend is within `CALL_MARGIN_USD` of the cap, or within the last refused reservation's size (so after a
-refusal the labels say "cap" until in-flight requests settle lower). A reservation refused between that check and
-the request (a race) raises `CapReached`: the orchestrator falls back to the offline reader for parse and explain,
-and a follow-up ends with `CAP_COPY`. A request already sent is never cut off.
+Up front, `cap_reached` tells `offline_parse.use_offline` to send the whole step to the offline reader once the
+final spend (`settled_today_usd`) leaves no room for the smallest call this app makes (`smallest_call_usd`, a
+parse at its `max_tokens`). In-flight reservations never turn it on, so a burst of visitors never makes the page
+say the budget is used up. A refusal after that check (a larger call, or a race) raises `CapReached` or `CapBusy`:
+the orchestrator falls back to the offline reader for parse and explain and labels the run "cap" or "busy", and a
+follow-up falls back to the offline router before its first request or ends with the matching line after it. A
+request already sent is never cut off.
 
 Assumptions and what breaks them:
 - One SQLite file per deployment. Two processes share the cap through `BEGIN IMMEDIATE`; the in-process lock only
   saves them from busy waits.
-- A process killed mid-request leaves its reservation counted for the rest of the day (the safe direction).
+- No call runs longer than `STALE_S` (parse has the SDK's 10 minute default read timeout; explain and follow-up
+  240 s). A process killed mid-request leaves its reservation counted for the rest of the day (the safe
+  direction), as busy until `STALE_S` has passed and as spent after.
 - Replacing the state database mid-day forgets the day's spend.
 - The input estimate assumes at least one token per three characters of the JSON-encoded request. A request with
   far denser tokens settles above its reservation; the overshoot is that one request's difference.
@@ -46,7 +56,7 @@ import sqlite3
 import threading
 import time
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -59,23 +69,41 @@ from backend.store.db import connect, state_db_path
 
 log = logging.getLogger(__name__)
 
-CALL_MARGIN_USD = 0.20
 CAP_ENV = "TDA_DAILY_CAP_USD"
 CAP_COPY = "Today's AI budget is used up, so answers use the built-in reader until midnight UTC."
+BUSY_COPY = "Claude is answering other visitors right now, so the built-in reader answered this one."
+BUSY_WAIT_S = 15.0  # how long a request waits for in-flight requests to settle before it gives up as busy
+BUSY_POLL_S = 0.5
+STALE_S = 900  # an in-flight row older than this counts as spent: longer than any call (parse's SDK default, 600 s)
 INPUT_ALLOWANCE_TOKENS = 20_000
 CHARS_PER_TOKEN = 3
 SDK_DEFAULT_RETRIES = 2  # anthropic.DEFAULT_MAX_RETRIES; made by the wrapper, one reservation per attempt
 _sleep = time.sleep
+_monotonic = time.monotonic
 _COLUMNS = ("input", "output", "cache_read", "cache_write")
 _warned: set[str] = set()  # cap values already warned about
 _LOCK = threading.Lock()
-_refused: tuple[date, float] | None = None  # (UTC day, size) of the last reservation the cap refused
 
 
 class CapReached(RuntimeError):
-    """A Claude request was not sent: its reservation would take today's spend past the daily cap."""
+    """A Claude request was not sent: its reservation would take today's final spend past the daily cap.
+
+    `usage` is set by a caller that had already been billed for an earlier request of the same step (the explain
+    rewrite), so that cost is not lost with the exception."""
+
+    usage: Usage | None = None
 
     def __init__(self, message: str = CAP_COPY):
+        super().__init__(message)
+
+
+class CapBusy(RuntimeError):
+    """A Claude request was not sent: requests still in flight hold the rest of today's cap, and they did not
+    settle within `BUSY_WAIT_S`. Not a subclass of CapReached: it must never be shown as the cap."""
+
+    usage: Usage | None = None
+
+    def __init__(self, message: str = BUSY_COPY):
         super().__init__(message)
 
 
@@ -130,25 +158,52 @@ def spent_today_usd(db_path: str | Path | None = None, *, now: datetime | None =
         con.close()
 
 
-def _refused_today(now: datetime | None) -> float:
-    r = _refused
-    return r[1] if r is not None and r[0] == _utc(now).date() else 0.0
+def _stale_before(now: datetime | None = None) -> str:
+    return (_utc(now) - timedelta(seconds=STALE_S)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def settled_today_usd(db_path: str | Path | None = None, *, now: datetime | None = None) -> float:
+    """USD spent for good on Claude requests today (UTC): settled rows at their actual cost, and in-flight rows older
+    than `STALE_S` at their reservation. Requests still in flight are left out. Reads like `spent_today_usd`."""
+    path = Path(db_path) if db_path else state_db_path()
+    if not path.is_file():
+        return 0.0
+    lo, hi = _day_bounds(now)
+    con = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        return repo.settled_between(con, lo, hi, _stale_before(now))
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):
+            return 0.0
+        raise
+    finally:
+        con.close()
+
+
+def smallest_call_usd() -> float:
+    """The smallest reservation this app makes: the cheaper of a parse and an explain request at the input floor
+    (`llm.PARSE_MAX_TOKENS`, `llm.EXPLAIN_MAX_TOKENS`). A follow-up step reserves more (`followup.MAX_TOKENS`)."""
+    from backend.agent import llm  # lazy: llm imports this module
+
+    return min(reservation_usd(settings.parse_model, llm.PARSE_MAX_TOKENS),
+               reservation_usd(settings.explain_model, llm.EXPLAIN_MAX_TOKENS))  # fmt: skip
 
 
 def cap_reached(env: Mapping[str, str] | None = None, *, now: datetime | None = None,
                 db_path: str | Path | None = None) -> bool:  # fmt: skip
-    """True when a cap is set and today's spend is within `CALL_MARGIN_USD` of it (or within the size of a
-    reservation refused today, if larger). No cap: False, without reading the database. A database that cannot be
-    read (other than missing) counts as reached."""
+    """True when a cap is set and today's final spend (`settled_today_usd`) leaves no room for the smallest call
+    (`smallest_call_usd`). Requests in flight do not count: they settle, usually far below their reservation. No
+    cap: False, without reading the database. A database that cannot be read (other than missing) counts as
+    reached."""
     cap = cap_usd(env)
     if cap is None:
         return False
     try:
-        spent = spent_today_usd(db_path, now=now)
+        spent = settled_today_usd(db_path, now=now)
     except sqlite3.Error:
         log.exception("could not read today's spend; treating the daily cap as reached")
         return True
-    return spent + max(CALL_MARGIN_USD, _refused_today(now)) >= cap
+    return spent + smallest_call_usd() > cap
 
 
 # ---------------------------------------------------------------- pricing
@@ -193,26 +248,37 @@ class Ticket:
 def reserve(model: str | None, max_tokens: int, *, kind: str, input_chars: int = 0,
             env: Mapping[str, str] | None = None, db_path: str | Path | None = None) -> Ticket | None:  # fmt: skip
     """Reserve one request's worst case against today's cap. None (and nothing written) when no cap is set.
-    Raises CapReached, writing nothing, when the reservation does not fit."""
-    global _refused
+
+    Raises CapReached, writing nothing, when today's final spend plus the reservation passes the cap. When only
+    requests in flight are in the way, waits up to `BUSY_WAIT_S` (polling every `BUSY_POLL_S`, no lock held while
+    waiting) and raises CapBusy if they still are."""
     cap = cap_usd(env)
     if cap is None:
         return None
     need = reservation_usd(model, max_tokens, input_chars)
     path = Path(db_path) if db_path else state_db_path()
-    lo, hi = _day_bounds(None)
-    with _LOCK:
-        con = connect(path)
-        try:
-            ledger_id = repo.reserve_spend(con, kind=kind, model=model, reserved_usd=need, cap_usd=cap, lo=lo, hi=hi)
-        finally:
-            con.close()
-        if ledger_id is None:
-            _refused = (_utc(None).date(), need)
-    if ledger_id is None:
-        log.warning("daily cap: a %s request (%s, reserve USD %.4f) was refused; cap USD %.2f", kind, model, need, cap)
-        raise CapReached()
-    return Ticket(ledger_id, path, need)
+    deadline = _monotonic() + BUSY_WAIT_S
+    while True:
+        lo, hi = _day_bounds(None)
+        with _LOCK:
+            con = connect(path)
+            try:
+                got = repo.reserve_spend(con, kind=kind, model=model, reserved_usd=need, cap_usd=cap, lo=lo, hi=hi,
+                                         stale_before=_stale_before())  # fmt: skip
+            finally:
+                con.close()
+        if not isinstance(got, str):
+            return Ticket(got, path, need)
+        if got == "cap":
+            log.warning("daily cap: a %s request (%s, reserve USD %.4f) was refused; cap USD %.2f", kind, model, need,
+                        cap)  # fmt: skip
+            raise CapReached()
+        left = deadline - _monotonic()
+        if left <= 0:
+            log.warning("daily cap: a %s request (%s, reserve USD %.4f) gave up after %.0f s behind requests in "
+                        "flight; cap USD %.2f", kind, model, need, BUSY_WAIT_S, cap)  # fmt: skip
+            raise CapBusy()
+        _sleep(min(BUSY_POLL_S, left))
 
 
 def settle(ticket: Ticket | None, actual_usd: float) -> None:

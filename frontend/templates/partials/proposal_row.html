@@ -254,7 +254,7 @@
   </div>
   {%- if st in ("pending", "stale") %}
   <form class="confirm" id="rej-{{ p.id }}-c" data-kind="reject" hx-post="/proposals/{{ p.id }}/reject" hx-target="#prop-{{ p.id }}" hx-swap="outerHTML" action="/proposals/{{ p.id }}/reject" method="post">
-    <label class="field-label" for="rej-{{ p.id }}">Why reject it? Required; it is kept with the decision{% if picks %} and the player is left out of later answers{% endif %}.</label>
+    <label class="field-label" for="rej-{{ p.id }}">Why reject it? Required; it is kept with the decision{% if is_public is defined and is_public() %}. On this public demo it is not added to the club memory, so later answers stay the same for everyone{% elif picks %} and the player is left out of later answers{% endif %}.</label>
     <textarea class="input" id="rej-{{ p.id }}" name="reason" rows="2" required minlength="3" placeholder="For example: too old for our model">{{ "Stale data" if st == "stale" else "" }}</textarea>
     <div class="row"><button type="submit" class="btn btn-danger" data-needs-reason>Confirm rejection</button><button type="button" class="btn btn-quiet" data-cancel>Cancel</button></div>
   </form>

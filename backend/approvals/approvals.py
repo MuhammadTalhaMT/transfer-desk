@@ -286,13 +286,15 @@ def decide(
     reason: str | None = None,
     *,
     exclude_player_ids: list[int] | None = None,
+    remember: bool = True,
     db: sqlite3.Connection | None = None,
     outbox_dir: Path | None = None,
 ) -> Decision:
     """Record a human decision on a proposal. See the module docstring for states and idempotency.
 
     `exclude_player_ids` (reject only): the players the user chose to drop from later problems; see
-    `memory.record_rejection` for the default.
+    `memory.record_rejection` for the default. `remember` False (reject only; the public demo's shared memory)
+    records the rejection and its reason but excludes no player.
     """
     if action not in ("approve", "edit", "reject"):
         raise ValueError(f"unknown action {action!r}")
@@ -311,7 +313,7 @@ def decide(
             did = repo.claim_proposal(con, p.id, "reject", "rejected", ("pending", "stale"), reason=reason)
             if did is None:
                 return _existing(con, p, action, outbox_dir)
-            if not stale:  # "stale data" is not a reason to drop a player from later problems
+            if remember and not stale:  # "stale data" is not a reason to drop a player from later problems
                 memory.record_rejection(p.id, reason, player_ids=exclude_player_ids, db=con)
             return _decision(_row(con, p.id, did), "rejected")
 

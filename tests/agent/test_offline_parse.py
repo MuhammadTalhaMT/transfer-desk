@@ -457,6 +457,54 @@ def test_double_negated_bound_is_asked_not_read(vocab):
     assert (spec.status, c.age_min, c.age_max) == ("needs_clarification", None, None), spec.model_dump(mode="json")
 
 
+# The demo club's memory line (repo.club_profile_line for Brighton, pinned in tests/agent/test_example_chips.py).
+BRIGHTON_LINE = "Our club plays in Premier League (GB1)"
+
+
+def _parse_brighton(vocab, text: str):
+    return parse_offline(text, AS_OF, [BRIGHTON_LINE], vocab=vocab)[0]
+
+
+# A negation in the same clause before an age bound declines it unless the negation belongs to money or a count:
+# read plainly, each of these filtered for the opposite age group with status ok.
+DECLINED = [
+    "nothing over 25 please", "avoid anyone over 30", "no old guys over 30", "no youngsters under 21",
+    "no strikers over 30", "no forwards older than 28", "we don't want anyone over 30", "never anybody older than 27",
+    "not a player 28 or older", "nobody not over 27", "without anyone over 30", "excluding anyone over 30",
+    "we cannot have anyone over 30",
+    # "and"/"or" join the people, not two clauses
+    "no strikers or wingers over 30", "we don't want defenders or midfielders older than 28", "nobody slow and over 30",
+    # a money word with no amount does not consume the negation
+    "we can't afford anyone over 30", "no budget for anyone over 30", "we won't pay for anyone over 30",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("phrase", DECLINED)
+def test_a_negated_bound_with_the_club_memory_is_asked_not_read(vocab, phrase):
+    spec = _parse_brighton(vocab, f"A striker, 10M EUR, {phrase}")
+    c = spec.constraints
+    assert (spec.status, c.age_min, c.age_max) == ("needs_clarification", None, None), spec.model_dump(mode="json")
+    assert "could not read" in spec.clarification_question
+
+
+@pytest.mark.parametrize(("text", "bounds"), [
+    ("no more than 10M EUR for a striker under 25", (None, 24)),
+    ("we can't spend more than 10M on a striker under 25", (None, 24)),
+    ("we do not want to spend over 10M on a striker under 25", (None, 24)),
+    ("we have no striker so need one under 25 for 10M EUR", (None, 24)),
+    ("we cannot pay more than 10M EUR for a striker under 25", (None, 24)),
+    ("not more than 10M EUR, a striker under 25", (None, 24)),
+    ("a striker, 10M EUR, never older than 28", (None, 28)),
+    ("a striker, 10M EUR, none over 27", (None, 27)),
+    ("a striker, 10M EUR, nobody over 27", (None, 27)),
+    ("a striker under 25, 10M EUR, no agents", (None, 24)),
+])  # fmt: skip
+def test_a_negation_on_money_or_elsewhere_keeps_the_bound_with_the_club_memory(vocab, text, bounds):
+    spec = _parse_brighton(vocab, text)
+    got = (spec.status, spec.constraints.age_min, spec.constraints.age_max)
+    assert got == ("ok", *bounds), spec.model_dump(mode="json")
+
+
 def test_declined_bound_is_quoted_from_a_word_start(vocab):
     spec = _parse(vocab, "A striker for Serie A, 10M EUR, we don't want anyone over 30")
     assert "'don't want anyone over 30'" in spec.clarification_question, spec.clarification_question

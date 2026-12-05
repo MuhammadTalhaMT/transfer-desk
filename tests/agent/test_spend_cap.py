@@ -27,7 +27,7 @@ from backend.agent import followup as fu
 from backend.agent import llm, offline_parse, orchestrator, spend_cap
 from backend.agent.cost import Usage, cost_usd
 from backend.agent.spec import Constraints, PositionSlot, Spec
-from backend.agent.spend_cap import CALL_MARGIN_USD, CapReached, cap_reached, cap_usd, spent_today_usd
+from backend.agent.spend_cap import CapReached, cap_reached, cap_usd, spent_today_usd
 from backend.api.app import create_app
 from backend.config import settings
 from backend.store import repo
@@ -43,8 +43,7 @@ MODEL = "claude-opus-5-5"
 
 @pytest.fixture(autouse=True)
 def _fresh_cap_state(monkeypatch):
-    """No refusal remembered from another test, and no cap unless a test sets one."""
-    monkeypatch.setattr(spend_cap, "_refused", None)
+    """No cap unless a test sets one."""
     monkeypatch.delenv("TDA_DAILY_CAP_USD", raising=False)
 
 
@@ -128,12 +127,12 @@ def test_in_flight_counts_its_reservation_and_settled_its_actual(tmp_path):
     assert spent_today_usd(p, now=NOON) == pytest.approx(0.45)
 
 
-def test_margin_trips_before_cap(tmp_path):
+def test_the_smallest_call_trips_before_cap(tmp_path):
+    """Was a fixed 0.20 margin; now the room a parse needs (smallest_call_usd, USD 0.18 at Opus prices)."""
     env = KEYED | {"TDA_DAILY_CAP_USD": "1.00"}
-    assert CALL_MARGIN_USD == 0.20
     over, under = _db(tmp_path, "over.db"), _db(tmp_path, "under.db")
-    _ledger(over, reserved=0.81, actual=0.81)
-    _ledger(under, reserved=0.79, actual=0.79)
+    _ledger(over, reserved=0.83, actual=0.83)
+    _ledger(under, reserved=0.81, actual=0.81)
     assert cap_reached(env, now=NOON, db_path=over) is True
     assert cap_reached(env, now=NOON, db_path=under) is False
 
@@ -334,15 +333,23 @@ def test_only_messages_create_is_reachable_through_the_wrapper():
     assert isinstance(client.with_options(timeout=5), spend_cap.CappedClient)
 
 
-def test_simultaneous_requests_only_the_ones_that_fit_get_through(tmp_path, monkeypatch):
-    """Ten requests released together against a cap that fits four reservations: exactly four reach the API, the
-    other six raise CapReached, and today's total never passes the cap."""
-    p = _db(tmp_path)
+def _burst(p: Path, monkeypatch, *, wait: float) -> tuple[list[str], _Fake, float]:
+    """Ten requests released together against a cap that fits four reservations; each sent request is in flight
+    for 0.3 s and settles at a few tokens. Returns the outcomes, the fake and the highest ledger total seen."""
     monkeypatch.setenv("TDA_STATE_DB", str(p))
     each = spend_cap.reservation_usd(MODEL, 1000)
     monkeypatch.setenv("TDA_DAILY_CAP_USD", f"{each * 4.5:.6f}")
+    monkeypatch.setattr(spend_cap, "BUSY_WAIT_S", wait)
+    monkeypatch.setattr(spend_cap, "BUSY_POLL_S", 0.05)
     gate = threading.Barrier(10)
-    fake = _Fake(lambda **kw: (time.sleep(1.0), _reply(i=10, o=5)(**kw))[1])  # in flight while the others reserve
+    peak = [0.0]
+
+    def call(**kw):
+        peak[0] = max(peak[0], spent_today_usd(p))
+        time.sleep(0.3)  # in flight while the others reserve
+        return _reply(i=10, o=5)(**kw)
+
+    fake = _Fake(call)
     outcomes: list[str] = []
     lock = threading.Lock()
 
@@ -351,8 +358,10 @@ def test_simultaneous_requests_only_the_ones_that_fit_get_through(tmp_path, monk
         try:
             spend_cap.capped(fake, "parse").messages.create(model=MODEL, max_tokens=1000, messages=[])
             got = "sent"
+        except spend_cap.CapBusy:
+            got = "busy"
         except CapReached:
-            got = "refused"
+            got = "cap"
         with lock:
             outcomes.append(got)
 
@@ -361,14 +370,33 @@ def test_simultaneous_requests_only_the_ones_that_fit_get_through(tmp_path, monk
         t.start()
     for t in threads:
         t.join()
-    assert sorted(outcomes) == ["refused"] * 6 + ["sent"] * 4
-    assert fake.calls == 4
-    assert len(_ledger_rows(p)) == 4
-    assert spent_today_usd(p) <= each * 4.5
+    return outcomes, fake, peak[0]
 
 
-def test_a_refusal_turns_the_up_front_check_to_cap(tmp_path, monkeypatch):
-    """Spend 0.70 of 1.00 passes the 0.20 margin, but a full request does not fit: once refused, the labels say cap."""
+def test_simultaneous_requests_only_the_ones_that_fit_get_through(tmp_path, monkeypatch):
+    """With no wait allowed: exactly four reach the API, the other six are busy (never the cap: nothing has been
+    spent yet), and today's total never passes the cap."""
+    p = _db(tmp_path)
+    outcomes, fake, peak = _burst(p, monkeypatch, wait=0.0)
+    cap = float(spend_cap.cap_usd())
+    assert sorted(outcomes) == ["busy"] * 6 + ["sent"] * 4
+    assert fake.calls == 4 and len(_ledger_rows(p)) == 4
+    assert peak <= cap and spent_today_usd(p) <= cap
+
+
+def test_simultaneous_requests_wait_their_turn(tmp_path, monkeypatch):
+    """With the wait on, the six that did not fit wait for earlier requests to settle and then go through; the
+    ledger total still never passes the cap."""
+    p = _db(tmp_path)
+    outcomes, fake, peak = _burst(p, monkeypatch, wait=15.0)
+    cap = float(spend_cap.cap_usd())
+    assert outcomes == ["sent"] * 10 and fake.calls == 10
+    assert peak <= cap and spent_today_usd(p) <= cap
+
+
+def test_a_cap_refusal_of_a_large_call_leaves_smaller_calls_on_claude(tmp_path, monkeypatch):
+    """Final spend 0.70 of 1.00: a 16,000-token request (USD 0.42) is refused as the cap, but a parse (0.18) still
+    fits, so the up-front check stays off. (It used to remember the refused size and flip every label to cap.)"""
     p = _db(tmp_path)
     _ledger(p, reserved=0.70, actual=0.70, at=_now_text())
     monkeypatch.setenv("TDA_STATE_DB", str(p))
@@ -377,7 +405,119 @@ def test_a_refusal_turns_the_up_front_check_to_cap(tmp_path, monkeypatch):
     assert offline_parse.use_offline(env) is False
     with pytest.raises(CapReached, match="AI budget is used up"):
         spend_cap.capped(_Fake(_reply())).messages.create(model=MODEL, max_tokens=16000, messages=[])
-    assert offline_parse.use_offline(env) is True and offline_parse.reason(env) == "cap"
+    assert offline_parse.use_offline(env) is False
+    spend_cap.capped(_Fake(_reply())).messages.create(model=MODEL, max_tokens=llm.PARSE_MAX_TOKENS, messages=[])
+
+
+# ---------------------------------------------------------------- busy (in-flight calls) is not the cap
+
+BUSY_COPY = "Claude is answering other visitors right now, so the built-in reader answered this one."
+CAP1 = {"TDA_DAILY_CAP_USD": "1.00"}
+
+
+def _no_busy_wait(monkeypatch):
+    monkeypatch.setattr(spend_cap, "BUSY_WAIT_S", 0.0)
+    monkeypatch.setattr(spend_cap, "_sleep", lambda s: pytest.fail("waited although no wait was allowed"))
+
+
+def test_two_calls_in_flight_make_a_third_busy_not_cap(tmp_path, monkeypatch):
+    """The reviewer's reproduction: two open 16,000-token reservations (0.42 each) against a 1.00 cap. A third
+    request is refused, but the day's budget is not used up: it is busy, never the cap copy, and the up-front
+    check still says Claude is available. Once both settle low, a request fits again."""
+    p = _db(tmp_path)
+    _no_busy_wait(monkeypatch)
+    a = spend_cap.reserve(MODEL, 16000, kind="parse", env=CAP1, db_path=p)
+    b = spend_cap.reserve(MODEL, 16000, kind="explain", env=CAP1, db_path=p)
+    with pytest.raises(spend_cap.CapBusy) as ei:
+        spend_cap.reserve(MODEL, 16000, kind="parse", env=CAP1, db_path=p)
+    assert not isinstance(ei.value, CapReached)
+    assert str(ei.value) == BUSY_COPY and "budget" not in str(ei.value)
+    assert cap_reached(KEYED | CAP1, db_path=p) is False
+    assert len(_ledger_rows(p)) == 2  # the refused request wrote nothing
+    spend_cap.settle(a, 0.03)
+    spend_cap.settle(b, 0.02)
+    assert cap_reached(KEYED | CAP1, db_path=p) is False
+    assert spend_cap.reserve(MODEL, 16000, kind="parse", env=CAP1, db_path=p) is not None
+
+
+def test_a_busy_request_waits_for_an_in_flight_call_to_settle(tmp_path, monkeypatch):
+    """Contention waits (polling the ledger, with the process lock released) and goes through once a call settles."""
+    p = _db(tmp_path)
+    a = spend_cap.reserve(MODEL, 16000, kind="parse", env=CAP1, db_path=p)
+    b = spend_cap.reserve(MODEL, 16000, kind="parse", env=CAP1, db_path=p)
+    waits: list[float] = []
+
+    def sleep(s):
+        assert not spend_cap._LOCK.locked()  # never hold the process lock while waiting
+        waits.append(s)
+        if len(waits) == 2:
+            spend_cap.settle(a, 0.04)
+
+    monkeypatch.setattr(spend_cap, "_sleep", sleep)
+    t = spend_cap.reserve(MODEL, 16000, kind="parse", env=CAP1, db_path=p)
+    assert t is not None and len(waits) == 2
+    spend_cap.settle(b, 0.0)
+    spend_cap.settle(t, 0.0)
+
+
+def test_the_busy_wait_is_bounded(tmp_path, monkeypatch):
+    p = _db(tmp_path)
+    for _ in range(2):
+        spend_cap.reserve(MODEL, 16000, kind="parse", env=CAP1, db_path=p)
+    clock = [1000.0]
+    waits: list[float] = []
+
+    def sleep(s):
+        waits.append(s)
+        clock[0] += s
+
+    monkeypatch.setattr(spend_cap, "_sleep", sleep)
+    monkeypatch.setattr(spend_cap, "_monotonic", lambda: clock[0])
+    with pytest.raises(spend_cap.CapBusy):
+        spend_cap.reserve(MODEL, 16000, kind="parse", env=CAP1, db_path=p)
+    assert spend_cap.BUSY_WAIT_S <= sum(waits) <= spend_cap.BUSY_WAIT_S + spend_cap.BUSY_POLL_S
+
+
+def test_settled_spend_near_the_cap_is_the_cap_at_once(tmp_path, monkeypatch):
+    """Real exhaustion: settled spend plus this reservation passes the cap. CapReached with the cap copy, no wait."""
+    p = _db(tmp_path)
+    _ledger(p, reserved=0.70, actual=0.70, at=_now_text())
+    _no_busy_wait(monkeypatch)
+    monkeypatch.setattr(spend_cap, "BUSY_WAIT_S", 15.0)  # a cap refusal must not wait even when waiting is allowed
+    with pytest.raises(CapReached, match="AI budget is used up") as ei:
+        spend_cap.reserve(MODEL, 16000, kind="parse", env=CAP1, db_path=p)
+    assert not isinstance(ei.value, spend_cap.CapBusy) and str(ei.value) == CAP_COPY
+
+
+def test_a_stale_in_flight_row_counts_as_spent(tmp_path, monkeypatch):
+    """A process killed mid-request leaves an unsettled row. Past the longest call it counts as spent, so the page
+    says cap (true) instead of busy forever."""
+    p = _db(tmp_path)
+    old = (datetime.now(UTC) - timedelta(seconds=spend_cap.STALE_S + 60)).strftime("%Y-%m-%d %H:%M:%S")
+    if old[:10] != _now_text()[:10]:
+        pytest.skip("too close to midnight UTC for a same-day stale row")
+    _ledger(p, reserved=0.84, at=old)  # in flight, never settled
+    _no_busy_wait(monkeypatch)
+    monkeypatch.setattr(spend_cap, "BUSY_WAIT_S", 15.0)
+    with pytest.raises(CapReached):
+        spend_cap.reserve(MODEL, 16000, kind="parse", env=CAP1, db_path=p)
+    assert cap_reached(KEYED | CAP1, db_path=p) is True
+
+
+def test_the_up_front_check_reads_settled_spend_and_the_smallest_call(tmp_path):
+    """`cap_reached` is True only when not even the smallest call (a parse) fits next to settled spend; in-flight
+    reservations never turn it on."""
+    smallest = spend_cap.smallest_call_usd()
+    assert smallest == pytest.approx(min(spend_cap.reservation_usd(settings.parse_model, llm.PARSE_MAX_TOKENS),
+                                         spend_cap.reservation_usd(settings.explain_model, llm.EXPLAIN_MAX_TOKENS)))
+    over, under, busy = _db(tmp_path, "over.db"), _db(tmp_path, "under.db"), _db(tmp_path, "busy.db")
+    _ledger(over, reserved=1.0, actual=1.0 - smallest + 0.01, at=_now_text())
+    _ledger(under, reserved=1.0, actual=1.0 - smallest - 0.01, at=_now_text())
+    _ledger(busy, reserved=0.95, at=_now_text())  # in flight
+    env = KEYED | CAP1
+    assert cap_reached(env, db_path=over) is True
+    assert cap_reached(env, db_path=under) is False
+    assert cap_reached(env, db_path=busy) is False
 
 
 # ---------------------------------------------------------------- through the app
@@ -484,19 +624,60 @@ def test_unhandled_followup_without_a_key_keeps_its_wording(answered, monkeypatc
     assert fu.OFFLINE_HANDLES.endswith("(what kept a player out). Set ANTHROPIC_API_KEY for other questions.")
 
 
-def test_refused_reservation_mid_followup_ends_with_the_cap_line(tmp_path, answered, monkeypatch):
-    """The up-front check passes (0.70 + 0.20 margin < 1.00), so the Claude loop starts; its first request's
-    reservation does not fit, so nothing is sent and the follow-up ends with the cap line, not a stack trace."""
+def test_a_cap_refusal_before_the_first_followup_request_hands_it_to_the_offline_router(tmp_path, answered,
+                                                                                         monkeypatch):  # fmt: skip
+    """The up-front check passes (final spend 0.70 leaves room for a parse), so the Claude loop starts; its first
+    request (a follow-up step reserves USD 0.42) does not fit. Nothing was sent, so the offline router answers it,
+    as it would once the cap is reached, and an unhandled question says when Claude is back. (It used to end with
+    the cap line and no answer.)"""
     db_path = _db(tmp_path)  # a fresh ledger at 0.70, so the answered app's earlier spend does not matter
     _ledger(db_path, reserved=0.70, actual=0.70, at=_now_text())
     fake = _Fake(_reply())
     _keyed_with_cap(monkeypatch, db_path, lambda: spend_cap.capped(fake))
+    monkeypatch.setattr(offline_parse, "reason", lambda env=None: "forced")  # the label must not come from here
     assert offline_parse.use_offline() is False
     res = fu.answer_followup(answered["run"].id, "is he better than the runner-up in the air?", db=answered["con"])
-    assert res.reader == "claude" and fake.calls == 0
-    assert res.status == "error" and res.error == CAP_COPY
+    assert fake.calls == 0 and res.reader == "offline" and res.model == offline_parse.OFFLINE_MODEL
+    assert res.status == "ok" and res.answer == fu.OFFLINE_HANDLES_CAP
     f = repo.list_followups(answered["con"], answered["run"].id)[-1]
-    assert f.status == "error" and f.error == CAP_COPY
+    assert f.status == "ok" and f.reader == "offline" and f.answer == fu.OFFLINE_HANDLES_CAP
+
+
+def test_a_busy_refusal_before_the_first_followup_request_hands_it_to_the_offline_router(answered, monkeypatch):
+    monkeypatch.setattr(offline_parse, "reason", lambda env=None: "forced")
+
+    def busy(messages):
+        raise spend_cap.CapBusy()
+
+    from tests.agent.test_followup import FakeClient
+
+    res = fu.answer_followup(answered["run"].id, "is he better than the runner-up in the air?", db=answered["con"],
+                             client=FakeClient([busy]))  # fmt: skip
+    assert res.reader == "offline" and res.status == "ok" and res.answer == fu.OFFLINE_HANDLES_BUSY
+    assert CAP_COPY not in res.answer and "midnight" not in res.answer and "ANTHROPIC_API_KEY" not in res.answer
+    handled = fu.answer_followup(answered["run"].id, "why not the runner-up?", db=answered["con"],
+                                 client=FakeClient([busy]))  # fmt: skip
+    assert handled.reader == "offline" and handled.status == "ok" and handled.steps and handled.steps[0].name == "why_not"
+    assert repo.list_followups(answered["con"], answered["run"].id)[-1].reader == "offline"
+
+
+@pytest.mark.parametrize(("exc_type", "line"), [(CapReached, CAP_COPY), (spend_cap.CapBusy, None)])
+def test_a_refusal_after_the_first_followup_request_ends_with_its_own_line(answered, exc_type, line):
+    """Mid-loop (a tool already ran on Claude's request) the follow-up cannot switch readers: it stops with a line
+    that is true for its refusal. Busy never shows the cap copy."""
+    from tests.agent.test_followup import FakeClient, block_tool, response
+
+    def refused(messages):
+        raise exc_type()
+
+    client = FakeClient([response([block_tool("budget_curve", {})], stop="tool_use"), refused])
+    res = fu.answer_followup(answered["run"].id, "how does the pick change with budget?", db=answered["con"],
+                             client=client)  # fmt: skip
+    assert res.reader == "claude" and res.status == "error" and res.steps
+    assert res.error == (line or fu.FOLLOWUP_BUSY)
+    if exc_type is spend_cap.CapBusy:
+        assert CAP_COPY not in res.error and "budget" not in res.error.lower()
+    assert res.usage is not None and res.usage.output_tokens == 20  # the first request stays billed
 
 
 def test_explanation_after_midnight_counts_on_the_day_it_is_sent(answered, monkeypatch):
@@ -538,6 +719,58 @@ def test_parse_and_explain_fall_back_to_the_offline_reader_when_refused(answered
     assert calls["explain"]["explained_by_reason"] == "cap"
 
 
+@pytest.mark.parametrize(("exc_type", "why"), [(CapReached, "cap"), (spend_cap.CapBusy, "busy")])
+def test_a_refused_call_is_labelled_by_its_own_refusal(answered, monkeypatch, exc_type, why):
+    """The label comes from the refusal itself. `offline_parse.reason()` read again afterwards would say "forced"
+    once an in-flight call has settled, and tell a visitor to unset TDA_PARSER."""
+    def refused(*a, **k):
+        raise exc_type()
+
+    monkeypatch.setattr(offline_parse, "reason", lambda env=None: "forced")
+    res = orchestrator.run_request(QUERY, AS_OF, parse=refused, explain=refused, db=answered["con"])
+    assert res.status == "ok" and res.error is None and res.explanation_check == "passed"
+    calls = {c.tool: c.args for c in repo.list_tool_calls(answered["con"], res.run_id)}
+    assert calls["parse_request"]["reader"] == "offline" and calls["parse_request"]["reader_reason"] == why
+    assert calls["explain"]["explained_by"] == "offline" and calls["explain"]["explained_by_reason"] == why
+    run = repo.get_run(answered["con"], res.run_id)
+    sol = repo.latest_solution_for_spec(answered["con"], run.spec_id).payload
+    assert sol["reader_reason"] == why and sol["explained_by_reason"] == why
+
+
+@pytest.mark.parametrize("exc_type", [CapReached, spend_cap.CapBusy])
+def test_explain_keeps_a_billed_first_attempt_when_the_rewrite_is_refused(monkeypatch, exc_type):
+    from tests.agent.test_llm import FakeClient, RaisingMessages, _spec, _text_resp
+
+    fake = RaisingMessages([_text_resp("Value 9.9M."), exc_type()])  # ungrounded, so a rewrite is asked for
+    monkeypatch.setattr(llm, "_client", lambda: FakeClient(fake))
+    with pytest.raises(exc_type) as ei:
+        llm.explain(_spec(), {"fee_eur": 2_750_000})
+    assert ei.value.usage == Usage(settings.explain_model, 100, 50, 900, 0)
+    first = RaisingMessages([exc_type()])
+    monkeypatch.setattr(llm, "_client", lambda: FakeClient(first))
+    with pytest.raises(exc_type) as ei:
+        llm.explain(_spec(), {"fee_eur": 2_750_000})
+    assert ei.value.usage is None  # nothing billed yet
+
+
+@pytest.mark.parametrize("exc_type", [CapReached, spend_cap.CapBusy])
+def test_a_billed_rewrite_before_a_refusal_is_added_to_the_run(answered, exc_type):
+    billed = Usage(MODEL, input_tokens=3000, output_tokens=400)
+
+    def explain(spec, payload):
+        exc = exc_type()
+        exc.usage = billed
+        raise exc
+
+    res = orchestrator.run_request(QUERY, AS_OF, parse=_fake_parse, explain=explain, db=answered["con"])
+    assert res.status == "ok" and res.explanation_check == "passed"
+    parse_cost = cost_usd(_fake_parse(QUERY, AS_OF, [])[1])
+    run = repo.get_run(answered["con"], res.run_id)
+    assert run.cost_usd == pytest.approx(parse_cost + cost_usd(billed))
+    calls = {c.tool: c.args for c in repo.list_tool_calls(answered["con"], res.run_id)}
+    assert calls["explain"]["billed_before_refusal_usd"] == pytest.approx(cost_usd(billed))
+
+
 # ---------------------------------------------------------------- the cap copy on the page
 
 
@@ -575,3 +808,59 @@ def test_explanation_card_names_the_cap(answered, ctx):
     html = tpl.render(run_id=answered["run"].id, **ctx)
     assert CAP_COPY in html
     assert "no Claude key set" not in html and "No Claude key is set" not in html and "ANTHROPIC_API_KEY" not in html
+
+
+# ---------------------------------------------------------------- per-call reservations sized from measured output
+
+# Largest output_tokens (adaptive thinking included: thinking tokens are billed and counted as output) in the stored
+# runs, read 2026-12-06 from tool_calls in state/app.db, state/demo.db and demo/demo_state.db: parse_request 507,
+# explain 1,544 (a run's explain row sums a grounding rewrite with its first attempt), followup_model 521 per step.
+MEASURED_MAX_OUT = {"parse": 507, "explain": 1544}
+
+
+def test_parse_and_explain_max_tokens_keep_three_times_the_largest_measured_output():
+    assert llm.PARSE_MAX_TOKENS >= 3 * MEASURED_MAX_OUT["parse"]
+    assert llm.EXPLAIN_MAX_TOKENS >= 3 * MEASURED_MAX_OUT["explain"]
+    assert llm.PARSE_MAX_TOKENS < 16000 and llm.EXPLAIN_MAX_TOKENS < 16000
+
+
+def test_per_call_reservations_at_opus_prices():
+    """The figures the README quotes: USD 0.18 for a parse and 0.22 for an explain request, at the input floor."""
+    assert spend_cap.reservation_usd(MODEL, llm.PARSE_MAX_TOKENS) == pytest.approx(0.18)
+    assert spend_cap.reservation_usd(MODEL, llm.EXPLAIN_MAX_TOKENS) == pytest.approx(0.22)
+    assert spend_cap.smallest_call_usd() == pytest.approx(0.18)
+
+
+def test_parse_and_explain_send_their_own_max_tokens(monkeypatch):
+    from tests.agent.test_llm import VOCAB, FakeClient, FakeMessages, _json_resp, _spec, _text_resp
+
+    parsed = llm.ParsedRequest(problem_type="sign_one", slots=[{"position": "Left-Back"}], budget_eur=3_000_000,
+                               target_league="ES1", status="ok")  # fmt: skip
+    fake = FakeMessages([_json_resp(parsed.model_dump_json()), _text_resp("Fee 2.75M.")])
+    monkeypatch.setattr(llm, "_client", lambda: FakeClient(fake))
+    llm.parse_request("left back for ES1 under 3M", date(2022, 7, 1), [], vocab=VOCAB)
+    llm.explain(_spec(), {"fee_eur": 2_750_000})
+    assert [c["max_tokens"] for c in fake.calls] == [llm.PARSE_MAX_TOKENS, llm.EXPLAIN_MAX_TOKENS]
+
+
+# ---------------------------------------------------------------- the busy copy on the page
+
+
+def test_reader_note_under_the_answer_names_busy_not_the_cap(answered):
+    from backend.api import context as cx
+
+    ctx = cx.ask_context(answered["con"], answered["run"].id) | {"reader": "offline", "reader_reason": "busy"}
+    html = answered["client"].app.state.templates.get_template("partials/result.html").render(**ctx)
+    note = re.search(r'<p class="reader-note[^>]*>(.*?)</p>', html, re.S).group(1)
+    assert BUSY_COPY in note
+    for wrong in (CAP_COPY, "ANTHROPIC_API_KEY", "TDA_PARSER", "no Claude key"):
+        assert wrong not in note
+
+
+def test_explanation_card_names_busy_not_the_cap(answered):
+    tpl = answered["client"].app.state.templates.get_template("partials/explain.html")
+    html = tpl.render(run_id=answered["run"].id, explanation="Figures.", explained_by="offline",
+                      explained_by_reason="busy")  # fmt: skip
+    assert BUSY_COPY in html and "Claude busy" in html
+    for wrong in (CAP_COPY, "ANTHROPIC_API_KEY", "TDA_PARSER", "No Claude key", "no Claude key", "budget"):
+        assert wrong not in html, wrong

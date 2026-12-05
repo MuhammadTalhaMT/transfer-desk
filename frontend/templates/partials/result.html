@@ -139,8 +139,9 @@
   {%- if clarify %}<span class="chip slot-empty"><span>{{ clarify.missing }}</span><i aria-hidden="true"></i><span class="sr">(not given yet)</span></span>{% endif %}
   {#- What memory added (backend/api/context.py memory_items): one chip that opens the list, each line in plain
       words. An x stops applying that line to later questions (POST /preferences/remove with the verbatim line); the
-      club line is changed on /club. -#}
+      club line is changed on /club. In public mode (`is_public()`) the shared memory is fixed: no x, no Change. -#}
   {%- set _mem = memory_items(spec.applied_from_memory or []) %}
+  {%- set _pub_mem = is_public() if is_public is defined else false %}
   {%- if _mem %}
   <details class="mem">
     <summary class="chip edit" title="Things saved earlier and used for this question without you asking">Remembered: {{ _mem|length }}<span class="chev" aria-hidden="true"></span></summary>
@@ -149,11 +150,16 @@
       <ul>
         {%- for it in _mem %}
         <li{% if it.why %} title="{{ it.why }}"{% endif %}><span>{{ it.label }}</span>
-          {%- if it.note %}<button type="button" class="x" hx-post="/preferences/remove" hx-vals='{{ {"note": it.note}|tojson }}' hx-target="closest li" hx-swap="outerHTML" aria-label="Stop applying: {{ it.label }}">{{ m.icon("x") }}</button>
+          {%- if _pub_mem %}
+          {%- elif it.note %}<button type="button" class="x" hx-post="/preferences/remove" hx-vals='{{ {"note": it.note}|tojson }}' hx-target="closest li" hx-swap="outerHTML" aria-label="Stop applying: {{ it.label }}">{{ m.icon("x") }}</button>
           {%- else %}<a href="/club" class="mem-edit">Change</a>{% endif %}</li>
         {%- endfor %}
       </ul>
+      {%- if _pub_mem %}
+      <p class="mem-f">The club profile is fixed on this public demo. Run it locally to change it.</p>
+      {%- else %}
       <p class="mem-f">An x stops using that line for your next questions. This answer stays as it is.</p>
+      {%- endif %}
     </div>
   </details>
   {%- endif %}
@@ -164,7 +170,7 @@
 </div>
 {%- set _reader = reader if reader is defined else none %}
 {%- if _reader == "offline" %}
-<p class="reader-note small muted" role="note">{% if reader_reason is defined and reader_reason == "forced" %}Read by the offline reader (pattern matching; TDA_PARSER=offline is set). It understands fewer phrasings; unset TDA_PARSER for the full reader.{% elif reader_reason is defined and reader_reason == "cap" %}Today's AI budget is used up, so answers use the built-in reader until midnight UTC. It reads the question by pattern matching and understands fewer phrasings.{% else %}Read by the offline reader (pattern matching, no Claude key set). It understands fewer phrasings; set ANTHROPIC_API_KEY for the full reader.{% endif %} Check the “Understood as” chips above.</p>
+<p class="reader-note small muted" role="note">{% if reader_reason is defined and reader_reason == "forced" %}Read by the offline reader (pattern matching; TDA_PARSER=offline is set). It understands fewer phrasings; unset TDA_PARSER for the full reader.{% elif reader_reason is defined and reader_reason == "cap" %}Today's AI budget is used up, so answers use the built-in reader until midnight UTC. It reads the question by pattern matching and understands fewer phrasings.{% elif reader_reason is defined and reader_reason == "busy" %}Claude is answering other visitors right now, so the built-in reader answered this one. It reads the question by pattern matching and understands fewer phrasings; ask again in a minute for Claude.{% else %}Read by the offline reader (pattern matching, no Claude key set). It understands fewer phrasings; set ANTHROPIC_API_KEY for the full reader.{% endif %} Check the “Understood as” chips above.</p>
 {%- endif %}
 {%- set _srid = source_run_id if source_run_id is defined else none %}
 {%- set _style = style if style is defined and style else none %}
