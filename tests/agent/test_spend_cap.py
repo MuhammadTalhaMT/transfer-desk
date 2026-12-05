@@ -246,10 +246,92 @@ def test_a_refused_request_is_settled_at_zero_and_a_timeout_keeps_its_reservatio
             raise _exc
 
         with pytest.raises(type(exc)):
-            spend_cap.capped(_Fake(boom)).messages.create(model=MODEL, max_tokens=1000, messages=[])
+            spend_cap.capped(_Fake(boom)).with_options(max_retries=0).messages.create(model=MODEL, max_tokens=1000,
+                                                                                      messages=[])  # fmt: skip
     limited, timed_out = _ledger_rows(p)
     assert limited[4] == 0.0
     assert timed_out[4] == pytest.approx(timed_out[3])
+
+
+class _FakeAnthropic:
+    """Stands in for `anthropic.Anthropic`: records the `max_retries` of the client each request reached, and plays
+    `script` (a response, or an exception to raise) in order. Never retries on its own, as with max_retries=0."""
+
+    script: list = []
+    reached: list[int] = []
+
+    def __init__(self, api_key: str | None = None, max_retries: int = 2):
+        self.max_retries = max_retries
+        self.messages = self
+
+    def with_options(self, **kw):
+        return _FakeAnthropic(max_retries=kw.get("max_retries", self.max_retries))
+
+    def create(self, **kw):
+        _FakeAnthropic.reached.append(self.max_retries)
+        item = _FakeAnthropic.script.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+
+def test_parse_retries_are_the_wrappers_and_each_attempt_is_metered(tmp_path, monkeypatch):
+    """The parse client used to keep the SDK's 2 internal retries, so a billed attempt that timed out and a
+    successful retry shared one reservation and only the last was settled. Now the SDK never retries inside the
+    wrapper (every request reaches a client with max_retries=0), and the wrapper's own retry reserves again: the
+    timed-out attempt keeps its reservation and the retry is settled at its usage."""
+    from tests.agent.test_llm import VOCAB, _json_resp
+
+    p = _db(tmp_path)
+    monkeypatch.setenv("TDA_STATE_DB", str(p))
+    monkeypatch.setenv("TDA_DAILY_CAP_USD", "5.00")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "placeholder-not-a-key")
+    monkeypatch.setattr(llm, "Anthropic", _FakeAnthropic)
+    monkeypatch.setattr(spend_cap, "_sleep", lambda s: None, raising=False)  # absent before the wrapper retried
+    parsed = llm.ParsedRequest(problem_type="sign_one", slots=[{"position": "Left-Back"}], budget_eur=3_000_000,
+                               target_league="ES1", status="ok")  # fmt: skip
+    monkeypatch.setattr(_FakeAnthropic, "script", [_timeout(), _json_resp(parsed.model_dump_json())])
+    monkeypatch.setattr(_FakeAnthropic, "reached", [])
+
+    spec, usage = llm.parse_request("left back for ES1 under 3M", date(2022, 7, 1), [], vocab=VOCAB)
+    assert spec.constraints.budget_eur == 3_000_000
+    assert _FakeAnthropic.reached == [0, 0]
+    timed_out, ok = _ledger_rows(p)
+    assert timed_out[1] == ok[1] == "parse"
+    assert timed_out[4] == pytest.approx(timed_out[3])  # may have been billed: the reservation stands
+    assert ok[4] == pytest.approx(cost_usd(usage))
+
+
+def test_retries_stop_at_the_limit_and_skip_non_transient_errors(tmp_path, monkeypatch):
+    p = _db(tmp_path)
+    monkeypatch.setenv("TDA_STATE_DB", str(p))
+    monkeypatch.setenv("TDA_DAILY_CAP_USD", "5.00")
+    monkeypatch.setattr(spend_cap, "_sleep", lambda s: None)
+    fake = _Fake(lambda **kw: (_ for _ in ()).throw(_timeout()))
+    with pytest.raises(type(_timeout())):
+        spend_cap.capped(fake).messages.create(model=MODEL, max_tokens=1000, messages=[])
+    assert fake.calls == 1 + spend_cap.SDK_DEFAULT_RETRIES and len(_ledger_rows(p)) == 3
+
+    def bad_request(**kw):
+        import anthropic
+        import httpx
+
+        raise anthropic.BadRequestError("bad", response=httpx.Response(400, request=httpx.Request("POST", "https://x")),
+                                        body=None)  # fmt: skip
+
+    once = _Fake(bad_request)
+    with pytest.raises(Exception, match="bad"):
+        spend_cap.capped(once).messages.create(model=MODEL, max_tokens=1000, messages=[])
+    assert once.calls == 1
+
+
+def test_only_messages_create_is_reachable_through_the_wrapper():
+    client = spend_cap.capped(_Fake(_reply()))
+    with pytest.raises(AttributeError, match="not available on the spend-capped client"):
+        client.models  # noqa: B018
+    with pytest.raises(AttributeError, match="not available on the spend-capped client"):
+        client.messages.count_tokens  # noqa: B018
+    assert isinstance(client.with_options(timeout=5), spend_cap.CappedClient)
 
 
 def test_simultaneous_requests_only_the_ones_that_fit_get_through(tmp_path, monkeypatch):

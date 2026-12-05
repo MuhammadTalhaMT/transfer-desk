@@ -13,6 +13,9 @@ With a cap, every Claude API request is metered in the state database's `spend_l
 2. When the request returns, the row is settled at its priced usage (`cost.cost_usd`; a model with no price row is
    priced at the highest rate per token column across `settings.prices`). A request the API rejected with a status
    code is settled at 0; a timeout or a dropped connection keeps its reservation, since it may have been billed.
+3. The SDK's own retries are always off inside the wrapper, so one reservation never covers several attempts.
+   Transient failures are retried by the wrapper instead (the SDK's default of 2 unless `with_options(max_retries=)`
+   says otherwise), each attempt reserving and settling on its own.
 
 Today's spend (`spent_today_usd`) is the ledger total dated today, settled rows at their actual cost and in-flight
 rows at their reservation, so simultaneous requests see each other, and a request is dated by when it was sent,
@@ -41,6 +44,7 @@ import math
 import os
 import sqlite3
 import threading
+import time
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -60,6 +64,8 @@ CAP_ENV = "TDA_DAILY_CAP_USD"
 CAP_COPY = "Today's AI budget is used up, so answers use the built-in reader until midnight UTC."
 INPUT_ALLOWANCE_TOKENS = 20_000
 CHARS_PER_TOKEN = 3
+SDK_DEFAULT_RETRIES = 2  # anthropic.DEFAULT_MAX_RETRIES; made by the wrapper, one reservation per attempt
+_sleep = time.sleep
 _COLUMNS = ("input", "output", "cache_read", "cache_write")
 _warned: set[str] = set()  # cap values already warned about
 _LOCK = threading.Lock()
@@ -230,11 +236,23 @@ def _request_chars(kwargs: dict) -> int:
         return 0
 
 
-class _CappedMessages:
-    def __init__(self, inner: Any, kind: str):
-        self._inner, self._kind = inner, kind
+def _retryable(exc: BaseException) -> bool:
+    """The failures the SDK itself retries: a dropped connection or timeout, and 408, 409, 429 and 5xx."""
+    if isinstance(exc, anthropic.APIConnectionError):  # APITimeoutError included
+        return True
+    return isinstance(exc, anthropic.APIStatusError) and (exc.status_code in (408, 409, 429) or exc.status_code >= 500)
 
-    def create(self, **kwargs: Any) -> Any:
+
+def _unmetered(name: str) -> AttributeError:
+    return AttributeError(f"{name} is not available on the spend-capped client: only messages.create is metered "
+                          "(backend/agent/spend_cap.py)")  # fmt: skip
+
+
+class _CappedMessages:
+    def __init__(self, inner: Any, kind: str, retries: int):
+        self._inner, self._kind, self._retries = inner, kind, retries
+
+    def _once(self, kwargs: dict) -> Any:
         model = kwargs.get("model")
         ticket = reserve(model, kwargs.get("max_tokens") or 0, kind=self._kind, input_chars=_request_chars(kwargs))
         try:
@@ -250,26 +268,46 @@ class _CappedMessages:
             settle(ticket, usage_cost_usd(Usage.from_response(model or "", u)) if u is not None else ticket.reserved_usd)
         return resp
 
+    def create(self, **kwargs: Any) -> Any:
+        """One metered request. The SDK's own retries are off (`CappedClient`), so a retry of a transient failure
+        happens here, up to `retries` times with 0.5 s, 1 s, ... backoff, and each attempt reserves and settles
+        on its own: a billed attempt that timed out stays on the ledger. A refused reservation is never retried."""
+        for attempt in range(self._retries + 1):
+            try:
+                return self._once(kwargs)
+            except Exception as exc:
+                if attempt >= self._retries or not _retryable(exc):
+                    raise
+                _sleep(0.5 * 2**attempt)
+        raise AssertionError("unreachable")  # pragma: no cover
+
     def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
+        raise _unmetered(f"messages.{name}")
 
 
 class CappedClient:
     """An Anthropic client whose `messages.create` reserves before and settles after each request (see the module
-    docstring). Everything else passes through; `with_options` keeps the wrapper."""
+    docstring). The inner client always runs with the SDK's retries off (`max_retries=0`), so no request is
+    repeated inside one reservation; `retries` (2, the SDK's default, unless `with_options(max_retries=...)` says
+    otherwise) are made by the wrapper instead, one reservation per attempt. Only `messages.create` and
+    `with_options` (which keeps the wrapper) are exposed: anything else raises AttributeError rather than reach
+    the API unmetered."""
 
-    def __init__(self, inner: Any, kind: str = "call"):
-        self._inner, self.kind = inner, kind
+    def __init__(self, inner: Any, kind: str = "call", retries: int = SDK_DEFAULT_RETRIES):
+        self._inner = inner.with_options(max_retries=0) if hasattr(inner, "with_options") else inner
+        self.kind, self.retries = kind, max(0, int(retries))
 
     @property
     def messages(self) -> _CappedMessages:
-        return _CappedMessages(self._inner.messages, self.kind)
+        return _CappedMessages(self._inner.messages, self.kind, self.retries)
 
     def with_options(self, **kwargs: Any) -> CappedClient:
-        return CappedClient(self._inner.with_options(**kwargs), self.kind)
+        retries = kwargs.pop("max_retries", self.retries)
+        inner = self._inner.with_options(**kwargs) if kwargs else self._inner
+        return CappedClient(inner, self.kind, retries)
 
     def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
+        raise _unmetered(name)
 
 
 def capped(client: Any, kind: str = "call") -> CappedClient:
@@ -280,4 +318,4 @@ def capped(client: Any, kind: str = "call") -> CappedClient:
 def labelled(client: Any, kind: str) -> Any:
     """`client` with its ledger rows labelled `kind` ("parse", "explain", "followup"); a client that is not capped
     (a test's fake) is returned as is."""
-    return CappedClient(client._inner, kind) if isinstance(client, CappedClient) else client
+    return CappedClient(client._inner, kind, client.retries) if isinstance(client, CappedClient) else client
