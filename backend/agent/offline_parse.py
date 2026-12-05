@@ -396,26 +396,37 @@ _AGE_MIN = re.compile(
 # Read before the plain bounds, which would take the same words the other way round. "nobody over 29" is read
 # earlier by _OVER_29 as a cap of zero signings in their thirties.
 _AGE_NEG = re.compile(
-    r"\b(?:nobody|no[\s-]one|none|neither|no\s+(?:players?|signings?)|not)\s+"
+    r"\b(?:nobody|no[\s-]one|none|neither|no\s+(?:players?|signings?)|not|never)\s+"
     r"(?:of\s+(?:them|those|these|the\s+(?:two|three|pair|signings|players))\s+)?"
     r"(?:(?:who\s+(?:is|are)|that\s+is|is|are|aged|should\s+be|can\s+be|may\s+be|must\s+be|to\s+be|be)\s+)*"
     r"(?:(?:over|older\s+than|above)\s+(?P<over>\d\d)\b|(?:under|younger\s+than|below)\s+(?P<under>\d\d)\b"
     r"|(?P<old>\d\d)\s*(?:(?:or|and)\s+(?:older|over|above)\b|\+)|(?P<young>\d\d)\s+(?:or|and)\s+(?:younger|under|below)\b)"
     r"(?!\s*(?:m\b|k\b|million|%|minutes|mins|games|apps|goals|matches|places?|players|non|eur|euro))"
 )
-# A negation earlier in the same clause as a plain age bound ("none of the new signings should really be over 27"):
-# the bound may be meant the other way round, so it is asked about, never read.
-_NEGATION = re.compile(r"\b(?:nobody|none|no[\s-]one|neither|nor|not|never|no)\b|n't\b")
+# A negation that reaches an age bound the reader cannot place ("we don't want anyone over 30", "none of the new
+# signings should really be over 27", "nobody not over 27"): the bound may be meant the other way round, so it is
+# asked about, never read. It reaches the bound only when every word between them is a person word or a short
+# link (_NEG_LINK), at most _NEG_REACH words; a negation on money, a count or another noun ("no more than 10M EUR
+# for a striker under 25", "we have no striker so need one under 25") leaves the bound alone.
+_NEGATION = re.compile(r"\b(?:nobody|none|no[\s-]one|neither|nor|not|never|no|[a-z]+n't)\b")
+_NEG_LINK = frozenset(
+    "anyone anybody someone one player players signing signings of them those these the a an any new two three pair "
+    "who is are be been should can could may must will would really aged want wants to sign buy".split())
+_NEG_REACH = 8  # "none [of the new signings should really be] over 27" has seven
 _CLAUSE_END = re.compile(r"[.;,!?:]")
 
 
-def _negated_before(low: str, start: int) -> int | None:
-    """Where a negation starts in the same clause before `start` (at most 60 characters back), else None."""
-    lo = max(0, start - 60)
-    ends = list(_CLAUSE_END.finditer(low, lo, start))
+def _negated_before(text: str, start: int) -> int | None:
+    """Where a negation that reaches the bound at `start` begins (a word start, same clause), else None. `text` is the
+    masked reading, so money and leagues already read are blanks between the words."""
+    lo = max(0, start - 80)
+    ends = list(_CLAUSE_END.finditer(text, lo, start))
     lo = ends[-1].end() if ends else lo
-    m = _NEGATION.search(low, lo, start)
-    return m.start() if m else None
+    for m in _NEGATION.finditer(text, lo, start):
+        between = re.findall(r"[a-z']+", text[m.end():start])
+        if len(between) <= _NEG_REACH and all(w in _NEG_LINK for w in between):
+            return m.start()
+    return None
 
 
 _YOUNG = re.compile(r"\byoung(?:er)?\b|\byoungsters?\b|\bprospects?\b")
@@ -891,8 +902,19 @@ def _read(text: str, vocab: Vocab, *, answer: bool = False) -> _Read:
                 r.age_conflict = True
             setattr(r, name, v)
 
+    def negated(m: re.Match) -> bool:
+        """A negation that reaches this bound (_negated_before, read on the current masked text): the bound is asked
+        about, quoted from the negation's first word, and not read either way."""
+        at = _negated_before(masked, m.start())
+        if at is None:
+            return False
+        r.unread.append(_quote(norm[at:m.end()]))
+        return True
+
     for m in _AGE_NEG.finditer(masked):
-        if m.group("over"):
+        if negated(m):  # a second negation before a negated bound ("nobody not over 27")
+            pass
+        elif m.group("over"):
             take(hi=int(m.group("over")))
         elif m.group("under"):
             take(lo=int(m.group("under")))
@@ -909,13 +931,6 @@ def _read(text: str, vocab: Vocab, *, answer: bool = False) -> _Read:
     for m in _AGE_GROUP.finditer(masked):
         take(hi=int(m.group("n")))
         masked = _mask(masked, *m.span())
-    def negated(m: re.Match) -> bool:
-        """A negation before a plain bound in its clause (_negated_before): asked about, not read either way."""
-        at = _negated_before(low, m.start())
-        if at is None:
-            return False
-        r.unread.append(_quote(norm[at:m.end()]))
-        return True
 
     for m in _AGE_UNDER.finditer(masked):
         if not negated(m):

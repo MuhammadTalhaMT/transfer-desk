@@ -80,7 +80,7 @@ LEAGUE_ANSWER = "Premier League"
 LEFT_BACK = "We need a left-back aged 23 or younger for next season. Budget is 15 million euros. Who should we sign?"
 SQUAD_FILL = "Two centre-backs, 20 million euros total, both under 26"
 SAKA = "a right winger who plays like Bukayo Saka"
-# The watched question whose pick changes at +REPLAY_DAYS from AS_OF (the Serie A striker of the challenge video).
+# The watched question whose pick changes at +REPLAY_DAYS from AS_OF, so the seed holds a replayed proposal.
 STRIKER = "we need a striker under 10M EUR who fits Serie A"
 REPLAY_DAYS = 30
 REJECT_REASON = "We already have a right winger of this profile; look elsewhere."

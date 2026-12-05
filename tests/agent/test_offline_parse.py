@@ -437,6 +437,31 @@ def test_negated_bound_it_cannot_place_is_asked_not_read(vocab, phrase):
     assert "could not read" in spec.clarification_question
 
 
+# A negation that belongs to money, a count or another noun leaves the age bound alone.
+@pytest.mark.parametrize(("text", "bounds"), [
+    ("no more than 10M EUR for a striker under 25, for Serie A", (None, 24)),
+    ("we can't spend more than 10M on a striker under 25, for Serie A", (None, 24)),
+    ("we do not want to spend over 10M on a striker under 25, for Serie A", (None, 24)),
+    ("we have no striker so need one under 25 for 10M EUR, for Serie A", (None, 24)),
+    ("a striker, 10M EUR, never older than 28, for Serie A", (None, 28)),
+])  # fmt: skip
+def test_negation_elsewhere_leaves_the_age_bound(vocab, text, bounds):
+    spec = _parse(vocab, text)
+    got = (spec.status, spec.constraints.age_min, spec.constraints.age_max)
+    assert got == ("ok", *bounds), spec.model_dump(mode="json")
+
+
+def test_double_negated_bound_is_asked_not_read(vocab):
+    spec = _parse(vocab, "A striker for Serie A, 10M EUR, nobody not over 27")
+    c = spec.constraints
+    assert (spec.status, c.age_min, c.age_max) == ("needs_clarification", None, None), spec.model_dump(mode="json")
+
+
+def test_declined_bound_is_quoted_from_a_word_start(vocab):
+    spec = _parse(vocab, "A striker for Serie A, 10M EUR, we don't want anyone over 30")
+    assert "'don't want anyone over 30'" in spec.clarification_question, spec.clarification_question
+
+
 def test_negated_floor_in_a_squad_fill_is_a_ceiling(vocab):
     """The Ask page's former example chip: it read as age_min 28 with status ok, the opposite filter."""
     spec = _parse(vocab, "Fill a centre-back and a striker with 8M EUR total, nobody over 27, Premier League")
