@@ -127,12 +127,13 @@ def test_in_flight_counts_its_reservation_and_settled_its_actual(tmp_path):
     assert spent_today_usd(p, now=NOON) == pytest.approx(0.45)
 
 
-def test_the_smallest_call_trips_before_cap(tmp_path):
-    """Was a fixed 0.20 margin; now the room a parse needs (smallest_call_usd, USD 0.18 at Opus prices)."""
+def test_the_largest_call_trips_before_cap(tmp_path):
+    """Was a fixed 0.20 margin, then the room a parse needs (0.18); now the room the largest request of any kind
+    needs (largest_call_usd: an explanation, USD 0.22 at Opus prices), so every surface switches together."""
     env = KEYED | {"TDA_DAILY_CAP_USD": "1.00"}
     over, under = _db(tmp_path, "over.db"), _db(tmp_path, "under.db")
-    _ledger(over, reserved=0.83, actual=0.83)
-    _ledger(under, reserved=0.81, actual=0.81)
+    _ledger(over, reserved=0.79, actual=0.79)
+    _ledger(under, reserved=0.77, actual=0.77)
     assert cap_reached(env, now=NOON, db_path=over) is True
     assert cap_reached(env, now=NOON, db_path=under) is False
 
@@ -394,19 +395,23 @@ def test_simultaneous_requests_wait_their_turn(tmp_path, monkeypatch):
     assert peak <= cap and spent_today_usd(p) <= cap
 
 
-def test_a_cap_refusal_of_a_large_call_leaves_smaller_calls_on_claude(tmp_path, monkeypatch):
-    """Final spend 0.70 of 1.00: a 16,000-token request (USD 0.42) is refused as the cap, but a parse (0.18) still
-    fits, so the up-front check stays off. (It used to remember the refused size and flip every label to cap.)"""
+def test_a_cap_refusal_of_a_large_call_is_never_seen_while_the_up_front_check_is_off(tmp_path, monkeypatch):
+    """Final spend 0.70 of 1.00: every request this app makes (parse 0.18, explain 0.22, follow-up step 0.18) still
+    fits, so the up-front check stays off and none is refused. At 0.80 an explanation no longer fits, and the
+    up-front check is already on. (It used to read the smallest call, so at 0.70 a follow-up step reserving 0.42 was
+    refused as the cap while the page still said Claude.)"""
     p = _db(tmp_path)
     _ledger(p, reserved=0.70, actual=0.70, at=_now_text())
     monkeypatch.setenv("TDA_STATE_DB", str(p))
     env = KEYED | {"TDA_DAILY_CAP_USD": "1.00"}
     monkeypatch.setenv("TDA_DAILY_CAP_USD", "1.00")
     assert offline_parse.use_offline(env) is False
+    for max_tokens in (llm.PARSE_MAX_TOKENS, llm.EXPLAIN_MAX_TOKENS, fu.MAX_TOKENS):
+        spend_cap.capped(_Fake(_reply(i=0, o=0))).messages.create(model=MODEL, max_tokens=max_tokens, messages=[])
+    _ledger(p, reserved=0.10, actual=0.10, at=_now_text())  # 0.80 settled
+    assert offline_parse.use_offline(env) is True
     with pytest.raises(CapReached, match="AI budget is used up"):
-        spend_cap.capped(_Fake(_reply())).messages.create(model=MODEL, max_tokens=16000, messages=[])
-    assert offline_parse.use_offline(env) is False
-    spend_cap.capped(_Fake(_reply())).messages.create(model=MODEL, max_tokens=llm.PARSE_MAX_TOKENS, messages=[])
+        spend_cap.capped(_Fake(_reply())).messages.create(model=MODEL, max_tokens=llm.EXPLAIN_MAX_TOKENS, messages=[])
 
 
 # ---------------------------------------------------------------- busy (in-flight calls) is not the cap
@@ -504,20 +509,64 @@ def test_a_stale_in_flight_row_counts_as_spent(tmp_path, monkeypatch):
     assert cap_reached(KEYED | CAP1, db_path=p) is True
 
 
-def test_the_up_front_check_reads_settled_spend_and_the_smallest_call(tmp_path):
-    """`cap_reached` is True only when not even the smallest call (a parse) fits next to settled spend; in-flight
+def _request_kinds() -> dict[str, tuple[str, int]]:
+    """Every kind of Claude request this app makes: (model, max_tokens)."""
+    return {"parse": (settings.parse_model, llm.PARSE_MAX_TOKENS),
+            "explain": (settings.explain_model, llm.EXPLAIN_MAX_TOKENS),
+            "followup": (fu.followup_model(), fu.MAX_TOKENS)}  # fmt: skip
+
+
+def test_the_up_front_check_reads_settled_spend_and_the_largest_call(tmp_path):
+    """`cap_reached` is True once the largest request of any kind no longer fits next to settled spend; in-flight
     reservations never turn it on."""
-    smallest = spend_cap.smallest_call_usd()
-    assert smallest == pytest.approx(min(spend_cap.reservation_usd(settings.parse_model, llm.PARSE_MAX_TOKENS),
-                                         spend_cap.reservation_usd(settings.explain_model, llm.EXPLAIN_MAX_TOKENS)))
+    largest = spend_cap.largest_call_usd()
+    assert largest == pytest.approx(max(spend_cap.reservation_usd(m, t) for m, t in _request_kinds().values()))
     over, under, busy = _db(tmp_path, "over.db"), _db(tmp_path, "under.db"), _db(tmp_path, "busy.db")
-    _ledger(over, reserved=1.0, actual=1.0 - smallest + 0.01, at=_now_text())
-    _ledger(under, reserved=1.0, actual=1.0 - smallest - 0.01, at=_now_text())
+    _ledger(over, reserved=1.0, actual=1.0 - largest + 0.01, at=_now_text())
+    _ledger(under, reserved=1.0, actual=1.0 - largest - 0.01, at=_now_text())
     _ledger(busy, reserved=0.95, at=_now_text())  # in flight
     env = KEYED | CAP1
     assert cap_reached(env, db_path=over) is True
     assert cap_reached(env, db_path=under) is False
     assert cap_reached(env, db_path=busy) is False
+
+
+def test_the_largest_call_follows_each_kinds_budget_and_model(monkeypatch):
+    """The figure comes from reservation_usd over every kind, not a constant: a larger follow-up budget, or a
+    follow-up model priced above the explanation's, raises it."""
+    assert spend_cap.largest_call_usd() == pytest.approx(spend_cap.reservation_usd(MODEL, llm.EXPLAIN_MAX_TOKENS))
+    monkeypatch.setattr(fu, "MAX_TOKENS", 16000)
+    assert spend_cap.largest_call_usd() == pytest.approx(0.42)
+    monkeypatch.setattr(fu, "MAX_TOKENS", llm.EXPLAIN_MAX_TOKENS)
+    monkeypatch.setitem(settings.prices, "pricier-test-model",
+                        {"input": 8.0, "output": 40.0, "cache_read": 0.4, "cache_write": 10.0})  # fmt: skip
+    monkeypatch.setenv("TDA_FOLLOWUP_MODEL", "pricier-test-model")
+    assert spend_cap.largest_call_usd() == pytest.approx(0.44)
+
+
+# Settled spend against a 1.00 cap. 0.65: a follow-up step (0.42 at 16,000 tokens) was refused as the cap while
+# asks still went to Claude. 0.80: an explanation (0.22) was refused while the question on the page was read by
+# Claude. 0.58 to 0.82: the chat column said Claude while every follow-up went to the built-in reader.
+BANDS = [0.0, 0.50, 0.58, 0.65, 0.70, 0.77, 0.79, 0.80, 0.85, 0.90, 1.00]
+
+
+@pytest.mark.parametrize("settled", BANDS)
+def test_a_cap_refusal_of_any_request_means_the_up_front_check_says_cap(tmp_path, settled):
+    """No request of any kind is refused as the cap while the up-front check says Claude, and the check says cap
+    only once some request would be refused. Each kind reserves on its own, then is settled at 0 so the next kind
+    sees the same ledger."""
+    p = _db(tmp_path)
+    if settled:
+        _ledger(p, reserved=settled, actual=settled, at=_now_text())
+    refused = []
+    for kind, (model, max_tokens) in _request_kinds().items():
+        try:
+            t = spend_cap.reserve(model, max_tokens, kind=kind, env=CAP1, db_path=p)
+        except CapReached:
+            refused.append(kind)
+        else:
+            spend_cap.settle(t, 0.0)
+    assert cap_reached(KEYED | CAP1, db_path=p) is bool(refused), refused
 
 
 # ---------------------------------------------------------------- through the app
@@ -626,14 +675,15 @@ def test_unhandled_followup_without_a_key_keeps_its_wording(answered, monkeypatc
 
 def test_a_cap_refusal_before_the_first_followup_request_hands_it_to_the_offline_router(tmp_path, answered,
                                                                                          monkeypatch):  # fmt: skip
-    """The up-front check passes (final spend 0.70 leaves room for a parse), so the Claude loop starts; its first
-    request (a follow-up step reserves USD 0.42) does not fit. Nothing was sent, so the offline router answers it,
-    as it would once the cap is reached, and an unhandled question says when Claude is back. (It used to end with
-    the cap line and no answer.)"""
-    db_path = _db(tmp_path)  # a fresh ledger at 0.70, so the answered app's earlier spend does not matter
-    _ledger(db_path, reserved=0.70, actual=0.70, at=_now_text())
+    """The up-front check passed, then other visitors' spend settled before the loop's first request (a race,
+    simulated by holding the check off with 0.90 settled): that request does not fit. Nothing was sent, so the
+    offline router answers it, as it would once the cap is reached, and an unhandled question says when Claude is
+    back. (It used to end with the cap line and no answer.)"""
+    db_path = _db(tmp_path)  # a fresh ledger, so the answered app's earlier spend does not matter
+    _ledger(db_path, reserved=0.90, actual=0.90, at=_now_text())
     fake = _Fake(_reply())
     _keyed_with_cap(monkeypatch, db_path, lambda: spend_cap.capped(fake))
+    monkeypatch.setattr(spend_cap, "cap_reached", lambda env=None, **kw: False)  # checked before the spend settled
     monkeypatch.setattr(offline_parse, "reason", lambda env=None: "forced")  # the label must not come from here
     assert offline_parse.use_offline() is False
     res = fu.answer_followup(answered["run"].id, "is he better than the runner-up in the air?", db=answered["con"])
@@ -737,6 +787,58 @@ def test_a_refused_call_is_labelled_by_its_own_refusal(answered, monkeypatch, ex
     assert sol["reader_reason"] == why and sol["explained_by_reason"] == why
 
 
+@pytest.mark.parametrize(("settled", "claude"), [(0.65, True), (0.80, False)])
+def test_every_surface_agrees_on_cap_or_claude(tmp_path, answered, monkeypatch, settled, claude):
+    """The reviewer's two bands, 1.00 cap. The ask (the up-front check), the chat column's header, placeholder and
+    footer, a follow-up and the explanation all say Claude, or all say the budget is used up. Was: at 0.65 the page
+    said Claude and the follow-up went to the built-in reader as "cap"; at 0.80 the question was read by Claude and
+    the explanation card said the budget was used up."""
+    client, con, run = answered["client"], answered["con"], answered["run"]
+    db_path = _db(tmp_path)  # a fresh ledger at `settled`
+    _ledger(db_path, reserved=settled, actual=settled, at=_now_text())
+    fake = _Fake(_reply("The pick fits the brief.", i=3000, o=400))
+    _keyed_with_cap(monkeypatch, db_path, lambda: spend_cap.capped(fake))
+
+    # the ask: parse and explain readers are picked by the up-front check
+    assert offline_parse.use_offline() is (not claude)
+    assert (offline_parse.default_parse() is llm.parse_request) is claude
+    if not claude:
+        assert offline_parse.reason() == "cap"
+
+    # the chat column: header, placeholder and footer
+    page = client.get(f"/runs/{run.id}/followup", headers=HX).text
+    assert ("Billed and logged in Activity" in page) is claude
+    assert ('placeholder="Ask about this pick"' in page) is claude
+    assert (CAP_COPY in page) is (not claude)
+
+    # a follow-up
+    res = fu.answer_followup(run.id, "is he better than the runner-up in the air?", db=con)
+    if claude:
+        assert (res.reader, res.status, fake.calls) == ("claude", "ok", 1), res
+        assert CAP_COPY not in (res.error or "")
+        row = _ledger_rows(db_path)[-1]
+        assert row[1] == "followup" and row[3] == pytest.approx(0.18)  # a 4,000-token step at the input floor
+    else:
+        assert (res.reader, fake.calls) == ("offline", 0) and res.answer == fu.OFFLINE_HANDLES_CAP
+
+    # the explanation
+    sid = repo.latest_solution_for_spec(con, run.spec_id).id
+    con.execute("UPDATE solutions SET json = json_set(json, '$.explanation_check', 'pending') WHERE id = ?", (sid,))
+    con.commit()
+    calls = fake.calls
+    out = orchestrator.explain_run(run.id, db=con)
+    sol = repo.get_solution(con, sid).payload
+    assert out.explanation_check == "passed", out
+    if claude:
+        assert fake.calls == calls + 1 and sol.get("explained_by") != "offline", sol.get("explained_by")
+    else:
+        assert fake.calls == calls and (sol["explained_by"], sol["explained_by_reason"]) == ("offline", "cap")
+    html = client.app.state.templates.get_template("partials/explain.html").render(
+        run_id=run.id, explanation=sol["explanation"], explained_by=sol.get("explained_by"),
+        explained_by_reason=sol.get("explained_by_reason"))  # fmt: skip
+    assert (CAP_COPY in html) is (not claude)
+
+
 @pytest.mark.parametrize("exc_type", [CapReached, spend_cap.CapBusy])
 def test_explain_keeps_a_billed_first_attempt_when_the_rewrite_is_refused(monkeypatch, exc_type):
     from tests.agent.test_llm import FakeClient, RaisingMessages, _spec, _text_resp
@@ -815,20 +917,39 @@ def test_explanation_card_names_the_cap(answered, ctx):
 # Largest output_tokens (adaptive thinking included: thinking tokens are billed and counted as output) in the stored
 # runs, read 2026-12-06 from tool_calls in state/app.db, state/demo.db and demo/demo_state.db: parse_request 507,
 # explain 1,544 (a run's explain row sums a grounding rewrite with its first attempt), followup_model 521 per step.
-MEASURED_MAX_OUT = {"parse": 507, "explain": 1544}
+MEASURED_MAX_OUT = {"parse": 507, "explain": 1544, "followup": 521}
 
 
-def test_parse_and_explain_max_tokens_keep_three_times_the_largest_measured_output():
+def test_max_tokens_keep_three_times_the_largest_measured_output():
     assert llm.PARSE_MAX_TOKENS >= 3 * MEASURED_MAX_OUT["parse"]
     assert llm.EXPLAIN_MAX_TOKENS >= 3 * MEASURED_MAX_OUT["explain"]
-    assert llm.PARSE_MAX_TOKENS < 16000 and llm.EXPLAIN_MAX_TOKENS < 16000
+    assert fu.MAX_TOKENS >= 3 * MEASURED_MAX_OUT["followup"]
+    assert llm.PARSE_MAX_TOKENS < 16000 and llm.EXPLAIN_MAX_TOKENS < 16000 and fu.MAX_TOKENS < 16000
 
 
 def test_per_call_reservations_at_opus_prices():
-    """The figures the README quotes: USD 0.18 for a parse and 0.22 for an explain request, at the input floor."""
+    """The figures the README quotes: USD 0.18 for a parse, 0.22 for an explain request and 0.18 for a follow-up
+    step, at the input floor; Claude stops for every request once settled spend passes 1.00 - 0.22 = 0.78."""
     assert spend_cap.reservation_usd(MODEL, llm.PARSE_MAX_TOKENS) == pytest.approx(0.18)
     assert spend_cap.reservation_usd(MODEL, llm.EXPLAIN_MAX_TOKENS) == pytest.approx(0.22)
-    assert spend_cap.smallest_call_usd() == pytest.approx(0.18)
+    assert spend_cap.reservation_usd(MODEL, fu.MAX_TOKENS) == pytest.approx(0.18)
+    assert fu.followup_model() == MODEL and settings.parse_model == settings.explain_model == MODEL
+    assert spend_cap.largest_call_usd() == pytest.approx(0.22)
+    assert 1.00 - spend_cap.largest_call_usd() == pytest.approx(0.78)
+
+
+def test_a_cut_off_followup_step_gives_no_half_answer(answered):
+    """A follow-up step that stops at max_tokens (now 4,000) ends with an error and no answer, as parse and explain
+    do (llm.ParseTruncated), and keeps what was billed."""
+    from tests.agent.test_followup import FakeClient, block_text, block_tool, response
+
+    for script in ([response([block_text("Half an ans")], stop="max_tokens")],
+                   [response([block_tool("budget_curve", {})], stop="tool_use"),
+                    response([block_text("Half an ans")], stop="max_tokens")]):  # fmt: skip
+        res = fu.answer_followup(answered["run"].id, "how does the pick change with budget?", db=answered["con"],
+                                 client=FakeClient(script))  # fmt: skip
+        assert res.status == "error" and res.answer is None and "cut off" in res.error
+        assert res.usage is not None and res.cost_usd > 0
 
 
 def test_parse_and_explain_send_their_own_max_tokens(monkeypatch):

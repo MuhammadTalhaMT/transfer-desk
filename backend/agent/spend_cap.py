@@ -28,9 +28,11 @@ rows at their reservation, so simultaneous requests see each other, and a reques
 not by the run it belongs to (an explanation asked after midnight counts on the new day).
 
 Up front, `cap_reached` tells `offline_parse.use_offline` to send the whole step to the offline reader once the
-final spend (`settled_today_usd`) leaves no room for the smallest call this app makes (`smallest_call_usd`, a
-parse at its `max_tokens`). In-flight reservations never turn it on, so a burst of visitors never makes the page
-say the budget is used up. A refusal after that check (a larger call, or a race) raises `CapReached` or `CapBusy`:
+final spend (`settled_today_usd`) leaves no room for the largest call this app makes (`largest_call_usd`, an
+explain request at its `max_tokens`), so asks, explanations and follow-ups switch together: while the check is off,
+every kind of request fits next to the final spend, and no surface says Claude while another says the budget is
+used up. In-flight reservations never turn it on, so a burst of visitors never makes the page say the budget is
+used up. A refusal after that check (a race, or a request above the input floor) raises `CapReached` or `CapBusy`:
 the orchestrator falls back to the offline reader for parse and explain and labels the run "cap" or "busy", and a
 follow-up falls back to the offline router before its first request or ends with the matching line after it. A
 request already sent is never cut off.
@@ -44,6 +46,11 @@ Assumptions and what breaks them:
 - Replacing the state database mid-day forgets the day's spend.
 - The input estimate assumes at least one token per three characters of the JSON-encoded request. A request with
   far denser tokens settles above its reservation; the overshoot is that one request's difference.
+- `largest_call_usd` prices each kind at the input floor (`INPUT_ALLOWANCE_TOKENS`). At Opus prices a request
+  reserves more than the largest call once it passes about 84,000 characters (a parse or a follow-up step, say late
+  in a long tool loop) or 60,000 (an explain request), and can then be refused as the cap while the up-front check
+  is still off; a follow-up then ends with `CAP_COPY`. The largest measured input is far below the floor (11,060
+  tokens, an explain request in state/app.db, read 2026-12-06).
 """
 
 from __future__ import annotations
@@ -180,21 +187,24 @@ def settled_today_usd(db_path: str | Path | None = None, *, now: datetime | None
         con.close()
 
 
-def smallest_call_usd() -> float:
-    """The smallest reservation this app makes: the cheaper of a parse and an explain request at the input floor
-    (`llm.PARSE_MAX_TOKENS`, `llm.EXPLAIN_MAX_TOKENS`). A follow-up step reserves more (`followup.MAX_TOKENS`)."""
-    from backend.agent import llm  # lazy: llm imports this module
+def largest_call_usd() -> float:
+    """The largest reservation this app makes at the input floor: the dearest of a parse (`llm.PARSE_MAX_TOKENS`),
+    an explain request (`llm.EXPLAIN_MAX_TOKENS`) and a follow-up step (`followup.MAX_TOKENS` on
+    `followup.followup_model()`), each priced by `reservation_usd`."""
+    from backend.agent import followup, llm  # lazy: both import this module
 
-    return min(reservation_usd(settings.parse_model, llm.PARSE_MAX_TOKENS),
-               reservation_usd(settings.explain_model, llm.EXPLAIN_MAX_TOKENS))  # fmt: skip
+    return max(reservation_usd(settings.parse_model, llm.PARSE_MAX_TOKENS),
+               reservation_usd(settings.explain_model, llm.EXPLAIN_MAX_TOKENS),
+               reservation_usd(followup.followup_model(), followup.MAX_TOKENS))  # fmt: skip
 
 
 def cap_reached(env: Mapping[str, str] | None = None, *, now: datetime | None = None,
                 db_path: str | Path | None = None) -> bool:  # fmt: skip
-    """True when a cap is set and today's final spend (`settled_today_usd`) leaves no room for the smallest call
-    (`smallest_call_usd`). Requests in flight do not count: they settle, usually far below their reservation. No
-    cap: False, without reading the database. A database that cannot be read (other than missing) counts as
-    reached."""
+    """True when a cap is set and today's final spend (`settled_today_usd`) leaves no room for the largest call
+    (`largest_call_usd`), so asks, explanations and follow-ups switch to the offline reader together and no request
+    is refused as the cap while the page still says Claude. Requests in flight do not count: they settle, usually
+    far below their reservation. No cap: False, without reading the database. A database that cannot be read
+    (other than missing) counts as reached."""
     cap = cap_usd(env)
     if cap is None:
         return False
@@ -203,7 +213,7 @@ def cap_reached(env: Mapping[str, str] | None = None, *, now: datetime | None = 
     except sqlite3.Error:
         log.exception("could not read today's spend; treating the daily cap as reached")
         return True
-    return spent + smallest_call_usd() > cap
+    return spent + largest_call_usd() > cap
 
 
 # ---------------------------------------------------------------- pricing

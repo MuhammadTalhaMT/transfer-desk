@@ -56,7 +56,12 @@ FOLLOWUP_TIMEOUT_S = 240.0  # one deadline over every request of a follow-up, as
 MIN_RETRY_S = 15.0
 CONNECT_TIMEOUT_S = 5.0
 TRANSIENT_RETRIES = 2
-MAX_TOKENS = 16000
+# Output budget per follow-up step (adaptive thinking included: its tokens are billed as output and count toward
+# max_tokens). Largest measured step: 521 output tokens (followup_model rows in tool_calls of state/app.db, 4 steps,
+# read 2026-12-06; state/demo.db and demo/demo_state.db have none). 4,000 is above 3x that, so a normal step never
+# truncates; a step that does stops with "cut off" and no answer. It sets the daily cap's reservation per step
+# (backend/agent/spend_cap.py): USD 0.18 at Opus prices, where 16,000 tokens reserved 0.42.
+MAX_TOKENS = 4000
 EFFORT = "medium"
 MAX_STEPS = 6  # model requests per follow-up: at most MAX_STEPS - 1 rounds of tool calls, then the answer
 MAX_TOOL_CALLS = 8  # tool calls per follow-up (one response may ask for several); later ones come back as errors

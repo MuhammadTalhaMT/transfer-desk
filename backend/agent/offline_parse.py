@@ -408,12 +408,15 @@ _AGE_NEG = re.compile(
 # A negation in the same clause before an age bound that _AGE_NEG did not place ("we don't want anyone over 30",
 # "nothing over 25", "no old guys over 30", "nobody not over 27"): the bound may be meant the other way round, so it
 # is asked about, never read. The default is to decline: any negation word counts, however far back in the clause.
+# Exclusion words count as negations ("skip", "rule out", "ban", "steer clear of", "anyone but", "except", "other
+# than"): read plainly, "skip anyone over 30" filtered for over-30s.
 # The one exemption is a negation consumed by money or a count (_NEG_CONSUMED: "no more than 10M EUR for a striker
 # under 25", "we can't spend more than 10M on a striker under 25"), which leaves the bound alone. A clause ends at
 # punctuation or a joining word (_CLAUSE_END), so "we have no striker so need one under 25" keeps the bound.
 _NEGATION = re.compile(
     r"\b(?:nobody|nothing|none|no[\s-]one|neither|nor|not|never|no|cannot|[a-z]+n't|avoid(?:ing)?|without"
-    r"|exclud(?:e|es|ing))\b"
+    r"|exclud(?:e|es|ing)|skip(?:s|ped|ping)?|rul(?:e|es|ed|ing)\s+out|ban(?:s|ned|ning)?"
+    r"|steer(?:s|ed|ing)?\s+clear\s+of|(?:any|every)(?:one|body)\s+but|except(?:ing)?|other\s+than)\b"
 )
 _NEG_COMPARE = re.compile(r"\s*(?:more|less|fewer|higher|lower|greater)\s+than\b")
 _NEG_MONEY_VERB = re.compile(
@@ -422,15 +425,18 @@ _NEG_MONEY_VERB = re.compile(
 # A money verb consumes the negation only with an amount after it ("can't spend more than 10M"): "we can't afford
 # anyone over 30" has none, so its negation is on the people and the bound is asked about.
 _NEG_AMOUNT = re.compile(r"[€£$]\s*\d|\b\d+(?:[.,]\d+)?\s*(?:m|mn|k|million|bn|eur|euros?|gbp|pounds?)\b")
-# "and"/"or" are not clause ends: they join the people a negation covers ("no strikers or wingers over 30").
+# "and"/"or" are not clause ends: they join the people a negation covers ("no strikers or wingers over 30"). Nor is
+# "but" after "anyone"/"anybody"/"everyone"/"everybody": "anyone but players over 30" excludes them.
 _CLAUSE_END = re.compile(r"[.;,!?:]|\b(?:so|but|because|since|then|while|though|although)\b")
+_ANYONE_BEFORE = re.compile(r"\b(?:any|every)(?:one|body)\s+$")
 
 
 def _negated_before(text: str, low: str, start: int) -> int | None:
     """Where a negation that reaches the bound at `start` begins (a word start, same clause), else None. `text` is the
     masked reading, so a negation inside a phrase already read ("no non-EU players") is a blank and not seen; `low`
     is the unmasked lower-case text at the same offsets, where the clause ends and the money words are read."""
-    ends = list(_CLAUSE_END.finditer(low, 0, start))
+    ends = [e for e in _CLAUSE_END.finditer(low, 0, start)
+            if not (e.group() == "but" and _ANYONE_BEFORE.search(low, 0, e.start()))]  # fmt: skip
     lo = ends[-1].end() if ends else 0
     for m in _NEGATION.finditer(text, lo, start):
         if _NEG_COMPARE.match(low, m.end()):

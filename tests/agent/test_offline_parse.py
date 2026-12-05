@@ -498,11 +498,34 @@ def test_a_negated_bound_with_the_club_memory_is_asked_not_read(vocab, phrase):
     ("a striker, 10M EUR, none over 27", (None, 27)),
     ("a striker, 10M EUR, nobody over 27", (None, 27)),
     ("a striker under 25, 10M EUR, no agents", (None, 24)),
+    # "but" still ends a clause unless it follows "anyone", "anybody", "everyone" or "everybody"
+    ("a striker, 10M EUR, no agents but under 25", (None, 24)),
 ])  # fmt: skip
 def test_a_negation_on_money_or_elsewhere_keeps_the_bound_with_the_club_memory(vocab, text, bounds):
     spec = _parse_brighton(vocab, text)
     got = (spec.status, spec.constraints.age_min, spec.constraints.age_max)
     assert got == ("ok", *bounds), spec.model_dump(mode="json")
+
+
+# Exclusion verbs and "anyone but" forms. Read plainly, "skip anyone over 30" filtered for age_min 31 with status ok,
+# the opposite group. Each must make the reader ask, never flip the bound.
+EXCLUDING = [
+    "skip anyone over 30", "skipping anyone older than 30", "rule out anyone over 30", "ruling out anyone over 30",
+    "ban anyone over 30", "we banned players over 30", "steer clear of anyone over 30", "steering clear of anyone over 30",
+    "anyone but players over 30", "anybody but someone older than 30", "anyone except players over 30",
+    "everyone except players over 30", "except anyone over 30", "anyone other than players over 30",
+    "players other than those over 30", "everyone but players over 30", "everybody but those older than 30",
+    "anyone  but players over 30",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("phrase", EXCLUDING)
+def test_an_exclusion_before_a_bound_is_asked_not_read(vocab, phrase):
+    for spec in (_parse(vocab, f"A striker for Serie A, 10M EUR, {phrase}"),
+                 _parse_brighton(vocab, f"A striker, 10M EUR, {phrase}")):  # fmt: skip
+        c = spec.constraints
+        assert (spec.status, c.age_min, c.age_max) == ("needs_clarification", None, None), spec.model_dump(mode="json")
+        assert "could not read" in spec.clarification_question
 
 
 def test_declined_bound_is_quoted_from_a_word_start(vocab):
