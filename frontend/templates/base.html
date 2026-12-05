@@ -153,10 +153,8 @@
         <div class="hm-clock" aria-hidden="true">{{ _strip_lbl }}</div>
         {%- endif %}
         {#- Public mode (backend/api/public.py): the clock is fixed, so the form is not rendered (POST /clock
-            answers 403) and the menu says why in its place. -#}
-        {%- if _public %}
-        <p class="hm-fixed small muted" role="note">The clock is fixed on this public demo. Run it locally to replay other dates.</p>
-        {%- else %}
+            answers 403); the menu keeps the theme row. -#}
+        {%- if not _public %}
         {#- One clock change at a time: the clock buttons are disabled while a request runs (the server also
             answers 409 to a second one), and the busy note says why the page is waiting. The hidden date is
             what the picker posts; today's date clears the clock. -#}

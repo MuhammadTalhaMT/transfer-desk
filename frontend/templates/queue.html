@@ -34,7 +34,7 @@
     {%- if not props %}
     <div class="panel empty">
       <svg viewBox="0 0 220 70" aria-hidden="true"><rect x="0" y="14" width="220" height="5" rx="2.5" fill="var(--rail)"/><circle class="pg" cx="40" cy="16" r="8"/><circle class="pg" cx="110" cy="16" r="8"/><circle class="pg" cx="180" cy="16" r="8"/></svg>
-      <div><h3>No proposals yet</h3><p class="muted small" style="margin-top:4px;max-width:52ch">Proposals appear when you ask a question, or when a watch re-solves and its answer changes. Advance the clock to replay dated rows against your watches.</p></div>
+      <div><h3>No proposals yet</h3><p class="muted small" style="margin-top:4px;max-width:52ch">Proposals appear when you ask a question, or when a watch re-solves and its answer changes. {% if public is defined and public %}The clock is fixed on this public demo, so watches do not replay here. Run it locally to replay dated rows against your watches.{% else %}Advance the clock to replay dated rows against your watches.{% endif %}</p></div>
     </div>
     {%- elif not waiting %}
     <div class="panel q-none"><h3>Nothing waiting for you</h3><p class="muted small">Every draft is decided. A new one lands here when you ask a question or a watch's answer changes.</p></div>

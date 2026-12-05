@@ -39,6 +39,7 @@ Scripts: `js/shell.js` (loaded on every page) holds the clock and view menu, the
 | `club_card` | dict or None | no | The sidebar's club card (`partials/club_card.html`), from `context.club_card` (one SQLite read of the stored preferences): `set`, `name`, `typed`, `club_id`, `league_id`, `league_name`, `initials`, `non_eu`, `squad_places`, `budget_eur`, `budget_m`. Omitted, the card is not drawn. |
 | `static_url` | str | no | Default `/static`. |
 | `preview_note` | str | no | Preview renders only. Routes pass `None` or omit it. |
+| `public` | bool | no | Public mode (`backend/api/public.py`, env `TDA_PUBLIC`), from `routes.base_ctx`, so every full page has it. True: base.html renders no clock form (no date button, +30 d or "Use latest data"), shows the shared-demo note above `main`, and the Approvals empty state says the clock is fixed. Partials rendered without `base_ctx` (`partials/explain.html`, `partials/followup.html`) do not get it. Omitted means false. |
 
 The SIMULATED CLOCK banner shows when the date asks are decided as of differs from `today`: `sim_clock` when the clock is set, else `decision_date` (with `simulated` false the banner says the clock is not set and the data ends on that date).
 - It fails closed: when either key is missing, it shows "CLOCK UNKNOWN".
@@ -526,7 +527,7 @@ Calibration bin:
 | `minutes` | dict | `total` (minutes in the 365 days before `as_of`) and `strip` (the result card's `minutes_view`, drawn with `m.minutes_strip`; None hides it). |
 | `seasons` | list[dict] | Per `games.season`, latest first: `season, label, clubs, apps, minutes, goals, assists, yellow, red, first_date, last_date, so_far`. |
 | `club_path` | list[dict] | Spells, latest first: `club, start, start_label, last_label, apps, by_transfer, from_club, fee_eur`. |
-| `injuries` | dict | `tracked, days_365, days_730, muscle_730, cruciate, injured, has_rows, cohort_year, coverage, coverage_min, citations` (`backend/data/injuries.py`). Untracked values are None. |
+| `injuries` | dict or None | `tracked, days_365, days_730, muscle_730, cruciate, injured, has_rows, cohort_year, coverage, coverage_min, citations` (`backend/data/injuries.py`). Untracked values are None. None in public mode (`public.is_public`, no injury query runs), and the page then has no injuries section. |
 | `ea` | dict | `matched` and `file_ends` ("26 Sep 2022", only at a clock after EA's last edition, else None, so no later date is printed). Unmatched: `why` (`ambiguous` or `none`). Matched: `edition, edition_label, stale_note` (set when `as_of` is after the last EA edition, 2022-09-26), `old_note, overall, potential, positions, goalkeeper, values` (six `{label, value}`; read as `ea["values"]`), `radar` (`w, h, cx, cy, r, rings, axes, verts, poly`; a missing value has no vertex and `poly` is then None), `citations`. |
 | `similar` | dict | `rows` (`{player_id, name, similarity, club, sub_position, edition_label}`, five at most) and `reason` (`no_ea`, `no_group`, `no_vector` or None); with rows also `group, pool_n, citations`. |
 | `api_football` | dict | `backend/data/api_football.player_record`: `status` (`not_connected`, `ok`, `no_match`, `error`), `message, api_id, api_name, transfers, sidelined, citations`. Display only. |
@@ -568,7 +569,7 @@ Every run id, in a path, a query (`?run_id=`) or a form field (`/watches`), must
 | POST | `/proposals/{id}/edit` | `note` | `partials/proposal_row.html` |
 | POST | `/proposals/{id}/reject` | `reason` | `partials/proposal_row.html` |
 | POST | `/proposals/{id}/send` | none | `partials/proposal_row.html`. 400 or 409 when stale. |
-| POST | `/clock` | `date` with `action=set`, or `advance_days` | Either the header `HX-Refresh: true` with an empty body, or the full current page. The form swaps `body`. One clock change at a time: 409 while another runs. `advance_days`: 400 when the clock is not set, when it is already at the data end, or outside 1 to 366; 500 with a sentence naming where the clock now is when the replay fails part-way. |
+| POST | `/clock` | `date` with `action=set`, or `advance_days` | Either the header `HX-Refresh: true` with an empty body, or the full current page. The form swaps `body`. One clock change at a time: 409 while another runs. `advance_days`: 400 when the clock is not set, when it is already at the data end, or outside 1 to 366; 500 with a sentence naming where the clock now is when the replay fails part-way. Public mode (`TDA_PUBLIC`): every post is 403 "The clock is fixed on this public demo. Run it locally to replay other dates." and nothing changes. |
 | POST | `/preferences/remove` | `note`: the exact `applied_from_memory` string | An empty 200 body, or, when the line was part of the club profile, `#sbClub` out of band and nothing else. HTMX replaces the note's chip with the empty main content. |
 | GET | `/runs` | none | `runs.html` (Activity) |
 | GET | `/runs/{id}` | none | `run_detail.html` |

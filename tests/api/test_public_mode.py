@@ -112,6 +112,7 @@ def test_clock_controls_hidden_in_public(env, public, url):
     assert r.status_code == 200
     assert 'action="/clock"' not in r.text and 'hx-post="/clock"' not in r.text
     assert 'id="plus30"' not in r.text and 'id="dateBtn"' not in r.text
+    assert 'id="themeSeg"' in r.text and "hm-fixed" not in r.text  # the menu keeps only the theme row
 
 
 @pytest.mark.parametrize("url", ["/", "/replay"])
@@ -142,6 +143,23 @@ def test_shared_note_in_public(env, public):
 def test_shared_note_absent_locally(env, local):
     r = env["client"].get("/")
     assert r.status_code == 200 and SHARED_NOTE not in r.text
+
+
+QUEUE_LOCAL = "Advance the clock to replay dated rows against your watches."
+QUEUE_PUBLIC = ("The clock is fixed on this public demo, so watches do not replay here. Run it locally to replay "
+                "dated rows against your watches.")
+
+
+def test_queue_empty_state_fits_a_fixed_clock(env, monkeypatch):
+    """No proposal is filed in this store, so Approvals shows its empty state; only its last sentence changes."""
+    monkeypatch.setenv("TDA_PUBLIC", "1")
+    r = env["client"].get("/queue")
+    assert r.status_code == 200 and "No proposals yet" in r.text
+    assert QUEUE_PUBLIC in r.text and QUEUE_LOCAL not in r.text
+    monkeypatch.delenv("TDA_PUBLIC")
+    r = env["client"].get("/queue")
+    assert r.status_code == 200 and "No proposals yet" in r.text
+    assert QUEUE_LOCAL in r.text and QUEUE_PUBLIC not in r.text
 
 
 def test_replay_club_placeholder_names_no_club(env, local):
