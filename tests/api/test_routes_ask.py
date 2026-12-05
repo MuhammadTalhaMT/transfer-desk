@@ -530,7 +530,9 @@ def test_example_questions_ask_through_the_solve_form(env):
     assert 'hx-disabled-elt="#solveBtn, .examples button"' in form
     ex = html.split('<div class="tryone examples">', 1)[1].split("</ul>", 1)[0]
     forms = re.findall(r'<form action="/ask" method="post"><input type="hidden" name="query" value="([^"]+)"><button type="submit" class="try-ex" data-ask="([^"]+)">', ex)
-    assert len(forms) == 3 and all(a == b for a, b in forms)
+    from backend.api.context import EXAMPLE_QUESTIONS
+
+    assert [a for a, _ in forms] == [str(escape(q)) for q, _, _ in EXAMPLE_QUESTIONS] and all(a == b for a, b in forms)
     assert "hx-post" not in ex  # no request of their own: they go through #askForm
     js = (Path(__file__).resolve().parents[2] / "frontend/static/js/ask.js").read_text(encoding="utf-8")
     assert '.examples [data-ask]' in js and "af.requestSubmit()" in js

@@ -198,8 +198,9 @@ def serve(
     port: int = typer.Option(8000, help="port to listen on"),
     reload: bool = typer.Option(False, help="reload on code changes (development)"),
     demo: bool = typer.Option(
-        False, "--demo", help="serve a scratch copy of the tracked demo database (demo/demo_state.db: three finished "
-        "runs with their explanations, no API key needed). Your own state/app.db and outbox/ are not opened and "
+        False, "--demo", help="serve a scratch copy of the tracked demo database (demo/demo_state.db: Brighton's club "
+        "profile, four asked questions and a watch replayed at +30 days with its proposal in Approvals, all with their "
+        "explanations, no API key needed). Your own state/app.db and outbox/ are not opened and "
         "the scheduler does not run; changes made in the panel stay in that copy, which is deleted when the server "
         "stops. Not with --reload."
     ),

@@ -391,6 +391,65 @@ def test_count_cap_is_not_a_minimum_age(vocab, text, expected):
     assert _check(spec, expected) == [], spec.model_dump(mode="json")
 
 
+# Age bounds and their boundaries. A negated floor ("nobody over 27") is a ceiling on every signing (27 or under),
+# never a floor of 28; a negated ceiling ("nobody under 21") is a floor of 21. (age_min, age_max), status ok.
+AGE_BOUNDS = [
+    ("over 27", (28, None)), ("older than 27", (28, None)), ("above 27", (28, None)), ("aged over 27", (28, None)),
+    ("27 or older", (27, None)), ("27 or over", (27, None)), ("27+", (27, None)), ("at least 27 years old", (27, None)),
+    ("under 27", (None, 26)), ("younger than 27", (None, 26)), ("below 27", (None, 26)),
+    ("27 or younger", (None, 27)), ("27 or under", (None, 27)), ("aged at most 27", (None, 27)),
+    ("at most 27 years old", (None, 27)), ("no older than 27", (None, 27)), ("not older than 27", (None, 27)),
+    # negated floors: a ceiling
+    ("nobody over 27", (None, 27)), ("nobody older than 27", (None, 27)), ("nobody above 27", (None, 27)),
+    ("no one over 27", (None, 27)), ("no-one older than 27", (None, 27)), ("none over 27", (None, 27)),
+    ("no players over 27", (None, 27)), ("no signing older than 27", (None, 27)), ("nobody aged over 27", (None, 27)),
+    ("not over 27", (None, 27)), ("nobody who is over 27", (None, 27)), ("nobody 28 or older", (None, 27)),
+    ("no one 28+", (None, 27)),
+    # negated ceilings: a floor
+    ("nobody under 21", (21, None)), ("no one younger than 21", (21, None)), ("no players below 21", (21, None)),
+    ("not under 21", (21, None)), ("nobody 20 or younger", (21, None)),
+    # with "of them": still a ceiling
+    ("none of them over 27", (None, 27)), ("neither of them older than 27", (None, 27)),
+    ("none of the signings should be over 27", (None, 27)),
+    # a negation in an earlier clause does not touch the bound
+    ("no agents, under 25", (None, 24)),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("phrase", "bounds"), AGE_BOUNDS, ids=[p for p, _ in AGE_BOUNDS])
+def test_age_bound_boundaries(vocab, phrase, bounds):
+    spec = _parse(vocab, f"A striker for Serie A, 10M EUR, {phrase}")
+    got = (spec.status, spec.constraints.age_min, spec.constraints.age_max, spec.constraints.max_over_29)
+    assert got == ("ok", *bounds, None), spec.model_dump(mode="json")
+
+
+@pytest.mark.parametrize("phrase", [
+    "we don't want anyone over 30",
+    "none of the new signings should really be over 27",
+    "never anybody older than 27",
+    "not a player 28 or older",
+])
+def test_negated_bound_it_cannot_place_is_asked_not_read(vocab, phrase):
+    """A negation before a bound the reader cannot tie to it: asked about, never read the wrong way round."""
+    spec = _parse(vocab, f"A striker for Serie A, 10M EUR, {phrase}")
+    c = spec.constraints
+    assert (spec.status, c.age_min, c.age_max) == ("needs_clarification", None, None), spec.model_dump(mode="json")
+    assert "could not read" in spec.clarification_question
+
+
+def test_negated_floor_in_a_squad_fill_is_a_ceiling(vocab):
+    """The Ask page's former example chip: it read as age_min 28 with status ok, the opposite filter."""
+    spec = _parse(vocab, "Fill a centre-back and a striker with 8M EUR total, nobody over 27, Premier League")
+    c = spec.constraints
+    assert (spec.status, c.age_min, c.age_max, c.budget_eur) == ("ok", None, 27, 8_000_000), spec.model_dump(mode="json")
+
+
+def test_nobody_over_29_stays_a_zero_over_29_cap(vocab):
+    spec = _parse(vocab, "A striker for Serie A, 10M EUR, nobody over 29")
+    c = spec.constraints
+    assert (spec.status, c.max_over_29, c.age_min) == ("ok", 0, None), spec.model_dump(mode="json")
+
+
 def test_count_cap_other_age_asks_the_cap_question(vocab):
     spec = _parse(vocab, "Two centre-backs, 20m euros, LaLiga, just one of the two may be aged 32 or above")
     assert "can cap only how many are in their thirties" in spec.clarification_question

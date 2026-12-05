@@ -150,9 +150,10 @@ def create_app(
     app.state.templates = Environment(
         loader=FileSystemLoader(FRONTEND / "templates"), autoescape=True, undefined=StrictUndefined
     )
-    from backend.api.context import memory_items
+    from backend.api.context import EXAMPLE_QUESTIONS, memory_items
 
     app.state.templates.globals["memory_items"] = memory_items  # partials/result.html, the "Remembered" list
+    app.state.templates.globals["example_questions"] = EXAMPLE_QUESTIONS  # partials/result.html, the "Try one" chips
 
     @app.middleware("http")
     async def same_origin_writes(request: Request, call_next):

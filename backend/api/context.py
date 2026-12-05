@@ -48,6 +48,22 @@ SQUAD_CHOICES = 3  # the free squad places switch offers Off and 0 to this (plus
 AGE_PRESETS = ((None, 21), (None, 23), (None, 25), (None, 27))  # "Oldest age" after "Any"; the asked range is added when different
 from backend.agent.validator import AGE_CEIL, AGE_FLOOR  # noqa: E402,F401  (the playing range routes.py reads as cx.AGE_*)
 
+# The Ask page's "Try one" chips (partials/result.html, registered as the template global `example_questions`):
+# (question, kind line, pitch zones). A zone is (x, y, width, height) on the 76 x 48 pitch sketch, attacking right,
+# the left flank at the top. Each chip states its own budget in euros and is read cleanly by the offline reader for
+# the demo club, Brighton (Premier League), so the cap fallback never makes a chip look broken:
+# tests/agent/test_example_chips.py pins every chip's reading.
+EXAMPLE_QUESTIONS: list[tuple[str, str, list[tuple[int, int, int, int]]]] = [
+    ("We need a left-back aged 23 or younger. Budget is 15 million euros. Who should we sign?",
+     "One player, one position", [(12, 3, 18, 12)]),
+    ("Fill a centre-back and a striker with 20M EUR total, both 27 or younger",
+     "Two players, one shared budget", [(11, 17, 14, 14), (54, 17, 14, 14)]),
+    ("A left-footed right winger under 10M EUR",
+     "One player, with a preferred foot", [(50, 33, 18, 12)]),
+    ("A central midfielder aged 24 or younger. Budget is 12 million euros.",
+     "One player, in the middle of the pitch", [(31, 17, 14, 14)]),
+]  # fmt: skip
+
 
 class RevealRefused(Exception):
     """Reveal is not allowed or has nothing to show; the message is written for the user."""

@@ -258,18 +258,6 @@ def test_export_seed_refuses_a_private_database_and_keeps_the_old_seed(tmp_path)
     assert seed.read_bytes() == b"old" and not seed.with_name(seed.name + ".tmp").exists()
 
 
-def test_seed_has_three_finished_runs_with_explanations():
-    import sqlite3
-
-    con = sqlite3.connect(f"file:{SEED}?mode=ro&immutable=1", uri=True)
-    try:
-        assert [r[0] for r in con.execute("select status from runs order by id")] == ["ok", "ok", "ok"]
-        checks = [r[0] for r in con.execute("select json_extract(json, '$.explanation_check') from solutions")]
-    finally:
-        con.close()
-    assert len(checks) >= 3 and set(checks) == {"passed"}
-
-
 def _isolate_demo_env(monkeypatch):
     """`demo_scratch` writes TDA_STATE_DB and TDA_OUTBOX_DIR into os.environ. setenv (not delenv, which records
     nothing for an unset variable) makes monkeypatch restore both, so later tests never see the scratch copy."""

@@ -1,22 +1,31 @@
 """Build a fresh demo state database by driving the real panel in-process, the way a user would.
 
-Run (from the repo root, with the key exported in the shell; nothing loads .env):
+Run (from the repo root, with the key exported in the shell; the script itself never loads .env):
     env -u API_FOOTBALL_KEY uv run python scripts/build_demo_db.py --out state/demo-new.db
+It refuses to start (`env_problems`) when API_FOOTBALL_KEY, TDA_DAILY_CAP_USD, TDA_PARSER=offline or TDA_PUBLIC is
+set in the environment it sees, including values a `uv run --env-file` put back after `env -u`.
 
 What it does, each step through the app's own routes (FastAPI TestClient, Host and Origin localhost):
 1. POST /clock: the panel clock to 2022-07-01.
-2. POST /preferences: club profile Real Betis Balompié (club 150, LaLiga, listed for season 2022), a default
-   budget of EUR 3.00M and 2 non-EU places left.
+2. POST /preferences: club profile Brighton & Hove Albion (club 1237, Premier League, listed for season 2022) and
+   a default budget of EUR 20.00M. No non-EU places are set: that is a LaLiga rule, not a Premier League one.
 3. POST /ask (HTMX job, then GET /ask/job/{id}) for three questions: a left-back (if the agent asks for the
-   league, the answer is Premier League), a squad_fill for two centre-backs, and a right
-   winger who plays like Bukayo Saka with no budget, so the profile budget applies. Each answered run then gets POST /explain/{id},
+   league, the answer is Premier League), a squad_fill for two centre-backs, and a right winger who plays like
+   Bukayo Saka with no budget, so the profile budget applies. Each answered run then gets POST /explain/{id},
    the deferred explanation the Ask page requests on load, and the script waits until it is stored.
 4. POST /proposals/{id}/approve, then /send, on one shortlist (the outbox file only, under --outbox), and
    /reject with a reason on a single-pick shortlist, so memory records the excluded player.
 5. POST /watches for a solved run.
-6. GET Queue, Backtest, Replay, Runs and each answer's Ask page, so a page that fails to render stops the build.
-7. Prints runs, proposals by status, watches and the total cost_usd of the runs table.
-8. Writes the tracked seed `demo/demo_state.db` (--seed; --no-seed skips it): a compact copy (VACUUM INTO, rollback
+6. The watch replay: ask "we need a striker under 10M EUR who fits Serie A" (explained like the others), watch
+   it, then POST /clock with advance_days=30. That striker pick changes at +30 days from 2022-07-01 (measured on
+   macOS and Linux), so the replay files a proposal for that watch; the script stops if it does not. Every
+   re-solve whose answer changed is explained, so no visitor's page load pays for it. Then POST /clock sets
+   the clock back to 2022-07-01, the date the public demo keeps.
+7. GET Queue, Backtest, Replay, Runs and each run's Ask and Activity page (the re-solves included), so a page
+   that fails to render stops the build.
+8. Prints runs by status and trigger, proposals by status, watches, the total cost_usd of the runs table and the
+   cost of each asked run (trigger user).
+9. Writes the tracked seed `demo/demo_state.db` (--seed; --no-seed skips it): a compact copy (VACUUM INTO, rollback
    journal, no -wal or -shm), checked by `seed_issues` before it replaces the old seed: under SEED_MAX_BYTES, no
    local file paths, no e-mail addresses and nothing shaped like an API key. `tda serve --demo` serves a scratch
    copy of it; tests/api/test_demo_seed.py runs the same check on the tracked file.
@@ -60,15 +69,20 @@ SEED_PATTERNS = {
 }
 
 AS_OF = date(2022, 7, 1)
-CLUB_ID = 150  # Real Betis Balompié, LaLiga (ES1); backend/agent/memory.py DEMO_CLUB_ID
-CLUB_LEAGUE = "ES1"
-PROFILE_BUDGET_M = "3"  # the Queue form takes millions of euros
-PROFILE_NON_EU = "2"
+# Brighton & Hove Albion, Premier League (GB1): the public demo's club, set in the stored profile only. The code
+# default (backend/agent/memory.py DEMO_CLUB_ID) stays as it is, so eval and test expectations do not move.
+CLUB_ID = 1237
+CLUB_LEAGUE = "GB1"
+PROFILE_BUDGET_M = "20"  # the Queue form takes millions of euros; a realistic summer 2022 figure for the club
+PROFILE_NON_EU: str | None = None  # not set: a non-EU cap is a LaLiga rule
 LEAGUE_ANSWER = "Premier League"
 
 LEFT_BACK = "We need a left-back aged 23 or younger for next season. Budget is 15 million euros. Who should we sign?"
 SQUAD_FILL = "Two centre-backs, 20 million euros total, both under 26"
 SAKA = "a right winger who plays like Bukayo Saka"
+# The watched question whose pick changes at +REPLAY_DAYS from AS_OF (the Serie A striker of the challenge video).
+STRIKER = "we need a striker under 10M EUR who fits Serie A"
+REPLAY_DAYS = 30
 REJECT_REASON = "We already have a right winger of this profile; look elsewhere."
 APPROVE_NOTE = "Send to the sporting director for the July meeting."
 
@@ -177,6 +191,23 @@ def export_seed(src: Path, seed: Path) -> int:
     return seed.stat().st_size
 
 
+def env_problems(env) -> list[str]:
+    """Settings in `env` that would change what the build records, as plain lines; empty when it may run.
+    API_FOOTBALL_KEY must be unset (the seed holds no API-Football data); TDA_DAILY_CAP_USD and TDA_PARSER=offline
+    would switch asks to the offline reader part-way without an error; TDA_PUBLIC refuses POST /clock."""
+    out = []
+    if (env.get("API_FOOTBALL_KEY") or "").strip():
+        out.append("API_FOOTBALL_KEY is set (an --env-file can load it back after `env -u`); remove it from the "
+                   "environment the script sees")  # fmt: skip
+    if (env.get("TDA_DAILY_CAP_USD") or "").strip():
+        out.append("TDA_DAILY_CAP_USD is set, so a reached cap would answer with the offline reader")
+    if (env.get("TDA_PARSER") or "").strip().lower() == "offline":
+        out.append("TDA_PARSER=offline forces the offline reader")
+    if (env.get("TDA_PUBLIC") or "").strip().lower() in ("1", "true", "yes"):  # backend/api/public.py is_public
+        out.append("TDA_PUBLIC is set, and public mode refuses the clock changes the build makes")
+    return out
+
+
 def run_id_from_push(url: str | None) -> int | None:
     """The run id in an HX-Push-Url such as "/?run_id=12"."""
     m = re.search(r"[?&]run_id=(\d+)", url or "")
@@ -214,22 +245,30 @@ def summary(con: sqlite3.Connection) -> dict:
     """Counts for the closing print, from the state database with plain SQL."""
     runs = con.execute("select count(*) from runs").fetchone()[0]
     by_run = dict(con.execute("select status, count(*) from runs group by status order by status").fetchall())
+    by_trigger = dict(con.execute("select trigger, count(*) from runs group by trigger order by trigger").fetchall())
     by_prop = dict(con.execute("select status, count(*) from proposals group by status order by status").fetchall())
     watches = con.execute("select count(*) from watches where active = 1").fetchone()[0]
     cost = con.execute("select coalesce(sum(cost_usd), 0) from runs").fetchone()[0]
-    return {"runs": int(runs), "runs_by_status": by_run, "proposals_by_status": by_prop, "watches": int(watches),
-            "cost_usd": float(cost)}  # fmt: skip
+    # The asked runs (trigger user) with a Spec: the questions typed on Ask. A watch re-solve reuses its stored Spec
+    # (no parse call), so it is left out of the per-ask cost.
+    asked = [float(c) for (c,) in con.execute(
+        "select coalesce(cost_usd, 0) from runs where trigger = 'user' and spec_id is not null order by id")]
+    return {"runs": int(runs), "runs_by_status": by_run, "runs_by_trigger": by_trigger, "proposals_by_status": by_prop,
+            "watches": int(watches), "cost_usd": float(cost), "asked_cost_usd": asked}  # fmt: skip
 
 
 def format_summary(s: dict) -> str:
     def kv(d: dict) -> str:
         return ", ".join(f"{k} {v}" for k, v in d.items()) or "none"
 
+    asked = s.get("asked_cost_usd") or []
+    span = f"{min(asked):.4f} to {max(asked):.4f}" if asked else "none"
     return "\n".join([
-        f"Runs: {s['runs']} ({kv(s['runs_by_status'])})",
+        f"Runs: {s['runs']} ({kv(s['runs_by_status'])}; by trigger: {kv(s.get('runs_by_trigger') or {})})",
         f"Proposals by status: {kv(s['proposals_by_status'])}",
         f"Watches: {s['watches']}",
         f"Total cost_usd (runs table): {s['cost_usd']:.4f}",
+        f"Asked runs (trigger user): {len(asked)}, cost_usd each {span}, sum {sum(asked):.4f}",
     ])  # fmt: skip
 
 
@@ -279,7 +318,9 @@ class Demo:
             con.close()
         log(f"Clock set to {d.isoformat()}.")
 
-    def set_profile(self, club_id: int, league: str, budget_m: str, non_eu: str, as_of: date) -> None:
+    def set_profile(self, club_id: int, league: str, budget_m: str, non_eu: str | None, as_of: date) -> None:
+        """Save the club and its default budget; save non-EU places only when `non_eu` is given (None leaves the
+        default unset, and the check below then requires it to be absent)."""
         from backend.agent import memory
         from backend.api import clubs
         from backend.store import repo
@@ -290,7 +331,8 @@ class Demo:
             raise BuildError(f"club {club_id} is not in the {league} list for season {clubs.season_of(as_of)}")
         self.post("/preferences", {"kind": memory.CLUB, "value": str(club_id)}, "Saving the club")
         self.post("/preferences", {"kind": repo.PROFILE_BUDGET, "value": budget_m}, "Saving the default budget")
-        self.post("/preferences", {"kind": repo.PROFILE_NON_EU, "value": non_eu}, "Saving the non-EU places")
+        if non_eu is not None:
+            self.post("/preferences", {"kind": repo.PROFILE_NON_EU, "value": non_eu}, "Saving the non-EU places")
         con = self.con()
         try:
             prof = memory.club_profile(db=con) or {}
@@ -299,9 +341,11 @@ class Demo:
             con.close()
         if prof.get("club_id") != club_id or prof.get("league_id") != league:
             raise BuildError(f"the club profile was not saved as club {club_id} in {league}: {prof}")
-        if defaults.get(repo.PROFILE_BUDGET) != int(float(budget_m) * 1_000_000) or defaults.get(repo.PROFILE_NON_EU) != int(non_eu):
+        want_non_eu = None if non_eu is None else int(non_eu)
+        if defaults.get(repo.PROFILE_BUDGET) != int(float(budget_m) * 1_000_000) or defaults.get(repo.PROFILE_NON_EU) != want_non_eu:
             raise BuildError(f"the profile defaults were not saved as asked: {defaults}")
-        log(f"Club profile: {name} ({league}), default budget EUR {float(budget_m):.2f}M, {non_eu} non-EU places left.")
+        places = "no non-EU places set" if non_eu is None else f"{non_eu} non-EU places left"
+        log(f"Club profile: {name} ({league}), default budget EUR {float(budget_m):.2f}M, {places}.")
 
     # --- asks
 
@@ -364,9 +408,11 @@ class Demo:
         con = self.con()
         try:
             run = repo.get_run(con, run_id)
-            srow = repo.latest_solution_for_spec(con, run.spec_id)
+            srow = repo.latest_solution_for_spec(con, run.spec_id) if run and run.spec_id else None
         finally:
             con.close()
+        if srow is None:  # no stored solution (a re-solve that did not solve): nothing to explain
+            return None, None
         return srow.payload.get("explanation_check"), srow.payload.get("explanation_issue")
 
     def explain(self, run_id: int) -> str:
@@ -465,6 +511,41 @@ class Demo:
         log(f"Watching R-{run_id:04d} as W-{new[0]:04d}.")
         return new[0]
 
+    # --- the watch replay
+
+    def advance(self, days: int, watch_id: int) -> tuple[list[int], list[int]]:
+        """POST /clock with advance_days as the "+30 d" control does, and require a proposal for `watch_id`.
+        Returns (the proposal ids the replay filed, the re-solve runs it made)."""
+        import json
+
+        from backend.store import repo
+
+        con = self.con()
+        try:
+            last_run = max((r.id for r in repo.list_runs(con)), default=0)
+        finally:
+            con.close()
+        resp = self.post("/clock", {"advance_days": str(days)}, f"Advancing the clock {days} days")
+        try:  # the replay's own result, as proactive.js reads it: {"tda:noticed": {count, proposal_ids, from, to}}
+            noticed = json.loads(resp.headers.get("HX-Trigger") or "{}").get("tda:noticed") or {}
+        except ValueError:
+            noticed = {}
+        pids = [int(p) for p in noticed.get("proposal_ids") or []]
+        con = self.con()
+        try:
+            props = [repo.get_proposal(con, pid) for pid in pids]
+            mine = [p.id for p in props if p is not None and isinstance(p.payload, dict) and p.payload.get("watch_id") == watch_id]
+            runs = sorted(r.id for r in repo.list_runs(con) if r.id > last_run)
+        finally:
+            con.close()
+        if not mine:
+            raise BuildError(f"the +{days} d replay filed no proposal for W-{watch_id:04d} (it filed {pids or 'none'}); "
+                             "the demo needs the watched pick to change")  # fmt: skip
+        log(f"Advanced {days} days: the replay filed {', '.join(f'P-{p:04d}' for p in pids)} "
+            f"(W-{watch_id:04d}: {', '.join(f'P-{p:04d}' for p in mine)}), re-solve runs "
+            f"{', '.join(f'R-{x:04d}' for x in runs) or 'none'}.")  # fmt: skip
+        return pids, runs
+
 
 def check_weights(con: sqlite3.Connection) -> int:
     """Every stored Spec must carry the current default weights. Returns the number checked."""
@@ -549,9 +630,21 @@ def build(out: Path, outbox: Path, *, parse: Callable | None = None, explain: Ca
         watched = next((c for c in kept if c["label"] == "left_back"), kept[0])
         demo.watch(watched["run_id"])
 
-        # The pages the video records must render from this database.
-        pages = ["/queue", "/backtest", "/replay", "/runs", *(f"/?run_id={rid}" for rid in runs.values()),
-                 *(f"/runs?run_id={rid}" for rid in runs.values())]  # fmt: skip
+        # The watch replay: the striker's pick changes at +REPLAY_DAYS, so Approvals holds a replayed proposal.
+        runs["striker"] = demo.ask(STRIKER)
+        checks["striker"] = demo.explain(runs["striker"])
+        striker_watch = demo.watch(runs["striker"])
+        _, resolved = demo.advance(REPLAY_DAYS, striker_watch)
+        for rid in resolved:  # a changed re-solve stores its explanation as pending; write it now, not on a visit
+            check, _ = demo.explanation_state(rid)
+            if check == "pending":
+                checks[f"resolve R-{rid:04d}"] = demo.explain(rid)
+        demo.set_clock(AS_OF)
+
+        # The pages the video records must render from this database, at the clock the demo keeps.
+        shown = [*runs.values(), *resolved]
+        pages = ["/queue", "/backtest", "/replay", "/runs", *(f"/?run_id={rid}" for rid in shown),
+                 *(f"/runs?run_id={rid}" for rid in shown)]  # fmt: skip
         for url in pages:
             _ok(client.get(url), f"Rendering {url}")
         log(f"Rendered {len(pages)} pages: {', '.join(pages)}.")
@@ -591,6 +684,9 @@ def main(argv: list[str] | None = None) -> int:
     if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
         print("ANTHROPIC_API_KEY is not set. Export it in this shell first (the script reads the environment only and "
               "never loads .env), then run again. Nothing was written.", file=sys.stderr)  # fmt: skip
+        return 2
+    if problems := env_problems(os.environ):
+        print("Not built: " + "; ".join(problems) + ". Nothing was written.", file=sys.stderr)
         return 2
     out = args.out if args.out.is_absolute() else ROOT / args.out
     outbox = args.outbox if args.outbox.is_absolute() else ROOT / args.outbox

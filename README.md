@@ -89,10 +89,10 @@ uv run tda serve                     # panel at http://localhost:8000
 
 Then, in the panel (pages in the left sidebar: Ask, Approvals, Track record, Replay, Activity):
 
-1. Open the clock menu at the foot of the sidebar, pick `1 July 2022` in the date picker and press **Save**. A SIMULATED CLOCK strip appears and that month's models train (40 to 100 s, `backend/api/warm.py`).
+1. (local run) Open the clock menu at the foot of the sidebar, pick `1 July 2022` in the date picker and press **Save**. A SIMULATED CLOCK strip appears and that month's models train (40 to 100 s, `backend/api/warm.py`).
 2. On **Ask**, type `we need a left back under 3M EUR who fits LaLiga`. You get the parsed Spec, the formal problem, the pick and runner-up, the confidence and the sources. Press **Change this pick** to open the Transfer Agent and ask "what if the budget is 5M?" or "why not X?".
 3. Press **Reveal what happened by 2024-07-01** to see the pick's real value 24 months later.
-4. The left-back pick holds, so ask `we need a left winger under 6M EUR who fits LaLiga`, press **Watch this problem**, then **+30 d** in the clock menu. With Claude reading it, its pick changed at +30 d when checked on 2026-11-29. When a pick changes, a draft lands in **Approvals** and **Activity** shows the cost and trace. Without a key, use another question: [Seeing a watch change](docs/details.md#seeing-a-watch-change).
+4. (local run) The left-back pick holds, so ask `we need a left winger under 6M EUR who fits LaLiga`, press **Watch this problem**, then **+30 d** in the clock menu. With Claude reading it, its pick changed at +30 d when checked on 2026-11-29. When a pick changes, a draft lands in **Approvals** and **Activity** shows the cost and trace. Without a key, use another question: [Seeing a watch change](docs/details.md#seeing-a-watch-change).
 
 ## Data sources
 
@@ -120,7 +120,7 @@ The counts behind these, the late 2020 window, real signings priced as a sale fr
 
 ## Cost per run
 
-A live ask (parse plus explanation) cost $0.0450 to $0.0697 in the three runs stored in `demo/demo_state.db` (recorded 2026-11-26, `runs.cost_usd`). A parse alone is about $0.009 to $0.010 (derived from [eval.md](reports/eval.md) and the two held-out reports, run 2026-11-26). The backtest, the Reveal, MCP calls and the keyless mode cost $0. List prices and how cost is metered: [Cost per run](docs/details.md#cost-per-run).
+A live ask (parse plus explanation) cost $0.043 to $0.105 in the four asked runs stored in `demo/demo_state.db` (recorded 2026-12-05 UTC, `runs.cost_usd` where `trigger = 'user'`). A watch re-solve reuses its stored Spec, so it makes no parse call; when its pick changes, only its explanation is billed. Building the whole seed, the replayed re-solves included, cost $0.308 (same file, the sum of `runs.cost_usd`). A parse alone is about $0.009 to $0.010 (derived from [eval.md](reports/eval.md) and the two held-out reports, run 2026-11-26). The backtest, the Reveal, MCP calls and the keyless mode cost $0. List prices and how cost is metered: [Cost per run](docs/details.md#cost-per-run).
 
 ## How I built this
 

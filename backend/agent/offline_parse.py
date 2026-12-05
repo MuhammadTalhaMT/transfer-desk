@@ -391,6 +391,33 @@ _AGE_MIN = re.compile(
     r"\b(?P<a>\d\d)\s+(?:or|and)\s+(?:older|over|above)\b|\b(?P<b>\d\d)\s*\+(?!\s*(?:m\b|k\b|million|minutes|mins))"
     r"|\bat\s+least\s+(?P<c>\d\d)\s+years|\baged\s+at\s+least\s+(?P<d>\d\d)\b|\bmin(?:imum)?\s+age\s+(?:of\s+)?(?P<e>\d\d)\b"
 )
+# A negated bound applies to every signing and flips its side: "nobody over 27" / "none older than 27" / "nobody 28
+# or older" is a ceiling of 27 (never a floor of 28), and "nobody under 21" / "nobody 20 or younger" a floor of 21.
+# Read before the plain bounds, which would take the same words the other way round. "nobody over 29" is read
+# earlier by _OVER_29 as a cap of zero signings in their thirties.
+_AGE_NEG = re.compile(
+    r"\b(?:nobody|no[\s-]one|none|neither|no\s+(?:players?|signings?)|not)\s+"
+    r"(?:of\s+(?:them|those|these|the\s+(?:two|three|pair|signings|players))\s+)?"
+    r"(?:(?:who\s+(?:is|are)|that\s+is|is|are|aged|should\s+be|can\s+be|may\s+be|must\s+be|to\s+be|be)\s+)*"
+    r"(?:(?:over|older\s+than|above)\s+(?P<over>\d\d)\b|(?:under|younger\s+than|below)\s+(?P<under>\d\d)\b"
+    r"|(?P<old>\d\d)\s*(?:(?:or|and)\s+(?:older|over|above)\b|\+)|(?P<young>\d\d)\s+(?:or|and)\s+(?:younger|under|below)\b)"
+    r"(?!\s*(?:m\b|k\b|million|%|minutes|mins|games|apps|goals|matches|places?|players|non|eur|euro))"
+)
+# A negation earlier in the same clause as a plain age bound ("none of the new signings should really be over 27"):
+# the bound may be meant the other way round, so it is asked about, never read.
+_NEGATION = re.compile(r"\b(?:nobody|none|no[\s-]one|neither|nor|not|never|no)\b|n't\b")
+_CLAUSE_END = re.compile(r"[.;,!?:]")
+
+
+def _negated_before(low: str, start: int) -> int | None:
+    """Where a negation starts in the same clause before `start` (at most 60 characters back), else None."""
+    lo = max(0, start - 60)
+    ends = list(_CLAUSE_END.finditer(low, lo, start))
+    lo = ends[-1].end() if ends else lo
+    m = _NEGATION.search(low, lo, start)
+    return m.start() if m else None
+
+
 _YOUNG = re.compile(r"\byoung(?:er)?\b|\byoungsters?\b|\bprospects?\b")
 _FOOT = [
     ("both", re.compile(r"\btwo[\s-]?footed\b|\bboth\s+feet\b|\beither\s+foot\b|\bambipedal\b|\bambidextrous\b")),
@@ -864,6 +891,16 @@ def _read(text: str, vocab: Vocab, *, answer: bool = False) -> _Read:
                 r.age_conflict = True
             setattr(r, name, v)
 
+    for m in _AGE_NEG.finditer(masked):
+        if m.group("over"):
+            take(hi=int(m.group("over")))
+        elif m.group("under"):
+            take(lo=int(m.group("under")))
+        elif m.group("old"):
+            take(hi=int(m.group("old")) - 1)
+        else:
+            take(lo=int(m.group("young")) + 1)
+        masked = _mask(masked, *m.span())
     for m in _AGE_RANGE.finditer(masked):
         a, b = [int(x) for x in m.groups() if x is not None][:2]
         if a <= b:
@@ -872,17 +909,29 @@ def _read(text: str, vocab: Vocab, *, answer: bool = False) -> _Read:
     for m in _AGE_GROUP.finditer(masked):
         take(hi=int(m.group("n")))
         masked = _mask(masked, *m.span())
+    def negated(m: re.Match) -> bool:
+        """A negation before a plain bound in its clause (_negated_before): asked about, not read either way."""
+        at = _negated_before(low, m.start())
+        if at is None:
+            return False
+        r.unread.append(_quote(norm[at:m.end()]))
+        return True
+
     for m in _AGE_UNDER.finditer(masked):
-        take(hi=int(m.group("n")) - 1)
+        if not negated(m):
+            take(hi=int(m.group("n")) - 1)
         masked = _mask(masked, *m.span())
     for m in _AGE_MAX.finditer(masked):
-        take(hi=int(next(x for x in m.groups() if x is not None)))
+        if not negated(m):
+            take(hi=int(next(x for x in m.groups() if x is not None)))
         masked = _mask(masked, *m.span())
     for m in _AGE_MIN.finditer(masked):
-        take(lo=int(next(x for x in m.groups() if x is not None)))
+        if not negated(m):
+            take(lo=int(next(x for x in m.groups() if x is not None)))
         masked = _mask(masked, *m.span())
     for m in _AGE_OVER.finditer(masked):
-        take(lo=int(m.group("n")) + 1)
+        if not negated(m):
+            take(lo=int(m.group("n")) + 1)
         masked = _mask(masked, *m.span())
     if r.age_min is None and r.age_max is None and _YOUNG.search(masked):
         r.young = True

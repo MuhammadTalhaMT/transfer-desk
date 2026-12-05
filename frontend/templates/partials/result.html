@@ -66,7 +66,8 @@
 {%- endif %}
 
 {%- if spec is none and not error %}
-{#- Empty Ask: what a good question holds (the three slots), what comes back (a sketch of the answer card, no figures), and three examples.
+{#- Empty Ask: what a good question holds (the three slots), what comes back (a sketch of the answer card, no figures), and the
+    example chips (`example_questions`, the template global backend/api/context.py EXAMPLE_QUESTIONS: question, kind line, pitch zones).
     The examples keep the .examples [data-ask] hook: js/ask.js fills #qInput and submits #askForm with them. -#}
 <section class="panel intro" aria-labelledby="empty-h">
   <div class="intro-top">
@@ -91,10 +92,7 @@
   <div class="tryone examples">
     <h3 id="try-h">Try one</h3>
     <ul class="ex-list" aria-labelledby="try-h">
-      {%- for ex, kind, zones in [
-            ("We need a left-back aged 23 or younger. Budget is 15 million euros. Who should we sign?", "One player, one position", [(12, 3, 18, 12)]),
-            ("Fill a centre-back and a striker with 8M EUR total, nobody over 27", "Two players, one shared budget", [(11, 17, 14, 14), (54, 17, 14, 14)]),
-            ("A right winger under 5M with resale upside, left-footed", "One player, with a preferred foot", [(50, 33, 18, 12)])] %}
+      {%- for ex, kind, zones in example_questions %}
       {#- Without JS each example is its own plain form post. With JS, js/ask.js fills #qInput and submits #askForm,
           so an example gets Solve's spinner and #askForm's hx-disabled-elt turns every example off while it runs. -#}
       <li><form action="/ask" method="post"><input type="hidden" name="query" value="{{ ex }}"><button type="submit" class="try-ex" data-ask="{{ ex }}">
@@ -836,7 +834,10 @@
               "Intervals: cluster bootstrap over questions that share a player (backend/backtest/run.py, stats.py)."]) }}</p></li>
         {%- endfor %}
       </ul>
-      {%- if first_rail %}<p class="record-note small muted">Not weighed in the pick: wages, contract length, release clause and injury history. His <a href="/players/{{ h.player_id }}{{ _run_q }}">player report</a> shows his injury record; ask the selling club for the contract terms.</p>{% endif %}
+      {#- The public demo hides injuries (backend/api/public.py; the player page has no injury section there), so the
+          note does not send people to an injury record. -#}
+      {%- if first_rail and public is defined and public %}<p class="record-note small muted">Not weighed in the pick: wages, contract length, release clause and injury history. Ask the selling club for the contract terms and his medical history.</p>
+      {%- elif first_rail %}<p class="record-note small muted">Not weighed in the pick: wages, contract length, release clause and injury history. His <a href="/players/{{ h.player_id }}{{ _run_q }}">player report</a> shows his injury record; ask the selling club for the contract terms.</p>{% endif %}
       {%- if _recs and record_stale and explanation is defined and explanation %}
       <p class="record-note small muted">The explanation below was written against an earlier backtest, so its figures can differ from the line above.</p>
       {%- endif %}
