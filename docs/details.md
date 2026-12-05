@@ -4,7 +4,7 @@
 
 A club describes a recruitment problem in plain language ("we need a left back under 3M EUR who fits LaLiga"). The agent turns it into a typed optimisation problem, solves it with a trained value model and a MILP, checks the method against six past transfer windows, and explains the decision with a calibrated probability and a source for every figure. Anything that would leave the building waits in an approval queue.
 
-Submission for SoccerSolver's "AI Engineer, Agents" challenge, option 4. Data: Transfermarkt via [transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets), pinned snapshot `2026-06-12-c629edba` (valuations up to 2026-06-12, pinned 2026-11-24, see `data/manifest.json`), plus four pinned external sources listed under Data sources.
+Built for an AI engineer hiring challenge at a football analytics startup. Data: Transfermarkt via [transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets), pinned snapshot `2026-06-12-c629edba` (valuations up to 2026-06-12, pinned 2026-11-24, see `data/manifest.json`), plus four pinned external sources listed under Data sources.
 
 ## Quickstart (10-minute target)
 
@@ -49,7 +49,7 @@ Other commands (all in `backend/cli.py`):
 
 The left-back pick in step 2 holds for 90 days, so nothing new appears for its watch at **+30 d**. Two questions whose pick did change within 30 days:
 
-- **With Claude reading the question** (a key set, as on the live demo): `we need a left winger under 6M EUR who fits LaLiga`. Its pick changed at +30 d when checked on the live demo on 2026-11-29.
+- **With Claude reading the question** (a key set): `we need a left winger under 6M EUR who fits LaLiga`. Its pick changed at +30 d when checked on the live demo on 2026-11-29.
 - **Without a key:** `we need a striker under 10M EUR who fits Serie A`. With the keyless reader, 5 of 8 test questions, this one included, changed within 30 days on macOS and on the Linux server (7 on macOS).
 
 Claude and the keyless reader can turn the same words into slightly different constraints, so a question that changes under one may hold under the other. Which player comes in can differ between machines. Close calls can turn on tiny numerical differences, so the names are not given here.
@@ -103,9 +103,9 @@ flowchart LR
     orch --> queue["Approval queue<br/>backend/approvals"] --> outbox["outbox/"]
 ```
 
-Where each challenge requirement lives:
+Where each part lives:
 
-| Requirement | Where | Code |
+| Part | Where | Code |
 |---|---|---|
 | Orchestrator | plain Python state machine, every outcome a stored run | `backend/agent/orchestrator.py` |
 | Tools / MCP | seven decision tools, each takes `as_of` and returns citations; the same tools over MCP, with no approve tool | `backend/tools/registry.py`, `backend/mcp_server/server.py` |

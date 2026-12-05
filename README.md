@@ -1,69 +1,27 @@
-**English** · [Español](README.es.md)
-
 # Transfer Decision Agent
 
-A club describes a recruitment need in plain words ("we need a left back under 3M EUR who fits LaLiga"). The agent turns it into a formal optimisation and solves it with a trained value model and a MILP, on data as of the decision date. It explains the pick with a calibrated confidence and a source for every figure.
+An AI agent that turns a club's plain-language recruitment request ("we need a left back under 3M EUR who fits LaLiga") into a formal optimisation, solves it with trained models and a MILP on data as of the decision date, and explains the pick with a calibrated confidence and a source for every figure.
 
-**Headline.** On 6,511 real summer signings (2020 to 2023), the agent's picks created EUR 0.38 of market value per budget euro over two years; the clubs' actual signings created EUR 0.12. The gap is 0.26 (95% interval 0.18 to 0.35; [reports/backtest.md](reports/backtest.md), "Value per budget euro", snapshot 2026-06-12, generated 2026-11-26). That metric is close to the solver's own objective, and head to head it is a coin flip (50.8%): see [Results](#results-honest).
-
-**Built to take xTV.** The solver ranks players on a value forecast (`ev_i` and `downside_i` in [milp.py](backend/solver/milp.py)) that it reads as plain inputs. Swapping in SoccerSolver's Expected Transfer Value means replacing that one model ([value.py](backend/models/value.py)); the solver, the backtest and the panel stay as they are, and the same 6,511 questions would then score xTV-driven picks.
-
-Submission for SoccerSolver's "AI Engineer, Agents" challenge, option 4.
+![One question answered: the parsed problem, the pick with its value range and confidence, and the sources](docs/media/ask.gif)
 
 ## Live demo
 
-Try it without installing anything: **https://transferdesk.aiwithtalha.com**
+**https://transferdesk.aiwithtalha.com**, no login, nothing to install.
 
-| Login | |
-|---|---|
-| User | `soccersolver` |
-| Password | `LtGYAppg8WnLHqrz20l15rMB` |
+- It runs this repository's code on the same pinned data. The clock is fixed at 1 July 2022, so every answer uses only data from before that date and **Reveal what happened** can show the next two years.
+- Claude reads the questions and writes the explanations until USD 1.00 of API spend is used in a UTC day (`TDA_DAILY_CAP_USD` on the server). After that, the built-in rule reader answers until midnight UTC, and the page says so. Each run's cost is shown in **Activity**; see [Cost per run](#cost-per-run).
+- Shared demo: everyone sees the same answers. It resets every night at 00:00 UTC.
+- Injury history and the API-Football lookups are off there (see [Data sources](#data-sources)). To move the clock, watch a problem over time or use your own key, run it locally.
 
-- It runs this repository's code on the same pinned data, with a live Anthropic key, so asks are read and explained by Claude (about 5 to 7 US cents each, shown in **Activity**).
-- The clock is set to 1 July 2022, so every answer uses only data from before that date and **Reveal what happened** can show the next two years.
-- Visitors share one clock, one set of runs and one Approvals queue: what you ask, approve or replay, the next visitor sees.
-- Follow the four steps under [Quickstart](#quickstart) from "Then, in the panel", starting at step 2.
+## What makes it hard
 
-## What the challenge asked for, and where it is
+- **Turning loose language into a problem a solver can trust.** Claude parses the request into a typed Spec (objective, constraints, variables). A deterministic validator checks every field against the data and asks back when the request is vague. The LLM never picks players or produces numbers: any figure in its explanation that is not in the solver output is rejected. ([spec.py](backend/agent/spec.py), [validator.py](backend/agent/validator.py), [llm.py](backend/agent/llm.py) `ungrounded_numbers`)
+- **Never seeing the future.** Every tool takes an `as_of` date, models are retrained for each decision date on rows dated before it, and present-day columns are kept out of the database. One future row in training would make the backtest worthless, so tests check it. ([data-leakage.md](.claude/rules/data-leakage.md), [test_leaks.py](tests/data/test_leaks.py))
+- **Proving it on real decisions.** A walk-forward backtest (windows as of 1 July 2018 to 2023) puts each real summer signing's question to the agent and compares its pick with what the club did and with simple baselines, with bootstrap intervals. The confidence is calibrated: an isotonic P(beats the position pool) and a conformal 80% growth interval, with reliability and coverage tables. ([backend/backtest/](backend/backtest/), [beat.py](backend/models/beat.py), [Calibration](reports/backtest.md#calibration))
 
-| Ask | How it is met | Where |
-|---|---|---|
-| Formalise | Claude parses the request into a typed Spec (objective, constraints, variables). A deterministic validator checks every field against the data and asks back when the request is vague. | [spec.py](backend/agent/spec.py), [validator.py](backend/agent/validator.py) |
-| Solve | Quantile value model plus a PuLP/HiGHS MILP. The LLM never picks players or produces numbers; any figure in its explanation that is not in the solver output is rejected. | [value.py](backend/models/value.py), [milp.py](backend/solver/milp.py), [llm.py](backend/agent/llm.py) (`ungrounded_numbers`) |
-| Backtest | Walk-forward, windows as of 1 July 2018 to 2023, models retrained per window on rows dated before it. Present-day columns are kept out of the database; tests check it. | [backend/backtest/](backend/backtest/), [test_leaks.py](tests/data/test_leaks.py), [backtest.md](reports/backtest.md) |
-| Calibrated confidence | Isotonic-calibrated P(beats the position pool) and a conformal 80% growth interval, with reliability tables. | [beat.py](backend/models/beat.py), [Calibration](reports/backtest.md#calibration) |
-| Architecture diagram | Below, with one paragraph per component in the architecture doc. | [docs/architecture.md](docs/architecture.md) |
-| Proactivity | A job every 6 hours checks the upstream dataset and re-solves watched problems; the replay clock (+30 d) replays real dated rows. A proposal is queued only when a pick changes. | [backend/scheduler/](backend/scheduler/) |
-| Human in the loop | Approve, edit or reject in the Approvals page only. "Send" writes `outbox/<id>.md`; nothing leaves. The MCP server has no approve tool. | [approvals.py](backend/approvals/approvals.py), [server.py](backend/mcp_server/server.py) |
-| Observability, cost per run | Every run stores trigger, tokens, cost, latency and the full tool-call trace; the Activity page shows them. | [schema.sql](backend/store/schema.sql), [runs.html](frontend/templates/runs.html) |
-| Evaluation | Parsing eval on three request sets, a follow-up eval, an offline-reader eval and the backtest. | [evals/](evals/), [reports/](reports/) |
-| Cited public data | Pinned, sha256-checked snapshot. Every figure carries table, row key, as-of date and data version. | [citation.py](backend/data/citation.py), [manifest.json](data/manifest.json) |
+## Results
 
-## Quickstart
-
-You need [uv](https://docs.astral.sh/uv/) and an internet connection. uv installs Python 3.12 if it is missing.
-
-```sh
-git clone https://github.com/MuhammadTalhaMT/transfer-desk.git transfer-decision-agent && cd transfer-decision-agent
-uv sync                              # pinned dependencies
-uv run tda fetch                     # pinned data, sha256-checked, builds the DuckDB
-export ANTHROPIC_API_KEY="<your key>"  # optional, see below
-uv run tda serve                     # panel at http://localhost:8000
-```
-
-- **Without a key**, skip the `export`. The whole panel works: the offline reader parses the request with patterns and the explanation becomes a summary from the figures. Check its "Understood as" chips, since it is less accurate (see Results).
-- `uv run tda serve --demo` (after `tda fetch`) opens a throwaway copy of three stored live runs with their explanations, no key needed. Your own state is not touched.
-- The key is read from the shell only; the app never loads a `.env` file. `uv run pytest -q` runs the tests with no API calls.
-- **Time.** About 3.6 min from a fresh clone (2026-11-28); a slow connection mainly stretches `uv sync` ([details](docs/details.md#quickstart-10-minute-target)).
-
-Then, in the panel (pages in the left sidebar: Ask, Approvals, Track record, Replay, Activity):
-
-1. Open the clock menu at the foot of the sidebar, pick `1 July 2022` in the date picker and press **Save**. A SIMULATED CLOCK strip appears and that month's models train (40 to 100 s, `backend/api/warm.py`).
-2. On **Ask**, type `we need a left back under 3M EUR who fits LaLiga`. You get the parsed Spec, the formal problem, the pick and runner-up, the confidence and the sources. Press **Change this pick** to open the Transfer Agent and ask "what if the budget is 5M?" or "why not X?".
-3. Press **Reveal what happened by 2024-07-01** to see the pick's real value 24 months later.
-4. The left-back pick holds, so ask `we need a left winger under 6M EUR who fits LaLiga`, press **Watch this problem**, then **+30 d** in the clock menu. With Claude reading it, its pick changed on the live demo (checked 2026-11-29). When a pick changes, a draft lands in **Approvals** and **Activity** shows the cost and trace. Without a key, use another question: [Seeing a watch change](docs/details.md#seeing-a-watch-change).
-
-## Results, honest
+**Headline.** On 6,511 real summer signings (2020 to 2023), the agent's picks created EUR 0.38 of market value per budget euro over two years; the clubs' actual signings created EUR 0.12. The gap is 0.26 (95% interval 0.18 to 0.35; [reports/backtest.md](reports/backtest.md), "Value per budget euro", snapshot 2026-06-12, generated 2026-11-26). That metric is close to the solver's own objective, and head to head it is a coin flip (50.8%), as the lines below the table show.
 
 Source, unless a line says otherwise: [reports/backtest.md](reports/backtest.md), sections "Headline" and "What the agent is and is not better at", snapshot `2026-06-12-c629edba`, windows as of 1 July 2020 to 2023, outcomes 24 months later, generated 2026-11-26. One fee model prices both sides; the budget is the real signing's price. Growth is net of the season median and leaves out picks that left, which the last column counts.
 
@@ -101,20 +59,51 @@ flowchart LR
     orch --> queue["Approval queue<br/>backend/approvals"] --> outbox["outbox/"]
 ```
 
-## Cost per run
+| Part | What it does | Where |
+|---|---|---|
+| Solve | Quantile value model plus a PuLP/HiGHS MILP for one signing or several slots under one budget. | [value.py](backend/models/value.py), [milp.py](backend/solver/milp.py) |
+| Proactivity | A job every 6 hours checks the upstream dataset and re-solves watched problems; the replay clock (+30 d) replays real dated rows. A proposal is queued only when a pick changes. | [backend/scheduler/](backend/scheduler/) |
+| Human in the loop | Approve, edit or reject in the Approvals page only. "Send" writes `outbox/<id>.md`; nothing leaves. The MCP server has no approve tool. | [approvals.py](backend/approvals/approvals.py), [server.py](backend/mcp_server/server.py) |
+| Observability | Every run stores trigger, tokens, cost, latency and the full tool-call trace; the Activity page shows them. | [schema.sql](backend/store/schema.sql), [runs.html](frontend/templates/runs.html) |
+| Evaluation | Parsing eval on three request sets, a follow-up eval, an offline-reader eval and the backtest. | [evals/](evals/), [reports/](reports/) |
+| Cited data | Pinned, sha256-checked snapshot. Every figure carries table, row key, as-of date and data version. | [citation.py](backend/data/citation.py), [manifest.json](data/manifest.json) |
 
-A live ask (parse plus explanation) cost $0.0450 to $0.0697 in the three runs stored in `demo/demo_state.db` (recorded 2026-11-26, `runs.cost_usd`). A parse alone is about $0.009 to $0.010 (derived from [eval.md](reports/eval.md) and the two held-out reports, run 2026-11-26). The backtest, the Reveal, MCP calls and the keyless mode cost $0. List prices and how cost is metered: [Cost per run](docs/details.md#cost-per-run).
+One paragraph per component: [docs/architecture.md](docs/architecture.md).
+
+## Quickstart
+
+You need [uv](https://docs.astral.sh/uv/) and an internet connection. uv installs Python 3.12 if it is missing.
+
+```sh
+git clone https://github.com/MuhammadTalhaMT/transfer-desk.git transfer-decision-agent && cd transfer-decision-agent
+uv sync                              # pinned dependencies
+uv run tda fetch                     # pinned data, sha256-checked, builds the DuckDB
+export ANTHROPIC_API_KEY="<your key>"  # optional, see below
+uv run tda serve                     # panel at http://localhost:8000
+```
+
+- **Without a key**, skip the `export`. The whole panel works: the offline reader parses the request with patterns and the explanation becomes a summary from the figures. Check its "Understood as" chips, since it is less accurate (see [Results](#results)).
+- `uv run tda serve --demo` (after `tda fetch`) opens a throwaway copy of the stored demo runs with their explanations, no key needed. Your own state is not touched.
+- The key is read from the shell only; the app never loads a `.env` file. `uv run pytest -q` runs the tests with no API calls.
+- **Time.** About 3.6 min from a fresh clone (2026-11-28); a slow connection mainly stretches `uv sync` ([details](docs/details.md#quickstart-10-minute-target)).
+
+Then, in the panel (pages in the left sidebar: Ask, Approvals, Track record, Replay, Activity):
+
+1. Open the clock menu at the foot of the sidebar, pick `1 July 2022` in the date picker and press **Save**. A SIMULATED CLOCK strip appears and that month's models train (40 to 100 s, `backend/api/warm.py`).
+2. On **Ask**, type `we need a left back under 3M EUR who fits LaLiga`. You get the parsed Spec, the formal problem, the pick and runner-up, the confidence and the sources. Press **Change this pick** to open the Transfer Agent and ask "what if the budget is 5M?" or "why not X?".
+3. Press **Reveal what happened by 2024-07-01** to see the pick's real value 24 months later.
+4. The left-back pick holds, so ask `we need a left winger under 6M EUR who fits LaLiga`, press **Watch this problem**, then **+30 d** in the clock menu. With Claude reading it, its pick changed at +30 d when checked on 2026-11-29. When a pick changes, a draft lands in **Approvals** and **Activity** shows the cost and trace. Without a key, use another question: [Seeing a watch change](docs/details.md#seeing-a-watch-change).
 
 ## Data sources
 
 - Transfermarkt via [dcaribou/transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets), CC0-1.0. Snapshot `2026-06-12-c629edba`, nine tables pinned by sha256 in `data/manifest.json`.
 - EA FC ratings (FIFA 15 to 23) from [jsulz/FIFA23](https://huggingface.co/datasets/jsulz/FIFA23): MIT on the compilation only, ratings are EA's. "Plays like" filter and player profile only.
-- Injury history from [salimt/football-datasets](https://github.com/salimt/football-datasets): no licence stated. Profile only, never a model input (survivor-biased).
+- Injury history from [salimt/football-datasets](https://github.com/salimt/football-datasets): no licence stated. Profile only, never a model input (survivor-biased). Off in the public demo.
 - Citizenship from [Wikidata](https://www.wikidata.org/wiki/Property:P2446), CC0. Non-EU cap only.
 - Odds from [football-data.co.uk](https://www.football-data.co.uk/data.php): private use only. Tested as a feature, not adopted.
 - Football Manager Wonderkids lists from [FMScout](https://www.fmscout.com), read through [Wayback Machine](https://web.archive.org) captures dated before each decision date. Tested as a feature, not adopted ([reports/fm.md](reports/fm.md)).
 - Player photos and club crests from [API-Football](https://www.api-football.com/documentation-v3)'s media server, loaded by id. Display only.
-- Optional: the API-Football API, with your own key and its terms. Display only.
+- Optional: the API-Football API, with your own key and its terms. Display only. Off in the public demo.
 
 External files pinned 26 Nov 2026. Rejected sources and why: [Data sources](docs/details.md#data-sources).
 
@@ -129,7 +118,13 @@ External files pinned 26 Nov 2026. Rejected sources and why: [Data sources](docs
 
 The counts behind these, the late 2020 window, real signings priced as a sale from the buyer to itself, and what breaks each one: [Assumptions](docs/details.md#assumptions-and-what-breaks-them), [open questions](docs/details.md#open-questions).
 
+## Cost per run
+
+A live ask (parse plus explanation) cost $0.0450 to $0.0697 in the three runs stored in `demo/demo_state.db` (recorded 2026-11-26, `runs.cost_usd`). A parse alone is about $0.009 to $0.010 (derived from [eval.md](reports/eval.md) and the two held-out reports, run 2026-11-26). The backtest, the Reveal, MCP calls and the keyless mode cost $0. List prices and how cost is metered: [Cost per run](docs/details.md#cost-per-run).
+
 ## How I built this
+
+Built for an AI engineer hiring challenge at a football analytics startup.
 
 Built from 24 to 28 Nov 2026 with Claude Code as the pair programmer. The parts that kept it honest:
 

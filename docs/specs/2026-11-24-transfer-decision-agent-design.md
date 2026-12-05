@@ -4,7 +4,7 @@ Date: 2026-11-24. Status: settled approach.
 
 ## 1. Intent and why
 
-This is a submission for SoccerSolver's "AI Engineer, Agents" technical challenge, option 4: "Algorithm/Solution Agent Creator". A club user describes a recruitment problem in natural language, for example "we need a left back under 3M EUR who fits LaLiga". The agent then:
+Built for an AI engineer hiring challenge at a football analytics startup. A club user describes a recruitment problem in natural language, for example "we need a left back under 3M EUR who fits LaLiga". The agent then:
 
 1. formalises it (objective, constraints, variables);
 2. solves it with a real model and optimiser, not LLM text;
@@ -13,9 +13,9 @@ This is a submission for SoccerSolver's "AI Engineer, Agents" technical challeng
 
 It behaves as a decision process, not a chatbot.
 
-SoccerSolver sells player valuation as finance: players are assets, signings are EV+ decisions under budget and risk, and squads are portfolios. Their own proof is a historical counterfactual of a club's decisions. This agent speaks that language: the objective is value created under budget and risk, and the headline evidence is a no-leakage backtest against what clubs actually did.
+The framing is player valuation as finance: players are assets, signings are EV+ decisions under budget and risk, and squads are portfolios. The natural proof of such a method is a historical counterfactual of a club's decisions. So the objective is value created under budget and risk, and the headline evidence is a no-leakage backtest against what clubs actually did.
 
-The evaluators reward, in their words:
+What the design optimises for:
 - a real working agent over slides;
 - sound engineering (state, memory, evaluation, cost) over feature count;
 - football-business judgment;
@@ -26,16 +26,16 @@ Rule zero: no mock data, and every data point shown carries its source.
 ## 2. Goals, non-goals, anti-goals
 
 **Goals**
-- G1. Problem type "sign one player under budget" works end to end in full depth. The PDF's left-back query is a first-class example.
+- G1. Problem type "sign one player under budget" works end to end in full depth. The left-back query above is a first-class example.
 - G2. Problem type "fill k positions under one budget" runs as a real MILP on the same scores and the same backtest harness.
-- G3. All six required pillars are real:
+- G3. All six agent pillars are real:
   - architecture with diagram
   - proactivity
   - human in the loop
   - observability with cost per run
   - evaluation
   - cited public data
-- G4. A reviewer can clone the repo and run it in under 10 minutes.
+- G4. Anyone can clone the repo and run it in under 10 minutes.
 - G5. A "time travel" demo for the video: set the clock to a past window, solve, then reveal what actually happened.
 
 **Non-goals**
@@ -50,12 +50,12 @@ Rule zero: no mock data, and every data point shown carries its source.
 - Any uncited or mock number.
 - A decorative scheduler or approval queue.
 - A README that does not run.
-- Claiming to replicate SoccerSolver's own model.
+- Claiming to replicate any commercial valuation model.
 
 ## 3. Constraints
 
 - **Timeline:** ship as fast as possible, with no fixed day. Speed comes from cutting breadth, never from cutting the leakage guards, baselines, calibration table, cost log or fresh-clone run.
-- **Language and models:** Python 3.12, pinned with uv. Claude via the `anthropic` SDK; the reviewer supplies `ANTHROPIC_API_KEY`, and the README states the expected cost per run.
+- **Language and models:** Python 3.12, pinned with uv. Claude via the `anthropic` SDK; the user supplies `ANTHROPIC_API_KEY`, and the README states the expected cost per run.
 - **Data:** public and reproducible. Pin a snapshot of the dataset (CC0 allows re-hosting) so the backtest numbers reproduce.
 - **Writing:** no em dashes in any repo text, UI copy or video script.
 - **Domain voice:** the repo is written in an expert's voice.
@@ -96,7 +96,7 @@ Rule zero: no mock data, and every data point shown carries its source.
 ## 5. Approaches considered
 
 1. **Deep core plus squad solver (chosen).** Sign-one is done in depth, and the k-position MILP reuses the same scores and backtest. Chosen because a single-slot "optimiser" is only a sort, while the knapsack is where optimisation does real work, at small marginal cost.
-2. **Sign-one only.** Safest, but the optimisation looks thin to a reviewer who builds valuation models.
+2. **Sign-one only.** Safest, but the optimisation looks thin to anyone who builds valuation models.
 3. **All three problem types** (sign-one, squad fill, sell-or-keep). Rejected: three shallow backtests in 2-3 days fail "engineering over feature count".
 
 ## 6. How it works (decided)
@@ -224,8 +224,6 @@ Features, all computed as-of:
 5. Show the backtest hit rate and cost per run.
 6. Show a proactive proposal arriving in the queue.
 
-Do not mention MIT Sloan placement (the sources conflict).
-
 ## 6b. Decisions settled during the build (open to change)
 
 1. **Confidence.** The headline confidence is P(the pick's realised 24-month value growth beats the median growth of its eligible pool). The pool is the same position, same budget and same as-of date.
@@ -233,7 +231,7 @@ Do not mention MIT Sloan placement (the sources conflict).
    - The backtest reports a reliability table for it.
    - The CQR 80% interval on growth is shown next to it, with its own coverage table.
    - "Beats the market of affordable options" is defined the same way live and in the backtest.
-2. **Real trigger.** A new upstream file becomes a new versioned snapshot (`data_version`). Watches re-solve on the latest version, and every run and citation records its `data_version`. The backtest stays pinned to the frozen submission snapshot so its numbers reproduce.
+2. **Real trigger.** A new upstream file becomes a new versioned snapshot (`data_version`). Watches re-solve on the latest version, and every run and citation records its `data_version`. The backtest stays pinned to the frozen headline snapshot so its numbers reproduce.
 3. **squad_fill backtest unit.** The unit is one club's summer window:
    - positions and counts are the club's actual fee-paid incoming signings;
    - the budget is their total proxied price.
